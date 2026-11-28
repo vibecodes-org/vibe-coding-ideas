@@ -20,10 +20,11 @@
 //      shell-split, never string-concatenated into a command line the shell
 //      re-parses. Delivered via a single-quoted heredoc (so `$`, backticks,
 //      and quotes inside it are inert — no expansion happens while reading
-//      the heredoc body) into a shell variable, then passed as `"$PROMPT"`
-//      (double-quoted expansion — word-splitting/globbing suppressed, and a
-//      shell does not re-interpret `$`/backticks that are already IN a
-//      variable's value during expansion, only during the original read).
+//      the heredoc body) into a shell variable. The shell variable is NOT
+//      what codex receives any more (card e19e0788, see below): codex gets
+//      `"$POINTER"` (double-quoted expansion — word-splitting/globbing
+//      suppressed, and a shell does not re-interpret `$`/backticks that are
+//      already IN a variable's value during expansion).
 //   4. The S-5 safeguard: the script prints what is about to run and BLOCKS
 //      on a real keypress (`read`) before the `exec codex` line is ever
 //      reached — closing the window or Ctrl+C exits with nothing run
@@ -53,9 +54,24 @@
 // still in this pure builder so it stays unit-testable) — every C0 control
 // byte except newline, DEL, and every C1 byte is replaced with `?` before it
 // ever reaches a heredoc. The RAW `$PROMPT` is completely unchanged and is
-// still exactly what `exec codex "$PROMPT"` receives — sanitization is a
-// DISPLAY-ONLY concern; codex must see the prompt byte-for-byte, same as
-// before this fix.
+// still exactly what is written to codex's private prompt file —
+// sanitization is a DISPLAY-ONLY concern; codex must see the prompt
+// byte-for-byte, same as before this fix.
+//
+// STARTING PROMPT OFF THE COMMAND LINE (card e19e0788, stage 2): `ps` shows
+// every account the full command line and `pkill -f "<phrase>"` matches it,
+// so `exec codex "$PROMPT"` made the card text killable by another agent's
+// pattern-kill. The helper (main.js) now writes the prompt to a private file
+// itself (folder 0700, file 0600), owns its deletion (timer + startup sweep),
+// and passes the file's path and the pointer wording in as parameters; this
+// script only builds `POINTER` from them and execs `codex "$POINTER"`. No
+// background process and no file-writing in the script. This module imports
+// nothing from ../shared: it ships inside app.asar while shared/ ships
+// outside it, and main.js resolves shared modules through its packaged-aware
+// SHARED_* constants. Heredocs reach `cat` through bash's own temp file/pipe,
+// never argv, and `echo` is a builtin, so neither puts the prompt on a
+// command line. Codex needs no extra flag to read the file (same as the
+// in-app route: only Claude needs --add-dir).
 
 import crypto from "node:crypto";
 
@@ -110,11 +126,13 @@ export function randomScriptFilename(opts = {}) {
 
 const WINDOW_TITLE = "Codex · VibeCodes";
 
+
 /**
  * Build the full launch-script text. Never touches disk — returns a string.
  *
  * @param {{ cwd: string, prompt: string, pathFallbackSnippet: string,
- *           heredocDelimiter?: string }} args
+ *           heredocDelimiter?: string, promptFile?: string,
+ *           pointerBefore?: string, pointerAfter?: string }} args
  *   `cwd` — the folder to `cd` into (single-quoted verbatim; may itself
  *     contain any character, including a single quote — see shellSingleQuote).
  *   `prompt` — the exact text Codex should receive as its ONE positional
@@ -123,6 +141,10 @@ const WINDOW_TITLE = "Codex · VibeCodes";
  *     terminal/shared/spawn-path.mjs's `pathFallbackShellSnippet()`, so this
  *     window finds `codex` in the same well-known places the bridge does
  *     (FR-11) without duplicating that list here.
+ *   `promptFile` / `pointerBefore` / `pointerAfter` — the private file the
+ *     helper wrote the prompt to, and the pointer sentence around its path
+ *     (from terminal/shared/start-prompt.mjs, loaded by main.js). Required
+ *     when `prompt` is non-empty.
  *   `heredocDelimiter` — injectable for deterministic tests; a fresh random
  *     one is generated per real launch (see randomHeredocDelimiter above).
  *   `displayHeredocDelimiter` — same, for the SANITIZED display copy's own
@@ -130,10 +152,15 @@ const WINDOW_TITLE = "Codex · VibeCodes";
  *     is generated per real launch so they can never collide).
  * @returns {string}
  */
-export function buildOpenTerminalScript({ cwd, prompt, pathFallbackSnippet, heredocDelimiter, displayHeredocDelimiter }) {
+export function buildOpenTerminalScript({ cwd, prompt, pathFallbackSnippet, heredocDelimiter, displayHeredocDelimiter, promptFile, pointerBefore, pointerAfter }) {
   if (typeof cwd !== "string" || cwd.length === 0) {
     throw new TypeError("buildOpenTerminalScript requires a non-empty cwd");
   }
+  const hasPrompt = typeof prompt === "string" && prompt.length > 0;
+  if (hasPrompt && (typeof promptFile !== "string" || promptFile.length === 0 || typeof pointerBefore !== "string" || typeof pointerAfter !== "string")) {
+    throw new TypeError("buildOpenTerminalScript needs promptFile, pointerBefore and pointerAfter when there is a prompt");
+  }
+  const pointerText = hasPrompt ? `${pointerBefore}${promptFile}${pointerAfter}` : "";
   const delimiter = heredocDelimiter || randomHeredocDelimiter();
   const displayDelimiter = displayHeredocDelimiter || randomHeredocDelimiter();
   const promptText = typeof prompt === "string" ? prompt : "";
@@ -187,7 +214,7 @@ trap 'echo; echo "Nothing was started. You can close this window."; exit 130' IN
 read -r _start
 echo "Starting Codex in $FOLDER..."
 if [ -n "$PROMPT" ]; then
-  exec codex "$PROMPT"
+${hasPrompt ? `  POINTER=${shellSingleQuote(pointerText)}\n` : ""}  exec codex "$POINTER"
 else
   exec codex
 fi

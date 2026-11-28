@@ -111,6 +111,10 @@ const SHARED_SPAWN_PATH = app.isPackaged
   ? path.join(process.resourcesPath, "shared", "spawn-path.mjs")
   : path.resolve(__dirname, "..", "shared", "spawn-path.mjs");
 
+const SHARED_START_PROMPT = app.isPackaged
+  ? path.join(process.resourcesPath, "shared", "start-prompt.mjs")
+  : path.resolve(__dirname, "..", "shared", "start-prompt.mjs");
+
 const SHARED_BINARY_CHECK = app.isPackaged
   ? path.join(process.resourcesPath, "shared", "binary-check.mjs")
   : path.resolve(__dirname, "..", "shared", "binary-check.mjs");
@@ -122,6 +126,7 @@ const SHARED_BINARY_CHECK = app.isPackaged
 // SHARED_* constants above, which cross the asar/extraResources boundary).
 const LOCAL_AGENT_AVAILABILITY = path.resolve(__dirname, "agent-availability.mjs");
 const LOCAL_OPEN_TERMINAL = path.resolve(__dirname, "open-terminal.mjs");
+const LOCAL_PROMPT_FILE = path.resolve(__dirname, "prompt-file.mjs");
 const LOCAL_OPEN_TERMINAL_GATE = path.resolve(__dirname, "open-terminal-gate.mjs");
 const LOCAL_CONTROL_URL = path.resolve(__dirname, "control-url.mjs");
 
@@ -186,6 +191,12 @@ async function spawnPathMod() {
   return _spawnPath;
 }
 
+let _startPrompt = null;
+async function startPromptMod() {
+  if (!_startPrompt) _startPrompt = await import(pathToFileURL(SHARED_START_PROMPT).href);
+  return _startPrompt;
+}
+
 let _binaryCheck = null;
 async function binaryCheckMod() {
   if (!_binaryCheck) _binaryCheck = await import(pathToFileURL(SHARED_BINARY_CHECK).href);
@@ -202,6 +213,12 @@ let _openTerminal = null;
 async function openTerminalMod() {
   if (!_openTerminal) _openTerminal = await import(pathToFileURL(LOCAL_OPEN_TERMINAL).href);
   return _openTerminal;
+}
+
+let _promptFile = null;
+async function promptFileMod() {
+  if (!_promptFile) _promptFile = await import(pathToFileURL(LOCAL_PROMPT_FILE).href);
+  return _promptFile;
 }
 
 let _openTerminalGate = null;
@@ -789,6 +806,20 @@ function sweepStaleOpenTerminalScripts() {
   }
 }
 
+/** Prompt folders written for desktop-Codex launches and not yet removed. */
+const pendingPromptDirs = new Set();
+
+/** Startup sweep of desktop-Codex starting-prompt folders left by an earlier
+ *  run (card e19e0788): see prompt-file.mjs. */
+async function sweepStaleCodexPromptDirs() {
+  try {
+    const { sweepPromptDirs } = await promptFileMod();
+    sweepPromptDirs({ tmpDir: app.getPath("temp") });
+  } catch (e) {
+    log("warn", "could not sweep stale codex prompt folders", { err: String(e?.message || e) });
+  }
+}
+
 /** Best-effort synchronous cleanup of any scripts this process itself wrote
  *  but never confirmed gone — called from the quit/crash paths, where an
  *  async cleanup can't be awaited safely. */
@@ -797,6 +828,10 @@ function cleanupPendingOpenTerminalScriptsSync() {
     try { fs.unlinkSync(p); } catch { /* already gone, or Terminal is still using it — leave it for the next sweep */ }
   }
   pendingOpenTerminalScripts.clear();
+  for (const d of pendingPromptDirs) {
+    try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+  pendingPromptDirs.clear();
 }
 
 async function handleOpenTerminalUrl(rawUrl) {
@@ -923,21 +958,57 @@ async function handleOpenTerminalUrl(rawUrl) {
     return;
   }
 
-  const [{ pathFallbackShellSnippet }, { buildOpenTerminalScript, randomScriptFilename }] = await Promise.all([
+  const [{ pathFallbackShellSnippet }, { buildOpenTerminalScript, randomScriptFilename }, startPrompt, promptFile] = await Promise.all([
     spawnPathMod(),
     openTerminalMod(),
+    startPromptMod(),
+    promptFileMod(),
   ]);
+
+  // Keep the starting prompt off codex's command line (card e19e0788): the
+  // helper writes it to a private file it owns and deletes; the script gets
+  // only the path and the pointer wording.
+  const promptText = parsed.prompt || "";
+  let promptDir = null;
+  let promptPath;
+  if (promptText) {
+    try {
+      const written = promptFile.writePromptFile({ tmpDir: app.getPath("temp"), prompt: promptText });
+      promptDir = written.dir;
+      promptPath = written.file;
+      pendingPromptDirs.add(promptDir);
+    } catch (e) {
+      log("error", "couldn't write the starting prompt file — refusing to open a window", { err: String(e?.message || e) });
+      reportOpenTerminalFailure("Couldn't prepare the Codex launch.");
+      return;
+    }
+  }
+  const dropPromptDir = () => {
+    if (!promptDir) return;
+    promptFile.removePromptDir(promptDir);
+    pendingPromptDirs.delete(promptDir);
+  };
+  // Removed after ten minutes whatever happens (window closed before Enter
+  // included); the startup sweep covers a helper that quit first.
+  if (promptDir) {
+    const t = setTimeout(dropPromptDir, promptFile.PROMPT_FILE_LIFETIME_MS);
+    t.unref?.();
+  }
 
   let scriptText;
   try {
     scriptText = buildOpenTerminalScript({
       cwd: parsed.cwd,
-      prompt: parsed.prompt || "",
+      prompt: promptText,
       pathFallbackSnippet: pathFallbackShellSnippet(),
+      promptFile: promptPath,
+      pointerBefore: startPrompt.START_PROMPT_POINTER_BEFORE,
+      pointerAfter: startPrompt.START_PROMPT_POINTER_AFTER,
     });
   } catch (e) {
     log("error", "could not build the open-terminal launch script", { err: String(e?.message || e) });
     reportOpenTerminalFailure("Couldn't prepare the Codex launch.");
+    dropPromptDir();
     return;
   }
 
@@ -947,6 +1018,7 @@ async function handleOpenTerminalUrl(rawUrl) {
   } catch (e) {
     log("error", "couldn't write the launch script — refusing to open a window", { err: String(e?.message || e) });
     reportOpenTerminalFailure("Couldn't prepare the Codex launch.");
+    dropPromptDir();
     return;
   }
   pendingOpenTerminalScripts.add(scriptPath);
@@ -958,6 +1030,7 @@ async function handleOpenTerminalUrl(rawUrl) {
       // The script never got a chance to self-delete — clean up ourselves.
       try { fs.unlinkSync(scriptPath); } catch { /* already gone, or never existed */ }
       pendingOpenTerminalScripts.delete(scriptPath);
+      dropPromptDir();
       return;
     }
     log("info", "opened Terminal for a desktop Codex launch");
@@ -1523,6 +1596,7 @@ if (!gotLock) {
     // left over from a previous run (crash, or a link that never reached
     // `open`) before anything new can write one.
     sweepStaleOpenTerminalScripts();
+    void sweepStaleCodexPromptDirs();
 
     // Drain anything that arrived pre-ready, then a cold-launch argv URL (covers
     // the dev/verify path where the link is passed on the command line).

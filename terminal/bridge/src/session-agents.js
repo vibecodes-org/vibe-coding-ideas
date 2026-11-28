@@ -27,6 +27,7 @@ export const SESSION_AGENTS_MAX_BYTES = 200_000;
 const AGENT_NAME = /^vc-[a-z0-9-]{1,80}$/;
 import { parseClaudeVersion, supportsAutocompact } from "./auto-compact.js";
 import { hooksMatchOwnAgentShape } from "../../shared/own-agent-hook.mjs";
+import { startPromptPointer } from "../../shared/start-prompt.mjs";
 
 const SAFE_SETTING = /^[a-z0-9._\-]{1,40}$/i;
 // A Claude Code tool name (Edit, Write, NotebookEdit …). The only extra field a
@@ -344,7 +345,7 @@ export function promptOffCommandLine({ agent, platform, explicitCmd, prompt, fil
   if (!prompt || explicitCmd || platform === "win32" || (agent !== "claude" && agent !== "codex")) {
     return { prompt, flags: [], fileText: null };
   }
-  const pointer = `Your starting task is in the file ${filePath}. Read that file in full now, then do exactly what it says.`;
+  const pointer = startPromptPointer(filePath);
   const dir = filePath.slice(0, Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\")));
   return { prompt: pointer, flags: agent === "claude" ? [`--add-dir=${dir}`] : [], fileText: prompt };
 }
