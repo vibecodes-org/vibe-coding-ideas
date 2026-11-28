@@ -789,6 +789,26 @@ function sweepStaleOpenTerminalScripts() {
   }
 }
 
+/** Remove desktop-Codex starting-prompt folders older than an hour (the
+ *  launch script deletes its own after ten minutes; this catches a window
+ *  closed before then, or a reboot). Card e19e0788. The script makes them
+ *  under $TMPDIR, which is the same folder as app.getPath("temp") for a user. */
+function sweepStaleCodexPromptDirs() {
+  try {
+    const dir = app.getPath("temp");
+    const cutoff = Date.now() - 60 * 60 * 1000;
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.startsWith("vibecodes-codex-prompt-")) continue;
+      const p = path.join(dir, name);
+      try {
+        if (fs.statSync(p).mtimeMs < cutoff) fs.rmSync(p, { recursive: true, force: true });
+      } catch { /* already gone, or a permissions race — not fatal */ }
+    }
+  } catch (e) {
+    log("warn", "could not sweep stale codex prompt folders", { err: String(e?.message || e) });
+  }
+}
+
 /** Best-effort synchronous cleanup of any scripts this process itself wrote
  *  but never confirmed gone — called from the quit/crash paths, where an
  *  async cleanup can't be awaited safely. */
@@ -1523,6 +1543,7 @@ if (!gotLock) {
     // left over from a previous run (crash, or a link that never reached
     // `open`) before anything new can write one.
     sweepStaleOpenTerminalScripts();
+    sweepStaleCodexPromptDirs();
 
     // Drain anything that arrived pre-ready, then a cold-launch argv URL (covers
     // the dev/verify path where the link is passed on the command line).

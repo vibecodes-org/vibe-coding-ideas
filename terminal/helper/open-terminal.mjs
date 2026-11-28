@@ -20,10 +20,11 @@
 //      shell-split, never string-concatenated into a command line the shell
 //      re-parses. Delivered via a single-quoted heredoc (so `$`, backticks,
 //      and quotes inside it are inert — no expansion happens while reading
-//      the heredoc body) into a shell variable, then passed as `"$PROMPT"`
-//      (double-quoted expansion — word-splitting/globbing suppressed, and a
-//      shell does not re-interpret `$`/backticks that are already IN a
-//      variable's value during expansion, only during the original read).
+//      the heredoc body) into a shell variable. The shell variable is NOT
+//      what codex receives any more (card e19e0788, see below): codex gets
+//      `"$POINTER"` (double-quoted expansion — word-splitting/globbing
+//      suppressed, and a shell does not re-interpret `$`/backticks that are
+//      already IN a variable's value during expansion).
 //   4. The S-5 safeguard: the script prints what is about to run and BLOCKS
 //      on a real keypress (`read`) before the `exec codex` line is ever
 //      reached — closing the window or Ctrl+C exits with nothing run
@@ -53,11 +54,28 @@
 // still in this pure builder so it stays unit-testable) — every C0 control
 // byte except newline, DEL, and every C1 byte is replaced with `?` before it
 // ever reaches a heredoc. The RAW `$PROMPT` is completely unchanged and is
-// still exactly what `exec codex "$PROMPT"` receives — sanitization is a
-// DISPLAY-ONLY concern; codex must see the prompt byte-for-byte, same as
-// before this fix.
+// still exactly what is written to codex's private prompt file —
+// sanitization is a DISPLAY-ONLY concern; codex must see the prompt
+// byte-for-byte, same as before this fix.
+//
+// STARTING PROMPT OFF THE COMMAND LINE (card e19e0788, stage 2): `ps` shows
+// every account the full command line and `pkill -f "<phrase>"` matches it,
+// so `exec codex "$PROMPT"` made the card text killable by another agent's
+// pattern-kill. After Enter, the script now writes the prompt to a private
+// file (umask 077: folder 0700, file 0600, made with `mktemp -d`; `printf`
+// is a shell builtin, so no process ever has the text in its argv) and execs
+// `codex "$POINTER"` — the same short pointer sentence the bridge uses for
+// in-app sessions (terminal/shared/start-prompt.mjs). Heredocs reach `cat`
+// through bash's own temp file/pipe, never through argv, and `echo` is a
+// builtin, so neither puts the prompt on a command line. The file is made
+// only AFTER the Enter step, so a window that is closed leaves nothing. It
+// can't be deleted by this script (exec replaces it), so a detached
+// background subshell removes it after ten minutes and the helper sweeps
+// any older leftovers on its next start. Codex needs no extra flag to read
+// it (same as the in-app route: only Claude needs --add-dir).
 
 import crypto from "node:crypto";
+import { START_PROMPT_POINTER_BEFORE, START_PROMPT_POINTER_AFTER } from "../shared/start-prompt.mjs";
 
 /**
  * Neutralize terminal control bytes in text that is about to be ECHOED to
@@ -109,6 +127,12 @@ export function randomScriptFilename(opts = {}) {
 }
 
 const WINDOW_TITLE = "Codex · VibeCodes";
+
+/** Prefix of the private folder holding the starting-prompt file; main.js
+ *  sweeps leftovers by it. */
+export const PROMPT_DIR_PREFIX = "vibecodes-codex-prompt-";
+/** How long the private prompt file lives after codex starts (seconds). */
+const PROMPT_FILE_LIFETIME_SECONDS = 600;
 
 /**
  * Build the full launch-script text. Never touches disk — returns a string.
@@ -187,7 +211,22 @@ trap 'echo; echo "Nothing was started. You can close this window."; exit 130' IN
 read -r _start
 echo "Starting Codex in $FOLDER..."
 if [ -n "$PROMPT" ]; then
-  exec codex "$PROMPT"
+  umask 077
+  PROMPT_DIR=$(mktemp -d "\${TMPDIR:-/tmp}/${PROMPT_DIR_PREFIX}XXXXXXXXXX") || {
+    echo "Couldn't prepare a private file for the starting message. Nothing was started."
+    read -r -p "" _ignored
+    exit 1
+  }
+  PROMPT_FILE="$PROMPT_DIR/start-prompt.md"
+  printf '%s\\n' "$PROMPT" > "$PROMPT_FILE" || {
+    echo "Couldn't write the starting message file. Nothing was started."
+    read -r -p "" _ignored
+    exit 1
+  }
+  POINTER=${shellSingleQuote(START_PROMPT_POINTER_BEFORE)}"$PROMPT_FILE"${shellSingleQuote(START_PROMPT_POINTER_AFTER)}
+  ( sleep ${PROMPT_FILE_LIFETIME_SECONDS}; rm -rf -- "$PROMPT_DIR" ) >/dev/null 2>&1 &
+  disown 2>/dev/null
+  exec codex "$POINTER"
 else
   exec codex
 fi

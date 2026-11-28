@@ -96,7 +96,7 @@ test("self-deletes as the very first executable line (FR-11 temp-file hygiene)",
 
 test("only the FIXED binary `codex` is ever named in the exec lines — never a variable or the prompt", () => {
   const script = buildOpenTerminalScript({ cwd: "/tmp/x", prompt: "hi", pathFallbackSnippet: PATH_SNIPPET });
-  assert.ok(script.includes('exec codex "$PROMPT"'));
+  assert.ok(script.includes('exec codex "$POINTER"'));
   assert.ok(script.includes("exec codex\n"));
   assert.ok(!/exec \$/.test(script), "must never exec a variable");
 });
@@ -104,7 +104,7 @@ test("only the FIXED binary `codex` is ever named in the exec lines — never a 
 test("the S-5 safeguard: a real `read` blocks before either exec line", () => {
   const script = buildOpenTerminalScript({ cwd: "/tmp/x", prompt: "hi", pathFallbackSnippet: PATH_SNIPPET });
   const readIdx = script.indexOf("read -r _start");
-  const execIdx = script.indexOf('exec codex "$PROMPT"');
+  const execIdx = script.indexOf('exec codex "$POINTER"');
   assert.ok(readIdx > -1 && execIdx > -1 && readIdx < execIdx);
 });
 
@@ -188,7 +188,7 @@ test("buildOpenTerminalScript echoes a SEPARATE sanitized PROMPT_DISPLAY, never 
 
   // The raw prompt is still delivered byte-for-byte to codex via $PROMPT.
   assert.ok(script.includes(hostileEsc), "the raw prompt text still appears verbatim (for $PROMPT / codex)");
-  assert.ok(script.includes('exec codex "$PROMPT"'), "codex is still invoked with the RAW $PROMPT variable");
+  assert.ok(script.includes('exec codex "$POINTER"'), "codex gets only the short pointer; the RAW prompt goes to the private file");
 
   // The review screen echoes $PROMPT_DISPLAY, not $PROMPT.
   assert.ok(script.includes('echo "$PROMPT_DISPLAY" | sed'), "the display echo uses $PROMPT_DISPLAY");
@@ -231,9 +231,9 @@ test("a real bash actually runs codex with the RAW (unsanitized) prompt while th
   const { stdout } = runScript(runnable);
 
   // codex (the stand-in) still receives the RAW, byte-for-byte prompt.
-  const argMatch = stdout.match(/ARG1_START\n([\s\S]*)\nARG1_END/);
-  assert.ok(argMatch, "argument marker found");
-  assert.equal(argMatch[1], hostileEsc, "codex receives the raw prompt unchanged");
+  const fileMatch = stdout.match(/FILE_START\n([\s\S]*?)\nFILE_END/);
+  assert.ok(fileMatch, "prompt file marker found");
+  assert.equal(fileMatch[1], hostileEsc, "the file codex is pointed at holds the raw prompt unchanged");
 
   // Isolate just the ECHOED PROMPT lines (prefixed "  | " by the script's own
   // `sed`) — this is exactly what safety property 4's review screen shows the
@@ -261,8 +261,8 @@ const HOSTILE_PROMPT =
  * can't silently make this test exercise something else.
  */
 function execedTextFor(script, fakeBin) {
-  const withArg = script.replace('exec codex "$PROMPT"', `exec ${fakeBin} "$PROMPT"`);
-  assert.notEqual(withArg, script, "expected exact `exec codex \"$PROMPT\"` line not found");
+  const withArg = script.replace('exec codex "$POINTER"', `exec ${fakeBin} "$POINTER"`);
+  assert.notEqual(withArg, script, "expected exact `exec codex \"$POINTER\"` line not found");
   const bare = withArg.replace("exec codex\n", `exec ${fakeBin}\n`);
   assert.notEqual(bare, withArg, "expected exact `exec codex` (no-arg) line not found");
   return bare;
@@ -279,6 +279,14 @@ function makeFakeCodexStandin(dir, name) {
       "echo ARGC:$#\n" +
       "if [ $# -gt 0 ]; then\n" +
       "  printf 'ARG1_START\\n%s\\nARG1_END\\n' \"$1\"\n" +
+      "  F=$(printf '%s' \"$1\" | sed -n 's/^Your starting task is in the file \\(.*\\)\\. Read that file in full now.*$/\\1/p')\n" +
+      "  if [ -n \"$F\" ] && [ -f \"$F\" ]; then\n" +
+      "    printf 'FILE_START\\n'; cat \"$F\"; printf 'FILE_END\\n'\n" +
+      "    echo FILEPATH:$F\n" +
+      "    echo FILEMODE:$(stat -f %Lp \"$F\" 2>/dev/null || stat -c %a \"$F\")\n" +
+      "    echo DIRMODE:$(stat -f %Lp \"$(dirname \"$F\")\" 2>/dev/null || stat -c %a \"$(dirname \"$F\")\")\n" +
+      "  fi\n" +
+      "  echo OWNARGS:$(ps -o args= -p $$)\n" +
       "fi\n",
     { mode: 0o755 },
   );
@@ -319,9 +327,56 @@ test("a hostile prompt reaches the stand-in as EXACTLY ONE argv element, byte-fo
   assert.ok(!existedAfter, "the temp launch script self-deletes");
   assert.ok(stdout.includes(`PWD_MARKER_START\n${cwdDir}\nPWD_MARKER_END`), "cwd matches exactly");
   assert.ok(stdout.includes("ARGC:1"), "exactly one argv element reached the agent — never shell-split");
-  const argMatch = stdout.match(/ARG1_START\n([\s\S]*)\nARG1_END/);
+  const argMatch = stdout.match(/ARG1_START\n([\s\S]*?)\nARG1_END/);
   assert.ok(argMatch, "argument marker found");
-  assert.equal(argMatch[1], HOSTILE_PROMPT, "the argument is byte-for-byte the hostile prompt");
+  assert.match(argMatch[1], /^Your starting task is in the file \S+\. Read that file in full now, then do exactly what it says\.$/);
+  assert.ok(!argMatch[1].includes("rm -rf"), "no prompt text on the agent's command line");
+  const fileMatch = stdout.match(/FILE_START\n([\s\S]*?)\nFILE_END/);
+  assert.ok(fileMatch, "the stand-in could read the file the pointer names while it was running");
+  assert.equal(fileMatch[1], HOSTILE_PROMPT, "the private file holds the hostile prompt byte-for-byte");
+});
+
+test("the starting prompt is on no command line: the agent's own `ps` line has the pointer only (card e19e0788)", () => {
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "vc-open-terminal-bin-ps-"));
+  const fakeName = "vc-fake-agent-ps";
+  makeFakeCodexStandin(binDir, fakeName);
+  const cwdDir = fs.mkdtempSync(path.join(os.tmpdir(), "vc-open-terminal-cwd-ps-"));
+  const PHRASE = "ZEBRA-QUARTZ-CARD-TITLE-8841";
+  const script = buildOpenTerminalScript({
+    cwd: cwdDir,
+    prompt: `Work on ${PHRASE} and then do the thing`,
+    pathFallbackSnippet: `export PATH="$PATH:${binDir}"`,
+  });
+  const { stdout } = runScript(execedTextFor(script, fakeName));
+  const own = stdout.match(/OWNARGS:(.*)/);
+  assert.ok(own, "the stand-in reported its own command line");
+  assert.ok(!own[1].includes(PHRASE), "the agent's command line must not carry the prompt text");
+  assert.ok(own[1].includes("Your starting task is in the file"), "it carries the pointer");
+  assert.ok(stdout.includes(`Work on ${PHRASE} and then do the thing`), "the file still holds the full prompt");
+});
+
+test("the private prompt file is owner-only (0600) in an owner-only (0700) folder", () => {
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "vc-open-terminal-bin-mode-"));
+  const fakeName = "vc-fake-agent-mode";
+  makeFakeCodexStandin(binDir, fakeName);
+  const cwdDir = fs.mkdtempSync(path.join(os.tmpdir(), "vc-open-terminal-cwd-mode-"));
+  const script = buildOpenTerminalScript({ cwd: cwdDir, prompt: "hello there", pathFallbackSnippet: `export PATH="$PATH:${binDir}"` });
+  const { stdout } = runScript(execedTextFor(script, fakeName));
+  assert.match(stdout, /FILEMODE:600\n/);
+  assert.match(stdout, /DIRMODE:700\n/);
+});
+
+test("an empty prompt writes no file and execs codex bare", () => {
+  const script = buildOpenTerminalScript({ cwd: "/tmp/x", prompt: "", pathFallbackSnippet: PATH_SNIPPET });
+  assert.ok(script.includes("exec codex\n"));
+  const afterThen = script.slice(script.indexOf('if [ -n "$PROMPT" ]'));
+  assert.ok(afterThen.indexOf("mktemp") > -1 && afterThen.indexOf("mktemp") < afterThen.indexOf("else"), "file is only made inside the non-empty branch");
+});
+
+test("the script never puts the prompt on a command line: no `$PROMPT` is passed to any command but printf/echo builtins", () => {
+  const script = buildOpenTerminalScript({ cwd: "/tmp/x", prompt: "hi", pathFallbackSnippet: PATH_SNIPPET });
+  const bad = script.split("\n").filter((l) => /\$PROMPT\b/.test(l) && !/^\s*(printf|echo|if \[ -n)/.test(l));
+  assert.deepEqual(bad, []);
 });
 
 test("a cwd containing a single quote and spaces round-trips correctly", () => {
