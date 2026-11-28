@@ -61,21 +61,19 @@
 // STARTING PROMPT OFF THE COMMAND LINE (card e19e0788, stage 2): `ps` shows
 // every account the full command line and `pkill -f "<phrase>"` matches it,
 // so `exec codex "$PROMPT"` made the card text killable by another agent's
-// pattern-kill. After Enter, the script now writes the prompt to a private
-// file (umask 077: folder 0700, file 0600, made with `mktemp -d`; `printf`
-// is a shell builtin, so no process ever has the text in its argv) and execs
-// `codex "$POINTER"` — the same short pointer sentence the bridge uses for
-// in-app sessions (terminal/shared/start-prompt.mjs). Heredocs reach `cat`
-// through bash's own temp file/pipe, never through argv, and `echo` is a
-// builtin, so neither puts the prompt on a command line. The file is made
-// only AFTER the Enter step, so a window that is closed leaves nothing. It
-// can't be deleted by this script (exec replaces it), so a detached
-// background subshell removes it after ten minutes and the helper sweeps
-// any older leftovers on its next start. Codex needs no extra flag to read
-// it (same as the in-app route: only Claude needs --add-dir).
+// pattern-kill. The helper (main.js) now writes the prompt to a private file
+// itself (folder 0700, file 0600), owns its deletion (timer + startup sweep),
+// and passes the file's path and the pointer wording in as parameters; this
+// script only builds `POINTER` from them and execs `codex "$POINTER"`. No
+// background process and no file-writing in the script. This module imports
+// nothing from ../shared: it ships inside app.asar while shared/ ships
+// outside it, and main.js resolves shared modules through its packaged-aware
+// SHARED_* constants. Heredocs reach `cat` through bash's own temp file/pipe,
+// never argv, and `echo` is a builtin, so neither puts the prompt on a
+// command line. Codex needs no extra flag to read the file (same as the
+// in-app route: only Claude needs --add-dir).
 
 import crypto from "node:crypto";
-import { START_PROMPT_POINTER_BEFORE, START_PROMPT_POINTER_AFTER } from "../shared/start-prompt.mjs";
 
 /**
  * Neutralize terminal control bytes in text that is about to be ECHOED to
@@ -128,17 +126,13 @@ export function randomScriptFilename(opts = {}) {
 
 const WINDOW_TITLE = "Codex · VibeCodes";
 
-/** Prefix of the private folder holding the starting-prompt file; main.js
- *  sweeps leftovers by it. */
-export const PROMPT_DIR_PREFIX = "vibecodes-codex-prompt-";
-/** How long the private prompt file lives after codex starts (seconds). */
-const PROMPT_FILE_LIFETIME_SECONDS = 600;
 
 /**
  * Build the full launch-script text. Never touches disk — returns a string.
  *
  * @param {{ cwd: string, prompt: string, pathFallbackSnippet: string,
- *           heredocDelimiter?: string }} args
+ *           heredocDelimiter?: string, promptFile?: string,
+ *           pointerBefore?: string, pointerAfter?: string }} args
  *   `cwd` — the folder to `cd` into (single-quoted verbatim; may itself
  *     contain any character, including a single quote — see shellSingleQuote).
  *   `prompt` — the exact text Codex should receive as its ONE positional
@@ -147,6 +141,10 @@ const PROMPT_FILE_LIFETIME_SECONDS = 600;
  *     terminal/shared/spawn-path.mjs's `pathFallbackShellSnippet()`, so this
  *     window finds `codex` in the same well-known places the bridge does
  *     (FR-11) without duplicating that list here.
+ *   `promptFile` / `pointerBefore` / `pointerAfter` — the private file the
+ *     helper wrote the prompt to, and the pointer sentence around its path
+ *     (from terminal/shared/start-prompt.mjs, loaded by main.js). Required
+ *     when `prompt` is non-empty.
  *   `heredocDelimiter` — injectable for deterministic tests; a fresh random
  *     one is generated per real launch (see randomHeredocDelimiter above).
  *   `displayHeredocDelimiter` — same, for the SANITIZED display copy's own
@@ -154,10 +152,15 @@ const PROMPT_FILE_LIFETIME_SECONDS = 600;
  *     is generated per real launch so they can never collide).
  * @returns {string}
  */
-export function buildOpenTerminalScript({ cwd, prompt, pathFallbackSnippet, heredocDelimiter, displayHeredocDelimiter }) {
+export function buildOpenTerminalScript({ cwd, prompt, pathFallbackSnippet, heredocDelimiter, displayHeredocDelimiter, promptFile, pointerBefore, pointerAfter }) {
   if (typeof cwd !== "string" || cwd.length === 0) {
     throw new TypeError("buildOpenTerminalScript requires a non-empty cwd");
   }
+  const hasPrompt = typeof prompt === "string" && prompt.length > 0;
+  if (hasPrompt && (typeof promptFile !== "string" || promptFile.length === 0 || typeof pointerBefore !== "string" || typeof pointerAfter !== "string")) {
+    throw new TypeError("buildOpenTerminalScript needs promptFile, pointerBefore and pointerAfter when there is a prompt");
+  }
+  const pointerText = hasPrompt ? `${pointerBefore}${promptFile}${pointerAfter}` : "";
   const delimiter = heredocDelimiter || randomHeredocDelimiter();
   const displayDelimiter = displayHeredocDelimiter || randomHeredocDelimiter();
   const promptText = typeof prompt === "string" ? prompt : "";
@@ -211,22 +214,7 @@ trap 'echo; echo "Nothing was started. You can close this window."; exit 130' IN
 read -r _start
 echo "Starting Codex in $FOLDER..."
 if [ -n "$PROMPT" ]; then
-  umask 077
-  PROMPT_DIR=$(mktemp -d "\${TMPDIR:-/tmp}/${PROMPT_DIR_PREFIX}XXXXXXXXXX") || {
-    echo "Couldn't prepare a private file for the starting message. Nothing was started."
-    read -r -p "" _ignored
-    exit 1
-  }
-  PROMPT_FILE="$PROMPT_DIR/start-prompt.md"
-  printf '%s\\n' "$PROMPT" > "$PROMPT_FILE" || {
-    echo "Couldn't write the starting message file. Nothing was started."
-    read -r -p "" _ignored
-    exit 1
-  }
-  POINTER=${shellSingleQuote(START_PROMPT_POINTER_BEFORE)}"$PROMPT_FILE"${shellSingleQuote(START_PROMPT_POINTER_AFTER)}
-  ( sleep ${PROMPT_FILE_LIFETIME_SECONDS}; rm -rf -- "$PROMPT_DIR" ) >/dev/null 2>&1 &
-  disown 2>/dev/null
-  exec codex "$POINTER"
+${hasPrompt ? `  POINTER=${shellSingleQuote(pointerText)}\n` : ""}  exec codex "$POINTER"
 else
   exec codex
 fi
