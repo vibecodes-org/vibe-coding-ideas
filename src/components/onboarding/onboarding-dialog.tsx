@@ -393,7 +393,7 @@ export function OnboardingDialog({
                     color: "text-amber-400",
                     bg: "bg-amber-400/10",
                     title: "Answer three quick questions",
-                    desc: "AI refines your vision",
+                    desc: "So AI builds the right board",
                   },
                   {
                     icon: LayoutDashboard,

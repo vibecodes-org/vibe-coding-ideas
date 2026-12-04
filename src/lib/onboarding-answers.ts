@@ -50,6 +50,8 @@ function cleanGuess(guess: string | undefined): string | undefined {
   return cleaned || undefined;
 }
 
+export const ASSUMPTIONS_HEADING = "**What I assumed**";
+
 /** The "What I assumed" note that goes at the top of the first task. */
 export function formatAssumptionsNote(
   missing: MissingAnswer[],
@@ -62,12 +64,22 @@ export function formatAssumptionsNote(
   if (missing.includes("mainThing")) {
     lines.push(`- The main thing it must do: ${cleanGuess(assumptions?.mainThing) ?? NOT_GIVEN}`);
   }
+  const notSaid = [
+    missing.includes("whoFor") ? "who it's for" : null,
+    missing.includes("mainThing") ? "what it must do" : null,
+  ]
+    .filter(Boolean)
+    .join(" or ");
+  // A quote block, so the task screen can show it as the amber "What I assumed" box.
   return [
-    "**What I assumed** (you skipped some questions, so I guessed):",
+    `${ASSUMPTIONS_HEADING} (you didn't say ${notSaid}, so I guessed):`,
+    "",
     ...lines,
     "",
     "If I guessed wrong, correct your project's description. To rebuild these starter tasks from it, use **AI Generate Tasks** on the board and choose **Replace existing board**.",
-  ].join("\n");
+  ]
+    .map((line) => (line ? `> ${line}` : ">"))
+    .join("\n");
 }
 
 export function prependAssumptionsNote(description: string | undefined, note: string): string {

@@ -59,6 +59,13 @@ describe("assumptions note", () => {
     expect(note).toContain("**What I assumed**");
     expect(note).toContain("**Replace existing board**");
   });
+  it("names only what was missing, as a quote block", () => {
+    const both = formatAssumptionsNote(["whoFor", "mainThing"], {});
+    expect(both).toContain("(you didn't say who it's for or what it must do, so I guessed)");
+    expect(both.split("\n").every((l) => l.startsWith(">"))).toBe(true);
+    expect(formatAssumptionsNote(["mainThing"], {})).toContain("(you didn't say what it must do, so I guessed)");
+    expect(both).not.toContain("skipped");
+  });
   it("uses the fallback line when a guess is missing", () => {
     const note = formatAssumptionsNote(["whoFor", "mainThing"], {});
     expect(note).toContain("- It's for: not given, so these tasks are based on the project name");
