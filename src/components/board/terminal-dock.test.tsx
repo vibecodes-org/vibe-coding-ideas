@@ -168,6 +168,7 @@ vi.mock("./terminal-session-view", () => ({
     onBrowseSessions,
     onReportSummary,
     onPopOut,
+    onBringBack,
     onRegisterActions,
     paneFocused,
     grabFocus,
@@ -202,6 +203,7 @@ vi.mock("./terminal-session-view", () => ({
     // needing the real TerminalSessionView's placeholder markup.
     isActive?: boolean;
     poppedOut?: boolean;
+    onBringBack?: () => void;
     offerStrip?: React.ReactNode;
     // Card dccd6c95 (sleep/resume routing, wake recheck): the dock's own
     // `computeWakeRecheck` derivation is exercised directly by
@@ -274,6 +276,12 @@ vi.mock("./terminal-session-view", () => ({
         }
         data-agent-prop={agent ?? ""}
       >
+        {/* Stands in for the in-panel "Bring back to dock" button. */}
+        {onBringBack && (
+          <button data-testid={`panel-bring-back-${entry.key}`} onClick={onBringBack}>
+            Bring back to dock
+          </button>
+        )}
         <button
           data-testid={`resume-ended-${entry.key}`}
           onClick={() =>
@@ -3488,4 +3496,35 @@ describe("TerminalDock — next-card offer strip (card 7c728159)", () => {
     await screen.findByTestId("offer-strip");
     expect(screen.queryByRole("button", { name: /Start in a new tab/ })).not.toBeInTheDocument();
   });
+});
+
+// Card 31d1d32c: the in-panel "Bring back to dock" button is never disabled,
+// so a double-click used to start two bring-back requests and reconnect twice.
+describe("TerminalDock — double-clicking in-panel Bring back (card 31d1d32c)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reconnects the terminal once, not twice", async () => {
+    stubFetch(Promise.resolve([liveElsewhereRow()]));
+    vi.spyOn(window, "open").mockReturnValue({ opener: {} } as unknown as Window);
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    await waitFor(() => expect(screen.getByTestId("chooser")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("chooser-start-new"));
+    await waitForSeededTab();
+    const key = screen.getAllByTestId("session-view")[0].dataset.key as string;
+
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    fireEvent.click(screen.getByTestId(`pop-out-${key}`));
+    await waitFor(() => expect(screen.getByTestId("session-view").dataset.poppedOut).toBe("true"));
+
+    const actions = registeredActionsByKey.get(key)!;
+    fireEvent.click(screen.getByTestId(`panel-bring-back-${key}`));
+    fireEvent.click(screen.getByTestId(`panel-bring-back-${key}`));
+
+    await waitFor(() => expect(screen.getByTestId("session-view").dataset.poppedOut).toBe("false"));
+    // Let the first request's 500ms timer (and any second one) finish.
+    await new Promise((r) => setTimeout(r, 800));
+    expect(actions.reconnectNow).toHaveBeenCalledTimes(1);
+  }, 10000);
 });
