@@ -142,6 +142,15 @@ describe("offerNextCard", () => {
     expect(r.shown).toBe(true);
     expect(r.next_card).toBeNull();
     expect(upsertCalls[0]).toMatchObject({ next_task_id: null, next_task_title: null });
+    // Card 84ded0b5: no Start button exists, so the agent must not mention it.
+    expect(r.message).toContain("Close this session");
+    expect(r.message).toContain("don't mention");
+    expect(r.message).not.toContain("wait for the user's click");
+  });
+
+  it("with a next card, tells the agent to wait for the click on 'Start in a new tab'", async () => {
+    const r = await offerNextCard(ctx(), { finished_task_id: TASK, from_session: mine() });
+    expect(r.message).toContain("wait for the user's click on \"Start in a new tab\"");
   });
 
   it("a second offer replaces the first (upsert on the session id)", async () => {
@@ -182,6 +191,15 @@ describe("workflowFinishedReply raises the bar for the calling session", () => {
     expect(r.instruction).toContain("already shown");
     expect(r.instruction).toContain('Click "Start in a new tab" below');
     expect(r.instruction).not.toContain("first call offer_next_card");
+  });
+
+  it("with no next card, does not tell the agent to mention a 'Start in a new tab' button (card 84ded0b5)", async () => {
+    nextTaskRows = [];
+    const r = await workflowFinishedReply(ctx(), TASK, mine());
+    expect(upsertCalls[0]).toMatchObject({ next_task_id: null });
+    expect(r.next_card_offer).toEqual({ shown: true });
+    expect(r.instruction).not.toContain("Start in a new tab");
+    expect(r.instruction).toContain("Close this session");
   });
 
   it("works out still_working_on on the server: only other cards with a step in progress now; not awaiting approval, not column-only, not another tab's card", async () => {

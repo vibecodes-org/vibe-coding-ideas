@@ -41,6 +41,9 @@ export const OFFER_SHOWN_MESSAGE =
   "Shown in your terminal tab. Don't start the next card yourself: wait for the user's click on \"Start in a new tab\". " +
   "If the user says \"keep going here\", call offer_next_card again with withdraw: true, then carry on.";
 
+export const OFFER_SHOWN_NO_NEXT_MESSAGE =
+  "Shown in your terminal tab as a \"Close this session\" bar. There is no next card, so don't mention \"Start in a new tab\": there is no such button.";
+
 export async function offerNextCard(ctx: McpContext, params: z.infer<typeof offerNextCardSchema>) {
   // 1. Which session is this (proof of the helper's own key).
   const caller = await verifyCallingSession(ctx, params.from_session);
@@ -109,7 +112,7 @@ export async function offerNextCard(ctx: McpContext, params: z.infer<typeof offe
   return {
     shown: true,
     next_card: next ? { id: next.id, task_number: next.task_number, title: next.title } : null,
-    message: OFFER_SHOWN_MESSAGE,
+    message: next ? OFFER_SHOWN_MESSAGE : OFFER_SHOWN_NO_NEXT_MESSAGE,
   };
 }
 
