@@ -396,10 +396,10 @@ describe("onboarding actions", () => {
       expect(result.tasks[0].title).toBe("Set up project");
     });
 
-    function setupGenerate() {
+    function setupGenerate(description: string = "A cool app") {
       mockSingle
         .mockResolvedValueOnce({ data: { onboarding_completed_at: null }, error: null })
-        .mockResolvedValueOnce({ data: { id: "idea-1", title: "My App", description: "A cool app" }, error: null });
+        .mockResolvedValueOnce({ data: { id: "idea-1", title: "My App", description }, error: null });
       mockGte.mockResolvedValue({ count: 0, error: null });
       mockOrder
         .mockResolvedValueOnce({ data: [{ title: "To Do" }, { title: "Backlog" }], error: null })
@@ -426,6 +426,44 @@ describe("onboarding actions", () => {
       expect(call.system).not.toMatch(/\b\d+\b/);
       expect(call.system).toContain("Done when:");
       expect(call.prompt).toContain("The FIRST task should always be a project scaffolding/setup task");
+    });
+
+    it("does not ask for guesses or add a note when nothing was skipped", async () => {
+      const { generateBoardFromOnboarding } = await import("./onboarding");
+      const { generateObject } = await import("ai");
+      setupGenerate("**Who it's for:** Cooks\n\n**The main thing it must do:** Plan meals");
+      vi.mocked(generateObject).mockResolvedValueOnce({
+        object: {
+          tasks: [{ title: "Set up", description: "Init" }, { title: "Two", description: "Second" }],
+          assumptions: { whoFor: "ignored" },
+        },
+        usage: { inputTokens: 1, outputTokens: 1 },
+      } as never);
+      const result = await generateBoardFromOnboarding("idea-1");
+      const call = vi.mocked(generateObject).mock.calls.at(-1)![0] as { prompt: string };
+      expect(call.prompt).not.toContain("`assumptions`");
+      expect(result.tasks[0].description).toBe("Init");
+    });
+
+    it("asks for guesses and puts the note on the first task only when questions were skipped", async () => {
+      const { generateBoardFromOnboarding } = await import("./onboarding");
+      const { generateObject } = await import("ai");
+      setupGenerate("My App");
+      vi.mocked(generateObject).mockResolvedValueOnce({
+        object: {
+          tasks: [{ title: "Set up", description: "Init" }, { title: "Two", description: "Second" }],
+          assumptions: { whoFor: "Home cooks" },
+        },
+        usage: { inputTokens: 1, outputTokens: 1 },
+      } as never);
+      const result = await generateBoardFromOnboarding("idea-1");
+      const call = vi.mocked(generateObject).mock.calls.at(-1)![0] as { prompt: string };
+      expect(call.prompt).toContain("`assumptions`");
+      expect(result.tasks[0].description).toContain("**What I assumed**");
+      expect(result.tasks[0].description).toContain("- It's for: Home cooks");
+      expect(result.tasks[0].description).toContain("- The main thing it must do: not given");
+      expect(result.tasks[0].description).toMatch(/Init$/);
+      expect(result.tasks[1].description).toBe("Second");
     });
 
     it("keeps only the first 100 tasks if the AI returns more", async () => {

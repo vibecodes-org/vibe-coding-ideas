@@ -23,6 +23,8 @@ import {
   ValidationError,
 } from "@/lib/validation";
 import { NEW_BOARD_MAX_TASKS, NEW_BOARD_SYSTEM_PROMPT } from "@/lib/generate-tasks-stream";
+import { missingProjectAnswers, formatAssumptionsNote, prependAssumptionsNote } from "@/lib/onboarding-answers";
+import { buildOnboardingBoardPrompt } from "@/lib/onboarding-board-prompt";
 import { applyKit, type ApplyKitResult } from "@/actions/kits";
 import { revalidatePath } from "next/cache";
 
@@ -169,6 +171,10 @@ const GeneratedTaskSchema = z.object({
 
 const GeneratedBoardSchema = z.object({
   tasks: z.array(GeneratedTaskSchema),
+  // Only asked for when the person skipped a question (see buildOnboardingBoardPrompt).
+  assumptions: z
+    .object({ whoFor: z.string().optional(), mainThing: z.string().optional() })
+    .optional(),
 });
 
 export type OnboardingGeneratedTask = z.infer<typeof GeneratedTaskSchema>;
@@ -225,34 +231,15 @@ export async function generateBoardFromOnboarding(
 
   const kit = (idea as Record<string, unknown>).project_kits as { name: string; category: string | null } | null;
 
-  const contextParts = [
-    "Generate a structured task board for this project. Give each task a clear title, a description in the form set out in your instructions, an appropriate column placement, and relevant labels from the available list.",
-    "The FIRST task should always be a project scaffolding/setup task (e.g. \"Set up project repository and development environment\") that covers initial setup, tooling, and dependencies.",
-    "---",
-    `**Project Title:** ${idea.title}`,
-    `**Project Description:**\n${idea.description}`,
-  ];
-
-  if (kit) {
-    contextParts.push(
-      `**Project Type:** ${kit.name}${kit.category ? ` (${kit.category})` : ""}`,
-      "Use this project type to inform the tech stack, tooling, and scaffolding steps. Tailor tasks to this type of project."
-    );
-  }
-
-  if (allowedColumns.length > 0) {
-    contextParts.push(
-      `**Allowed Columns:** ${allowedColumns.join(", ")}`,
-      "IMPORTANT: Only place tasks in these columns. This is a brand-new project — no tasks should be In Progress, Verify, or Done."
-    );
-  }
-
-  if (labelNames.length > 0) {
-    contextParts.push(
-      `**Available Labels:** ${labelNames.join(", ")}`,
-      "Assign 1-2 relevant labels to each task from this list. Use exact label names."
-    );
-  }
+  const missing = missingProjectAnswers(idea.description, idea.title);
+  const prompt = buildOnboardingBoardPrompt({
+    title: idea.title,
+    description: idea.description,
+    kit,
+    allowedColumns,
+    labelNames,
+    missing,
+  });
 
   let object: z.infer<typeof GeneratedBoardSchema>;
   let usage: { inputTokens?: number; outputTokens?: number } = {};
@@ -260,7 +247,7 @@ export async function generateBoardFromOnboarding(
     ({ object, usage } = await generateObject({
       model: anthropic(AI_MODEL),
       system: NEW_BOARD_SYSTEM_PROMPT,
-      prompt: contextParts.join("\n\n"),
+      prompt,
       schema: GeneratedBoardSchema,
       providerOptions: ANTHROPIC_STRUCTURED_OUTPUT_OPTIONS,
       maxOutputTokens: 8000,
@@ -314,6 +301,17 @@ export async function generateBoardFromOnboarding(
   if (tasks.length === 0) {
     logger.warn("Onboarding board gen: AI returned zero tasks", { ideaId });
     throw new Error("AI did not generate any tasks — please try again from your board");
+  }
+
+  // Skipped questions: VibeCodes (not the AI) puts the guesses on the first task only.
+  if (missing.length > 0) {
+    tasks[0] = {
+      ...tasks[0],
+      description: prependAssumptionsNote(
+        tasks[0].description,
+        formatAssumptionsNote(missing, object.assumptions)
+      ),
+    };
   }
 
   // ── Persist tasks to the database ──────────────────────────────────

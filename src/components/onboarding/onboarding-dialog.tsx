@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { ANSWER_LIMITS, combineProjectAnswers, type ProjectAnswers } from "@/lib/onboarding-answers";
 import { StepIndicator } from "./step-indicator";
 import { TOTAL_STEPS, indicatorIndex, creatingElapsedText } from "./onboarding-steps";
 import { Confetti } from "./confetti";
@@ -95,6 +96,8 @@ export function OnboardingDialog({
   // Project fields (Step 2)
   const [ideaTitle, setIdeaTitle] = useState("");
   const [ideaDescription, setIdeaDescription] = useState("");
+  const [descriptionMode, setDescriptionMode] = useState<"questions" | "writeup">("questions");
+  const [answers, setAnswers] = useState<ProjectAnswers>({ whoFor: "", mainThing: "", extra: "" });
   // Pre-select the Web kit so onboarding matches the New Idea form (commit
   // 000d8e9) — users land with a ready kit instead of nothing. Match by name,
   // fall back to the first non-Custom kit by display order.
@@ -185,6 +188,12 @@ export function OnboardingDialog({
     }
   };
 
+  const switchToWriteup = () => {
+    // Carry the answers across, but never overwrite text already in the write-up box.
+    if (!ideaDescription.trim()) setIdeaDescription(combineProjectAnswers(answers) ?? "");
+    setDescriptionMode("writeup");
+  };
+
   const handleOpenEnhance = useCallback(() => {
     if (!ideaTitle.trim()) {
       toast.error("Add a project name first so AI knows what to enhance");
@@ -234,7 +243,9 @@ export function OnboardingDialog({
       // Step 1: Create idea + apply kit
       const result = await createIdeaFromOnboarding({
         title: ideaTitle,
-        description: ideaDescription || undefined,
+        description:
+          (descriptionMode === "questions" ? combineProjectAnswers(answers) : ideaDescription) ||
+          undefined,
         kitId: selectedKitId ?? undefined,
         visibility,
       });
@@ -381,7 +392,7 @@ export function OnboardingDialog({
                     icon: Lightbulb,
                     color: "text-amber-400",
                     bg: "bg-amber-400/10",
-                    title: "Describe your idea",
+                    title: "Answer three quick questions",
                     desc: "AI refines your vision",
                   },
                   {
@@ -611,65 +622,138 @@ export function OnboardingDialog({
                 </div>
               )}
 
-              {/* 3 · Description (optional) with enhance affordance in toolbar */}
-              <div className="mb-3">
-                <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-                  Description
-                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-                    optional
-                  </span>
-                  {descriptionEnhanced && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-green-500/20 bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-500">
-                      <Check className="h-2.5 w-2.5" />
-                      AI enhanced
-                    </span>
-                  )}
-                </label>
-                <div
-                  className={cn(
-                    "overflow-hidden rounded-md border transition-colors focus-within:border-violet-500",
-                    descriptionEnhanced
-                      ? "border-violet-500/25 bg-violet-500/[0.03]"
-                      : "border-border"
-                  )}
-                >
-                  <Textarea
-                    placeholder="A few rough notes are plenty — AI can flesh it out for you below."
-                    value={ideaDescription}
-                    onChange={(e) => {
-                      setIdeaDescription(e.target.value);
-                      if (descriptionEnhanced) setDescriptionEnhanced(false);
-                    }}
-                    rows={3}
-                    className="max-h-32 overflow-y-auto rounded-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
-                  />
-                  <div className="flex items-center justify-between border-t border-border bg-muted/20 px-3 py-1.5">
-                    <span className="text-[11px] text-muted-foreground/60">
-                      Supports markdown
-                    </span>
-                    {canUseAi && (
-                      <button
-                        type="button"
-                        onClick={handleOpenEnhance}
-                        title="Preview an AI-polished description before applying it"
-                        className="group inline-flex items-center gap-1.5 rounded-md border border-violet-500/30 bg-gradient-to-r from-violet-500/[0.12] to-purple-500/[0.06] px-2.5 py-1 text-[13px] font-semibold text-violet-400 transition-all hover:border-violet-500/50 hover:from-violet-500/[0.2] hover:to-purple-500/[0.12]"
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        {descriptionEnhanced
-                          ? "Refine"
-                          : ideaDescription.trim().length < 80
-                            ? "Draft with AI"
-                            : "Expand with AI"}
-                        {!hasByokKey && creditsRemaining > 0 && (
-                          <span className="flex h-[1.1rem] w-[1.1rem] items-center justify-center rounded-full bg-violet-600 text-[0.6rem] font-bold leading-none text-white">
-                            {creditsRemaining}
-                          </span>
-                        )}
-                      </button>
-                    )}
+              {/* 3 · Three quick questions (default) or a pasted write-up */}
+              {descriptionMode === "questions" ? (
+                <div className="mb-3">
+                  <div className="mb-3">
+                    <label
+                      htmlFor="onboarding-who-for"
+                      className="mb-1.5 block text-[13px] font-medium text-foreground"
+                    >
+                      Who is it for?
+                    </label>
+                    <Input
+                      id="onboarding-who-for"
+                      placeholder="e.g. Busy parents who cook for the family on weeknights"
+                      value={answers.whoFor}
+                      maxLength={ANSWER_LIMITS.whoFor}
+                      onChange={(e) => setAnswers((a) => ({ ...a, whoFor: e.target.value }))}
+                    />
                   </div>
+                  <div className="mb-3">
+                    <label
+                      htmlFor="onboarding-main-thing"
+                      className="mb-1.5 block text-[13px] font-medium text-foreground"
+                    >
+                      What&apos;s the main thing it must do?
+                    </label>
+                    <Textarea
+                      id="onboarding-main-thing"
+                      placeholder="e.g. Suggest a week of meals from what's already in the fridge"
+                      value={answers.mainThing}
+                      maxLength={ANSWER_LIMITS.mainThing}
+                      onChange={(e) => setAnswers((a) => ({ ...a, mainThing: e.target.value }))}
+                      rows={2}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="onboarding-extra"
+                      className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-foreground"
+                    >
+                      Anything else?
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                        optional
+                      </span>
+                    </label>
+                    <Textarea
+                      id="onboarding-extra"
+                      placeholder="e.g. Phone-first, works offline, free to use"
+                      value={answers.extra}
+                      maxLength={ANSWER_LIMITS.extra}
+                      onChange={(e) => setAnswers((a) => ({ ...a, extra: e.target.value }))}
+                      rows={2}
+                    />
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Your answers shape your starter tasks. Skip one and the AI will guess, and say
+                    what it guessed on your first task.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={switchToWriteup}
+                    className="mt-1.5 ml-auto block w-fit text-xs text-violet-400 underline"
+                  >
+                    Already have a write-up? Paste it instead
+                  </button>
                 </div>
-              </div>
+              ) : (
+                <div className="mb-3">
+                  <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+                    Description
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                      optional
+                    </span>
+                    {descriptionEnhanced && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-green-500/20 bg-green-500/10 px-2 py-0.5 text-[10px] font-medium text-green-500">
+                        <Check className="h-2.5 w-2.5" />
+                        AI enhanced
+                      </span>
+                    )}
+                  </label>
+                  <div
+                    className={cn(
+                      "overflow-hidden rounded-md border transition-colors focus-within:border-violet-500",
+                      descriptionEnhanced
+                        ? "border-violet-500/25 bg-violet-500/[0.03]"
+                        : "border-border"
+                    )}
+                  >
+                    <Textarea
+                      placeholder="A few rough notes are plenty — AI can flesh it out for you below."
+                      value={ideaDescription}
+                      onChange={(e) => {
+                        setIdeaDescription(e.target.value);
+                        if (descriptionEnhanced) setDescriptionEnhanced(false);
+                      }}
+                      rows={3}
+                      className="max-h-32 overflow-y-auto rounded-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                    />
+                    <div className="flex items-center justify-between border-t border-border bg-muted/20 px-3 py-1.5">
+                      <span className="text-[11px] text-muted-foreground/60">
+                        Supports markdown
+                      </span>
+                      {canUseAi && (
+                        <button
+                          type="button"
+                          onClick={handleOpenEnhance}
+                          title="Preview an AI-polished description before applying it"
+                          className="group inline-flex items-center gap-1.5 rounded-md border border-violet-500/30 bg-gradient-to-r from-violet-500/[0.12] to-purple-500/[0.06] px-2.5 py-1 text-[13px] font-semibold text-violet-400 transition-all hover:border-violet-500/50 hover:from-violet-500/[0.2] hover:to-purple-500/[0.12]"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          {descriptionEnhanced
+                            ? "Refine"
+                            : ideaDescription.trim().length < 80
+                              ? "Draft with AI"
+                              : "Expand with AI"}
+                          {!hasByokKey && creditsRemaining > 0 && (
+                            <span className="flex h-[1.1rem] w-[1.1rem] items-center justify-center rounded-full bg-violet-600 text-[0.6rem] font-bold leading-none text-white">
+                              {creditsRemaining}
+                            </span>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDescriptionMode("questions")}
+                    className="mt-1.5 ml-auto block w-fit text-xs text-violet-400 underline"
+                  >
+                    Answer the quick questions instead
+                  </button>
+                </div>
+              )}
 
               {/* 4 · Visibility (shared segmented control) */}
               <div className="mb-4">

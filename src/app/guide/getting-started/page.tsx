@@ -4,7 +4,7 @@ import { Rocket, ArrowLeft } from "lucide-react";
 export const metadata = {
   title: "Getting Started Guide",
   description:
-    "Sign up, type one line about your idea, and get a board with a team and workflows ready to go.",
+    "Sign up, answer three short questions about your idea, and get a board with a team and workflows ready to go.",
 };
 
 export default function GettingStartedPage() {
@@ -77,12 +77,15 @@ export default function GettingStartedPage() {
               and a line about you.
             </li>
             <li>
-              <strong className="text-foreground">Project</strong> — type one
-              line about what you want to build. Pick what kind of project it
-              is (Web Application is picked for you), and press{" "}
-              <strong className="text-foreground">Draft with AI</strong> if
-              you&apos;d like it written up properly. Drafting uses one AI
-              credit.
+              <strong className="text-foreground">Project</strong> — answer three
+              short questions: who it&apos;s for, the main thing it must do, and
+              anything else. Skip one and the AI guesses, and says what it
+              guessed on your first card. Pick what kind of project it is (Web
+              Application is picked for you). Already have a write-up? Paste it
+              instead, and press{" "}
+              <strong className="text-foreground">Draft with AI</strong> there
+              if you&apos;d like it written up properly. Drafting uses one AI
+              credit; building your first board is free.
             </li>
             <li>
               <strong className="text-foreground">Connect</strong> — one{" "}
