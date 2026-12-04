@@ -1269,6 +1269,12 @@ describe("no-repo bootstrap prompt — pwd + record_project_path + cd guard", ()
     expect(p).toMatch(/no files are needed yet|repo will be created later/i);
   });
 
+  it("tells the agent to keep personal preferences out of the project CLAUDE.md (card 1092)", () => {
+    const p = buildBoardBootstrapPrompt(base);
+    expect(p).toMatch(/project facts only/i);
+    expect(p).toMatch(/personal preferences stay in (the person's|your) own personal file/i);
+  });
+
   it("orders the sequence cd → pwd → record → write files", () => {
     const p = buildBoardBootstrapPrompt(base);
     const cd = p.indexOf("mkdir -p");

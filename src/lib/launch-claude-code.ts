@@ -832,7 +832,7 @@ Then confirm and record where you are, so future launches open straight in this 
   • Get the machine name: run \`hostname\` (or \`uname -n\`).
   • As soon as the vibecodes board tools are available (you connect them in the MCP step below), call record_project_path with idea_id "${ideaId}", that hostname and the \`pwd\` output, before picking up any task. Do this on every launch so a moved folder heals itself — but only from inside the project folder, because recording \`/\` or home would send every future launch to the wrong place.
 ${setupStep}
-Only after you are confirmed inside the project folder (pwd isn't home), write files — CLAUDE.md, .vibecodes/, scaffolding — so everything lands in the project rather than your home directory.`;
+Only after you are confirmed inside the project folder (pwd isn't home), write files — CLAUDE.md, .vibecodes/, scaffolding — so everything lands in the project rather than your home directory. Put project facts only in CLAUDE.md; personal preferences stay in the person's own personal file.`;
 }
 
 /** Default parent for a brand-new project — home-relative so it needs no absolute path. */
