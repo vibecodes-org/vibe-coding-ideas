@@ -68,7 +68,7 @@ vi.mock("@/actions/launch-path", () => ({
 // test controls the label/menu state directly, independent of the hook's
 // own module-level cache and server round-trips (those get their own tests
 // in use-viewer-terminal-agent.test.ts).
-const mockRememberedAgent = vi.fn<() => "claude" | "codex" | undefined>(() => "claude");
+const mockRememberedAgent = vi.fn<() => "claude" | "codex" | "antigravity" | undefined>(() => "claude");
 const mockPersistViewerTerminalAgent = vi.fn(
   async (agent: "claude" | "codex", _opts?: { source?: "picker" | "footer" | "undo" }) => agent
 );
