@@ -425,13 +425,22 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
       // directory-less launch (or, in the extraordinarily unlikely case even
       // that can't fit, no launch at all — see the toast below) rather than
       // ever firing an over-cap URL Chromium would silently no-op.
-      const essentials = buildCompactEssentials(state, true);
-      const result = buildBoundedDeepLink({
-        essentials,
-        cwd,
-        cap: MAX_DEEP_LINK_URL_LENGTH,
-        buildLink: ({ prompt, cwd: linkCwd }) => buildClaudeDeepLink({ prompt, cwd: linkCwd, repo }),
-      });
+      // Building the link can throw (e.g. encodeURIComponent on malformed
+      // text); never let that fail silently — release the lock and tell the user.
+      let result: ReturnType<typeof buildBoundedDeepLink>;
+      try {
+        const essentials = buildCompactEssentials(state, true);
+        result = buildBoundedDeepLink({
+          essentials,
+          cwd,
+          cap: MAX_DEEP_LINK_URL_LENGTH,
+          buildLink: ({ prompt, cwd: linkCwd }) => buildClaudeDeepLink({ prompt, cwd: linkCwd, repo }),
+        });
+      } catch {
+        launchingRef.current = false;
+        toast.error("Couldn't build the launch link — try again, or copy the launch command instead");
+        return;
+      }
       if (!result.ok) {
         launchingRef.current = false;
         posthog?.capture("launch_claude_code_fallback", {
