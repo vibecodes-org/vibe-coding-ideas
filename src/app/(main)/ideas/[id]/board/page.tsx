@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { initializeBoardColumns } from "@/actions/board";
 import { getIdeaTeam } from "@/lib/idea-team";
 import { KanbanBoard } from "@/components/board/kanban-board";
+import { STARTER_RUN_COLUMNS, type StarterRun } from "@/lib/starter-tasks";
 import { BoardRealtime } from "@/components/board/board-realtime";
 import { GuestBoardBanner } from "@/components/board/guest-board-banner";
 import { BoardPageTabs } from "@/components/board/board-page-tabs";
@@ -142,6 +143,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
     { data: recordedProjectPaths },
     unmeasuredData,
     archivedCount,
+    { data: starterRun },
   ] = await Promise.all([
     supabase.from("board_columns").select("*").eq("idea_id", id).order("position", { ascending: true }),
     // Assignee join column-scoped to what board-task-card.tsx / task-detail-dialog.tsx render.
@@ -207,6 +209,11 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
     // table's read rule allows them); a failed read just means no strip.
     isTeamMember ? loadUnmeasuredAlertData(supabase, id) : Promise.resolve(null),
     fetchArchivedCount(supabase, id),
+    // Card 34c59f67: the background starter-tasks run (team members only; the table's
+    // read rule allows them). A failed read just means no strip.
+    isTeamMember
+      ? supabase.from("starter_task_runs").select(STARTER_RUN_COLUMNS).eq("idea_id", id).maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
 
   const hasWorkflowTemplates = (workflowTemplateCount ?? 0) > 0;
@@ -367,6 +374,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
           hasKit={!!(idea as unknown as { project_kit: { name: string } | null }).project_kit}
           ideaHealth={ideaHealth}
           unmeasuredAlert={toUnmeasuredAlert(unmeasuredData, rawTasks ?? [])}
+          starterRun={(starterRun as StarterRun | null) ?? null}
         />
       </BoardPageTabs>
       <KitAppliedToast />

@@ -91,8 +91,8 @@ test.describe("Onboarding", () => {
       await expect(page.getByRole("button", { name: /Let's get started/i })).toBeVisible({ timeout: EXPECT_TIMEOUT });
       await page.getByRole("button", { name: /Let's get started/i }).click();
       await page.getByText(/Skip this step/i).click();
-      await expect(page.getByRole("button", { name: /Create & Generate Board/i })).toBeVisible({ timeout: EXPECT_TIMEOUT });
-      await page.getByRole("button", { name: /Create & Generate Board/i }).click();
+      await expect(page.getByRole("button", { name: /Create my board/i })).toBeVisible({ timeout: EXPECT_TIMEOUT });
+      await page.getByRole("button", { name: /Create my board/i }).click();
       await expect(page.getByText(/Give your project a name/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
     });
 
