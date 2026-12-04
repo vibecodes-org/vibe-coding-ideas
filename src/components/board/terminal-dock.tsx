@@ -953,7 +953,10 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   useEffect(() => {
     const channels = popoutChannelsRef.current;
     return () => {
-      for (const { channel } of channels.values()) {
+      for (const { channel, cancelBringBack } of channels.values()) {
+        // Card 31d1d32c: stop an in-flight bring-back timer so it can't
+        // reattach after the dock has gone.
+        cancelBringBack?.();
         try {
           channel.close();
         } catch {
@@ -1594,7 +1597,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     (key: string) => {
       const entry = popoutChannelsRef.current.get(key);
       if (!entry) return;
-      startBringBackRequest({
+      // Card 31d1d32c: already bringing this tab back (a double-click on the
+      // never-disabled in-panel button) — the first request will settle it.
+      if (entry.bringingBack) return;
+      entry.bringingBack = true;
+      entry.cancelBringBack = startBringBackRequest({
         channel: entry.channel,
         onSettle: (buffer) => applyBufferAndReattach(key, buffer),
       });
