@@ -24,6 +24,8 @@ interface AgentsHubProps {
   userIdeas?: UserIdea[];
   /** bot id -> names of its real skills (agent_skills), oldest first. */
   skillNamesByBot?: Record<string, string[]>;
+  /** Tab to open first (from /agents?tab=community). */
+  initialTab?: Tab;
 }
 
 type Tab = "my-agents" | "community";
@@ -37,8 +39,9 @@ export function AgentsHub({
   featuredTeams,
   userIdeas = [],
   skillNamesByBot = {},
+  initialTab = "my-agents",
 }: AgentsHubProps) {
-  const [activeTab, setActiveTab] = useState<Tab>("my-agents");
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(true);

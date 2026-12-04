@@ -507,7 +507,7 @@ export default function McpIntegrationPage() {
               <ToolTable
                 tools={[
                   { name: "list_kits", description: "List available project types" },
-                  { name: "apply_kit", description: "Apply a project type to an idea (agents, workflows, labels, triggers)" },
+                  { name: "apply_kit", description: "Apply a project type to an idea (agents, workflows, labels, triggers), attaching workflows to cards that already have a matching label" },
                 ]}
               />
             </CollapsibleTools>
