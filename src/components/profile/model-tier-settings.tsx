@@ -726,8 +726,8 @@ export function ModelTierSettings({
           <p className="text-[11px] text-muted-foreground">
             Workflow steps with a tier run on that tier&apos;s model and effort for whichever agent claims the step.
             Live sessions pick up a change on their next step — a step already running finishes on what it started
-            with. If a model isn&apos;t available, the orchestrator substitutes that tier&apos;s fallback and notes
-            it in the step output.
+            with. If a model can&apos;t be reached, the session reports it and the board re-runs the step on
+            that tier&apos;s fallback, then steers later steps there until midnight UTC.
           </p>
 
           {/* Terminal sessions group (task c4ca2d95) — the setting stays inside

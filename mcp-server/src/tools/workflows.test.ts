@@ -1483,12 +1483,12 @@ describe("claimNextStep — persona embedding", () => {
       {
         "auto/embedded": "004ad04b32287521815815d70cab61955da2be8077969f8a5fe5bfde5da13e05",
         "auto/missing": "c8c1da610f9348efe1c5852049dce73cfe3bc8e5281f9f00df6889634b4d4ffe",
-        "cheap/embedded": "8f5c7b2c2b5027f6bd1aa98a6c6fef42c7e1b43b7654fa4e9540ccdc26f24464",
-        "cheap/missing": "ab2129f33329d3d59da315b152a85e8032de90991da65d02e4f39054c1627bc0",
-        "frontier/embedded": "10bcd2ebf8abef323ca96ffe94587ed061dec6e52ab7beac36f161a43687328d",
-        "frontier/missing": "5118c75445d51697a1534756caa02259d686db35e9ec4a276c1d6cedfe7f1baf",
-        "standard/embedded": "dca6a2ba4b91c696ed5d3edf0d0533ceed3cab6369f4b32906c999ccb69e136b",
-        "standard/missing": "888e53d2ca0f6f9dadf563137c555f7db780e236226d9971b0f4020160e7b431",
+        "cheap/embedded": "2ffb633a01d26779237778fc1f6e05fe9d837464da4f07ef268099f51169a102",
+        "cheap/missing": "b7f03e8bfccb822e25efa1996833db41f9c2e9122ab37bc81aeb625f743f16fe",
+        "frontier/embedded": "5c30d698cac9bc7fb465d6eb305dba9763c010862a42685fab33fc1bfda80a1e",
+        "frontier/missing": "4ad8c39fa4ff62847e318ab77997aa52d052abe1ebd3f27ace44d576b600c80b",
+        "standard/embedded": "340e8a9ff8e36963b6f2e987686c17bb66704a36cd949287f233d89c934b2903",
+        "standard/missing": "e736ce306da1e1e875381fe63ce81e86b9ca316c9b62877a4487c486e0ee0e81",
       }
     `);
   });
@@ -5987,13 +5987,13 @@ describe("modelTierClause", () => {
   // Design-Review CONDITION 1 — exact directive string, verbatim.
   it("produces the exact MANDATORY MODEL directive string for the Claude platform default (standard)", () => {
     expect(modelTierClause("standard")).toBe(
-      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "sonnet" and reasoning effort "medium". If "sonnet" is unavailable on this plan/session, use model: "opus" at the same effort and say so in your step output. When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value, or the fallback if you substituted it), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user\'s current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.'
+      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "sonnet" and reasoning effort "medium". If "sonnet" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), don\'t substitute another model yourself: call fail_step with model_unavailable: true and name "sonnet" in the output. The board re-runs this step on the backup "opus" and steers later steps there until midnight UTC. When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user\'s current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.'
     );
   });
 
   it("produces the exact directive string for a user-overridden Claude tier", () => {
     expect(modelTierClause("frontier", "claude", { frontier: { claude: { model: "opus" } } })).toBe(
-      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "opus" and reasoning effort "medium". If "opus" is unavailable on this plan/session, use model: "fable" at the same effort and say so in your step output. When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value, or the fallback if you substituted it), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user\'s current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.'
+      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "opus" and reasoning effort "medium". If "opus" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), don\'t substitute another model yourself: call fail_step with model_unavailable: true and name "opus" in the output. The board re-runs this step on the backup "fable" and steers later steps there until midnight UTC. When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user\'s current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.'
     );
   });
 
@@ -6091,9 +6091,38 @@ describe("modelTierClause — auto-switch to the backup model", () => {
 
   it("still names a next resort after switching, so a second failure has somewhere to go", () => {
     const clause = modelTierClause("frontier", "claude", undefined, undefined, "opus");
-    // Directed at fable, with opus named as the resort if fable is down too.
-    expect(clause).toContain('use model: "opus"');
+    // Directed at fable; if fable is down too the step reports a plain failure
+    // (a step is rescued at most once), never a second model_unavailable.
+    expect(clause).toContain("can't be reached either");
+    expect(clause).toContain("no model_unavailable");
+    expect(clause).not.toContain("call fail_step with model_unavailable: true");
+    expect(clause).not.toContain("use model:");
   });
+
+  // Card a2f0fd71: a session must report a dead model outright, never swap quietly.
+  it.each([["claude" as const], ["codex" as const]])(
+    "%s: tells the session to fail_step with model_unavailable: true instead of substituting the backup",
+    (agent) => {
+      const clause = modelTierClause("frontier", agent);
+      expect(clause).toContain("call fail_step with model_unavailable: true");
+      expect(clause).toContain("substitute another model yourself");
+      expect(clause).toContain("until midnight UTC");
+      expect(clause).not.toMatch(/retry with model:|use model: "/);
+      expect(clause).not.toContain("state the substitution");
+      expect(clause).not.toContain("say so in your step output");
+    }
+  );
+
+  it.each([["claude" as const], ["codex" as const]])(
+    "%s: a step already moved to the backup is not told to report model_unavailable again",
+    (agent) => {
+      const unavailable = agent === "claude" ? "opus" : "gpt-6-astra";
+      const clause = modelTierClause("frontier", agent, undefined, undefined, unavailable);
+      expect(clause).toMatch(/^MODEL SWITCH:/);
+      expect(clause).toContain("no model_unavailable");
+      expect(clause).not.toContain("call fail_step with model_unavailable: true");
+    }
+  );
 
   it("switches the Codex directive too, never mentioning the Task tool", () => {
     const clause = modelTierClause("frontier", "codex", undefined, undefined, "gpt-6-astra");
@@ -6459,7 +6488,7 @@ describe("claimNextStep — model_tier directive", () => {
 
     const r = result as { instruction: string; step: { model_tier: string | null } };
     expect(r.instruction).toContain('MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "haiku"');
-    expect(r.instruction).toContain('use model: "sonnet"');
+    expect(r.instruction).toContain('on the backup "sonnet"');
     expect(r.step.model_tier).toBe("cheap");
   });
 
@@ -6490,7 +6519,7 @@ describe("claimNextStep — model_tier directive", () => {
     const r = result as { instruction: string };
 
     expect(r.instruction).toContain('model: "opus"');
-    expect(r.instruction).toContain('use model: "fable"');
+    expect(r.instruction).toContain('on the backup "fable"');
   });
 
   it("looks up the owner user's map (bot-identity mode), not the calling identity's", async () => {
@@ -7172,7 +7201,7 @@ describe("slim hand-off (card 5e654dd1, stage 2)", () => {
     vi.stubEnv("STEP_USAGE_SHORT_COMMAND", "1");
     try {
       const r = await midRunClaim();
-      expect(JSON.stringify(r).length).toBeLessThanOrEqual(7900); // card 1553d11e: +~120 (always pass the claim model and effort, spawn_model/spawn_effort; was 7750); // card 730f2549 stage 2: +~130 (list-scripts and newest-script commands; was 7700); card 730f2549: +~270 (plain usage command plus the if-script-missing wrapper); card 1117ac6b stage 4: +20 (marker in the no-script line; was 7400); db4c7f7b round 2: +~400 (hash rule, restart message)
+      expect(JSON.stringify(r).length).toBeLessThanOrEqual(8200); // card a2f0fd71: +~300 for the report-outright wording; card 1553d11e: +~120 (always pass the claim model and effort, spawn_model/spawn_effort; was 7750); // card 730f2549 stage 2: +~130 (list-scripts and newest-script commands; was 7700); card 730f2549: +~270 (plain usage command plus the if-script-missing wrapper); card 1117ac6b stage 4: +20 (marker in the no-script line; was 7400); db4c7f7b round 2: +~400 (hash rule, restart message)
       expect(JSON.stringify(r)).not.toContain("xxxxxxxx");
     } finally {
       vi.unstubAllEnvs();
@@ -7181,12 +7210,12 @@ describe("slim hand-off (card 5e654dd1, stage 2)", () => {
 
   it("the same reply with the long usage command (the default) stays within 8,500 characters", async () => {
     const r = await midRunClaim();
-    expect(JSON.stringify(r).length).toBeLessThanOrEqual(11900); // card 1553d11e: +~120 (was 11700); // card 1117ac6b stage 5: +~1,000 for the claim-closing and rework rules (long form only; live claims carry the short command); db4c7f7b: +~850 for never-substitute wording; stage 3: +541 for the save line; stage 16: +581 for side-by-side steps (long form only; live claims carry the short command)
+    expect(JSON.stringify(r).length).toBeLessThanOrEqual(12300); // card a2f0fd71: +~300; card 1553d11e: +~120 (was 11700); // card 1117ac6b stage 5: +~1,000 for the claim-closing and rework rules (long form only; live claims carry the short command); db4c7f7b: +~850 for never-substitute wording; stage 3: +541 for the save line; stage 16: +581 for side-by-side steps (long form only; live claims carry the short command)
   });
 
   it("the instruction of that step is at most 4,600 characters with no rework and no notes", async () => {
     const r = (await midRunClaim()) as { instruction: string };
-    expect(r.instruction.length).toBeLessThanOrEqual(6250); // card 1553d11e: +~105 (was 6100); // db4c7f7b: +~850; stage 3: 4,476 -> 5,013 (+537)
+    expect(r.instruction.length).toBeLessThanOrEqual(6500); // card a2f0fd71: +~250; card 1553d11e: +~105 (was 6100); // db4c7f7b: +~850; stage 3: 4,476 -> 5,013 (+537)
   });
 
   it("a first-step claim (no earlier steps) has an instruction of at most 3,500 characters", async () => {
@@ -7195,7 +7224,7 @@ describe("slim hand-off (card 5e654dd1, stage 2)", () => {
       pendingStep: step, updatedStep: { ...step, status: "in_progress" }, skills: SKILLS, systemPrompt: RULE_PERSONA,
     });
     const r = (await claimNextStep(ctx, { task_id: TASK_ID })) as { instruction: string };
-    expect(r.instruction.length).toBeLessThanOrEqual(5100); // db4c7f7b: +~850; stage 3: 3,445 -> 3,982 (+537)
+    expect(r.instruction.length).toBeLessThanOrEqual(5400); // card a2f0fd71: +~250; db4c7f7b: +~850; stage 3: 3,445 -> 3,982 (+537)
   });
 
   it("sends available_agents only when the step has no assigned agent (AC1.4)", async () => {
