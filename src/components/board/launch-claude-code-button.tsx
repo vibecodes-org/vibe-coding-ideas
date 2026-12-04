@@ -933,6 +933,18 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
                 </span>
               </span>
             </DropdownMenuItem>
+            {/* Antigravity (card 9aabd771): in-app terminal only, so it gets
+                the browser twin and no Terminal-window item. */}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => handleLaunchInBrowser("antigravity")} className="py-2.5 sm:py-1.5">
+              <Globe className="mr-2 h-4 w-4" />
+              <span className="inline-flex items-center gap-1.5">
+                Launch Antigravity in browser terminal
+                <span className="rounded bg-sky-500/15 px-1 text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-400">
+                  Beta
+                </span>
+              </span>
+            </DropdownMenuItem>
           </>
         )}
         {dialog}

@@ -75,12 +75,13 @@ export default function LaunchingClaudeCodePage() {
             <li>
               <strong className="text-foreground">Task card menu</strong> (the{" "}
               <strong className="text-foreground">...</strong> on a card) —
-              four launch choices:{" "}
+              five launch choices:{" "}
               <strong className="text-foreground">&quot;Launch in Claude Code&quot;</strong>,{" "}
               <strong className="text-foreground">&quot;Launch in browser terminal&quot;</strong>,{" "}
-              <strong className="text-foreground">&quot;Launch in Codex&quot;</strong>{" "}
+              <strong className="text-foreground">&quot;Launch in Codex&quot;</strong>,{" "}
+              <strong className="text-foreground">&quot;Launch Codex in browser terminal&quot;</strong>{" "}
               and{" "}
-              <strong className="text-foreground">&quot;Launch Codex in browser terminal&quot;</strong>.
+              <strong className="text-foreground">&quot;Launch Antigravity in browser terminal&quot;</strong>.
               The browser ones are marked Beta, and show only where the browser
               terminal is available
             </li>
@@ -225,7 +226,9 @@ export default function LaunchingClaudeCodePage() {
           <p className="mb-4 text-muted-foreground">
             Antigravity is Google&apos;s coding agent. It runs in the in-app
             browser terminal on your Mac through the VibeCodes helper, and you
-            choose it from the same Claude Code / Codex / Antigravity picker. It
+            choose it from a card&apos;s{" "}
+            <strong className="text-foreground">&quot;Launch Antigravity in browser terminal&quot;</strong>{" "}
+            item or the same Claude Code / Codex / Antigravity picker. It
             needs:
           </p>
           <ul className="list-inside list-disc space-y-2 text-muted-foreground">
