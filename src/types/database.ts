@@ -3417,6 +3417,52 @@ export type Database = {
           },
         ];
       };
+      terminal_session_cards: {
+        Row: {
+          task_id: string;
+          user_id: string;
+          sid: string;
+          idea_id: string;
+          updated_at: string;
+        };
+        Insert: {
+          task_id: string;
+          user_id: string;
+          sid: string;
+          idea_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          task_id?: string;
+          user_id?: string;
+          sid?: string;
+          idea_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "terminal_session_cards_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "board_tasks";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_cards_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_cards_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       // P2c — self-reported tier-adherence reporting views (migration 00135).

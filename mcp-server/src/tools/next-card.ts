@@ -1,7 +1,7 @@
 import { logger } from "../../../src/lib/logger";
 import type { McpContext } from "../context";
 import { UP_NEXT_COLUMNS } from "./board-read";
-import { raiseNextCardOffer } from "./session-offers";
+import { raiseNextCardOffer, raiseOfferForCardSession } from "./session-offers";
 
 export interface NextCardColumn {
   id: string;
@@ -142,6 +142,8 @@ export async function pickNextCard(
   return null;
 }
 
+const CARD_TAB_NOTE = 'The board has also shown the "Card finished" bar in the terminal tab that ran this card. ';
+
 const STAY_PUT =
   'Do NOT claim, move or start any other card in this session unless the user says "keep going here" or names another card.';
 
@@ -169,6 +171,10 @@ export async function workflowFinishedReply(ctx: McpContext, taskId: string, fro
     };
     const next = await pickNextCard(ctx, finished.idea_id, finished.id);
     const offer = await raiseNextCardOffer(ctx, finished, next, fromSession);
+    // The caller didn't prove a tab on this board (a terminal outside the app,
+    // or a tab that sent no proof): try the tab that last ran a step on this
+    // card. A proven tab that dismissed its bar never pushes one into another tab.
+    const cardTab = offer.proven ? { shown: false } : await raiseOfferForCardSession(ctx, finished, next);
     const say = `This card's whole workflow is finished. Say this to the user, in these words, then STOP: ${workflowFinishedText(finished.title, next, finished.task_number)} `;
     const others = `${STAY_PUT} If you are still looking after other cards, say so and carry on with those only.`;
     return {
@@ -179,14 +185,14 @@ export async function workflowFinishedReply(ctx: McpContext, taskId: string, fro
         title: finished.title,
       },
       next_card: next,
-      next_card_offer: { shown: offer.shown },
+      next_card_offer: { shown: offer.shown, ...(cardTab.shown && { shown_in_card_tab: true }) },
       instruction: offer.shown && next
         ? say +
           `The board has already shown a "Start in a new tab" bar in your terminal tab, so end your words to the user with: Click "Start in a new tab" below, or say "keep going here" and I'll carry on in this session. ` +
           `${others} If the user says "keep going here", call offer_next_card with withdraw: true to remove the bar, then carry on.`
         : // No next card: the bar only offers Dismiss / Close this session, so
           // never tell the agent to mention a "Start in a new tab" button.
-          say + others,
+          say + (cardTab.shown ? CARD_TAB_NOTE : "") + others,
     };
   } catch (err) {
     logger.warn("Next-card lookup failed", {
