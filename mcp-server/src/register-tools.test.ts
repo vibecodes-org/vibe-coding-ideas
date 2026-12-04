@@ -9,6 +9,7 @@ const EXPECTED_TOOL_NAMES = [
   "get_idea_enhancement_prompt",
   "get_new_idea_enhancement_prompt",
   "get_board",
+  "show_board",
   "get_task",
   "get_my_tasks",
   "get_cost_report",
@@ -102,13 +103,13 @@ function createMockServer() {
 }
 
 describe("registerTools", () => {
-  it("registers exactly 91 tools", () => {
+  it("registers exactly 92 tools", () => {
     const server = createMockServer();
     const getContext = vi.fn();
 
     registerTools(server, getContext);
 
-    expect(server.registerTool).toHaveBeenCalledTimes(91);
+    expect(server.registerTool).toHaveBeenCalledTimes(92);
   });
 
   it("declares a result size limit on sync_board_agents so its file isn't saved to disk", () => {

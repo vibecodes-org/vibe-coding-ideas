@@ -236,6 +236,8 @@ import {
 } from "./tools/new-idea-enhance";
 import { offerNextCard, offerNextCardSchema } from "./tools/session-offers";
 import { LIVE_DATA_SENTENCE, RESPONSE_REMINDER } from "./steering-copy";
+import { getBoardView, showBoardSchema, summariseBoardView } from "./tools/board-view";
+import { BOARD_VIEW_URI } from "./apps/board-view/resource";
 import { missingUsageError } from "./lib/step-usage";
 
 /**
@@ -375,6 +377,36 @@ export function registerTools(
       try {
         const ctx = await getContext(extra);
         return jsonResult(await getBoard(ctx, getBoardSchema.parse(args)), { live: true });
+      } catch (e) {
+        return errorResult(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "show_board",
+    {
+      title: "Show board",
+      description:
+        "Show a board as a visual, read-only view inside the chat, in Claude apps that can display it (Claude on the web, desktop and phone). Use this when the user asks to see or show their board. It shows every column with its top cards, workflow status and a link to open the board; nothing in it can be edited. Only boards the user owns or was added to are shown; leave idea_id out for the board with the most recent card activity. In Claude Code or any app that can't display the view, the text result is a short board summary. To read or change cards, use get_board or get_task instead.",
+      inputSchema: showBoardSchema,
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { resourceUri: BOARD_VIEW_URI }, "ui/resourceUri": BOARD_VIEW_URI },
+    },
+    async (args: Record<string, unknown>, extra: ServerExtra) => {
+      try {
+        const ctx = await getContext(extra);
+        const view = await getBoardView(ctx, showBoardSchema.parse(args));
+        const payload = { generated_at: new Date().toISOString(), ...view };
+        return {
+          // First block: plain summary for Claude to read and for apps with no view.
+          // Second block: the same data as JSON, for apps that pass text blocks to the view.
+          content: [
+            { type: "text" as const, text: summariseBoardView(view) },
+            { type: "text" as const, text: JSON.stringify(payload) },
+          ],
+          structuredContent: payload,
+        };
       } catch (e) {
         return errorResult(e);
       }

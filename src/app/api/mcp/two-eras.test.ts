@@ -127,11 +127,11 @@ describe("MCP route serves both protocol eras on one endpoint (card 739db945)", 
     expect(body.result.instructions.length).toBeGreaterThan(0);
   });
 
-  it("old era: tools/list returns all 91 tools", async () => {
+  it("old era: tools/list returns all 92 tools", async () => {
     const res = await rawPost({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
     expect(res.status).toBe(200);
     const body = await parseRpc(res);
-    expect(body.result.tools).toHaveLength(91);
+    expect(body.result.tools).toHaveLength(92);
     for (const t of body.result.tools) {
       expect(t.description.length).toBeGreaterThan(0);
       expect(t.inputSchema.type).toBe("object");
@@ -146,10 +146,33 @@ describe("MCP route serves both protocol eras on one endpoint (card 739db945)", 
     try {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toEqual(oldNames);
-      expect(tools).toHaveLength(91);
+      expect(tools).toHaveLength(92);
     } finally {
       await client.close();
     }
+  });
+
+  it("board view (card 970ac294): show_board points at the view page, and the page is served as an app resource", async () => {
+    const listRes = await rawPost({ jsonrpc: "2.0", id: 20, method: "tools/list", params: {} });
+    const tool = (await parseRpc(listRes)).result.tools.find((t: { name: string }) => t.name === "show_board");
+    expect(tool._meta.ui.resourceUri).toBe("ui://vibecodes/board-view-v1.html");
+    expect(tool._meta["ui/resourceUri"]).toBe("ui://vibecodes/board-view-v1.html");
+    expect(tool.annotations.readOnlyHint).toBe(true);
+
+    const resList = await rawPost({ jsonrpc: "2.0", id: 21, method: "resources/list", params: {} });
+    const resources = (await parseRpc(resList)).result.resources;
+    expect(resources.map((r: { uri: string }) => r.uri)).toContain("ui://vibecodes/board-view-v1.html");
+
+    const readRes = await rawPost({
+      jsonrpc: "2.0",
+      id: 22,
+      method: "resources/read",
+      params: { uri: "ui://vibecodes/board-view-v1.html" },
+    });
+    const content = (await parseRpc(readRes)).result.contents[0];
+    expect(content.mimeType).toBe("text/html;profile=mcp-app");
+    expect(content.text).toContain("<html");
+    expect(content.text).not.toMatch(/<script[^>]*\ssrc=/i);
   });
 
   it("old era tool call is logged with user id and a session id taken from the token", async () => {

@@ -2,7 +2,7 @@
 // can never disagree. No "use client" line: server components import this.
 
 /** Must equal the number of tools the MCP server registers (a unit test checks it). */
-export const MCP_TOOL_COUNT = 91;
+export const MCP_TOOL_COUNT = 92;
 
 // Always the production address: this is the command a visitor should run.
 export const INSTALL_COMMAND =
