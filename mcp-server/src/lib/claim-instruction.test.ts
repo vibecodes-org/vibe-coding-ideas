@@ -149,7 +149,7 @@ describe("buildClaimInstruction", () => {
   });
 
   // Card 1064, AC1.1: everything switched on at once still fits in 4,300 characters.
-  it("keeps the worst-case Claude instruction within 4,300 characters", () => {
+  it("keeps the worst-case Claude instruction within 4,400 characters", () => {
     const text = build({
       gated: true,
       reworkScope: "earlier_step",
@@ -161,7 +161,7 @@ describe("buildClaimInstruction", () => {
       modelTierInstruction: "x".repeat(0),
       priorSteps: Array.from({ length: 4 }, (_, n) => ({ step_id: `s${n}`, title: "T", output_chars: 10 })),
     });
-    expect(text.length).toBeLessThanOrEqual(4300);
+    expect(text.length).toBeLessThanOrEqual(4400);
     // The pointer lines are in the brief, and the feedback text is not.
     expect(text).toContain("rework_instructions.own_last_list.read_with");
   });

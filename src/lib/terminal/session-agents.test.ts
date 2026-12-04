@@ -266,9 +266,11 @@ describe("sessionAgentClaimHint", () => {
     it("same-agent alternative must carry the claim's persona hash (an out-of-date or names-only copy is not the named agent)", () => {
       const { instruction, tag } = sessionAgentClaimHint({ bot: ATLAS, tier: "frontier", model: "opus", effort: "high" });
       const hash = /^\[vc (\S+) /.exec(tag)![1];
-      expect(instruction).toContain(`ending in a tag starting "[vc ${hash} "`);
-      // Same agent under another name suffix (same hash) counts as the named agent.
-      expect(instruction).toContain('If only the same agent under another name suffix is listed (a type starting "vc-atlas-37e8ffb2")');
+      expect(instruction).toContain(`AND its description ends with a tag starting "[vc ${hash} "`);
+      expect(instruction).toContain('"[vc skills-names-only" does not count');
+      // The exact name counts too when only its model or effort word differs (same hash).
+      expect(instruction).toContain('If that exact tag isn\'t offered but the same agent is (a type starting "vc-atlas-37e8ffb2", this exact name included');
+      expect(instruction).toContain("subagent_type its name");
     });
 
     it("Codex is exempt: no board-native agents, so no stop-and-ask and no subagent_type", () => {
@@ -316,14 +318,15 @@ describe("sessionAgentClaimHint", () => {
 
     it("trusts a READY sync for the whole run even when the listing looks stale", () => {
       const { instruction, tag } = sessionAgentClaimHint(full);
-      expect(instruction).toContain("If a sync this session already ended READY for this tag, spawn it by name even if the listing looks stale");
+      expect(instruction).toContain("once a sync this session has ended READY with that tag");
+      expect(instruction).toContain("spawn it by name even if the listing looks stale");
       expect(instruction.split(tag)).toHaveLength(2); // the tag is named once
     });
 
     it("never syncs over an unmarked launch copy: stops and says to restart or resume", () => {
       const { instruction } = sessionAgentClaimHint(full);
-      expect(instruction).toContain(
-        `is listed with another tag and its description doesn't start "${SYNC_MARKER}", VibeCodes launched this session with its own copy: STOP`,
+      expect(instruction).toMatch(
+        new RegExp(`without "${SYNC_MARKER}" at the start of its description, VibeCodes launched this session with its own copy, which a sync can't replace: STOP`),
       );
       expect(instruction).toContain("Agent Atlas was changed after this session started. Restart or Resume the session to load the current version.");
       // The launch-copy rule comes before the instruction to sync.
@@ -332,9 +335,12 @@ describe("sessionAgentClaimHint", () => {
 
     it("still re-syncs a stale synced copy: the sync clause keys on 'offered with that tag'", () => {
       const { instruction } = sessionAgentClaimHint(full);
-      // A listed copy with another tag, from an earlier sync, is told to sync again: only an unmarked (launch) copy stops.
-      expect(instruction).toContain("If it isn't listed, call sync_board_agents");
-      expect(instruction).toContain("is listed with another tag and its description doesn't start");
+      // A listed copy with an older tag, from an earlier sync, is told to sync again: only an unmarked (launch) copy stops.
+      expect(instruction).toContain("If none is offered with that tag (a listed copy with an older tag counts as not offered)");
+      expect(instruction).not.toContain("If none is offered:");
+      expect(instruction).toContain("call sync_board_agents");
+      // The STOP names the unmarked case only, and comes after the same-hash alternative.
+      expect(instruction.indexOf("this exact name included")).toBeLessThan(instruction.indexOf("STOP"));
     });
 
     it("ends by stopping to ask the user, never by falling back, in one paragraph", () => {

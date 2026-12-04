@@ -1504,14 +1504,14 @@ describe("claimNextStep — persona embedding", () => {
     }
     expect(hashes).toMatchInlineSnapshot(`
       {
-        "auto/embedded": "954b5e8a4f69a7abbe9582cef15723c38c7e84f47dfb4fb175a84e99f61e875c",
-        "auto/missing": "83f91b2fc4a1108074c7cf743e2b1cdcc027c8bf49a596b732092bde866d0120",
-        "cheap/embedded": "a2d27e24ef8bae6ffcfedf75dc695784d66550bfdf47292505a3c49bd44b0083",
-        "cheap/missing": "687bb2decaa0740b910f271c2d249ca4cae2d03e47a63bc99127ccb83cc0a151",
-        "frontier/embedded": "d68b392737cd9208416b3ee87b8f3d50073718e25c4334baed3f797a989ea5ad",
-        "frontier/missing": "a12ae741410e31f144d9e32913450e05c1be678aac463d1db27027a499240ecd",
-        "standard/embedded": "4a339ae9e5a09905c517127c2466f7a26b6803e4a50743e6823e80c126fc63e8",
-        "standard/missing": "125ef55402a58377644becb7053e99a33e74f1ad208fb19aaa577ef7e1050ecf",
+        "auto/embedded": "ccc73c361670c7c32964a194db723db993e7c59e935cf72e7cebbb4bb434a320",
+        "auto/missing": "5638287d3dd5fccb3ed615054a9a67e4d5a43b554de7c05aa697f307fa689de2",
+        "cheap/embedded": "1ed8195ab2fca7b0f4f9530432beb41e479a1783d01bf3854324f8a90c23a8ef",
+        "cheap/missing": "01fda324e5799053f236ffecc8ed0ce61ea05a438cfccd23c3762621473b3549",
+        "frontier/embedded": "3b6e46abc7a76f531a801e75e464a2720d5e83dae46da7ca1fa296737f602182",
+        "frontier/missing": "542cd6a46ea7689c4c314b8d419e9f57a2c608966411bf5281dfff4770538d2f",
+        "standard/embedded": "49aa38ab29d9c56b4c56f8a488b40f9fb23744ab4ac75b959b6c064a25baf32c",
+        "standard/missing": "6819286834a13072033ea9c66b2efc7d2b2b6aad98a1da0445a9e79f724ec7d1",
       }
     `);
   });
@@ -1688,6 +1688,7 @@ describe("claimNextStep — persona embedding", () => {
     // Attestation obligation on the completion-reporting sentence.
     expect(r.instruction).toContain("persona_used");
     expect(r.instruction).toContain("persona_used (verbatim/adapted/none)");
+    expect(r.instruction).toContain("never blocks completion");
     // Untouched surrounding clauses.
     expect(r.instruction).toContain("FRESH SUBAGENT");
     expect(r.instruction).toContain("RELIABILITY");
@@ -6014,13 +6015,13 @@ describe("modelTierClause", () => {
   // Design-Review CONDITION 1 — exact directive string, verbatim.
   it("produces the exact MANDATORY MODEL directive string for the Claude platform default (standard)", () => {
     expect(modelTierClause("standard")).toBe(
-      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "sonnet" and reasoning effort "medium". If "sonnet" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), never substitute another model yourself: call fail_step with model_unavailable: true and name "sonnet" in the output. The board re-runs this step on the backup "opus" and steers later steps there until midnight UTC. Pass complete_step/fail_step model_used and reasoning_effort_used as the subagent actually ran them. These settings are resolved live from the user\'s current Models configuration and override any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match.'
+      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "sonnet" and reasoning effort "medium". If "sonnet" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), don\'t substitute another model yourself: call fail_step with model_unavailable: true and name "sonnet" in the output. The board re-runs this step on the backup "opus" and steers later steps there until midnight UTC. When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user\'s current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.'
     );
   });
 
   it("produces the exact directive string for a user-overridden Claude tier", () => {
     expect(modelTierClause("frontier", "claude", { frontier: { claude: { model: "opus" } } })).toBe(
-      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "opus" and reasoning effort "medium". If "opus" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), never substitute another model yourself: call fail_step with model_unavailable: true and name "opus" in the output. The board re-runs this step on the backup "fable" and steers later steps there until midnight UTC. Pass complete_step/fail_step model_used and reasoning_effort_used as the subagent actually ran them. These settings are resolved live from the user\'s current Models configuration and override any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match.'
+      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "opus" and reasoning effort "medium". If "opus" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), don\'t substitute another model yourself: call fail_step with model_unavailable: true and name "opus" in the output. The board re-runs this step on the backup "fable" and steers later steps there until midnight UTC. When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user\'s current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.'
     );
   });
 
@@ -6042,9 +6043,9 @@ describe("modelTierClause", () => {
 
   it("includes the doc-precedence rule for the platform-default path (URGENT stale-CLAUDE.md fix)", () => {
     const clause = modelTierClause("standard");
-    expect(clause).toContain("resolved live from the user's current Models configuration");
-    expect(clause).toContain("override any tier→model mapping");
-    expect(clause).toContain("don't edit docs to match");
+    expect(clause).toContain("resolved live at claim time");
+    expect(clause).toContain("overrides any tier→model mapping");
+    expect(clause).toContain("don't edit docs to match it");
   });
 
   it("includes the doc-precedence rule for the Codex path too", () => {
@@ -6056,8 +6057,9 @@ describe("modelTierClause", () => {
 
   it("includes the model_used + reasoning_effort_used capture sentence", () => {
     expect(modelTierClause("cheap")).toContain(
-      "model_used and reasoning_effort_used as the subagent actually ran them"
+      "pass model_used = the model the subagent actually ran on"
     );
+    expect(modelTierClause("cheap")).toContain("reasoning_effort_used = the effort it actually ran with");
   });
 
   it("names the resolved model, effort and fallback for every tier and agent", () => {
@@ -7241,8 +7243,8 @@ describe("slim hand-off (card 5e654dd1, stage 2)", () => {
 
   it("the instruction of that step is at most 4,600 characters with no rework and no notes", async () => {
     const r = (await midRunClaim()) as { instruction: string };
-    // Card 1064: was 6,265 on this step; now about 5,010, of which the approved MANDATORY MODEL text is about 710.
-    expect(r.instruction.length).toBeLessThanOrEqual(5200);
+    // Card 1064: was 6,265 on this step; Nick accepted about 5,000+ characters (4 Dec); the approved MANDATORY MODEL text is kept word for word.
+    expect(r.instruction.length).toBeLessThanOrEqual(5450); // measures 5,422 after restoring the approved model and agent-name wording
     // Old ceiling history: // card a2f0fd71: +~250; card 1553d11e: +~105 (was 6100); // db4c7f7b: +~850; stage 3: 4,476 -> 5,013 (+537)
   });
 
@@ -7318,7 +7320,7 @@ describe("slim hand-off (card 5e654dd1, stage 2)", () => {
     expect(t).toContain("retry or resume it");
     expect(t).toContain("Completed inline — no subagent capability.");
     expect(t).toContain("call complete_step with the claim_token, usage (run usage_command as is, or pass usage_unavailable + why)");
-    expect(t).toContain('reporting persona_used "adapted"');
+    expect(t).toContain('persona_used "adapted" (an inline run is never verbatim)'); // db4c7f7b round 2
     expect(t).toContain("run the usage_command");
     expect(t).toContain("pass the line it prints as usage");
     // Safety wording kept in a gated claim (card 1064, AC2).
@@ -7352,7 +7354,7 @@ describe("step cost (card ba37039b)", () => {
     // Near the top, so the session transcript holds the marker even if a long claim is cut short.
     expect(Object.keys(claude).slice(0, 2)).toEqual(["done", "usage_command"]);
     expect(claude.instruction).toContain("run the usage_command (swap AGENT_ID for the helper's agentId)");
-    expect(claude.instruction).toContain("pass the line it prints as usage, NO_TRANSCRIPT included (never skip it)");
+    expect(claude.instruction).toContain("pass the line it prints as usage, NO_TRANSCRIPT included (required, never skip it)");
     const codex = (await claimNextStep(ctx(), { task_id: TASK_ID, agent: "codex" })) as { usage_command?: string; instruction?: string };
     expect(codex).not.toHaveProperty("usage_command");
     expect(codex.instruction).not.toContain("usage_command");
