@@ -53,7 +53,6 @@ const EXPECTED_TOOL_NAMES = [
   "update_profile",
   "list_agents",
   "get_agent_prompt",
-  "set_agent_identity",
   "create_agent",
   "toggle_agent_vote",
   "clone_agent",
@@ -102,13 +101,13 @@ function createMockServer() {
 }
 
 describe("registerTools", () => {
-  it("registers exactly 91 tools", () => {
+  it("registers exactly 90 tools", () => {
     const server = createMockServer();
     const getContext = vi.fn();
 
     registerTools(server, getContext);
 
-    expect(server.registerTool).toHaveBeenCalledTimes(91);
+    expect(server.registerTool).toHaveBeenCalledTimes(90);
   });
 
   it("declares a result size limit on sync_board_agents so its file isn't saved to disk", () => {
@@ -240,61 +239,8 @@ describe("registerTools", () => {
     );
     expect(registeredNames).toContain("list_agents");
     expect(registeredNames).toContain("get_agent_prompt");
-    expect(registeredNames).toContain("set_agent_identity");
+    expect(registeredNames).not.toContain("set_agent_identity");
     expect(registeredNames).toContain("create_agent");
-  });
-
-  // set_agent_identity is a Phase A deprecation stub (docs/agent-voice-comments-design.html
-  // §4.1, §4.3): it stays registered so a stale client gets an instructive
-  // error instead of an unknown-tool failure, but it does nothing else — no
-  // DB write, no onIdentityChange call, with or without args.
-  it("set_agent_identity rejects with the deprecation error and touches nothing", async () => {
-    const server = createMockServer();
-    const mockFrom = vi.fn();
-    const mockContext: McpContext = {
-      supabase: { from: mockFrom } as unknown as McpContext["supabase"],
-      userId: "test-user",
-      sessionId: "test-session",
-    };
-    const getContext = vi.fn(() => mockContext);
-    const onIdentityChange = vi.fn();
-
-    registerTools(server, getContext, onIdentityChange);
-
-    const setIdentityCall = server.registerTool.mock.calls.find(
-      (call: unknown[]) => call[0] === "set_agent_identity"
-    );
-    expect(setIdentityCall).toBeDefined();
-
-    const callback = setIdentityCall![2];
-    const result = await callback({}, {});
-
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("set_agent_identity is retired");
-    expect(onIdentityChange).not.toHaveBeenCalled();
-    expect(mockFrom).not.toHaveBeenCalled();
-  });
-
-  it("set_agent_identity rejects the same way when onIdentityChange is not provided", async () => {
-    const server = createMockServer();
-    const mockContext: McpContext = {
-      supabase: {} as McpContext["supabase"],
-      userId: "test-user",
-      sessionId: "test-session",
-    };
-    const getContext = vi.fn(() => mockContext);
-
-    // Don't pass onIdentityChange
-    registerTools(server, getContext);
-
-    const setIdentityCall = server.registerTool.mock.calls.find(
-      (call: unknown[]) => call[0] === "set_agent_identity"
-    );
-    const callback = setIdentityCall![2];
-
-    const result = await callback({ agent_id: "00000000-0000-4000-a000-000000000010" }, {});
-    expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("set_agent_identity is retired");
   });
 
   it("list_agents returns error with non-functional supabase", async () => {
@@ -421,7 +367,7 @@ describe("registerTools", () => {
       usage: { used: [{ id: "a1", name: "a.md", truncated: false }], omitted: [] },
     });
 
-    registerTools(server, getContext, undefined, provider);
+    registerTools(server, getContext, provider);
 
     const call = server.registerTool.mock.calls.find(
       (c: unknown[]) => c[0] === "get_idea_enhancement_prompt"
@@ -464,15 +410,13 @@ describe("registerTools", () => {
     });
   });
 
-  // Retirement sweep (docs/agent-voice-comments-design.html §4.1): nothing
-  // outside set_agent_identity's own (deprecation) description should
-  // instruct calling it as a working mechanism any more.
-  it("no tool description instructs calling set_agent_identity as a working mechanism", () => {
+  // Retirement sweep (docs/agent-voice-comments-design.html §4.1): the tool is
+  // gone, so no tool description may mention it any more.
+  it("no tool description mentions the removed set_agent_identity tool", () => {
     const server = createMockServer();
     registerTools(server, vi.fn());
 
     const offenders = server.registerTool.mock.calls
-      .filter((call: unknown[]) => call[0] !== "set_agent_identity")
       .filter((call: unknown[]) => (call[1] as { description: string }).description.includes("set_agent_identity"))
       .map((call: unknown[]) => call[0]);
 

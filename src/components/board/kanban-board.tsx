@@ -520,8 +520,8 @@ export function KanbanBoard({
 
   // Update columns when server data changes (via realtime refresh).
   // workflow_active_step_title / workflow_active_agent_name are intentionally
-  // omitted: they get rewritten on every step transition AND on set_agent_identity
-  // mid-step (which doesn't change counts). The count fields above already capture
+  // omitted: they get rewritten on every step transition
+  // (which doesn't change counts). The count fields above already capture
   // every meaningful step transition, and the card reads the title/agent strings
   // off the task prop directly — so they sync on the next count change without
   // needing to drive a wholesale columns swap of their own.

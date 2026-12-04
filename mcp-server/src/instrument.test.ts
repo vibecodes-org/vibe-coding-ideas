@@ -191,10 +191,10 @@ describe("instrumentServer", () => {
     );
 
     const handler = vi.fn(async () => ({ content: [] }));
-    instrumented.registerTool("set_agent_identity", { description: "desc" }, handler);
+    instrumented.registerTool("get_agent_prompt", { description: "desc" }, handler);
     instrumented.registerTool("plain_tool", { description: "desc" }, handler);
 
-    await registeredTools.get("set_agent_identity")!({ bot_id: "bot-7" }, {});
+    await registeredTools.get("get_agent_prompt")!({ bot_id: "bot-7" }, {});
     await registeredTools.get("plain_tool")!({ task_id: "task-1" }, {});
 
     expect(logEntries[0].bot_id).toBe("bot-7");

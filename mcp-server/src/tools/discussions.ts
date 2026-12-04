@@ -133,8 +133,8 @@ export const addDiscussionReplySchema = z.object({
     .uuid()
     .optional()
     .describe(
-      "Optional bot_id to post this reply in that agent's voice — the replacement for the retired " +
-      "set_agent_identity mention-reply flow (docs/agent-voice-comments-design.html §4.1). Verified as a " +
+      "Optional bot_id to post this reply in that agent's voice — the way to answer a mention as an agent " +
+      "(docs/agent-voice-comments-design.html §4.1). Verified as a " +
       "bot you own or that's on this discussion's idea team; anything else is REJECTED, never silently " +
       "posted as the human account. Omit to post as yourself (the default)."
     ),

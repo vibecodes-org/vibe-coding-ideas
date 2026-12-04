@@ -127,8 +127,6 @@ import {
   listBotsSchema,
   getBotPrompt,
   getBotPromptSchema,
-  setBotIdentity,
-  setBotIdentitySchema,
   createBot,
   createBotSchema,
   toggleAgentVote,
@@ -280,7 +278,6 @@ export function getRegisteredToolNames(): string[] {
 export function registerTools(
   server: AnyMcpServer,
   getContext: (extra: ServerExtra) => McpContext | Promise<McpContext>,
-  onIdentityChange?: (botId: string | null) => void,
   attachmentContextProvider?: AttachmentContextProvider
 ): void {
   // --- Read Tools ---
@@ -1162,26 +1159,6 @@ export function registerTools(
       try {
         const ctx = await getContext(extra);
         return jsonResult(await getBotPrompt(ctx, getBotPromptSchema.parse(args)));
-      } catch (e) {
-        return errorResult(e);
-      }
-    }
-  );
-
-  server.registerTool(
-    "set_agent_identity",
-    {
-      description:
-        "RETIRED (docs/agent-voice-comments-design.html). This call now does nothing but return an instructive error — attribution comes from claim_next_step's claim_token/work_token and add_discussion_reply's agent_id instead of session identity. Kept registered only so a stale client gets a clear error rather than an unknown-tool failure. Do not call this for new work.",
-      inputSchema: setBotIdentitySchema,
-    },
-    async (args: Record<string, unknown>, extra: ServerExtra) => {
-      try {
-        const ctx = await getContext(extra);
-        const changeHandler = onIdentityChange ?? (() => {});
-        return jsonResult(
-          await setBotIdentity(ctx, setBotIdentitySchema.parse(args), changeHandler)
-        );
       } catch (e) {
         return errorResult(e);
       }

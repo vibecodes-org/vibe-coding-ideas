@@ -40,9 +40,8 @@ function extractIdeaId(args: Record<string, unknown>): string | null {
 /**
  * Extract the agent this call explicitly names, if any.
  *
- * Deliberately separate from ctx.userId: that only carries a bot id when the
- * client called set_agent_identity, which the subagent protocol tells clients
- * not to do — so it cannot attribute a subagent's work to a persona. Tools like
+ * Deliberately separate from ctx.userId: that only carries a bot id for a stdio
+ * install configured with VIBECODES_BOT_ID — so it cannot attribute a subagent's work to a persona. Tools like
  * get_agent_skill_content and get_agent_prompt take agent_id directly, which
  * survives that protocol change and lets us ask whether an agent actually
  * loaded the skill it was pointed at.
