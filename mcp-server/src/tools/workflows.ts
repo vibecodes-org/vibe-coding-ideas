@@ -1163,6 +1163,65 @@ export const claimNextStepSchema = z.object({
   from_session: finishingSessionParam,
 });
 
+/**
+ * Move a task to the board's In Progress column on the first step claim.
+ *
+ * The column read and the write are separate round trips, so a person who
+ * drags the card elsewhere (Verify, Done...) in between must win: the write is
+ * gated on the column we read, mirroring the step-claim guard in claimNextStep
+ * and the assignee guard in updateTask. When the gate fails the move is simply
+ * skipped (and not logged as an activity), never overwriting the newer move.
+ * Returns true only when this call actually moved the card.
+ */
+export async function autoMoveToInProgress(
+  ctx: McpContext,
+  taskId: string,
+  ideaId: string
+): Promise<boolean> {
+  // Get the task's current column and the board's columns in one parallel fetch
+  const [{ data: task }, { data: columns }] = await Promise.all([
+    ctx.supabase.from("board_tasks").select("column_id").eq("id", taskId).single(),
+    ctx.supabase.from("board_columns").select("id, title").eq("idea_id", ideaId),
+  ]);
+  if (!task || !columns) return false;
+
+  // Find the best "in progress" column by priority order
+  const columnsLower = columns.map((c) => ({ ...c, titleLower: c.title.trim().toLowerCase() }));
+  const inProgressCol = IN_PROGRESS_COLUMN_NAMES
+    .map((name) => columnsLower.find((c) => c.titleLower === name))
+    .find(Boolean);
+  if (!inProgressCol || task.column_id === inProgressCol.id) return false;
+
+  const fromCol = columns.find((c) => c.id === task.column_id);
+
+  // Append to end of target column
+  const { data: lastTask } = await ctx.supabase
+    .from("board_tasks")
+    .select("position")
+    .eq("column_id", inProgressCol.id)
+    .eq("idea_id", ideaId)
+    .order("position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const newPosition = (lastTask?.position ?? 0) + 1000;
+
+  const { data: moved } = await ctx.supabase
+    .from("board_tasks")
+    .update({ column_id: inProgressCol.id, position: newPosition })
+    .eq("id", taskId)
+    .eq("column_id", task.column_id)
+    .select("id")
+    .maybeSingle();
+  if (!moved) return false; // someone moved the card first — leave their move alone
+
+  await logActivity(ctx, taskId, ideaId, "moved", {
+    from_column: fromCol?.title ?? "Unknown",
+    to_column: inProgressCol.title,
+  });
+  return true;
+}
+
 export async function claimNextStep(
   ctx: McpContext,
   params: z.infer<typeof claimNextStepSchema>
@@ -1410,53 +1469,7 @@ export async function claimNextStep(
   // Auto-move task to "In Progress" column on first step claim
   if (wasRunPending && step.idea_id) {
     try {
-      // Get the task's current column and the board's columns in one parallel fetch
-      const [{ data: task }, { data: columns }] = await Promise.all([
-        ctx.supabase
-          .from("board_tasks")
-          .select("column_id")
-          .eq("id", params.task_id)
-          .single(),
-        ctx.supabase
-          .from("board_columns")
-          .select("id, title")
-          .eq("idea_id", step.idea_id),
-      ]);
-
-      if (task && columns) {
-        // Find the best "in progress" column by priority order
-        const columnsLower = columns.map((c) => ({ ...c, titleLower: c.title.trim().toLowerCase() }));
-        const inProgressCol = IN_PROGRESS_COLUMN_NAMES
-          .map((name) => columnsLower.find((c) => c.titleLower === name))
-          .find(Boolean);
-
-        if (inProgressCol && task.column_id !== inProgressCol.id) {
-          // Get the from-column name for activity log
-          const fromCol = columns.find((c) => c.id === task.column_id);
-
-          // Move the task — append to end of target column
-          const { data: lastTask } = await ctx.supabase
-            .from("board_tasks")
-            .select("position")
-            .eq("column_id", inProgressCol.id)
-            .eq("idea_id", step.idea_id)
-            .order("position", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          const newPosition = (lastTask?.position ?? 0) + 1000;
-
-          await ctx.supabase
-            .from("board_tasks")
-            .update({ column_id: inProgressCol.id, position: newPosition })
-            .eq("id", params.task_id);
-
-          await logActivity(ctx, params.task_id, step.idea_id, "moved", {
-            from_column: fromCol?.title ?? "Unknown",
-            to_column: inProgressCol.title,
-          });
-        }
-      }
+      await autoMoveToInProgress(ctx, params.task_id, step.idea_id);
     } catch {
       // Non-fatal — don't block step claim if auto-move fails
     }
