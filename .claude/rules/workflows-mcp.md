@@ -21,6 +21,7 @@ paths:
 - MCP `complete_step`/`fail_step` verify the step's `claim_token`; completion is attributed to `step.bot_id` regardless of the caller's connection identity
 - Agent-voiced comments require the step's live `work_token`; rejected tokens log a structured warn (the attribution-anomaly signal)
 - `approve_step`/rejection of `awaiting_approval` steps are human-gated (no claim token needed; bot identities blocked)
+- `resolve_workflow_suggestion` (keep/replace/remove) is human-gated like `approve_step` (bot identities blocked, fails closed if the caller's row can't be read); it writes the same rows as the card buttons via `src/lib/workflow-suggestion-resolve.ts`
 - Steps with `bot_id = null` are not affected
 
 ### Workflow Orchestration

@@ -3,6 +3,12 @@
 import { createClient } from "@/lib/supabase/server";
 import { applyWorkflowTemplateWithContext } from "@/actions/workflow-templates";
 import { logger } from "@/lib/logger";
+import {
+  markSuggestionResolved,
+  reopenSuggestion,
+  findActiveRun,
+  RUNNING_WORKFLOW_MESSAGE,
+} from "@/lib/workflow-suggestion-resolve";
 
 /**
  * Human-only resolution of mismatched-workflow suggestions — Keep / Replace /
@@ -117,31 +123,33 @@ export async function keepWorkflowSuggestion(
       return { error: "This suggestion has no template to apply." };
     }
 
-    // Concurrency guard: claim the suggestion FIRST. If a second caller already
-    // transitioned it, this matches zero rows and we abort before applying.
-    const { data: claimed, error: claimErr } = await supabase
-      .from("workflow_suggestions")
-      .update({
-        status: "accepted",
-        resolved_at: new Date().toISOString(),
-        resolved_by: auth.userId,
-      })
-      .eq("id", suggestionId)
-      .eq("status", "suggested")
-      .select("id")
-      .maybeSingle();
+    if (await findActiveRun(supabase, suggestion.task_id)) {
+      return { error: RUNNING_WORKFLOW_MESSAGE };
+    }
 
-    if (claimErr) throw new Error(claimErr.message);
+    // Concurrency guard: claim the suggestion BEFORE applying anything.
+    const claimed = await markSuggestionResolved(supabase, {
+      suggestionId,
+      decision: "keep",
+      resolvedBy: auth.userId,
+    });
     if (!claimed) {
       return { error: "This suggestion has already been resolved." };
     }
 
-    const run = await applyWorkflowTemplateWithContext(
-      supabase,
-      auth.userId,
-      suggestion.task_id,
-      suggestion.suggested_template_id
-    );
+    let run;
+    try {
+      run = await applyWorkflowTemplateWithContext(
+        supabase,
+        auth.userId,
+        suggestion.task_id,
+        suggestion.suggested_template_id
+      );
+    } catch (applyErr) {
+      // Nothing was attached: put the suggestion back so the question stays open.
+      await reopenSuggestion(supabase, { suggestionId, fromStatus: "accepted" });
+      throw applyErr;
+    }
 
     return { success: true, run };
   } catch (err) {
@@ -184,31 +192,34 @@ export async function replaceWorkflowSuggestion(
       return { error: "That template isn't available for this idea." };
     }
 
-    // Concurrency guard: claim the suggestion before applying anything.
-    const { data: claimed, error: claimErr } = await supabase
-      .from("workflow_suggestions")
-      .update({
-        status: "replaced",
-        replacement_template_id: replacementTemplateId,
-        resolved_at: new Date().toISOString(),
-        resolved_by: auth.userId,
-      })
-      .eq("id", suggestionId)
-      .eq("status", "suggested")
-      .select("id")
-      .maybeSingle();
+    if (await findActiveRun(supabase, suggestion.task_id)) {
+      return { error: RUNNING_WORKFLOW_MESSAGE };
+    }
 
-    if (claimErr) throw new Error(claimErr.message);
+    // Concurrency guard: claim the suggestion BEFORE applying anything.
+    const claimed = await markSuggestionResolved(supabase, {
+      suggestionId,
+      decision: "replace",
+      replacementTemplateId,
+      resolvedBy: auth.userId,
+    });
     if (!claimed) {
       return { error: "This suggestion has already been resolved." };
     }
 
-    const run = await applyWorkflowTemplateWithContext(
-      supabase,
-      auth.userId,
-      suggestion.task_id,
-      replacementTemplateId
-    );
+    let run;
+    try {
+      run = await applyWorkflowTemplateWithContext(
+        supabase,
+        auth.userId,
+        suggestion.task_id,
+        replacementTemplateId
+      );
+    } catch (applyErr) {
+      // Nothing was attached: put the suggestion back so the question stays open.
+      await reopenSuggestion(supabase, { suggestionId, fromStatus: "replaced" });
+      throw applyErr;
+    }
 
     return { success: true, run };
   } catch (err) {
@@ -236,19 +247,11 @@ export async function removeWorkflowSuggestion(
     if ("error" in auth) return auth;
 
     // Concurrency guard: dismiss only if still open.
-    const { data: claimed, error: claimErr } = await supabase
-      .from("workflow_suggestions")
-      .update({
-        status: "dismissed",
-        resolved_at: new Date().toISOString(),
-        resolved_by: auth.userId,
-      })
-      .eq("id", suggestionId)
-      .eq("status", "suggested")
-      .select("id")
-      .maybeSingle();
-
-    if (claimErr) throw new Error(claimErr.message);
+    const claimed = await markSuggestionResolved(supabase, {
+      suggestionId,
+      decision: "remove",
+      resolvedBy: auth.userId,
+    });
     if (!claimed) {
       return { error: "This suggestion has already been resolved." };
     }

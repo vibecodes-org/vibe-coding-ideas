@@ -1,6 +1,6 @@
 import { pickCurrentRunKey, pickNextOpenStep } from "../../../src/lib/workflow-current-run";
 import type { McpContext } from "../context";
-import { noWorkflowInstruction } from "./no-workflow";
+import { noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } from "./no-workflow";
 
 type StepRow = Record<string, unknown>;
 
@@ -50,10 +50,7 @@ export async function buildWorkflowInstruction(
   if (liveSteps.length === 0) {
     if (args.suggestionCount > 0) {
       // Open suggestion + no steps (AC-20): suppress the self-assign instruction.
-      return (
-        `This task has an unresolved workflow suggestion. Do NOT begin work or assign yourself. ` +
-        `Surface it to a human to Keep / Replace / Remove. Agents cannot resolve suggestions.`
-      );
+      return OPEN_SUGGESTION_INSTRUCTION;
     }
     return noWorkflowInstruction(ctx, args.taskId, args.ideaId);
   }
