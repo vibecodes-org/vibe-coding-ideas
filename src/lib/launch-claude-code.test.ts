@@ -417,7 +417,7 @@ describe("buildBoardBootstrapPrompt", () => {
       newProject: { newProjectPath: "/Users/me/projects/my-idea" },
     });
     // Tells the agent to check existence and reuse rather than blindly create.
-    expect(p).toMatch(/already exists/i);
+    expect(p).toMatch(/already exists, reuse it/i);
     expect(p).toMatch(/reuse it as-is|use them as-is|leave it/i);
     expect(p).toMatch(/(don't|without) (re-clone|overwrit|clone over)/i);
   });
@@ -1256,7 +1256,7 @@ describe("no-repo bootstrap prompt — pwd + record_project_path + cd guard", ()
   it("includes the defensive cd guard (Change #3): STOP if pwd is root or home", () => {
     const p = buildBoardBootstrapPrompt(base);
     expect(p).toMatch(
-      /if `?pwd`? shows `?\/`? \(the filesystem root\) or your home directory, STOP/i
+      /if `?pwd`? shows `?\/`? or your home directory, STOP/i
     );
     // The write-files guard still defends CLAUDE.md against landing in home.
     expect(p).toMatch(/Only AFTER you are confirmed inside the project folder/i);
@@ -1266,13 +1266,19 @@ describe("no-repo bootstrap prompt — pwd + record_project_path + cd guard", ()
     const p = buildBoardBootstrapPrompt(base);
     // The agent must not stay in home reasoning "no files needed yet".
     expect(p).toMatch(/even if the first task is planning|board-only/i);
-    expect(p).toMatch(/no files are needed yet|repo will be created later/i);
+    expect(p).toMatch(/even for planning, research or board-only work/i);
+  });
+
+  it("tells the agent to keep personal preferences out of the project CLAUDE.md (card 1092)", () => {
+    const p = buildBoardBootstrapPrompt(base);
+    expect(p).toMatch(/project facts only/i);
+    expect(p).toMatch(/personal preferences stay in (the person's|your) own personal file/i);
   });
 
   it("orders the sequence cd → pwd → record → write files", () => {
     const p = buildBoardBootstrapPrompt(base);
     const cd = p.indexOf("mkdir -p");
-    const pwd = p.indexOf("Run `pwd`");
+    const pwd = p.indexOf("run `pwd`");
     const record = p.indexOf("record_project_path");
     const writeGuard = p.indexOf("Only after you are confirmed inside the project folder");
     expect(cd).toBeGreaterThanOrEqual(0);
