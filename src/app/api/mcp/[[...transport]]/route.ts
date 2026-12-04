@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
 import { registerTools } from "../../../../../mcp-server/src/register-tools";
 import { instrumentServer } from "../../../../../mcp-server/src/instrument";
+import { registerBoardViewResource } from "../../../../../mcp-server/src/apps/board-view/resource";
 import { SERVER_INSTRUCTIONS } from "../../../../../mcp-server/src/steering-copy";
 import { logger } from "@/lib/logger";
 import { getAttachmentContext } from "@/lib/attachment-context";
@@ -90,6 +91,9 @@ function sessionKeyFromToken(token: string): string {
 
 const handler = createMcpHandler(
   (server) => {
+    // The board view page goes on the raw server: instrumentServer's wrapper
+    // only carries registerTool, so it has no registerResource.
+    registerBoardViewResource(server);
     const instrumentedServer = instrumentServer(
       server,
       async (ctx) => {

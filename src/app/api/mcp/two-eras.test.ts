@@ -195,6 +195,29 @@ describe("MCP route serves both protocol eras on one endpoint (card 739db945)", 
     }
   });
 
+  it("board view (card 970ac294): show_board points at the view page, and the page is served as an app resource", async () => {
+    const listRes = await rawPost({ jsonrpc: "2.0", id: 20, method: "tools/list", params: {} });
+    const tool = (await parseRpc(listRes)).result.tools.find((t: { name: string }) => t.name === "show_board");
+    expect(tool._meta.ui.resourceUri).toBe("ui://vibecodes/board-view-v1.html");
+    expect(tool._meta["ui/resourceUri"]).toBe("ui://vibecodes/board-view-v1.html");
+    expect(tool.annotations.readOnlyHint).toBe(true);
+
+    const resList = await rawPost({ jsonrpc: "2.0", id: 21, method: "resources/list", params: {} });
+    const resources = (await parseRpc(resList)).result.resources;
+    expect(resources.map((r: { uri: string }) => r.uri)).toContain("ui://vibecodes/board-view-v1.html");
+
+    const readRes = await rawPost({
+      jsonrpc: "2.0",
+      id: 22,
+      method: "resources/read",
+      params: { uri: "ui://vibecodes/board-view-v1.html" },
+    });
+    const content = (await parseRpc(readRes)).result.contents[0];
+    expect(content.mimeType).toBe("text/html;profile=mcp-app");
+    expect(content.text).toContain("<html");
+    expect(content.text).not.toMatch(/<script[^>]*\ssrc=/i);
+  });
+
   it("old era tool call is logged with user id and a session id taken from the token", async () => {
     const res = await rawPost({
       jsonrpc: "2.0",

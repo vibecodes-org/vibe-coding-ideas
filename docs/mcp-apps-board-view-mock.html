@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Board view inside a Claude chat: mock (card 970ac294)</title>
+<style>
+  /* ---------- Page around the mock (not part of the view) ---------- */
+  body { margin: 0; background: #e9e8e4; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: #222; padding: 32px 16px 64px; }
+  .page { max-width: 820px; margin: 0 auto; }
+  .page h1 { font-size: 20px; margin: 0 0 6px; }
+  .page > p { font-size: 14px; line-height: 1.55; color: #555; margin: 0 0 10px; }
+  .scenario { margin-top: 40px; }
+  .scenario h2 { font-size: 15px; margin: 0 0 4px; color: #333; }
+  .scenario p.sub { font-size: 13px; color: #666; margin: 0 0 12px; line-height: 1.5; }
+  .notes { font-size: 13px; color: #444; background: #fff; border-radius: 10px; padding: 12px 16px; margin-top: 12px; line-height: 1.55; }
+  .notes li { margin: 3px 0; }
+  .changed { background: #fff4d6; border-radius: 3px; padding: 0 3px; }
+
+  /* Claude chat around the view (stand-in, roughly claude.ai's column) */
+  .chat { width: 740px; max-width: 100%; border-radius: 16px; padding: 18px 20px; box-sizing: border-box; }
+  .chat.light { background: #faf9f5; color: #29261b; }
+  .chat.dark { background: #262624; color: #e8e6dc; }
+  .chat .human { display: inline-block; border-radius: 12px; padding: 9px 14px; font-size: 14px; margin: 0 0 12px auto; }
+  .chat.light .human { background: #f0eee6; }
+  .chat.dark .human { background: #141413; }
+  .chat .toolrow { font-size: 13px; opacity: .7; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
+  .chat .after { font-family: Georgia, "Times New Roman", serif; font-size: 15px; line-height: 1.55; margin: 12px 0 0; }
+
+  /* ---------- THE VIEW (what the builder ships) ---------- */
+  .vc {
+    --vc-bg: #f6f6f8; --vc-col: #ffffff; --vc-card: #f3f3f6; --vc-border: #e2e2e8;
+    --vc-text: #18181b; --vc-muted: #71717a; --vc-brand: #8b5cf6;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: var(--vc-bg); color: var(--vc-text); border-radius: 12px; padding: 14px 14px 10px; box-sizing: border-box;
+  }
+  .chat.dark .vc {
+    --vc-bg: #1c1c1f; --vc-col: #26262a; --vc-card: #2f2f34; --vc-border: #3a3a40;
+    --vc-text: #f4f4f5; --vc-muted: #a1a1aa; --vc-brand: #a78bfa;
+  }
+  .vc-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .vc-brand { font-weight: 700; color: var(--vc-brand); font-size: 14px; }
+  .vc-board { font-weight: 650; font-size: 14px; }
+  .vc-spacer { flex: 1; }
+  .vc-asof { font-size: 12px; color: var(--vc-muted); }
+  .vc-open { font-size: 12px; color: var(--vc-brand); text-decoration: none; border: 1px solid color-mix(in srgb, var(--vc-brand) 40%, transparent); border-radius: 999px; padding: 2px 9px; cursor: pointer; background: none; }
+  .vc-cols { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
+  .vc-col { flex: 0 0 164px; background: var(--vc-col); border: 1px solid var(--vc-border); border-radius: 10px; padding: 10px; scroll-snap-align: start; }
+  .vc-col-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 650; letter-spacing: .02em; text-transform: uppercase; color: var(--vc-muted); margin-bottom: 8px; }
+  .vc-count { font-size: 11px; background: var(--vc-card); border-radius: 999px; padding: 1px 7px; text-transform: none; }
+  .vc-done-tick { color: #10b981; margin-right: 3px; }
+  .vc-card { background: var(--vc-card); border: 1px solid var(--vc-border); border-radius: 8px; padding: 7px 9px 8px; margin-bottom: 7px; }
+  .vc-num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: var(--vc-muted); }
+  .vc-title { font-size: 13px; line-height: 1.35; margin: 2px 0 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .vc-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; align-items: center; }
+  .vc-label { font-size: 10px; font-weight: 600; color: #fff; border-radius: 3px; padding: 1px 6px; max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .l-red{background:rgb(239 68 68/.9)} .l-orange{background:rgb(249 115 22/.9)} .l-amber{background:rgb(245 158 11/.9)} .l-lime{background:rgb(132 204 22/.9)}
+  .l-emerald{background:rgb(16 185 129/.9)} .l-cyan{background:rgb(6 182 212/.9)} .l-blue{background:rgb(59 130 246/.9)} .l-violet{background:rgb(139 92 246/.9)}
+  .l-pink{background:rgb(236 72 153/.9)} .l-zinc{background:rgb(113 113 122/.9)}
+  .vc-wf { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; border-radius: 999px; padding: 1px 7px; border: 1px solid; max-width: 100%; }
+  .vc-wf span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wf-active { color: #2563eb; background: rgb(59 130 246/.12); border-color: rgb(59 130 246/.3); }
+  .wf-approval { color: #b45309; background: rgb(245 158 11/.14); border-color: rgb(245 158 11/.35); }
+  .wf-failed { color: #dc2626; background: rgb(239 68 68/.10); border-color: rgb(239 68 68/.3); }
+  .wf-complete { color: #059669; background: rgb(16 185 129/.10); border-color: rgb(16 185 129/.3); }
+  .wf-idle { color: #2563eb; background: rgb(59 130 246/.10); border-color: rgb(59 130 246/.25); }
+  .chat.dark .wf-active, .chat.dark .wf-idle { color: #60a5fa; } .chat.dark .wf-approval { color: #fbbf24; }
+  .chat.dark .wf-failed { color: #f87171; } .chat.dark .wf-complete { color: #34d399; }
+  .vc-frac { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--vc-muted); }
+  .vc-more { font-size: 11.5px; color: var(--vc-muted); text-align: center; padding: 4px 0 2px; }
+  .vc-empty { font-size: 11.5px; color: var(--vc-muted); text-align: center; border: 1px dashed var(--vc-border); border-radius: 8px; padding: 14px 4px; }
+  .vc-foot { font-size: 11.5px; color: var(--vc-muted); margin-top: 8px; }
+  .vc-message { background: var(--vc-col); border: 1px solid var(--vc-border); border-radius: 10px; padding: 18px; font-size: 13.5px; line-height: 1.5; }
+  .vc-message strong { display: block; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Board view inside a Claude chat</h1>
+  <p>This follows the look that already rendered live in Nick's Claude chat on 3 Sep (the screenshot on the card). Parts highlighted <span class="changed">like this</span> are new or different from that prototype. Each one is listed as a decision in the plan.</p>
+  <p>Look only: nothing on the view changes the board. The one button, "Open in VibeCodes", just opens the board in a browser tab.</p>
+
+  <!-- ============ Scenario 1: light chat ============ -->
+  <div class="scenario">
+    <h2>1. "Show me my board" in a light-theme chat</h2>
+    <p class="sub">Claude calls the board view tool. The view sits in the chat at the chat's width; the columns scroll sideways when there are more than fit.</p>
+    <div class="chat light">
+      <div style="text-align:right"><span class="human">show me my board</span></div>
+      <div class="toolrow">VibeCodes &nbsp;·&nbsp; show_board</div>
+
+      <div class="vc">
+        <div class="vc-head">
+          <span class="vc-brand">VibeCodes</span>
+          <span class="vc-board changed">Sample board</span>
+          <span class="vc-spacer"></span>
+          <span class="vc-asof">as of 21:43</span>
+          <button class="vc-open changed" type="button">Open in VibeCodes ↗</button>
+        </div>
+        <div class="vc-cols">
+          <div class="vc-col">
+            <div class="vc-col-head"><span>Backlog</span><span class="vc-count">26</span></div>
+            <div class="vc-card"><div class="vc-num">#880</div><div class="vc-title">Let people export a board as a spreadsheet</div><div class="vc-meta"><span class="vc-label l-violet">Feature</span></div></div>
+            <div class="vc-card"><div class="vc-num">#874</div><div class="vc-title">Speed up the board when it has hundreds of finished cards</div><div class="vc-meta"><span class="vc-label l-amber">Performance</span></div></div>
+            <div class="vc-card"><div class="vc-num">#861</div><div class="vc-title">Weekly email summary of what moved on each board</div></div>
+            <div class="vc-card"><div class="vc-num">#850</div><div class="vc-title">Tidy up the settings page headings</div><div class="vc-meta"><span class="vc-label l-pink">UX</span></div></div>
+            <div class="vc-card"><div class="vc-num">#842</div><div class="vc-title">Search inside card comments</div><div class="vc-meta"><span class="vc-label l-violet">Feature</span><span class="vc-wf wf-idle"><span>Feature Development</span>· 0/4</span></div></div>
+            <div class="vc-more changed">+ 21 more</div>
+          </div>
+          <div class="vc-col">
+            <div class="vc-col-head"><span>To Do</span><span class="vc-count">1</span></div>
+            <div class="vc-card"><div class="vc-num">#877</div><div class="vc-title">Show the card's due date on the phone layout</div><div class="vc-meta"><span class="vc-label l-cyan">Mobile</span></div></div>
+          </div>
+          <div class="vc-col">
+            <div class="vc-col-head"><span>Blocked</span><span class="vc-count">2</span></div>
+            <div class="vc-card"><div class="vc-num">#812</div><div class="vc-title">Decide the price for the team plan</div><div class="vc-meta"><span class="vc-label l-red">Needs decision</span></div></div>
+            <div class="vc-card"><div class="vc-num">#799</div><div class="vc-title">Windows version of the desktop helper</div></div>
+          </div>
+          <div class="vc-col">
+            <div class="vc-col-head"><span>In Progress</span><span class="vc-count">19</span></div>
+            <div class="vc-card"><div class="vc-num">#873</div><div class="vc-title">Show a read-only board view inside a Claude chat window</div><div class="vc-meta"><span class="vc-label l-emerald">Quick Win</span><span class="vc-label l-pink">UX</span></div><div class="vc-meta changed"><span class="vc-wf wf-approval"><span>Plan needs approval</span></span><span class="vc-frac">0/4</span></div></div>
+            <div class="vc-card"><div class="vc-num">#871</div><div class="vc-title">Card numbers in notification emails</div><div class="vc-meta changed"><span class="vc-wf wf-active"><span>Build in progress</span></span><span class="vc-frac">1/4</span></div></div>
+            <div class="vc-card"><div class="vc-num">#866</div><div class="vc-title">Retry an upload that failed half way</div><div class="vc-meta"><span class="vc-label l-red">Bug</span></div><div class="vc-meta changed"><span class="vc-wf wf-failed"><span>Code review failed</span></span><span class="vc-frac">2/4</span></div></div>
+            <div class="vc-card"><div class="vc-num">#859</div><div class="vc-title">Faster first load of the dashboard</div><div class="vc-meta"><span class="vc-label l-amber">Performance</span></div></div>
+            <div class="vc-card"><div class="vc-num">#851</div><div class="vc-title">Keyboard shortcut to jump between boards</div></div>
+            <div class="vc-more changed">+ 14 more</div>
+          </div>
+          <div class="vc-col">
+            <div class="vc-col-head"><span>Verify</span><span class="vc-count">37</span></div>
+            <div class="vc-card"><div class="vc-num">#868</div><div class="vc-title">Finished-card message only offers a new tab when there is a next card</div><div class="vc-meta changed"><span class="vc-wf wf-approval"><span>Test and release summary needs approval</span></span><span class="vc-frac">3/4</span></div></div>
+            <div class="vc-card"><div class="vc-num">#865</div><div class="vc-title">Load only live cards on the board</div><div class="vc-meta changed"><span class="vc-wf wf-complete">✓ 4/4</span></div></div>
+            <div class="vc-card"><div class="vc-num">#860</div><div class="vc-title">Clearer error when sign-in expires</div></div>
+            <div class="vc-card"><div class="vc-num">#857</div><div class="vc-title">Fix the column count after archiving</div><div class="vc-meta"><span class="vc-label l-red">Bug</span></div></div>
+            <div class="vc-card"><div class="vc-num">#855</div><div class="vc-title">Help page for project types</div><div class="vc-meta"><span class="vc-label l-blue">Docs</span></div></div>
+            <div class="vc-more changed">+ 32 more</div>
+          </div>
+          <div class="vc-col">
+            <div class="vc-col-head"><span><span class="vc-done-tick">✓</span>Done</span><span class="vc-count">187</span></div>
+            <div class="vc-card"><div class="vc-num">#848</div><div class="vc-title">Board picker remembers your last board</div></div>
+            <div class="vc-card"><div class="vc-num">#845</div><div class="vc-title">Move the connection to the new protocol version</div><div class="vc-meta changed"><span class="vc-wf wf-complete">✓ 5/5</span></div></div>
+            <div class="vc-card"><div class="vc-num">#839</div><div class="vc-title">Dark mode contrast pass on cards</div><div class="vc-meta"><span class="vc-label l-pink">UX</span></div></div>
+            <div class="vc-card"><div class="vc-num">#836</div><div class="vc-title">Rate limit on the upload endpoint</div></div>
+            <div class="vc-card"><div class="vc-num">#830</div><div class="vc-title">Pop-out terminal bring-back menu</div></div>
+            <div class="vc-more changed">+ 182 more</div>
+          </div>
+        </div>
+        <div class="vc-foot">Read-only view. Ask Claude to show it again for the latest, or open VibeCodes to make changes.</div>
+      </div>
+
+      <p class="after">Here's your Sample board. Two cards are waiting on you: the plan for #873 and the release summary for #868. Code review failed on #866. Verify has 37 cards, the biggest pile.</p>
+    </div>
+    <div class="notes">
+      <ul>
+        <li><strong>Every column shows, in board order</strong>, including Done. <span class="changed">Each column shows its top 5 cards</span> (the same top 5 as the website) and says how many more there are. The number by each column name is the full count.</li>
+        <li><span class="changed">Workflow status per card</span> uses the website's own wording and colours: amber "needs approval", blue "in progress", red "failed", green tick when every step is done. This is the free "status strip" the card mentions.</li>
+        <li><span class="changed">Card numbers</span> (#873) are shown so you can say "tell me about #873" straight after.</li>
+        <li><span class="changed">Labels use the website's solid colours</span>. The prototype used pale tints.</li>
+        <li>Long titles stop after three lines.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ============ Scenario 2: dark chat ============ -->
+  <div class="scenario">
+    <h2>2. The same view in a dark-theme chat</h2>
+    <p class="sub">The view follows the chat's light or dark setting by itself, as it did in the live check.</p>
+    <div class="chat dark">
+      <div style="text-align:right"><span class="human">show me the board</span></div>
+      <div class="toolrow">VibeCodes &nbsp;·&nbsp; show_board</div>
+      <div class="vc">
+        <div class="vc-head">
+          <span class="vc-brand">VibeCodes</span>
+          <span class="vc-board">Sample board</span>
+          <span class="vc-spacer"></span>
+          <span class="vc-asof">as of 21:43</span>
+          <button class="vc-open" type="button">Open in VibeCodes ↗</button>
+        </div>
+        <div class="vc-cols">
+          <div class="vc-col">
+            <div class="vc-col-head"><span>To Do</span><span class="vc-count">1</span></div>
+            <div class="vc-card"><div class="vc-num">#877</div><div class="vc-title">Show the card's due date on the phone layout</div><div class="vc-meta"><span class="vc-label l-cyan">Mobile</span></div></div>
+          </div>
+          <div class="vc-col">
+            <div class="vc-col-head"><span>In Progress</span><span class="vc-count">2</span></div>
+            <div class="vc-card"><div class="vc-num">#873</div><div class="vc-title">Show a read-only board view inside a Claude chat window</div><div class="vc-meta"><span class="vc-wf wf-approval"><span>Plan needs approval</span></span><span class="vc-frac">0/4</span></div></div>
+            <div class="vc-card"><div class="vc-num">#871</div><div class="vc-title">Card numbers in notification emails</div><div class="vc-meta"><span class="vc-wf wf-active"><span>Build in progress</span></span><span class="vc-frac">1/4</span></div></div>
+          </div>
+          <div class="vc-col">
+            <div class="vc-col-head"><span>Verify</span><span class="vc-count">0</span></div>
+            <div class="vc-empty">No cards</div>
+          </div>
+          <div class="vc-col">
+            <div class="vc-col-head"><span><span class="vc-done-tick">✓</span>Done</span><span class="vc-count">3</span></div>
+            <div class="vc-card"><div class="vc-num">#848</div><div class="vc-title">Board picker remembers your last board</div></div>
+            <div class="vc-card"><div class="vc-num">#845</div><div class="vc-title">Move the connection to the new protocol version</div><div class="vc-meta"><span class="vc-wf wf-complete">✓ 5/5</span></div></div>
+            <div class="vc-card"><div class="vc-num">#839</div><div class="vc-title">Dark mode contrast pass on cards</div></div>
+          </div>
+        </div>
+        <div class="vc-foot">Read-only view. Ask Claude to show it again for the latest, or open VibeCodes to make changes.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Scenario 3: not your board ============ -->
+  <div class="scenario">
+    <h2>3. <span class="changed">Asking for a board you're not on</span></h2>
+    <p class="sub">Only boards you own or have been added to. Someone else's public board, or one that doesn't exist, gets a plain message instead of a board (and Claude says the same in words).</p>
+    <div class="chat light">
+      <div style="text-align:right"><span class="human">show me the Acme Garden board</span></div>
+      <div class="vc">
+        <div class="vc-head"><span class="vc-brand">VibeCodes</span></div>
+        <div class="vc-message"><strong>That board isn't one of yours.</strong>This view only shows boards you own or have been added to. Ask Claude to list your boards to pick another.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Scenario 4: Claude Code ============ -->
+  <div class="scenario">
+    <h2>4. Claude Code (the terminal) and other apps that can't show views</h2>
+    <p class="sub">Nothing to draw. The tool still answers with the same short board summary as text, so Claude can describe it. No change for terminal users otherwise.</p>
+  </div>
+</div>
+</body>
+</html>

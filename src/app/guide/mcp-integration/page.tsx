@@ -349,6 +349,12 @@ export default function McpIntegrationPage() {
             <strong className="text-foreground">{MCP_TOOL_COUNT} tools</strong> across 10
             categories:
           </p>
+          <p className="mb-4 text-muted-foreground">
+            In the Claude app (web, desktop or phone) with VibeCodes connected, ask{" "}
+            <em>&ldquo;show me my board&rdquo;</em> to see it laid out inside the chat. The view is
+            read-only and shows only boards you own or were added to; Claude Code gets a short text
+            summary instead.
+          </p>
 
           <div className="space-y-2">
             <CollapsibleTools title="Ideas & Voting" toolCount={10}>
@@ -368,10 +374,11 @@ export default function McpIntegrationPage() {
               />
             </CollapsibleTools>
 
-            <CollapsibleTools title="Board & Tasks" toolCount={14}>
+            <CollapsibleTools title="Board & Tasks" toolCount={15}>
               <ToolTable
                 tools={[
                   { name: "get_board", description: "Kanban board overview with columns and task summaries" },
+                  { name: "show_board", description: "Show a board as a visual, read-only view inside a Claude chat (Claude on the web, desktop or phone). Your own boards only. In Claude Code you get a short text summary instead" },
                   { name: "get_task", description: "A card in short form: current workflow steps (one line each), latest comments and attachments. Pass step_ids to read earlier steps in full, or full: true for everything" },
                   { name: "get_my_tasks", description: "Tasks assigned to you, grouped by idea" },
                   { name: "create_task", description: "Create a task on a board column" },
