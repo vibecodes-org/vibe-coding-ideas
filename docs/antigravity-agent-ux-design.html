@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock: Antigravity as a third coding agent</title>
+<style>
+  :root {
+    --bg: #0c0c0e; --panel: #141417; --panel-2: #111114; --line: #27272a; --line-2: #3f3f46;
+    --z100: #f4f4f5; --z200: #e4e4e7; --z300: #d4d4d8; --z400: #a1a1aa; --z500: #71717a; --z600: #52525b;
+    --emerald: #10b981; --sky: #0ea5e9; --sky-300: #7dd3fc; --sky-950: #082f49;
+    --amber-300: #fcd34d; --amber-500: #f59e0b; --rose-400: #fb7185;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--z300); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { color: var(--z100); font-size: 26px; margin: 0 0 6px; }
+  h2 { color: var(--z100); font-size: 19px; margin: 44px 0 12px; padding-top: 18px; border-top: 1px solid var(--line); }
+  p, li { max-width: 78ch; }
+  code { font-family: var(--mono); font-size: 12.5px; color: var(--z200); background: #1c1c21; padding: 1px 5px; border-radius: 4px; }
+  .meta { color: var(--z500); font-size: 13px; margin-bottom: 20px; }
+  .callout { border-left: 3px solid var(--sky); background: rgba(14,165,233,.06); padding: 10px 14px; margin: 14px 0; border-radius: 0 6px 6px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--z400); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .stage { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 7px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--z400); margin-left: 6px; vertical-align: 2px; }
+  .stage.s1 { border-color: rgba(16,185,129,.5); color: #6ee7b7; }
+
+  .mock { margin: 16px 0 6px; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; background: var(--panel); font-size: 12.5px; }
+  .mock-title { background: #1c1c21; color: var(--z500); font-size: 11px; padding: 5px 12px; border-bottom: 1px solid var(--line); letter-spacing: .03em; }
+  .mock-title b { color: var(--z300); font-weight: 600; }
+  .mock-body { padding: 14px; }
+  .caption { color: var(--z500); font-size: 12.5px; margin: 6px 0 18px; max-width: none; }
+  .new { outline: 2px dashed rgba(14,165,233,.7); outline-offset: 3px; border-radius: 4px; }
+
+  .row { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; gap: 10px; align-items: flex-start; }
+  .row .name { color: var(--z100); font-weight: 600; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .row .sub { font-size: 11px; color: var(--z500); margin-top: 3px; }
+  .row .grow { min-width: 0; flex: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+  .btn.emerald { background: var(--emerald); color: #022c22; }
+  .btn.outline { background: rgba(39,39,42,.6); color: var(--z200); border-color: var(--line-2); }
+  .btn.ghost { color: var(--z400); }
+  .chip { display: inline-flex; align-items: center; border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; border: 1px solid var(--line-2); background: rgba(39,39,42,.6); color: var(--z300); }
+
+  /* agent picker: values copied from terminal-agent-picker.tsx */
+  .picker .lbl { font-size: 11px; color: var(--z500); margin-bottom: 4px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; background: var(--panel-2); }
+  .seg > span { padding: 6px 12px; font-size: 12px; font-weight: 500; color: var(--z400); border-right: 1px solid var(--line-2); min-width: 104px; text-align: center; }
+  .seg > span:last-child { border-right: 0; }
+  .seg > span.on { background: rgba(14,165,233,.15); color: var(--z100); font-weight: 600; box-shadow: inset 0 -2px 0 var(--sky); }
+  .muted { color: var(--z500); font-size: 11px; margin-top: 6px; }
+
+  /* settings dialog look (shadcn zinc dark) */
+  .dialog { max-width: 672px; margin: 0 auto; background: #09090b; border: 1px solid var(--line); border-radius: 8px; padding: 22px; }
+  .dialog h4 { margin: 0; color: var(--z100); font-size: 17px; }
+  .dialog .desc { color: var(--z400); font-size: 13px; margin: 4px 0 14px; }
+  .grp { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--z400); padding-top: 4px; margin: 14px 0 6px; }
+  .grp-name { font-size: 13px; font-weight: 600; color: var(--z100); border-bottom: 1px solid var(--line); padding-bottom: 4px; margin: 10px 0 8px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 14px; color: var(--z100); margin-bottom: 6px; }
+  .select { display: flex; justify-content: space-between; align-items: center; height: 36px; border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; color: var(--z100); font-size: 14px; }
+  .select::after { content: "⌄"; color: var(--z500); }
+  .help { font-size: 11px; color: var(--z400); margin-top: 6px; }
+  .eff { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .eff > span { flex: 1 1 0; min-height: 36px; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 11px; font-weight: 500; color: var(--z100); border-right: 1px solid var(--line); white-space: nowrap; padding: 0 6px; }
+  .eff > span:last-child { border-right: 0; }
+  .eff > span.def { flex: 1.5 1 0; line-height: 1.15; }
+  .eff > span.def small { font-size: 10px; font-weight: 400; color: var(--z400); }
+  .eff > span.on { background: var(--z100); color: #09090b; }
+  .eff > span.on small { color: rgba(9,9,11,.75); }
+  .eff.off > span:not(.def) { opacity: .6; }
+  .grid3 { display: grid; grid-template-columns: 100px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); gap: 12px; }
+  .grid3 .hd { font-size: 12px; font-weight: 600; color: var(--z400); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  .tier b { display: block; font-size: 14px; color: var(--z100); }
+  .tier span { font-size: 11px; color: var(--z400); }
+  .cell .select { height: 32px; font-size: 12.5px; margin-bottom: 6px; padding: 0 8px; }
+  .cell .eff > span { font-size: 10px; min-height: 30px; padding: 0 2px; }
+  .footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+  /* admin card look */
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 22px; background: #09090b; max-width: 760px; }
+  .card h5 { margin: 0; font-size: 15px; color: var(--z100); }
+  .card .desc { font-size: 13px; color: var(--z400); margin: 4px 0 16px; }
+  .arow { max-width: 420px; margin-bottom: 14px; }
+  .arow .l { font-size: 12px; font-weight: 500; color: var(--z100); margin-bottom: 6px; }
+  .arow .a { font-size: 11px; color: var(--z400); margin-top: 6px; }
+
+  /* terminal */
+  .term { background: #000; font-family: var(--mono); font-size: 12px; color: #d4d4d8; padding: 12px 14px; line-height: 1.5; white-space: pre-wrap; }
+  .term .y { color: #fcd34d; } .term .g { color: #71717a; } .term .c { color: #7dd3fc; }
+</style>
+</head>
+<body>
+<main>
+<h1>Antigravity as a third coding agent</h1>
+<div class="meta">Mock for approval · 4 Dec 2026 · Blue dashed outlines mark what is new. Everything else is today's screen, unchanged.</div>
+
+<div class="callout">
+  <b>What this adds:</b> wherever you can choose Claude Code or Codex today, you can also choose <b>Antigravity</b>, Google's coding agent. It starts in the in-app terminal, connects to the board, and has its own rows in Settings and Admin, laid out the same as the Codex rows. It is built in stages. The <span class="stage s1">Stage 1</span> tag marks what ships first.
+</div>
+
+<h2>1. Choosing the agent <span class="stage s1">Stage 1</span></h2>
+<p>This is the same picker that appears in the session chooser, the Ready panel and a card's "Start fresh" dialog. It gains a third button. Each button keeps its current width, so the three together are 312 pixels wide, which still fits on a phone.</p>
+<div class="mock"><div class="mock-title"><b>Session chooser</b> · "Run it with"</div><div class="mock-body">
+  <div class="picker">
+    <div class="lbl">Run it with</div>
+    <div class="seg"><span>Claude Code</span><span>Codex</span><span class="on new">✓ Antigravity</span></div>
+    <div class="muted new">Antigravity uses its own model and permission settings.</div>
+  </div>
+</div></div>
+<p class="caption">The line under the picker is the same as the one Codex shows today, with only the name changed. In Stage 2, once Settings has an Antigravity row, it follows whatever Codex shows there.</p>
+
+<div class="mock"><div class="mock-title"><b>Card</b> · "Start fresh with" (from the card's ··· menu)</div><div class="mock-body">
+  <div class="picker">
+    <div class="lbl">Start fresh with</div>
+    <div class="seg"><span>Claude Code</span><span>Codex</span><span class="on new">✓ Antigravity</span></div>
+  </div>
+  <div style="margin-top:12px;display:flex;gap:8px"><span class="btn emerald">Start session</span><span class="btn ghost">Cancel</span></div>
+</div></div>
+
+<h2>2. The session list <span class="stage s1">Stage 1</span></h2>
+<div class="mock"><div class="mock-title"><b>My sessions</b></div>
+  <div class="row"><div class="grow"><div class="name">vibe-coding-ideas <span class="chip">Claude Code</span></div><div class="sub">Running · started 09:12</div></div><span class="btn outline">Open</span></div>
+  <div class="row"><div class="grow"><div class="name">vibe-coding-ideas <span class="chip new">Antigravity</span></div><div class="sub">Running · started 10:40</div></div><span class="btn outline">Open</span></div>
+</div>
+<p class="caption">Like Codex, Antigravity can't work in a separate copy of the project. A second Antigravity session on the same board gets the same warning in the chooser that Codex gets today.</p>
+
+<h2>3. First launch: connecting to the board <span class="stage s1">Stage 1</span></h2>
+<p>The first time Antigravity runs on a Mac, it has no link to the board yet. Its starting instructions tell it to add the board, the same way Codex is told today. You then sign in once, in the browser, and paste the code back. After that, every session is connected.</p>
+<div class="mock"><div class="mock-title"><b>In-app terminal</b> · Antigravity, first run on this Mac (approximate wording)</div>
+<div class="term">Do you trust the contents of this project?
+<span class="c">&gt; Yes, I trust this folder</span>
+  No, exit
+<span class="g">(asked once per project folder: Antigravity's own question)</span>
+
+I can't see the VibeCodes board tools yet, so I've added the board connection.
+<span class="y">Type /mcp, choose "vibecodes", then sign in. Finish in the browser and paste the code here.</span>
+Then I'll carry on with the card.</div></div>
+<p class="caption">This sign-in is the one step not yet tried for real (decision 1). If Antigravity isn't installed, the terminal shows the same "isn't installed on this Mac" message as Codex, with Google's install line: <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>.</p>
+
+<h2>4. Settings → Model tiers → Terminal sessions <span class="stage">Stage 2</span></h2>
+<p>This is a new "Antigravity" group under the Codex group. It uses the same labels, the same Default button and the same kind of help line. There is no "Memory limit" row, because Antigravity has no such setting (decision 8). Antigravity's top effort level is X-High; it has no Max.</p>
+<div class="dialog">
+  <h4>Model tier mapping</h4>
+  <div class="desc">Choose which model and reasoning effort run each workflow tier — for Claude Code, Codex <span class="new">and Antigravity</span>. Tiers you leave unset use the platform default.</div>
+  <div class="grp">Terminal sessions</div>
+  <div class="grp-name">Codex</div>
+  <div class="help" style="margin-bottom:10px">… Starting model, Starting effort, Memory limit (unchanged) …</div>
+  <div class="new" style="padding:2px">
+    <div class="grp-name">Antigravity</div>
+    <div class="field">
+      <label>Starting model</label>
+      <div class="select">Default (Standard tier: gemini-4-neon)</div>
+      <div class="help">Uses the Standard tier: new Antigravity sessions start on gemini-4-neon. Resumed sessions keep their model.</div>
+    </div>
+    <div class="field">
+      <label>Starting effort</label>
+      <div class="eff off"><span class="def on">Default<small>Standard tier</small></span><span>Low</span><span>Medium</span><span>High</span><span>X-High</span></div>
+      <div class="help">Uses the Standard tier: new Antigravity sessions start at Medium, with the Standard tier's model. Pick a model above to choose your own effort.</div>
+    </div>
+  </div>
+  <div class="footer"><span class="btn ghost">Cancel</span><span class="btn outline">Save</span></div>
+</div>
+<p class="caption">The model list shows Default, then My machine's default, then gemini-4-neon, gemini-4-carbon and gemini-4-hydrogen. The Claude models Antigravity can also run are left out (decision 6).</p>
+
+<h2>5. Settings → Model tiers: the tier table <span class="stage">Stage 3</span></h2>
+<p>The table gains a third column. A board agent running inside Antigravity can only ask for "Pro" or "Flash". It can't ask for an exact model or effort, so the Antigravity column offers just those two choices, with no effort control (decision 3).</p>
+<div class="dialog">
+  <div class="grid3">
+    <div></div><div class="hd">Claude</div><div class="hd">Codex</div><div class="hd new">Antigravity</div>
+    <div class="tier"><b>Frontier</b><span>decisions &amp; design</span></div>
+    <div class="cell"><div class="select">Default (Opus)</div><div class="eff"><span>Low</span><span>Med</span><span class="on">High</span><span>XH</span><span>Max</span></div></div>
+    <div class="cell"><div class="select">gpt-6-astra</div><div class="eff"><span>Min</span><span>Low</span><span>Med</span><span class="on">High</span><span>XH</span></div></div>
+    <div class="cell new"><div class="select">Pro</div><div class="help" style="margin-top:0">Effort follows the session.</div></div>
+    <div class="tier"><b>Standard</b><span>most build steps</span></div>
+    <div class="cell"><div class="select">Default (Sonnet)</div><div class="eff"><span>Low</span><span class="on">Med</span><span>High</span><span>XH</span><span>Max</span></div></div>
+    <div class="cell"><div class="select">gpt-5.6-terra</div><div class="eff"><span>Min</span><span>Low</span><span class="on">Med</span><span>High</span><span>XH</span></div></div>
+    <div class="cell new"><div class="select">Pro</div><div class="help" style="margin-top:0">Effort follows the session.</div></div>
+    <div class="tier"><b>Cheap</b><span>mechanical steps</span></div>
+    <div class="cell"><div class="select">Default (Haiku)</div><div class="eff"><span class="on">Low</span><span>Med</span><span>High</span><span>XH</span><span>Max</span></div></div>
+    <div class="cell"><div class="select">gpt-5.6-luna</div><div class="eff"><span>Min</span><span class="on">Low</span><span>Med</span><span>High</span><span>XH</span></div></div>
+    <div class="cell new"><div class="select">Flash</div><div class="help" style="margin-top:0">Effort follows the session.</div></div>
+  </div>
+</div>
+<p class="caption">The dialog keeps its width, so each column gets narrower. The builder checks it still reads well at that size and on a phone.</p>
+
+<h2>6. Admin → Platform <span class="stage">Stage 2 / 3</span></h2>
+<p>This is a new "Antigravity terminal sessions" card under the Codex card. It is built the same way: the same row labels, the same "Not set" wording, the same saved-by line and one Save button. There is no Memory limit row. In Stage 3, the Admin tier table gets the same third column as Settings.</p>
+<div class="card new">
+  <h5>Antigravity terminal sessions</h5>
+  <div class="desc">What new in-browser Antigravity sessions start with, site-wide. Takes effect on the <b>next</b> session launched, with no deploy, and running sessions untouched. Users can choose their own in Settings → Model Tiers, and theirs wins.</div>
+  <div class="arow"><div class="l">Starting model</div><div class="select">Not set — the Standard tier's Antigravity model</div><div class="a">Not set: using the Standard tier's Antigravity model.</div></div>
+  <div class="arow"><div class="l">Starting effort</div><div class="eff off"><span class="def on">Not set<small>with model</small></span><span>Low</span><span>Medium</span><span>High</span><span>X-High</span></div><div class="a">Saved together with the model: pick a model to choose an effort.</div></div>
+  <div class="footer" style="justify-content:flex-start"><span class="btn ghost">Cancel</span><span class="btn outline">Save</span></div>
+</div>
+
+<h2>7. Where Antigravity differs from Codex: decisions for Nick</h2>
+<table>
+<tr><th>#</th><th>Difference</th><th>Recommendation</th></tr>
+<tr><td>1</td><td>Signing in to the board hasn't been tried for real. Doing it once adds one ordinary sign-in record on the live site.</td><td>Let the builder do it first. If it fails, stop and report back.</td></tr>
+<tr><td>2</td><td>Antigravity can't work in a separate copy of the project.</td><td>Same as Codex: show a warning, and work in the main folder.</td></tr>
+<tr><td>3</td><td>For per-step models, Antigravity offers only Pro or Flash, with no effort setting.</td><td>An Antigravity tier column with just Pro and Flash.</td></tr>
+<tr><td>4</td><td>Costs come back as amounts of text processed, not money.</td><td>Show "not measured", as for Codex.</td></tr>
+<tr><td>5</td><td>Paid top-up credits could kick in once the plan's allowance runs out.</td><td>Switch them off on every launch.</td></tr>
+<tr><td>6</td><td>Antigravity can also run Claude models.</td><td>List Gemini models only.</td></tr>
+<tr><td>7</td><td>Antigravity doesn't read the project's rules file (CLAUDE.md).</td><td>Its starting instructions tell it to read that file.</td></tr>
+<tr><td>8</td><td>There is no memory limit setting.</td><td>No Memory limit row.</td></tr>
+<tr><td>9</td><td>Codex can also open in a separate Terminal window.</td><td>In-app terminal only, for now.</td></tr>
+<tr><td>10</td><td>Messages between sessions, and the "busy" signal.</td><td>Not in Stage 1. Stage 4 tests Antigravity's hooks, which the docs say exist, before promising anything.</td></tr>
+</table>
+</main>
+</body>
+</html>
