@@ -18,7 +18,7 @@ const systemEvents: string[] = [];
 // Board-refresh-registry callback — replaces router.refresh() as of the
 // force-dynamic loading.tsx skeleton fix. BoardRealtime must call this (and
 // must NEVER call router.refresh, which always re-suspends this segment).
-const mockRefreshBoard = vi.fn((_ideaId: string) => Promise.resolve());
+const mockRefreshBoard = vi.fn((_ideaId: string, _ids?: string[]) => Promise.resolve());
 const mockUnsubscribe = vi.fn();
 // Status callbacks passed to `channel.subscribe(cb)`, in call order — one per
 // createChannel() (the initial subscription, then one more per reconnect()).
@@ -58,7 +58,7 @@ vi.mock("@/lib/supabase/client", () => ({
 }));
 
 vi.mock("./board-refresh-registry", () => ({
-  refreshBoard: (ideaId: string) => mockRefreshBoard(ideaId),
+  refreshBoard: (ideaId: string, ids?: string[]) => mockRefreshBoard(ideaId, ids),
 }));
 
 // Must import after mocks are set up
@@ -220,7 +220,7 @@ describe("BoardRealtime", () => {
 
     vi.advanceTimersByTime(600);
     expect(mockRefreshBoard).toHaveBeenCalledTimes(1);
-    expect(mockRefreshBoard).toHaveBeenCalledWith("idea-42");
+    expect(mockRefreshBoard).toHaveBeenCalledWith("idea-42", undefined);
   });
 
   it("refetches via the registry (not router.refresh) once reconnected after a dropped channel", () => {
@@ -245,6 +245,63 @@ describe("BoardRealtime", () => {
     // state — nothing is "missed" the way an incremental event stream could
     // drop one across the disconnect window.
     expect(mockRefreshBoard).toHaveBeenCalledTimes(1);
-    expect(mockRefreshBoard).toHaveBeenCalledWith("idea-1");
+    expect(mockRefreshBoard).toHaveBeenCalledWith("idea-1", undefined);
+  });
+
+  describe("per-card refresh (card 71f71404)", () => {
+    const ev = (table: string, row: Record<string, unknown>) =>
+      ({ eventType: "UPDATE", new: row, old: {}, schema: "public", table, commit_timestamp: "", errors: null }) as unknown as RealtimePostgresChangesPayload<Record<string, unknown>>;
+    const sub = (t: string) => subscriptions.find((s) => s.table === t)!;
+    const setVisibility = (v: "hidden" | "visible") =>
+      Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
+    afterEach(() => setVisibility("visible"));
+
+    it("asks for only the changed cards, de-duplicated", () => {
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      sub("board_tasks").handler(ev("board_tasks", { id: "t1", idea_id: "idea-1" }));
+      sub("board_tasks").handler(ev("board_tasks", { id: "t2", idea_id: "idea-1" }));
+      sub("board_tasks").handler(ev("board_tasks", { id: "t1", idea_id: "idea-1" }));
+      vi.advanceTimersByTime(600);
+      expect(mockRefreshBoard).toHaveBeenCalledTimes(1);
+      expect(mockRefreshBoard).toHaveBeenCalledWith("idea-1", ["t1", "t2"]);
+    });
+
+    it("does a full reload when columns change", () => {
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      sub("board_tasks").handler(ev("board_tasks", { id: "t1", idea_id: "idea-1" }));
+      sub("board_columns").handler(ev("board_columns", { id: "c1", idea_id: "idea-1" }));
+      vi.advanceTimersByTime(600);
+      expect(mockRefreshBoard).toHaveBeenCalledWith("idea-1", undefined);
+    });
+
+    it("does a full reload when more than 50 cards change at once", () => {
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      for (let i = 0; i < 51; i++) sub("board_tasks").handler(ev("board_tasks", { id: `t${i}`, idea_id: "idea-1" }));
+      vi.advanceTimersByTime(600);
+      expect(mockRefreshBoard).toHaveBeenCalledWith("idea-1", undefined);
+    });
+
+    it("fetches nothing while the tab is hidden, then catches up once when it is shown", () => {
+      setVisibility("hidden");
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      sub("board_tasks").handler(ev("board_tasks", { id: "t1", idea_id: "idea-1" }));
+      vi.advanceTimersByTime(5000);
+      expect(mockRefreshBoard).not.toHaveBeenCalled();
+      setVisibility("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(mockRefreshBoard).toHaveBeenCalledTimes(1);
+      expect(mockRefreshBoard).toHaveBeenCalledWith("idea-1", ["t1"]);
+    });
+
+    it("holds changes during the self-edit window and fetches them afterwards", async () => {
+      const { markLocalBoardMutation } = await import("./local-mutation-signal");
+      markLocalBoardMutation("idea-1");
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      sub("board_tasks").handler(ev("board_tasks", { id: "t9", idea_id: "idea-1" }));
+      vi.advanceTimersByTime(600);
+      expect(mockRefreshBoard).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(3000);
+      expect(mockRefreshBoard).toHaveBeenCalledWith("idea-1", ["t9"]);
+    });
   });
 });

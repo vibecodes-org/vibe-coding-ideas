@@ -34,10 +34,10 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { getUserRecentBoards } from "./board";
 
-describe("getUserRecentBoards on a board with more than 1,000 cards", () => {
-  it("pages the card read instead of stopping at 1,000", async () => {
+describe("getUserRecentBoards on a board with more than 1,000 cards (card 71f71404: one newest-card lookup per board)", () => {
+  it("finds each board's newest card with one small query per board, never reading every card", async () => {
     const boards = await getUserRecentBoards();
     expect(boards.find((b) => b.ideaId === "idea-2")?.lastActivity).toBe("2026-02-01T00:00:00Z");
-    expect(requests.filter((r) => r.table === "board_tasks").length).toBeGreaterThan(1);
+    expect(requests.filter((r) => r.table === "board_tasks")).toHaveLength(2);
   });
 });

@@ -53,7 +53,17 @@ import { moveBoardTask, reorderBoardColumns } from "@/actions/board";
 import { mergeTrustedState, TRUST_WINDOW_MS, type TrustedTaskState } from "./trusted-state";
 import { markLocalBoardMutation } from "./local-mutation-signal";
 import { registerBoardRefresh } from "./board-refresh-registry";
-import { fetchBoardRefreshData } from "@/lib/board-refetch";
+import {
+  fetchBoardRefreshData,
+  fetchBoardTaskRows,
+  fetchArchivedTasks,
+  patchBoardColumns,
+  patchArchivedTasks,
+  mergeArchivedIntoColumns,
+  mergeSuggestionsForTasks,
+  MAX_PER_CARD_REFETCH,
+  COVER_URL_TTL_SECONDS,
+} from "@/lib/board-refetch";
 import { createClient } from "@/lib/supabase/client";
 import { POSITION_GAP } from "@/lib/constants";
 import { getDueDateStatus } from "@/lib/utils";
@@ -157,6 +167,8 @@ interface KanbanBoardProps {
   botProfiles?: BotProfile[];
   coverImageUrls?: Record<string, string>;
   suggestionsByTask?: Record<string, BoardSuggestionIndicator>;
+  /** Archived cards on the board. They are not loaded with the page; this is just the count. */
+  archivedCount?: number;
   isReadOnly?: boolean;
   hasWorkflowTemplates?: boolean;
   hasKit?: boolean;
@@ -275,6 +287,7 @@ export function KanbanBoard({
   botProfiles = [],
   coverImageUrls: initialCoverImageUrls = {},
   suggestionsByTask: initialSuggestionsByTask = {},
+  archivedCount: initialArchivedCount = 0,
   isReadOnly = false,
   hasWorkflowTemplates = false,
   hasKit = false,
@@ -389,9 +402,29 @@ export function KanbanBoard({
   }, [initialBoardLabels]);
 
   const [coverImageUrls, setCoverImageUrls] = useState(initialCoverImageUrls);
+  // When each cover address was signed (epoch ms), so refetches reuse an address
+  // until it nears expiry instead of minting a new one (a new address makes the
+  // browser download the picture again).
+  const coverSignedAtRef = useRef<Map<string, number>>(new Map());
   useEffect(() => {
     setCoverImageUrls(initialCoverImageUrls);
+    const now = Date.now();
+    for (const path of Object.keys(initialCoverImageUrls)) {
+      if (!coverSignedAtRef.current.has(path)) coverSignedAtRef.current.set(path, now);
+    }
   }, [initialCoverImageUrls]);
+
+  // Archived cards are not loaded with the board (card 71f71404). `null` means
+  // "not loaded yet"; they load the first time the user shows archived cards or
+  // searches. The count always comes from a count-only query.
+  const [archivedTasks, setArchivedTasks] = useState<BoardTaskWithAssignee[] | null>(null);
+  const archivedTasksRef = useRef(archivedTasks);
+  archivedTasksRef.current = archivedTasks;
+  const [archivedCount, setArchivedCount] = useState(initialArchivedCount);
+  useEffect(() => {
+    setArchivedCount(initialArchivedCount);
+  }, [initialArchivedCount]);
+  const boardLabelsRef = useRef(initialBoardLabels);
   const [activeTask, setActiveTask] = useState<BoardTaskWithAssignee | null>(null);
   const [activeColumn, setActiveColumn] = useState<BoardColumnWithTasks | null>(null);
   const dragSourceColumnRef = useRef<string | null>(null);
@@ -563,28 +596,79 @@ export function KanbanBoard({
   // Realtime-driven refetch gets identical trusted-move protection as a real
   // SSR navigation. Registered below so BoardRealtime (a sibling under the
   // page, not a descendant) can reach it.
-  const refreshFromServer = useCallback(async () => {
+  // Cover paths whose address is still good for at least 10 more minutes.
+  const freshCoverPaths = useCallback((): Set<string> => {
+    const limit = Date.now() - (COVER_URL_TTL_SECONDS * 1000 - 10 * 60 * 1000);
+    const fresh = new Set<string>();
+    for (const [path, at] of coverSignedAtRef.current) if (at > limit) fresh.add(path);
+    return fresh;
+  }, []);
+  const noteCoverUrls = useCallback((urls: Record<string, string>) => {
+    const now = Date.now();
+    for (const path of Object.keys(urls)) coverSignedAtRef.current.set(path, now);
+    if (Object.keys(urls).length > 0) setCoverImageUrls((prev) => ({ ...prev, ...urls }));
+  }, []);
+
+  const loadArchived = useCallback(async () => {
     const supabase = createClient();
-    const data = await fetchBoardRefreshData(supabase, ideaId);
-    if (!data) return; // query failed — already logged; keep last-known-good board
-    setServerColumns(data.columns);
-    setSuggestionsByTask(data.suggestionsByTask);
-    setBoardLabels(data.boardLabels);
-    // Merge cover URLs additively: a task's card only renders a cover for the
-    // path currently on its (live) row, so a lingering URL for a removed cover is
-    // never referenced — while merging avoids wiping visible covers if a single
-    // refetch's signing call transiently failed and returned {}.
-    setCoverImageUrls((prev) => ({ ...prev, ...data.coverImageUrls }));
+    const rows = await fetchArchivedTasks(
+      supabase,
+      ideaId,
+      boardLabelsRef.current.map((l) => l.id)
+    );
+    if (rows) setArchivedTasks(rows);
   }, [ideaId]);
+
+  const refreshFromServer = useCallback(
+    async (changedIds?: string[]) => {
+      const supabase = createClient();
+      if (changedIds && changedIds.length > 0 && changedIds.length <= MAX_PER_CARD_REFETCH) {
+        // Only the cards that changed: a few KB instead of the whole board.
+        const patch = await fetchBoardTaskRows(supabase, ideaId, changedIds, freshCoverPaths());
+        if (!patch) return; // query failed — already logged; keep last-known-good board
+        setServerColumns((prev) => patchBoardColumns(prev, patch.rows, patch.missingIds));
+        setSuggestionsByTask((prev) => mergeSuggestionsForTasks(prev, changedIds, patch.suggestionsByTask));
+        noteCoverUrls(patch.coverImageUrls);
+        if (patch.archivedCount !== null) setArchivedCount(patch.archivedCount);
+        setArchivedTasks((prev) => (prev ? patchArchivedTasks(prev, patch.rows, patch.missingIds) : prev));
+        return;
+      }
+      const data = await fetchBoardRefreshData(supabase, ideaId, freshCoverPaths());
+      if (!data) return; // query failed — already logged; keep last-known-good board
+      setServerColumns(data.columns);
+      setSuggestionsByTask(data.suggestionsByTask);
+      setBoardLabels(data.boardLabels);
+      boardLabelsRef.current = data.boardLabels;
+      setArchivedCount(data.archivedCount);
+      // Merge cover URLs additively: a task's card only renders a cover for the
+      // path currently on its (live) row, so a lingering URL for a removed cover is
+      // never referenced — while merging avoids wiping visible covers if a single
+      // refetch's signing call transiently failed and returned {}.
+      noteCoverUrls(data.coverImageUrls);
+      // Archived cards are only kept fresh if the user has already loaded them.
+      if (archivedTasksRef.current) await loadArchived();
+    },
+    [ideaId, freshCoverPaths, noteCoverUrls, loadArchived]
+  );
 
   useEffect(() => {
     return registerBoardRefresh(ideaId, refreshFromServer);
   }, [ideaId, refreshFromServer]);
 
-  // Count archived tasks across all columns
-  const archivedCount = useMemo(
-    () => columns.reduce((acc, col) => acc + col.tasks.filter((t) => t.archived).length, 0),
-    [columns]
+  // Load archived cards the first time they are needed: Show archived is on, or
+  // the user is searching (a search finds archived cards too, including "#42").
+  const needsArchived = showArchived || !!searchQuery;
+  useEffect(() => {
+    if (needsArchived && archivedTasks === null && archivedCount > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- on-demand load; the setState happens after the fetch resolves
+      void loadArchived();
+    }
+  }, [needsArchived, archivedTasks, archivedCount, loadArchived]);
+
+  // Columns plus any loaded archived cards, for display and lookup only.
+  const columnsWithArchived = useMemo(
+    () => (needsArchived ? mergeArchivedIntoColumns(columns, archivedTasks) : columns),
+    [columns, archivedTasks, needsArchived]
   );
 
   // ────────────────────────────────────────────────────
@@ -656,31 +740,45 @@ export function KanbanBoard({
       columnsRef.current = next;
       return next;
     });
+    setArchivedCount((c) => c + 1);
     return () => {
       setColumns(prev);
       columnsRef.current = prev;
+      setArchivedCount((c) => Math.max(0, c - 1));
     };
   }, []);
 
   const optimisticUnarchiveTask = useCallback((taskId: string, columnId: string) => {
     const prev = columnsRef.current;
+    const prevArchived = archivedTasksRef.current;
+    // An archived card shown from the on-demand list is not in `columns`: move it in.
+    const fromList = prevArchived?.find((t) => t.id === taskId);
     setColumns((cols) => {
-      const next = cols.map((col) =>
-        col.id === columnId
-          ? {
-              ...col,
-              tasks: col.tasks.map((t) =>
-                t.id === taskId && t.archived ? { ...t, archived: false } : t
-              ),
-            }
-          : col
-      );
+      const inColumns = cols.some((col) => col.tasks.some((t) => t.id === taskId));
+      const next = cols.map((col) => {
+        if (col.id !== columnId) return col;
+        if (inColumns) {
+          return {
+            ...col,
+            tasks: col.tasks.map((t) => (t.id === taskId && t.archived ? { ...t, archived: false } : t)),
+          };
+        }
+        if (!fromList) return col;
+        const tasks = [...col.tasks, { ...fromList, archived: false }].sort(
+          (a, b) => a.position - b.position || (a.id < b.id ? -1 : 1)
+        );
+        return { ...col, tasks };
+      });
       columnsRef.current = next;
       return next;
     });
+    setArchivedTasks((a) => (a ? a.filter((t) => t.id !== taskId) : a));
+    setArchivedCount((c) => Math.max(0, c - 1));
     return () => {
       setColumns(prev);
       columnsRef.current = prev;
+      setArchivedTasks(prevArchived);
+      setArchivedCount((c) => c + 1);
     };
   }, []);
 
@@ -749,6 +847,7 @@ export function KanbanBoard({
 
   const optimisticArchiveColumnTasks = useCallback((columnId: string) => {
     const prev = columnsRef.current;
+    const newlyArchived = prev.find((c) => c.id === columnId)?.tasks.filter((t) => !t.archived).length ?? 0;
     setColumns((cols) => {
       const next = cols.map((col) =>
         col.id === columnId
@@ -761,9 +860,11 @@ export function KanbanBoard({
       columnsRef.current = next;
       return next;
     });
+    setArchivedCount((c) => c + newlyArchived);
     return () => {
       setColumns(prev);
       columnsRef.current = prev;
+      setArchivedCount((c) => Math.max(0, c - newlyArchived));
     };
   }, []);
 
@@ -842,7 +943,7 @@ export function KanbanBoard({
 
   // Derive filtered columns (preserves object references for unchanged columns)
   const filteredColumns = useMemo(() => {
-    return columns.map((col) => {
+    return columnsWithArchived.map((col) => {
       const filtered = col.tasks.filter((task) => {
         // Search filter ("#42" finds that card even when archived)
         const search = searchQuery
@@ -879,7 +980,7 @@ export function KanbanBoard({
       return filtered.length === col.tasks.length ? col : { ...col, tasks: filtered };
     });
   }, [
-    columns,
+    columnsWithArchived,
     searchQuery,
     assigneeFilter,
     labelFilter,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown } from "lucide-react";
@@ -23,18 +23,49 @@ export function BoardSwitcher() {
   const ideaIdMatch = pathname.match(/\/ideas\/([^/]+)/);
   const currentIdeaId = ideaIdMatch?.[1] ?? null;
 
+  // Card 71f71404 (database egress): the board list used to be fetched on every
+  // page navigation. Now it is fetched once per signed-in user, again each time
+  // the picker opens, and once more if the page's board is missing from the list
+  // (for example a board created after the first fetch).
+  const userId = user?.id ?? null;
+  const load = useCallback(() => {
+    return getUserRecentBoards().then((result) => {
+      setBoards(result);
+      return result;
+    });
+  }, []);
+
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     let cancelled = false;
     getUserRecentBoards().then((result) => {
       if (!cancelled) setBoards(result);
     });
-    return () => { cancelled = true; };
-  }, [pathname, user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const missedIdeaIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userId || !currentIdeaId || boards.length === 0) return;
+    if (boards.some((b) => b.ideaId === currentIdeaId)) return;
+    if (missedIdeaIdRef.current === currentIdeaId) return; // refetched once already
+    missedIdeaIdRef.current = currentIdeaId;
+    void load();
+  }, [userId, currentIdeaId, boards, load]);
+
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      if (next) void load();
+    },
+    [load]
+  );
 
   const currentBoard = boards.find((b) => b.ideaId === currentIdeaId);
 
-  const toggle = useCallback(() => setOpen((o) => !o), []);
+  const toggle = useCallback(() => handleOpenChange(!open), [handleOpenChange, open]);
   useKeyboardShortcut("mod+b", toggle);
 
   if (!user) return null;
@@ -46,7 +77,7 @@ export function BoardSwitcher() {
 
   return (
     <div className="hidden items-center md:flex">
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverAnchor asChild>
           <div className="inline-flex items-center overflow-hidden rounded-md border border-border bg-muted/30 text-sm">
             <Link

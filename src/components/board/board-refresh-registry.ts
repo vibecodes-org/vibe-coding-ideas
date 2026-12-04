@@ -10,7 +10,8 @@
  * registry, keyed by ideaId, mirrors the pattern already used by
  * local-mutation-signal.ts for the same sibling-communication problem.
  */
-type RefreshFn = () => Promise<void>;
+/** Called with the ids of the cards that changed, or with no ids for a full reload. */
+type RefreshFn = (changedIds?: string[]) => Promise<void>;
 
 const registry = new Map<string, RefreshFn>();
 
@@ -32,7 +33,7 @@ export function registerBoardRefresh(ideaId: string, fn: RefreshFn): () => void 
  * if KanbanBoard hasn't mounted/registered yet (e.g. a very early Realtime
  * event racing initial render).
  */
-export function refreshBoard(ideaId: string): Promise<void> {
+export function refreshBoard(ideaId: string, changedIds?: string[]): Promise<void> {
   const fn = registry.get(ideaId);
-  return fn ? fn() : Promise.resolve();
+  return fn ? fn(changedIds) : Promise.resolve();
 }
