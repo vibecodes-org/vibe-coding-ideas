@@ -2040,6 +2040,9 @@ export type Database = {
           idea_id: string | null;
           bot_id: string | null;
           session_id: string | null;
+          task_id: string | null;
+          task_number: number | null;
+          step_id: string | null;
           created_at: string;
         };
         Insert: {
@@ -2053,6 +2056,9 @@ export type Database = {
           idea_id?: string | null;
           bot_id?: string | null;
           session_id?: string | null;
+          task_id?: string | null;
+          task_number?: number | null;
+          step_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -2066,6 +2072,9 @@ export type Database = {
           idea_id?: string | null;
           bot_id?: string | null;
           session_id?: string | null;
+          task_id?: string | null;
+          task_number?: number | null;
+          step_id?: string | null;
           created_at?: string;
         };
         Relationships: [
