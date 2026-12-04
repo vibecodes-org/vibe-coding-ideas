@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { McpContext } from "../context";
 import { VIBECODES_USER_ID } from "../constants";
 import { copyAgentSkills } from "../../../src/lib/copy-agent-skills";
+import { applyAutoRuleRetroactively } from "./workflows";
 
 // --- List Kits ---
 
@@ -144,7 +145,12 @@ export async function applyKitToIdea(
     labelsCreated: 0,
     templatesImported: 0,
     triggersCreated: 0,
+    // Cards that already carried a matching label and got the new workflow.
+    workflowsAttachedToCards: 0,
+    workflowsSuggestedOnCards: 0,
+    retroactiveError: undefined as string | undefined,
   };
+  const createdRuleIds: string[] = [];
 
   const ownerId = ctx.ownerUserId ?? ctx.userId;
 
@@ -283,6 +289,22 @@ export async function applyKitToIdea(
     .select("label_name, is_primary, workflow_library_template_id")
     .eq("kit_id", kitId);
 
+  // What this board already has, so applying the same kit twice does not copy
+  // its workflows again: copies are matched by name, and a label that already
+  // has a trigger (one per label, UNIQUE(idea_id, label_id)) is left alone.
+  const { data: existingTemplates } = await ctx.supabase
+    .from("workflow_templates")
+    .select("id, name")
+    .eq("idea_id", ideaId);
+  const templateIdByName = new Map(
+    (existingTemplates ?? []).map((t) => [t.name.toLowerCase(), t.id])
+  );
+  const { data: existingRules } = await ctx.supabase
+    .from("workflow_auto_rules")
+    .select("label_id")
+    .eq("idea_id", ideaId);
+  const labelsWithRule = new Set((existingRules ?? []).map((r) => r.label_id));
+
   if (mappings && mappings.length > 0) {
     // Fetch all board labels for this idea
     const { data: boardLabels } = await ctx.supabase
@@ -313,35 +335,44 @@ export async function applyKitToIdea(
 
         if (!libTemplate) continue;
 
-        const { data: newTemplate } = await ctx.supabase
-          .from("workflow_templates")
-          .insert({
-            idea_id: ideaId,
-            name: libTemplate.name,
-            description: libTemplate.description,
-            steps: libTemplate.steps,
-            created_by: ownerId,
-          })
-          .select("id")
-          .single();
+        let templateId = templateIdByName.get(libTemplate.name.toLowerCase());
+        if (!templateId) {
+          const { data: newTemplate } = await ctx.supabase
+            .from("workflow_templates")
+            .insert({
+              idea_id: ideaId,
+              name: libTemplate.name,
+              description: libTemplate.description,
+              steps: libTemplate.steps,
+              created_by: ownerId,
+            })
+            .select("id")
+            .single();
 
-        if (!newTemplate) continue;
-        result.templatesImported++;
+          if (!newTemplate) continue;
+          templateId = newTemplate.id;
+          templateIdByName.set(libTemplate.name.toLowerCase(), newTemplate.id);
+          result.templatesImported++;
+        }
 
         for (const { labelName } of labels) {
           const labelId = labelsByName.get(labelName.toLowerCase());
-          if (!labelId) continue;
+          if (!labelId || labelsWithRule.has(labelId)) continue;
 
-          try {
-            await ctx.supabase.from("workflow_auto_rules").insert({
+          const { data: newRule, error: ruleError } = await ctx.supabase
+            .from("workflow_auto_rules")
+            .insert({
               idea_id: ideaId,
               label_id: labelId,
-              template_id: newTemplate.id,
-            });
-            result.triggersCreated++;
-          } catch {
-            // Skip duplicate auto-rules
-          }
+              template_id: templateId,
+            })
+            .select("id")
+            .single();
+          // A failed insert comes back as an error, not a throw: only count rules that exist.
+          if (ruleError || !newRule) continue;
+          labelsWithRule.add(labelId);
+          result.triggersCreated++;
+          createdRuleIds.push(newRule.id);
         }
       } catch {
         // Non-fatal
@@ -358,36 +389,46 @@ export async function applyKitToIdea(
         .maybeSingle();
 
       if (libTemplate) {
-        const { data: newTemplate } = await ctx.supabase
-          .from("workflow_templates")
-          .insert({
-            idea_id: ideaId,
-            name: libTemplate.name,
-            description: libTemplate.description,
-            steps: libTemplate.steps,
-            created_by: ownerId,
-          })
-          .select("id")
-          .single();
+        let templateId = templateIdByName.get(libTemplate.name.toLowerCase());
+        if (!templateId) {
+          const { data: newTemplate } = await ctx.supabase
+            .from("workflow_templates")
+            .insert({
+              idea_id: ideaId,
+              name: libTemplate.name,
+              description: libTemplate.description,
+              steps: libTemplate.steps,
+              created_by: ownerId,
+            })
+            .select("id")
+            .single();
+          if (newTemplate) {
+            templateId = newTemplate.id;
+            result.templatesImported = 1;
+          }
+        }
 
-        if (newTemplate) {
-          result.templatesImported = 1;
+        if (templateId && kit.auto_rule_label) {
+          const { data: matchingLabel } = await ctx.supabase
+            .from("board_labels")
+            .select("id")
+            .eq("idea_id", ideaId)
+            .ilike("name", kit.auto_rule_label)
+            .maybeSingle();
 
-          if (kit.auto_rule_label) {
-            const { data: matchingLabel } = await ctx.supabase
-              .from("board_labels")
-              .select("id")
-              .eq("idea_id", ideaId)
-              .ilike("name", kit.auto_rule_label)
-              .maybeSingle();
-
-            if (matchingLabel) {
-              await ctx.supabase.from("workflow_auto_rules").insert({
+          if (matchingLabel && !labelsWithRule.has(matchingLabel.id)) {
+            const { data: newRule, error: ruleError } = await ctx.supabase
+              .from("workflow_auto_rules")
+              .insert({
                 idea_id: ideaId,
                 label_id: matchingLabel.id,
-                template_id: newTemplate.id,
-              });
+                template_id: templateId,
+              })
+              .select("id")
+              .single();
+            if (!ruleError && newRule) {
               result.triggersCreated = 1;
+              createdRuleIds.push(newRule.id);
             }
           }
         }
@@ -402,6 +443,18 @@ export async function applyKitToIdea(
     .from("ideas")
     .update({ project_kit_id: kitId })
     .eq("id", ideaId);
+
+  // 5. Attach the new workflows to cards that already carry a matching label,
+  // as the website's kit apply does. Non-fatal: the kit is already applied.
+  for (const ruleId of createdRuleIds) {
+    try {
+      const r = await applyAutoRuleRetroactively(ctx, { rule_id: ruleId });
+      result.workflowsAttachedToCards += r.applied ?? 0;
+      result.workflowsSuggestedOnCards += (r as { suggested?: number }).suggested ?? 0;
+    } catch (e) {
+      result.retroactiveError = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   return { success: true, ...result };
 }

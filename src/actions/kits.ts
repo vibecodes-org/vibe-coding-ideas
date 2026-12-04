@@ -289,6 +289,22 @@ export async function applyKit(
     .select("label_name, is_primary, workflow_library_template_id")
     .eq("kit_id", kitId);
 
+  // What this board already has, so applying the same kit twice does not copy
+  // its workflows again: copies are matched by name, and a label that already
+  // has a trigger (one per label, UNIQUE(idea_id, label_id)) is left alone.
+  const { data: existingTemplates } = await supabase
+    .from("workflow_templates")
+    .select("id, name")
+    .eq("idea_id", ideaId);
+  const templateIdByName = new Map(
+    (existingTemplates ?? []).map((t) => [t.name.toLowerCase(), t.id])
+  );
+  const { data: existingRules } = await supabase
+    .from("workflow_auto_rules")
+    .select("label_id")
+    .eq("idea_id", ideaId);
+  const labelsWithRule = new Set((existingRules ?? []).map((r) => r.label_id));
+
   if (mappings && mappings.length > 0) {
     // Fetch all board labels for this idea (needed for auto-rule creation)
     const { data: boardLabels } = await supabase
@@ -320,41 +336,49 @@ export async function applyKit(
 
         if (!libTemplate) continue;
 
-        const { data: newTemplate } = await supabase
-          .from("workflow_templates")
-          .insert({
-            idea_id: ideaId,
-            name: libTemplate.name,
-            description: libTemplate.description,
-            steps: libTemplate.steps,
-            created_by: user.id,
-          })
-          .select("id")
-          .single();
+        let templateId = templateIdByName.get(libTemplate.name.toLowerCase());
+        if (!templateId) {
+          const { data: newTemplate } = await supabase
+            .from("workflow_templates")
+            .insert({
+              idea_id: ideaId,
+              name: libTemplate.name,
+              description: libTemplate.description,
+              steps: libTemplate.steps,
+              created_by: user.id,
+            })
+            .select("id")
+            .single();
 
-        if (!newTemplate) continue;
-        result.templatesImported++;
+          if (!newTemplate) continue;
+          templateId = newTemplate.id;
+          templateIdByName.set(libTemplate.name.toLowerCase(), newTemplate.id);
+          result.templatesImported++;
+        }
 
         // Create auto-rules for each label that maps to this template
         for (const { labelName, isPrimary } of labels) {
           const labelId = labelsByName.get(labelName.toLowerCase());
-          if (!labelId) continue;
+          if (!labelId || labelsWithRule.has(labelId)) continue;
 
-          try {
-            const { data: newRule } = await supabase.from("workflow_auto_rules").insert({
+          const { data: newRule, error: ruleError } = await supabase
+            .from("workflow_auto_rules")
+            .insert({
               idea_id: ideaId,
               label_id: labelId,
-              template_id: newTemplate.id,
-            }).select("id").single();
-            result.triggersCreated++;
-            if (newRule) createdRuleIds.push(newRule.id);
-            // Backwards compat: mark first trigger
-            if (isPrimary) {
-              result.templateImported = true;
-              result.autoRuleCreated = true;
-            }
-          } catch {
-            // Skip duplicate auto-rules
+              template_id: templateId,
+            })
+            .select("id")
+            .single();
+          // A failed insert comes back as an error, not a throw: only count rules that exist.
+          if (ruleError || !newRule) continue;
+          labelsWithRule.add(labelId);
+          result.triggersCreated++;
+          createdRuleIds.push(newRule.id);
+          // Backwards compat: mark first trigger
+          if (isPrimary) {
+            result.templateImported = true;
+            result.autoRuleCreated = true;
           }
         }
       } catch {
@@ -372,39 +396,48 @@ export async function applyKit(
         .maybeSingle();
 
       if (libTemplate) {
-        const { data: newTemplate } = await supabase
-          .from("workflow_templates")
-          .insert({
-            idea_id: ideaId,
-            name: libTemplate.name,
-            description: libTemplate.description,
-            steps: libTemplate.steps,
-            created_by: user.id,
-          })
-          .select("id")
-          .single();
+        let templateId = templateIdByName.get(libTemplate.name.toLowerCase());
+        if (!templateId) {
+          const { data: newTemplate } = await supabase
+            .from("workflow_templates")
+            .insert({
+              idea_id: ideaId,
+              name: libTemplate.name,
+              description: libTemplate.description,
+              steps: libTemplate.steps,
+              created_by: user.id,
+            })
+            .select("id")
+            .single();
+          if (newTemplate) {
+            templateId = newTemplate.id;
+            result.templateImported = true;
+            result.templatesImported = 1;
+          }
+        }
 
-        if (newTemplate) {
-          result.templateImported = true;
-          result.templatesImported = 1;
+        if (templateId && kit.auto_rule_label) {
+          const { data: matchingLabel } = await supabase
+            .from("board_labels")
+            .select("id")
+            .eq("idea_id", ideaId)
+            .ilike("name", kit.auto_rule_label)
+            .maybeSingle();
 
-          if (kit.auto_rule_label) {
-            const { data: matchingLabel } = await supabase
-              .from("board_labels")
-              .select("id")
-              .eq("idea_id", ideaId)
-              .ilike("name", kit.auto_rule_label)
-              .maybeSingle();
-
-            if (matchingLabel) {
-              const { data: newRule } = await supabase.from("workflow_auto_rules").insert({
+          if (matchingLabel && !labelsWithRule.has(matchingLabel.id)) {
+            const { data: newRule, error: ruleError } = await supabase
+              .from("workflow_auto_rules")
+              .insert({
                 idea_id: ideaId,
                 label_id: matchingLabel.id,
-                template_id: newTemplate.id,
-              }).select("id").single();
+                template_id: templateId,
+              })
+              .select("id")
+              .single();
+            if (!ruleError && newRule) {
               result.autoRuleCreated = true;
               result.triggersCreated = 1;
-              if (newRule) createdRuleIds.push(newRule.id);
+              createdRuleIds.push(newRule.id);
             }
           }
         }

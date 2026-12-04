@@ -242,7 +242,7 @@ import { missingUsageError } from "./lib/step-usage";
  * `{ live: true }` stamps a freshness envelope (design doc §4, Surface C):
  * `generated_at` first key, payload spread, `RESPONSE_REMINDER` as `_reminder`
  * last key. Opt-in and used by exactly get_board, get_task, and get_my_tasks
- * — not applied blanket across all 85 tools (design doc §7a discrepancy 3).
+ * — not applied blanket across all 91 tools (design doc §7a discrepancy 3).
  * Only plain-object payloads are stamped; arrays/primitives pass through
  * untouched. Spread order lets a tool's own `generated_at` win.
  */
@@ -1795,7 +1795,7 @@ export function registerTools(
     "apply_kit",
     {
       description:
-        "Apply a project kit to an idea — creates agents, imports workflow template, creates labels, and sets up workflow triggers. User must be a team member.",
+        "Apply a project kit to an idea — creates agents, imports workflow template, creates labels, sets up workflow triggers, and attaches the workflows to cards that already carry a matching label. Safe to apply twice: workflows already on the board are not copied again. User must be a team member.",
       inputSchema: applyKitSchema,
     },
     async (args: Record<string, unknown>, extra: ServerExtra) => {
