@@ -29,6 +29,19 @@ interface MarkdownProps {
   cardLinkIdeaId?: string;
 }
 
+type HastLike = { type?: string; value?: string; children?: HastLike[] };
+
+function hastText(node: HastLike | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.value ?? "";
+  return (node.children ?? []).map(hastText).join("");
+}
+
+/** True for a quote block that starts "What I assumed" (the onboarding guess note). */
+export function isAssumptionsNote(node: unknown): boolean {
+  return hastText(node as HastLike).trimStart().startsWith("What I assumed");
+}
+
 function renderMentions(text: string, teamMembers?: User[]): React.ReactNode[] {
   // Sort known names longest-first so "Matt Hammond" matches before "Matt"
   const knownNames = (teamMembers ?? [])
@@ -341,11 +354,17 @@ export function Markdown({ children, className, teamMembers, attachments, cardLi
           );
         },
         pre: ({ children }) => <pre className="mb-3 last:mb-0 overflow-x-auto max-w-full">{children}</pre>,
-        blockquote: ({ children }) => (
-          <blockquote className="mb-3 border-l-2 border-primary/30 pl-4 italic text-muted-foreground">
-            {m(children)}
-          </blockquote>
-        ),
+        blockquote: ({ children, node }) =>
+          isAssumptionsNote(node) ? (
+            // The "What I assumed" note the board AI puts on a new project's first task.
+            <div className="mb-3 rounded-lg border border-amber-400/35 bg-amber-400/[0.07] px-3 py-2.5 [&_ul]:mb-2">
+              {m(children)}
+            </div>
+          ) : (
+            <blockquote className="mb-3 border-l-2 border-primary/30 pl-4 italic text-muted-foreground">
+              {m(children)}
+            </blockquote>
+          ),
         hr: () => <hr className="my-4 border-border" />,
         table: ({ children }) => (
           <div className="mb-3 overflow-x-auto">
