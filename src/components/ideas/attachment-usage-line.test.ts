@@ -92,6 +92,12 @@ describe("omissionReasonText", () => {
     expect(omissionReasonText("a.pdf", "read_error")).toBe("couldn't be read");
   });
 
+  it("explains that PDFs aren't read over the local connection", () => {
+    expect(omissionReasonText("spec.pdf", "pdf_unsupported_on_stdio")).toBe(
+      "PDFs aren't read over the local connection"
+    );
+  });
+
   it("distinguishes SVG from other images for unsupported_type", () => {
     expect(omissionReasonText("logo.svg", "unsupported_type")).toBe("SVG files can't be read");
     expect(omissionReasonText("photo.png", "unsupported_type")).toBe("images can't be read");
