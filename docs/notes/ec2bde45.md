@@ -63,7 +63,7 @@ Edit:
 - `README.md` lines 17 and 42: 38 -> 90 (decision 7).
 
 Add:
-- `supabase/migrations/00217_drop_mcp_agent_sessions.sql` (number re-checked):
+- `supabase/migrations/00218_drop_mcp_agent_sessions.sql` (number re-checked):
   ```sql
   -- Phase B of the agent-voice retirement (card ec2bde45): set_agent_identity is
   -- gone and nothing reads or writes mcp_agent_sessions. Drop its weekly cleanup
@@ -75,3 +75,11 @@ Add:
 
 ## Progress
 - 4 Dec: plan written, awaiting Nick's approval.
+- 4 Dec: plan approved by Nick (all 5 recommendations). Release coordination: Nick batches merges, so the builder opens the PR but does NOT merge and does NOT drop the table until told the deploy is in.
+- 4 Dec (builder): code, tests, guide, types, rules, README done on branch `ec2bde45-phase-b` (rebased on master 15dbbca8).
+  - Migration number is **00218**, not 00217: production already has 00216 (unmerged branch); card #712 takes 00217. Re-check production's applied list again before applying.
+  - `supabase/migrations/.held` had no entries at 4 Dec.
+  - Decision: `instrument.test.ts` keeps testing the "bot_id arg" fallback, now on `get_agent_prompt` with `{ bot_id }` (plan said `{ agent_id }`, but another test already covers agent_id; this one is the bot_id fallback).
+  - Decision: tool-count test in `register-tools.test.ts` set to 90 literally; `two-eras.test.ts` uses `MCP_TOOL_COUNT`.
+  - Local evidence: full unit suite 378 files / 6276 tests pass; typecheck clean; lint 0 errors; stdio smoke: 90 tools, no set_agent_identity, call returns `Tool set_agent_identity not found` (-32602).
+- Still to do after Nick merges: confirm deploy READY, 30 min watch, rolled-back proof in production, apply 00218, health checks, close the auto-created migration issue/card.
