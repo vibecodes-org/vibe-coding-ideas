@@ -82,7 +82,8 @@ export default function KanbanBoardsPage() {
             If the board has no workflows yet, the banner offers{" "}
             <strong className="text-foreground">Apply a Kit</strong> (a project
             type). You can dismiss the banner; it stays away for that browser
-            session unless more gaps appear. Connecting Claude Code, Codex or Antigravity has
+            session unless more gaps appear. While a kit summary is showing
+            under the tabs, the banner waits until you close it. Connecting Claude Code, Codex or Antigravity has
             its own separate banner.
           </p>
         </section>

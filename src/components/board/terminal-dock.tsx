@@ -2447,7 +2447,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // once the registry confirms it, reattach immediately (no second chooser —
   // the click on the OTHER board's chooser was already the informed
   // confirmation, F3) and strip the param without a server round-trip (same
-  // recipe as kit-applied-toast.tsx — this board route is force-dynamic).
+  // recipe the old kit-applied pop-up used — this board route is force-dynamic).
   const reconnectParam = searchParams.get("reconnect");
   const reconnectHandledRef = useRef(false);
   useEffect(() => {

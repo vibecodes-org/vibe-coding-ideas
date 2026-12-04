@@ -135,7 +135,8 @@ export function BoardEmptyStateContent({
 
       {showManageNote && (
         <p className="mt-6 text-xs text-muted-foreground">
-          Your kit already set up your{" "}
+          {/* Card #443: only say "Your kit" when a kit really was applied. */}
+          {hasKit ? "Your kit already set up your " : "Your "}
           {hasAgents && (
             <button
               type="button"
@@ -152,10 +153,14 @@ export function BoardEmptyStateContent({
               onClick={() => switchBoardTab("workflows")}
               className="font-medium text-foreground underline-offset-2 hover:underline"
             >
-              workflow
+              {hasKit ? "workflow" : "workflows"}
             </button>
           )}
-          {" "}&mdash; manage anytime from the tabs above.
+          {hasKit ? (
+            <> &mdash; manage anytime from the tabs above.</>
+          ) : (
+            <>{hasWorkflows ? " are" : " is"} set up. Manage {hasAgents && hasWorkflows ? "them" : "it"} from the tabs above.</>
+          )}
         </p>
       )}
 

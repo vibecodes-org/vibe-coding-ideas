@@ -94,14 +94,13 @@ function exampleTrigger(s: KitSummary) {
   return t ? { chip: { name: t.labelName, color: t.labelColor }, workflowName: t.workflowName } : null;
 }
 
+/** Every label as a chip: the mock shows all 7 of the Web Application kit's (chips wrap). */
 function chipList(chips: KitLabelPreset[]): Seg[] {
-  const shown = chips.length > 6 ? chips.slice(0, 5) : chips;
   const segs: Seg[] = [];
-  shown.forEach((c, i) => {
+  chips.forEach((c, i) => {
     if (i > 0) segs.push({ text: " " });
     segs.push({ chip: c });
   });
-  if (shown.length < chips.length) segs.push({ text: ` and ${chips.length - shown.length} more` });
   return segs;
 }
 

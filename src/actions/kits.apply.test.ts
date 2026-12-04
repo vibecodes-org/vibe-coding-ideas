@@ -105,7 +105,7 @@ describe("previewKit", () => {
           tables: {
             [table]: () => (table === "board_labels" ? { error: { message: "down" } } : table === "project_kits" ? { data: KIT } : { data: [] }),
           },
-        }).client.from(table);
+        }).client.from(table as "board_labels");
         return chain;
       },
     });

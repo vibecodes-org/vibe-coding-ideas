@@ -1,6 +1,9 @@
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { StepRunnerLine } from "./step-runner-line";
+
+const switchBoardTab = vi.fn();
+vi.mock("@/lib/board-tab-nav", () => ({ switchBoardTab: (tab: string) => switchBoardTab(tab) }));
 
 const planner = { botId: "b1", name: "Planner", role: "Planner" };
 
@@ -23,9 +26,18 @@ describe("StepRunnerLine", () => {
     expect(screen.queryByText("no skills")).toBeNull();
   });
 
-  it("warns when no agent matches the role", () => {
-    render(<StepRunnerLine runner={null} coverageKnown />);
-    expect(screen.getByText("No agent on this board yet")).toBeTruthy();
+  it("warns when no agent matches the role, with a way to add one", () => {
+    const onRowClick = vi.fn();
+    render(
+      <div onClick={onRowClick}>
+        <StepRunnerLine runner={null} coverageKnown />
+      </div>
+    );
+    expect(screen.getByText(/No agent on this board yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add one on the AI Team tab" }));
+    expect(switchBoardTab).toHaveBeenCalledWith("agents");
+    // The step row behind it must not open its editor too.
+    expect(onRowClick).not.toHaveBeenCalled();
   });
 
   it("renders nothing when coverage isn't known", () => {

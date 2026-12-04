@@ -14,6 +14,8 @@ interface ProjectTypeSelectorProps {
    *  "apply_kit_dialog"). When set, selecting a kit fires a `kit_selected`
    *  PostHog event. Omit to stay silent (the create form fires its own events). */
   surface?: string;
+  /** Card #443: the kit this board was last set up with, marked "Applied here". */
+  appliedKitId?: string | null;
 }
 
 export function ProjectTypeSelector({
@@ -22,6 +24,7 @@ export function ProjectTypeSelector({
   onSelect,
   compact = false,
   surface,
+  appliedKitId = null,
 }: ProjectTypeSelectorProps) {
   const posthog = usePostHog();
   const groupRef = useRef<HTMLDivElement>(null);
@@ -139,6 +142,13 @@ export function ProjectTypeSelector({
               <div className="mt-1 flex justify-center">
                 <span className="rounded-full bg-muted px-1.5 py-0 text-[0.6rem] font-semibold text-muted-foreground">
                   Your choice
+                </span>
+              </div>
+            )}
+            {!isCustom && appliedKitId === kit.id && (
+              <div className="mt-1 flex justify-center">
+                <span className="rounded-full bg-muted px-1.5 py-0 text-[0.6rem] font-semibold text-muted-foreground">
+                  Applied here
                 </span>
               </div>
             )}
