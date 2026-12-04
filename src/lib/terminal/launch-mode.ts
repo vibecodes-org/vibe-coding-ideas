@@ -6,7 +6,7 @@
 // session-popout.html) lets several sessions run at once, in any mix of terminal
 // windows and in-browser tabs (capped per user, see session-cap.ts; never re-derive
 // that number here — copy sweep A3). This module owns the pure decision of WHICH modes
-// the menu offers (gated on the terminal flag) plus a tiny SSR-safe event bus so the
+// the menu offers plus a tiny SSR-safe event bus so the
 // toolbar's menu item can ask the board's terminal dock (a separate, page-level
 // component) to open a NEW tab in the browser. Keeping the selection logic pure makes
 // it unit-testable without React.
@@ -19,43 +19,27 @@ export type LaunchTarget = "terminal-window" | "browser";
 
 /**
  * Where a plain click on "Launch Claude Code" (board primary or task-header icon)
- * goes: the in-app terminal ("browser") only when the terminal flag is on AND this
- * machine is a supported Mac (the only place the helper runs); otherwise the
- * terminal window, exactly as before.
+ * goes: the in-app terminal ("browser") when this machine is a supported Mac or
+ * Windows PC (the only places the helper runs); otherwise the terminal window.
  */
 export function defaultLaunchTarget({
-  terminalEnabled,
   platformSupported,
 }: {
-  terminalEnabled: boolean;
   platformSupported: boolean;
 }): LaunchTarget {
-  return terminalEnabled && platformSupported ? "browser" : "terminal-window";
+  return platformSupported ? "browser" : "terminal-window";
 }
 
 /**
- * The launch modes the menu should offer, in display order.
- *
- *  - flag OFF → only "terminal-window" (the in-browser item is simply NOT rendered;
- *    the control looks and behaves exactly as it does today).
- *  - flag ON  → both, the default destination (see defaultLaunchTarget) first:
- *    "browser" first on a supported Mac, "terminal-window" first elsewhere.
- *    `platformSupported` defaults to false so callers that don't know the platform
- *    keep today's order.
+ * The launch modes the menu should offer, in display order: both, the default
+ * destination (see defaultLaunchTarget) first. "browser" first on a supported
+ * machine, "terminal-window" first elsewhere. `platformSupported` defaults to
+ * false so callers that don't know the platform keep the terminal-window order.
  */
-export function launchModeOptions(
-  terminalEnabled: boolean,
-  platformSupported = false
-): LaunchTarget[] {
-  if (!terminalEnabled) return ["terminal-window"];
-  return defaultLaunchTarget({ terminalEnabled, platformSupported }) === "browser"
+export function launchModeOptions(platformSupported = false): LaunchTarget[] {
+  return defaultLaunchTarget({ platformSupported }) === "browser"
     ? ["browser", "terminal-window"]
     : ["terminal-window", "browser"];
-}
-
-/** Whether the in-browser destination should appear in the menu. */
-export function isBrowserLaunchAvailable(terminalEnabled: boolean): boolean {
-  return launchModeOptions(terminalEnabled).includes("browser");
 }
 
 // ── launch bus ────────────────────────────────────────────────────────────────

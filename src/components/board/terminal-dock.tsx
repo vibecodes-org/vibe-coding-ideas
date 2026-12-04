@@ -47,9 +47,8 @@
 // tab-strip decisions (labels, dedupe, status→glyph, collapsed summary, a11y
 // announce gating) are pure and live in terminal-tabs.ts — all unit-tested.
 //
-// GATING: off by default. Renders nothing unless NEXT_PUBLIC_TERMINAL_ENABLED is
-// exactly "true" (checked here AND at the board page mount) — B9: flag off means
-// zero new UI anywhere, including the tab strip and "+".
+// MOUNTING: the board page mounts this for team members only (see
+// AnnounceBoardIdea); there is no feature flag any more.
 
 import { leadingCardNumber } from "@/lib/card-number";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
@@ -74,7 +73,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { logger } from "@/lib/logger";
-import { isTerminalEnabled, relayBaseUrl, type TerminalStatus } from "@/lib/terminal/connection";
+import { relayBaseUrl, type TerminalStatus } from "@/lib/terminal/connection";
 import { subscribeBrowserLaunch, type BrowserLaunchPayload } from "@/lib/terminal/launch-mode";
 import { resolveDockView } from "@/lib/terminal/first-run-flow";
 import type { RecordedProjectPath } from "@/lib/launch-claude-code";
@@ -307,13 +306,9 @@ function DraggableTab({
 }
 
 export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProjectPaths }: TerminalDockProps) {
-  // Defence-in-depth: also gated at the page mount. When off, render nothing —
-  // no dock, no entry point, board unchanged (B9).
-  const enabled = isTerminalEnabled();
-  // Task c4ca2d95 ("Terminal starting model") — called unconditionally
-  // (before the `!enabled` early return below) per the rules of hooks; both
+  // Task c4ca2d95 ("Terminal starting model") — both
   // report `undefined` while loading, and the derived launch-surface lines
-  // (computed further down, after the early return) omit themselves until
+  // (computed further down) omit themselves until
   // both resolve rather than showing a placeholder that might be wrong for
   // a beat.
   const platformTerminalDefault = usePlatformTerminalModelDefault();
@@ -733,9 +728,8 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
     void refreshRegistry();
-  }, [enabled, refreshRegistry]);
+  }, [refreshRegistry]);
 
   // Sleep/resume routing fix (card dccd6c95, wake recheck): recompute which
   // open tabs the registry now says are `ended` any time either side
@@ -764,7 +758,6 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // `handleResume` for the human-gated action this only offers.
   const lastWakeRecheckRef = useRef(0);
   useEffect(() => {
-    if (!enabled) return;
     const WAKE_RECHECK_MIN_INTERVAL_MS = 5_000;
     const recheck = () => {
       const now = Date.now();
@@ -781,7 +774,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", recheck);
     };
-  }, [enabled, refreshRegistry]);
+  }, [refreshRegistry]);
 
   // ── rename (card 3bf262ac) — the ONE persistence function every rename
   // surface calls. Pure persistence + central-state sync: PATCHes the
@@ -818,12 +811,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   );
 
   useEffect(() => {
-    if (!enabled) return;
     void fetchHelperStatus().then((status) => {
       setHelperStatus(status);
       setHelperStatusCheckedAt(status ? Date.now() : null);
     });
-  }, [enabled]);
+  }, []);
 
   // The chooser's own "Update now" shares the My sessions panel's
   // quiesce-then-download flow (use-helper-update-flow.ts) but has no fetch
@@ -2089,13 +2081,10 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   );
 
   // The "In the browser" menu item (board toolbar) and task-card menus fire the
-  // launch bus; forward every event to the routing decision above. Called
-  // unconditionally (Rules of Hooks) — `enabled` is checked inside, same as
-  // every effect in use-terminal-session.ts.
+  // launch bus; forward every event to the routing decision above.
   useEffect(() => {
-    if (!enabled) return;
     return subscribeBrowserLaunch((payload) => deliverLaunch(payload ?? null));
-  }, [enabled, deliverLaunch]);
+  }, [deliverLaunch]);
 
   // ── "next card" offers (card 7c728159) ─────────────────────────────────────
   const { offers: sessionOffers, setStatus: setOfferStatus } = useSessionOffers();
@@ -2743,8 +2732,6 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     ],
   );
 
-  if (!enabled) return null;
-
   const resolvedClaudeEffort = resolveTerminalClaudeEffort({
     userValue: viewerTerminalEffort,
     platformValue: platformTerminalEffort,
@@ -2835,7 +2822,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
 
   // Task c4ca2d95 ("Terminal starting model") — the per-task dialog's terser
   // variant (chooser footer's own `terminalModelLine` is computed earlier,
-  // before the `!enabled` early return, alongside the hook calls it needs).
+  // alongside the hook calls it needs).
   const terminalTaskDialogModelLine =
     platformTerminalDefault === undefined || viewerTerminalModel === undefined || effortLoading
       ? null

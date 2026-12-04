@@ -39,7 +39,7 @@ export default function LaunchingClaudeCodePage() {
             <strong className="text-foreground">&quot;Launch Claude Code&quot;</strong>{" "}
             or <strong className="text-foreground">&quot;Launch Codex&quot;</strong>,
             whichever you last picked (new accounts default to Claude Code). On
-            a Mac or Windows PC with the in-app terminal enabled it opens the{" "}
+            a Mac or Windows PC it opens the{" "}
             <strong className="text-foreground">browser terminal</strong> docked
             on the board, running that agent; anywhere else it opens a Terminal
             window on your computer (Claude Code through a{" "}
@@ -82,12 +82,10 @@ export default function LaunchingClaudeCodePage() {
               <strong className="text-foreground">&quot;Launch Codex in browser terminal&quot;</strong>{" "}
               and{" "}
               <strong className="text-foreground">&quot;Launch Antigravity in browser terminal&quot;</strong>.
-              The browser ones are marked Beta, and show only where the browser
-              terminal is available
             </li>
             <li>
               <strong className="text-foreground">Task detail header</strong> — a
-              terminal icon. On a Mac or Windows PC with the in-app terminal enabled it is labelled{" "}
+              terminal icon. On a Mac or Windows PC it is labelled{" "}
               <strong className="text-foreground">&quot;Launch in browser terminal&quot;</strong>{" "}
               and opens the browser terminal for that task (the task window
               closes so the terminal is visible); otherwise it is labelled{" "}
@@ -109,10 +107,10 @@ export default function LaunchingClaudeCodePage() {
         <section>
           <h2 className="mb-4 text-2xl font-semibold">The Launch Options Dropdown</h2>
           <p className="mb-4 text-muted-foreground">
-            The chevron next to the launch button opens a menu with two
-            agent groups — your remembered agent&apos;s group listed first
+            The chevron next to the launch button opens a menu with three
+            agent groups (Claude Code, Codex and Antigravity) — your remembered agent&apos;s group listed first
             with a <strong className="text-foreground">&quot;Your default&quot;</strong>{" "}
-            tag on its heading, then the other agent&apos;s group. Each group
+            tag on its heading, then the other two agents&apos; groups. Each group
             has an <strong className="text-foreground">&quot;In the browser&quot;</strong>{" "}
             item and an <strong className="text-foreground">&quot;In a terminal window&quot;</strong>{" "}
             item (the one the main button uses is listed first: the browser on
@@ -120,17 +118,17 @@ export default function LaunchingClaudeCodePage() {
             Codex is offered in the browser only for now: its terminal window
             is coming next. Each item launches exactly
             the agent and destination it names and never changes your default.
-            With the in-app terminal off, only the terminal-window launch is
-            offered. The rest of the menu:
+            The rest of the menu:
           </p>
           <ul className="list-inside list-disc space-y-2 text-muted-foreground">
             <li>
               <strong className="text-foreground">
                 &quot;Default agent: X · Switch to Y&quot;
               </strong>{" "}
-              — a footer line under the two groups. &quot;Switch to Y&quot;
-              only updates which agent the button remembers; it never starts
-              a session.
+              — a footer line under the three groups, with a &quot;Switch to&quot;
+              link for each of the other two agents. A &quot;Switch to&quot;
+              link only updates which agent the button remembers; it never
+              starts a session.
             </li>
             <li>
               <strong className="text-foreground">&quot;This machine — &lt;name&gt;&quot;</strong>{" "}
@@ -271,13 +269,13 @@ export default function LaunchingClaudeCodePage() {
             Running It In The Browser — Multiple Sessions at Once
           </h2>
           <p className="mb-4 text-muted-foreground">
-            On a Mac or Windows PC with the in-app terminal enabled, the main{" "}
+            On a Mac or Windows PC, the main{" "}
             <strong className="text-foreground">&quot;Launch Claude Code&quot;</strong>{" "}
             button does this by default; you can also pick{" "}
             <strong className="text-foreground">
               &quot;In the browser&quot;
             </strong>{" "}
-            (Beta) from the launch menu. It opens a live terminal
+            from the launch menu. It opens a live terminal
             docked to the bottom of the board, mirroring Claude Code, Codex or Antigravity
             running on your own machine through the VibeCodes helper. Your code
             and files stay on your computer. When you use the browser terminal,
