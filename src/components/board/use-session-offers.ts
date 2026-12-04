@@ -17,6 +17,9 @@ export type OfferStatus = SessionOffer["status"];
 
 const RECENT_MS = 48 * 60 * 60 * 1000;
 const RETRY_MS = 5000;
+// The live feed can go quiet without any error (card 1090), so the page also
+// looks again now and then, and whenever the tab comes back into view.
+const RECHECK_MS = 30_000;
 
 export function useSessionOffers(): {
   offers: Map<string, SessionOffer>;
@@ -33,6 +36,8 @@ export function useSessionOffers(): {
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
     let channel: ReturnType<typeof supabase.channel> | null = null;
+    let userIdForRecheck: string | null = null;
+    let recheck: ReturnType<typeof setInterval> | null = null;
 
     const apply = (row: SessionOffer) => {
       setOffers((prev) => {
@@ -63,6 +68,7 @@ export function useSessionOffers(): {
       const { data } = await supabase.auth.getUser();
       const userId = data.user?.id;
       if (cancelled || !userId) return;
+      userIdForRecheck = userId;
       await load(userId);
       if (cancelled) return;
       channel = supabase
@@ -78,6 +84,8 @@ export function useSessionOffers(): {
         )
         .subscribe((status) => {
           if (cancelled) return;
+          // Anything sent while the feed was down is gone: look again on every (re)join.
+          if (status === "SUBSCRIBED" && userIdForRecheck) void load(userIdForRecheck);
           if (status === "TIMED_OUT" || status === "CHANNEL_ERROR") {
             logger.warn("Terminal offers realtime dropped, retrying", { status });
             if (retry) clearTimeout(retry);
@@ -94,8 +102,18 @@ export function useSessionOffers(): {
       logger.warn("Terminal offers could not start", { error: err instanceof Error ? err.message : String(err) });
     });
 
+    const recheckNow = () => {
+      if (userIdForRecheck && document.visibilityState !== "hidden") void load(userIdForRecheck);
+    };
+    document.addEventListener("visibilitychange", recheckNow);
+    window.addEventListener("focus", recheckNow);
+    recheck = setInterval(recheckNow, RECHECK_MS);
+
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", recheckNow);
+      window.removeEventListener("focus", recheckNow);
+      if (recheck) clearInterval(recheck);
       if (retry) clearTimeout(retry);
       if (channel) void channel.unsubscribe();
     };
