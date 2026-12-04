@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { generateText, generateObject } from "ai";
+import { generateObject } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
@@ -12,7 +12,6 @@ import {
   getPlatformAiCallsToday,
   PLATFORM_AI_DAILY_LIMIT,
   ANTHROPIC_STRUCTURED_OUTPUT_OPTIONS,
-  ANTHROPIC_LOW_EFFORT_OPTIONS,
 } from "@/lib/ai-helpers";
 import { initializeBoardColumns, triggerAutoRulesForTasks } from "@/actions/board";
 import {
@@ -154,92 +153,6 @@ export async function updateProfileFromOnboarding(data: {
   if (error) {
     throw new Error(error.message);
   }
-}
-
-const ONBOARDING_ENHANCE_TIMEOUT_MS = 30_000;
-
-export async function enhanceOnboardingDescription(data: {
-  title: string;
-  description: string;
-}): Promise<{ enhanced: string }> {
-  const platformKey = process.env.ANTHROPIC_API_KEY;
-  if (!platformKey) {
-    throw new Error("AI enhancement is not available right now");
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
-
-  // Only allow during onboarding — user must not have completed it yet
-  const { data: profile } = await supabase
-    .from("users")
-    .select("onboarding_completed_at")
-    .eq("id", user.id)
-    .single();
-
-  if (profile?.onboarding_completed_at) {
-    throw new Error("AI enhancement during onboarding is no longer available");
-  }
-
-  // Enforce platform AI daily limit (per user)
-  if (PLATFORM_AI_DAILY_LIMIT > 0) {
-    const todayCount = await getPlatformAiCallsToday(supabase, user.id);
-    if (todayCount >= PLATFORM_AI_DAILY_LIMIT) {
-      throw new Error(
-        "AI enhancement is temporarily unavailable — daily limit reached. Please try again tomorrow."
-      );
-    }
-  }
-
-  const title = data.title.trim();
-  if (!title) throw new Error("Title is required");
-
-  const description = data.description.trim();
-
-  const anthropic = createAnthropic({ apiKey: platformKey });
-
-  let text: string;
-  let usage: { inputTokens?: number; outputTokens?: number } = {};
-  try {
-    const result = await generateText({
-      model: anthropic(AI_MODEL),
-      system:
-        "You are a concise product writer. The user is creating their first idea on a project management platform. Expand their rough description into a clear, compelling 2-3 paragraph summary. Keep the original voice and intent — just make it clearer and more complete. Return ONLY the improved description, no preamble.",
-      prompt: `**Title:** ${title}\n\n**Description:**\n${description || title}`,
-      providerOptions: ANTHROPIC_LOW_EFFORT_OPTIONS,
-      maxOutputTokens: 1000,
-      abortSignal: AbortSignal.timeout(ONBOARDING_ENHANCE_TIMEOUT_MS),
-    });
-    text = result.text;
-    usage = result.usage ?? {};
-  } catch (err) {
-    logger.error("Onboarding AI error", { error: err instanceof Error ? err.message : String(err) });
-    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      throw new Error("AI request timed out — please try again");
-    }
-    throw new Error("Failed to enhance description");
-  }
-
-  // Onboarding is explicitly FREE: log platform usage for cost monitoring but
-  // never decrement a starter credit (product decision).
-  await chargeAiUsage(supabase, {
-    userId: user.id,
-    actionType: "enhance_description",
-    inputTokens: usage.inputTokens ?? 0,
-    outputTokens: usage.outputTokens ?? 0,
-    model: AI_MODEL,
-    ideaId: null,
-    keyType: "platform",
-    free: true,
-  });
-
-  return { enhanced: text };
 }
 
 // ── Generate Board Tasks (free, platform key) ─────────────────────────────
