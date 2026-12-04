@@ -392,7 +392,7 @@ export function OnboardingDialog({
                     icon: Lightbulb,
                     color: "text-amber-400",
                     bg: "bg-amber-400/10",
-                    title: "Describe your idea",
+                    title: "Answer three quick questions",
                     desc: "AI refines your vision",
                   },
                   {
@@ -682,7 +682,7 @@ export function OnboardingDialog({
                   <button
                     type="button"
                     onClick={switchToWriteup}
-                    className="mt-1.5 block text-right text-xs text-violet-400 underline"
+                    className="mt-1.5 ml-auto block w-fit text-xs text-violet-400 underline"
                   >
                     Already have a write-up? Paste it instead
                   </button>
@@ -748,7 +748,7 @@ export function OnboardingDialog({
                   <button
                     type="button"
                     onClick={() => setDescriptionMode("questions")}
-                    className="mt-1.5 block text-right text-xs text-violet-400 underline"
+                    className="mt-1.5 ml-auto block w-fit text-xs text-violet-400 underline"
                   >
                     Answer the quick questions instead
                   </button>

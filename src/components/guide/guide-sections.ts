@@ -35,7 +35,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     iconClass: "text-primary",
     bgClass: "bg-primary/10",
     description:
-      "Sign up, type one line about your idea, and get a board with a team and workflows ready to go.",
+      "Sign up, answer three quick questions about your idea, and get a board with a team and workflows ready to go.",
   },
   {
     slug: "ideas-and-voting",
