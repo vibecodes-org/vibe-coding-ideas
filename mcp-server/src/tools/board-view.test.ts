@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import type { McpContext } from "../context";
 import { cappedSupabase } from "../../../src/test/capped-supabase";
 import { getBoardView, summariseBoardView, showBoardSchema, NOT_YOURS_MESSAGE, NO_BOARDS_MESSAGE } from "./board-view";
@@ -200,6 +200,26 @@ describe("getBoardView: content", () => {
     const view = await getBoardView(ctx, { idea_id: MINE }, NOW);
     if (view.status !== "ok") throw new Error("expected ok");
     expect(view.board.url).toBe(`https://vibecodes.co.uk/ideas/${MINE}/board`);
+  });
+
+  describe("website address from the environment", () => {
+    afterEach(() => vi.unstubAllEnvs());
+    for (const blank of ["", "   "]) {
+      it(`falls back to the full https link when the value is ${JSON.stringify(blank)}`, async () => {
+        vi.stubEnv("NEXT_PUBLIC_APP_URL", blank);
+        const { ctx } = makeCtx({});
+        const view = await getBoardView(ctx, { idea_id: MINE }, NOW);
+        if (view.status !== "ok") throw new Error("expected ok");
+        expect(view.board.url).toBe(`https://vibecodes.co.uk/ideas/${MINE}/board`);
+      });
+    }
+    it("uses a set value and drops trailing slashes", async () => {
+      vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://example.test//");
+      const { ctx } = makeCtx({});
+      const view = await getBoardView(ctx, { idea_id: MINE }, NOW);
+      if (view.status !== "ok") throw new Error("expected ok");
+      expect(view.board.url).toBe(`https://example.test/ideas/${MINE}/board`);
+    });
   });
 });
 

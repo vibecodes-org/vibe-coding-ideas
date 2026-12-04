@@ -15,7 +15,10 @@ import { workflowDisplayName } from "../../../src/lib/workflow-helpers";
 
 export const CARDS_PER_COLUMN = 5;
 const MAX_LABELS_PER_CARD = 3;
-const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "https://vibecodes.co.uk").replace(/\/+$/, "");
+// Blank-safe: a blank env value must fall back to the real address.
+function siteUrl(): string {
+  return (process.env.NEXT_PUBLIC_APP_URL ?? "").trim().replace(/\/+$/, "") || "https://vibecodes.co.uk";
+}
 
 export const showBoardSchema = z.object({
   idea_id: z
@@ -282,7 +285,7 @@ export async function getBoardView(
 
   return {
     status: "ok",
-    board: { idea_id: idea.id, title: idea.title, url: `${SITE_URL}/ideas/${idea.id}/board` },
+    board: { idea_id: idea.id, title: idea.title, url: `${siteUrl()}/ideas/${idea.id}/board` },
     columns: viewColumns,
   };
 }
