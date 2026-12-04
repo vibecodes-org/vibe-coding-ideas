@@ -461,8 +461,6 @@ export async function POST(req: Request) {
     }
     // Antigravity starts on the machine's own default model (Stage 1): never send Claude's.
     if (effectiveAgent === "antigravity") effectiveModel = undefined;
-    // Antigravity starts on the machine's own default model (Stage 1): never send Claude's.
-    if (effectiveAgent === "antigravity") effectiveModel = undefined;
     // Task 18a37612: Claude's starting effort, user -> site default -> none, for
     // fresh AND resumed mints. The site read is skipped for Codex (it has its
     // own pair above) and never throws, so it can't block a launch.

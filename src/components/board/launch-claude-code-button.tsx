@@ -66,6 +66,8 @@ const INSTALL_GUIDE_URL = AGENT_INSTALL_GUIDE_URLS.claude;
 // Codex support (docs/codex-terminal-ux-design.html §2/§10).
 export const CODEX_INSTALL_GUIDE_URL = AGENT_INSTALL_GUIDE_URLS.codex;
 
+export const ANTIGRAVITY_IN_APP_ONLY = "Antigravity only runs in the in-app terminal";
+
 // Copy for the default-destination work (card 5a24479e). Exported for tests.
 export const BOARD_PRIMARY_TITLE_BROWSER = "Opens the browser terminal on this board";
 export const BOARD_PRIMARY_TITLE_WINDOW = "Opens a Terminal window on your computer";
@@ -344,6 +346,12 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
 
   const copyCommand = useCallback(
     async (state: LaunchPathState, agent: LaunchAgent = "claude") => {
+      // Antigravity is in-app terminal only (decisions 5 and 9): a pasted
+      // command would skip the paid-credits-off settings, so copy nothing.
+      if (agent === "antigravity") {
+        toast.error(ANTIGRAVITY_IN_APP_ONLY);
+        return;
+      }
       const prompt = buildPrompt(state);
       const cwd = state.mode === "new" ? undefined : state.path;
       const command = buildLaunchCommand({
@@ -826,7 +834,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
       return;
     }
     if (rememberedAgent === "antigravity") {
-      toast.error("Antigravity only runs in the in-app terminal");
+      toast.error(ANTIGRAVITY_IN_APP_ONLY);
       return;
     }
     if (rememberedAgent === "codex") {
@@ -863,13 +871,17 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
           <div className="px-2.5 pt-2 pb-1 text-[12.5px] text-muted-foreground">
             Launching runs on your Mac, so it isn&apos;t available here.
           </div>
-          <DropdownMenuItem onSelect={handleCopy} className="min-h-11 py-2.5">
-            <Copy className="mr-2 h-4 w-4" />
-            <div className="flex flex-col">
-              <span>Copy {AGENT_LABEL[rememberedAgent]} command for this task</span>
-              <span className="text-[11px] text-muted-foreground">Paste it into Terminal on your Mac</span>
-            </div>
-          </DropdownMenuItem>
+          {rememberedAgent === "antigravity" ? (
+            <div className="px-2.5 pb-2 text-[12.5px] text-muted-foreground">{ANTIGRAVITY_IN_APP_ONLY}.</div>
+          ) : (
+            <DropdownMenuItem onSelect={handleCopy} className="min-h-11 py-2.5">
+              <Copy className="mr-2 h-4 w-4" />
+              <div className="flex flex-col">
+                <span>Copy {AGENT_LABEL[rememberedAgent]} command for this task</span>
+                <span className="text-[11px] text-muted-foreground">Paste it into Terminal on your Mac</span>
+              </div>
+            </DropdownMenuItem>
+          )}
         </>
       );
     }
@@ -1086,13 +1098,17 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
               <FolderPlus className="mr-2 h-4 w-4" />
               Start a new project…
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={handleCopy}>
-              <Copy className="mr-2 h-4 w-4" />
-              <div className="flex flex-col">
-                <span>Copy launch command</span>
-                <span className="text-[11px] text-muted-foreground">For {AGENT_LABEL[rememberedAgent]}</span>
-              </div>
-            </DropdownMenuItem>
+            {rememberedAgent === "antigravity" ? (
+              <div className="px-2 py-1.5 text-[11px] text-muted-foreground">{ANTIGRAVITY_IN_APP_ONLY}.</div>
+            ) : (
+              <DropdownMenuItem onSelect={handleCopy}>
+                <Copy className="mr-2 h-4 w-4" />
+                <div className="flex flex-col">
+                  <span>Copy launch command</span>
+                  <span className="text-[11px] text-muted-foreground">For {AGENT_LABEL[rememberedAgent]}</span>
+                </div>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => openDialog("existing", null)}>
               <FolderCog className="mr-2 h-4 w-4" />
