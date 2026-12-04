@@ -28,3 +28,12 @@ export function indicatorIndex(step: number): number {
       return 0;
   }
 }
+
+/**
+ * Line under the "Creating your project..." heading once the timer starts.
+ * The user cannot do anything else until creation finishes, so it must not
+ * claim the work runs in the background.
+ */
+export function creatingElapsedText(elapsedSeconds: number): string {
+  return `${elapsedSeconds}s elapsed — please keep this window open.`;
+}
