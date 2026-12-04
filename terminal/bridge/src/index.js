@@ -85,6 +85,7 @@ import {
   isPeerDegradedFrame,
   isPeerReattachedFrame,
   encodeBridgeCwdFrame,
+  encodeMsgCountFrame,
 } from "../../shared/control-frames.mjs";
 import { reapProcessEscalated } from "../../shared/reap.mjs";
 import { killTree } from "../../shared/reap-win.mjs";
@@ -1537,6 +1538,13 @@ async function main() {
   // mailbox command for sending, and a launch note saying how to use it.
   /** @type {ReturnType<typeof createPeerBridge> | null} */
   let peerBridge = null;
+  // Card 8d85be83: how many messages from other sessions have reached this
+  // session. Sent to the browser as a count only (never the text), so its tab
+  // can show a "message" label while it is not the one being viewed.
+  let messagesReached = 0;
+  const sendMessagesReached = () => {
+    try { outputBatcher.sendControl(encodeMsgCountFrame(messagesReached)); } catch { /* best effort */ }
+  };
   const toApp = (m) => {
     if (!process.send || !process.channel) return false;
     try { process.send(m); return true; } catch { return false; }
@@ -1555,6 +1563,11 @@ async function main() {
       replyCommand: mailbox ? mailbox.scriptPath : "vibecodes-msg",
       log,
       startsIdle: !PROMPT,
+      onReached: (n) => {
+        messagesReached += n;
+        log("info", "session message count sent", { n: messagesReached });
+        sendMessagesReached();
+      },
     });
     if (AGENT === "claude" || AGENT === "codex") {
       try {
@@ -2046,6 +2059,7 @@ async function main() {
         if (resumeFolderForPage) {
           try { outputBatcher.sendControl(encodeBridgeCwdFrame(resumeFolderForPage)); } catch { /* best effort */ }
         }
+        if (messagesReached > 0) sendMessagesReached();
         // A resume starts here, once the relay has accepted the token (no-op
         // when it's already running, e.g. on a reconnect).
         if (MODE === "resume") spawnPty();
@@ -2092,6 +2106,8 @@ async function main() {
         } else {
           log("debug", "relay reports pair reattached");
         }
+        // The browser is back (maybe a fresh page): resend the running count.
+        if (messagesReached > 0) sendMessagesReached();
         return;
       }
       // An old-style session message frame (card f0a13bde). Messages now pass

@@ -31,6 +31,7 @@ import { resolveDockView, type DockView } from "@/lib/terminal/first-run-flow";
 import type { TerminalConnectionState } from "@/lib/terminal/connection";
 import { isPreemptedClose, startBroughtBackAutoClose, type PopoutPayload } from "@/lib/terminal/popout-channel";
 import { dockStatusMeta, type StatusMeta } from "./terminal-session-view";
+import { MSG_SEEN_STORAGE_PREFIX, parseStoredSeen } from "./terminal-tabs";
 import {
   useTerminalSession,
   type AttachExistingPair,
@@ -99,6 +100,21 @@ export function TerminalPopoutView({ payload, onSessionActions }: TerminalPopout
     attachExisting: attach,
   });
   const { state, readOnly, autoAccept, inputEnabled, launchPhase, platform, paired, containerRef, actions, peerDegraded } = session;
+
+  // Card 8d85be83: this window is showing the session, so any message that
+  // reaches it counts as seen. The dock listens for this storage write, so it
+  // doesn't flag the tab when the session is brought back.
+  const messagesReached = session.messagesReached ?? 0;
+  useEffect(() => {
+    if (messagesReached <= 0) return;
+    try {
+      const key = MSG_SEEN_STORAGE_PREFIX + payload.sid;
+      const stored = parseStoredSeen(window.localStorage.getItem(key)) ?? 0;
+      if (messagesReached > stored) window.localStorage.setItem(key, String(messagesReached));
+    } catch {
+      /* storage unavailable: best effort */
+    }
+  }, [messagesReached, payload.sid]);
 
   // Keep the parent's action registry current — same "every render, no deps"
   // pattern as terminal-session-view.tsx's onRegisterActions, since `actions`

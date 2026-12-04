@@ -367,3 +367,25 @@ test("sanitizeMachineList takes a comma string or array, bounds and lowercases i
   assert.deepEqual(sanitizeMachineList([5, " ", "x"]), ["x"]);
   assert.equal(sanitizeMachineList(["y".repeat(300)])[0].length, 80);
 });
+
+// ── Card 8d85be83: msg-count frame ──────────────────────────────────────────
+import { encodeMsgCountFrame, isMsgCountFrame, parseMsgCountFrame } from "../shared/control-frames.mjs";
+
+test("msg-count frame round-trips a whole number and rejects anything else", () => {
+  const f = encodeMsgCountFrame(3);
+  assert.equal(isMsgCountFrame(f), true);
+  assert.equal(parseMsgCountFrame(f), 3);
+  assert.equal(parseMsgCountFrame(encodeMsgCountFrame(0)), 0);
+  assert.equal(parseMsgCountFrame(encodeMsgCountFrame(1_000_000)), 1_000_000);
+  assert.equal(parseMsgCountFrame(encodeMsgCountFrame(1_000_001)), null);
+  assert.equal(parseMsgCountFrame(encodeMsgCountFrame(-1)), null);
+  assert.equal(parseMsgCountFrame(encodeMsgCountFrame(1.5)), null);
+  assert.equal(parseMsgCountFrame('{"t":"msg-count","n":"3"}'), null);
+  assert.equal(parseMsgCountFrame("nope"), null);
+  assert.equal(isMsgCountFrame(JSON.stringify({ t: "bridge-cwd", cwd: "/x" })), false);
+  assert.equal(isMsgCountFrame(undefined), false);
+});
+
+test("msg-count frame never contains the substring the relay drops", () => {
+  assert.equal(encodeMsgCountFrame(5).includes("peer-message"), false);
+});

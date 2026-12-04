@@ -996,6 +996,36 @@ export function parseBridgeVersionE2ee(text: string): boolean {
   }
 }
 
+// ── msg-count frame (card 8d85be83) ──────────────────────────────────────────
+//
+// `{"t":"msg-count","n":3}` — a running count of messages from other sessions
+// that have reached this session, sent by the bridge (no message text).
+// Mirrors terminal/shared/control-frames.mjs → parseMsgCountFrame: a whole
+// number from 0 to 1,000,000.
+
+const MAX_MSG_COUNT = 1_000_000;
+
+export function isMsgCountFrame(text: string): boolean {
+  if (text.length === 0 || text.length > 64) return false;
+  try {
+    const msg = JSON.parse(text) as unknown;
+    return !!msg && typeof msg === "object" && (msg as { t?: unknown }).t === "msg-count";
+  } catch {
+    return false;
+  }
+}
+
+export function parseMsgCountFrame(text: string): number | null {
+  if (!isMsgCountFrame(text)) return null;
+  try {
+    const n = (JSON.parse(text) as { n?: unknown }).n;
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > MAX_MSG_COUNT) return null;
+    return n;
+  } catch {
+    return null;
+  }
+}
+
 // ── bridge-cwd frame (card 6b2cb8ac) ─────────────────────────────────────────
 //
 // `{"t":"bridge-cwd","cwd":"/abs/path"}` — sent by a 0.3.25+ bridge once it has

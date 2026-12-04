@@ -138,6 +138,8 @@ export interface SessionSummary {
    * the whole hook result out of the component that owns it.
    */
   autoAccept: boolean;
+  /** Card 8d85be83: messages from other sessions that have reached this session (a count only). */
+  messagesReached?: number;
 }
 
 interface TerminalSessionViewProps {
@@ -409,6 +411,7 @@ export function TerminalSessionView({
     e2eeActive,
     pair,
     cwd: sessionCwd,
+    messagesReached,
     claudeSessionId,
     readOnly,
     autoAccept,
@@ -476,6 +479,7 @@ export function TerminalSessionView({
       readOnly,
       peerDegraded,
       autoAccept,
+      messagesReached: messagesReached ?? 0,
     });
     if (shouldAnnounceAttention(prevStatusRef.current, state.status, isActive)) {
       onAnnounce(formatAttentionAnnouncement(label, state.status));
@@ -495,6 +499,7 @@ export function TerminalSessionView({
     readOnly,
     peerDegraded,
     autoAccept,
+    messagesReached,
   ]);
 
   // Keep the dock's action registry current so a tab strip close (×) — which

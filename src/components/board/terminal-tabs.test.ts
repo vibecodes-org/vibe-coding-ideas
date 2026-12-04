@@ -11,6 +11,13 @@ import {
   shouldAnnounceAttention,
   formatAttentionAnnouncement,
   resolveTabBoardIdentity,
+  initialSeen,
+  parseStoredSeen,
+  hasUnseenMessage,
+  tabWidthClass,
+  formatMessageChip,
+  freezeWhileArmed,
+  formatMessageAnnouncement,
   type DedupeCandidate,
   type PristineCandidate,
   type ReclaimCandidate,
@@ -454,5 +461,47 @@ describe("formatAttentionAnnouncement", () => {
     expect(formatAttentionAnnouncement("Fix login", "disconnected")).toBe(
       'Terminal "Fix login": reconnecting'
     );
+  });
+});
+
+describe("message label helpers (card 8d85be83)", () => {
+  it("initialSeen: stored wins; no record means the first sighting counts as seen", () => {
+    expect(initialSeen(2, 5)).toBe(2);
+    expect(initialSeen(null, 5)).toBe(5);
+    expect(initialSeen(undefined, 0)).toBe(0);
+    expect(initialSeen(Number.NaN, 4)).toBe(4);
+  });
+
+  it("parseStoredSeen: whole numbers only", () => {
+    expect(parseStoredSeen("3")).toBe(3);
+    expect(parseStoredSeen("0")).toBe(0);
+    expect(parseStoredSeen(null)).toBeNull();
+    expect(parseStoredSeen("-1")).toBeNull();
+    expect(parseStoredSeen("1.5")).toBeNull();
+    expect(parseStoredSeen("abc")).toBeNull();
+  });
+
+  it("hasUnseenMessage: never on a viewed tab, only when ahead of the seen count", () => {
+    expect(hasUnseenMessage(3, 2, false)).toBe(true);
+    expect(hasUnseenMessage(3, 3, false)).toBe(false);
+    expect(hasUnseenMessage(0, 0, false)).toBe(false);
+    expect(hasUnseenMessage(9, 2, true)).toBe(false);
+  });
+
+  it("tabWidthClass: 0 pills unchanged, 1 pill is the other-board width, 2 pills wider", () => {
+    expect(tabWidthClass(0)).toBe("min-w-[110px] max-w-[190px]");
+    expect(tabWidthClass(1)).toBe("min-w-[190px] max-w-[270px]");
+    expect(tabWidthClass(2)).toBe("min-w-[270px] max-w-[350px]");
+  });
+
+  it("formatMessageChip and formatMessageAnnouncement", () => {
+    expect(formatMessageChip(1)).toBe("1 tab has a message");
+    expect(formatMessageChip(3)).toBe("3 tabs have a message");
+    expect(formatMessageAnnouncement("Fix login")).toBe('Terminal "Fix login": new message');
+  });
+
+  it("freezeWhileArmed: holds the previous value while a confirm or rename is open", () => {
+    expect(freezeWhileArmed("a", "b", true)).toBe("a");
+    expect(freezeWhileArmed("a", "b", false)).toBe("b");
   });
 });

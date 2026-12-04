@@ -110,6 +110,35 @@ test("busy: nothing is typed, the sender hears waiting, and the Stop hook hands 
   assert.deepEqual(hook(bridge, "Stop", { stop_hook_active: true }), {});
 });
 
+test("onReached (card 8d85be83): typed in reports 1; held then handed over reports the held count; nothing else reports", async () => {
+  const reached = [];
+  const { bridge } = make({ onReached: (n) => reached.push(n) });
+  // Held (busy): not reported yet.
+  hook(bridge, "UserPromptSubmit");
+  assert.equal(await bridge.deliver(msg({ id: "a" })), "waiting");
+  assert.equal(await bridge.deliver(msg({ id: "b" })), "waiting");
+  assert.deepEqual(reached, []);
+  // Handed over at the end of the turn: both at once.
+  assert.equal(hook(bridge, "Stop").decision, "block");
+  assert.deepEqual(reached, [2]);
+  hook(bridge, "Stop", { stop_hook_active: true });
+  // Typed in at an idle prompt: one, even when the submit is unconfirmed.
+  assert.equal(await bridge.deliver(msg({ id: "c" })), "unconfirmed");
+  assert.deepEqual(reached, [2, 1]);
+});
+
+test("onReached: a permission prompt, unsent text, a refused or invalid message never report", async () => {
+  const reached = [];
+  const { bridge } = make({ onReached: (n) => reached.push(n) });
+  hook(bridge, "Stop");
+  hook(bridge, "PermissionRequest");
+  assert.equal(await bridge.deliver(msg()), "waiting");
+  assert.equal(await bridge.deliver(msg({ text: "" })), "cannot-receive");
+  const other = make({ agent: "other", onReached: (n) => reached.push(n) });
+  assert.equal(await other.bridge.deliver(msg()), "cannot-receive");
+  assert.deepEqual(reached, []);
+});
+
 test("a permission prompt is open: nothing is typed", async () => {
   const { bridge, writes } = make();
   hook(bridge, "Stop");

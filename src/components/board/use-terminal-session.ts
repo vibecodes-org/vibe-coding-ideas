@@ -78,6 +78,8 @@ import {
   isBridgeVersionFrame,
   isBridgeCwdFrame,
   parseBridgeCwdFrame,
+  isMsgCountFrame,
+  parseMsgCountFrame,
   isHeartbeatAckFrame,
   isInputEnabled,
   isPeerDegradedFrame,
@@ -627,6 +629,8 @@ export interface UseTerminalSessionResult {
    * session-ended overlay's "Resume this conversation" action can read it.
    */
   cwd: string | null;
+  /** Card 8d85be83: messages from other sessions that have reached this session (a count only; 0 before any). */
+  messagesReached?: number;
   /**
    * Card cbe60db5 rework 9 (Bug A): the id of the claude conversation this
    * tab's current/just-ended session is running, once known. See the
@@ -778,6 +782,10 @@ export function useTerminalSession(
   // connect() on this tab, or forever for a plain launch whose bridge is too
   // old to ever announce a conversation id.
   const [sessionCwd, setSessionCwd] = useState<string | null>(null);
+  // Card 8d85be83: the bridge's running count of messages from other sessions
+  // that reached this session (a count only). Kept with the session id it
+  // belongs to, so a new session on the same tab starts again from 0.
+  const [reachedCount, setReachedCount] = useState<{ sid: string; n: number } | null>(null);
   const [claudeSessionId, setClaudeSessionId] = useState<string | null>(null);
   // Same-machine auto-launch UI (the vibecodes:// deep-link path). "idle" = the
   // manual cross-machine flow (copy a command); "opening" = we fired a deep link and
@@ -2275,6 +2283,13 @@ export function useTerminalSession(
             if (cwd) setSessionCwd(cwd);
             return;
           }
+          if (isMsgCountFrame(ev.data)) {
+            // Card 8d85be83: messages from other sessions reached this one.
+            // The dock turns it into the tab's "message" label.
+            const n = parseMsgCountFrame(ev.data);
+            if (n !== null) setReachedCount({ sid: sessionId, n });
+            return;
+          }
           if (isPeerDegradedFrame(ev.data)) {
             // Our peer (the bridge) dropped; the relay is HOLDING the session. Keep
             // the terminal, show a subtle hint, and bound the wait to the grace window.
@@ -3542,6 +3557,7 @@ export function useTerminalSession(
     e2eeActive: state.status === "connected" && bridgeE2ee,
     pair,
     cwd: sessionCwd,
+    messagesReached: reachedCount && reachedCount.sid === pair?.sessionId ? reachedCount.n : 0,
     claudeSessionId,
     readOnly,
     autoAccept,

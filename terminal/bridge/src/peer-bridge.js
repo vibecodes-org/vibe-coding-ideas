@@ -198,6 +198,7 @@ export function newHookSecret() {
  *   writePty: (data: string) => void, replyCommand: string,
  *   log?: (level: string, msg: string, extra?: object) => void, now?: () => number,
  *   delay?: (ms: number) => Promise<void>, startsIdle?: boolean,
+ *   onReached?: (n: number) => void,
  * }} deps  startsIdle: launched with no prompt, so the agent is idle once it has started.
  *          replyCommand: how this session's agent runs the message command (shown in the header).
  */
@@ -211,6 +212,12 @@ export function createPeerBridge(deps) {
   let state = createPeerState();
   /** @type {Array<() => void>} */
   let submitWaiters = [];
+
+  // Card 8d85be83: tell the bridge how many messages just reached the session
+  // (a count only, never the text) so the tab can show a "message" label.
+  function notifyReached(n) {
+    try { deps.onReached?.(n); } catch { /* best effort */ }
+  }
 
   async function typeNow(id, formatted) {
     // Bracketed paste keeps a multi-line body as ONE message; Enter is a
@@ -265,6 +272,8 @@ export function createPeerBridge(deps) {
       }
       const outcome = await typeNow(id, formatted);
       log("info", "peer message typed in", { id, outcome });
+      // Pasted, so it is on the screen even when the submit is unconfirmed.
+      notifyReached(1);
       return outcome;
     },
 
@@ -285,6 +294,7 @@ export function createPeerBridge(deps) {
       }
       if (name === "Stop" && r.block) {
         log("info", "handing held peer messages to the agent", { count: r.block.length });
+        notifyReached(r.block.length);
         return { decision: "block", reason: joinHeld(r.block) };
       }
       if (name === "PreToolUse" && typeof json?.tool_name === "string" && new RegExp(SEND_TOOL_MATCHER).test(json.tool_name) && envValue) {

@@ -188,6 +188,14 @@ import {
   decideTaskLaunch,
   summarizeSessionStatuses,
   resolveTabBoardIdentity,
+  MSG_SEEN_STORAGE_PREFIX,
+  initialSeen,
+  parseStoredSeen,
+  hasUnseenMessage,
+  tabWidthClass,
+  formatMessageChip,
+  freezeWhileArmed,
+  formatMessageAnnouncement,
   type DedupeCandidate,
   type ReclaimCandidate,
 } from "./terminal-tabs";
@@ -2743,6 +2751,94 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     ],
   );
 
+  // ── Card 8d85be83: the "message" label on a background tab ────────────────
+  // The bridge reports how many messages from other sessions have reached each
+  // session (`summary.messagesReached`, a count only). A tab shows the label
+  // while that count is ahead of the count last SEEN while the tab was on
+  // screen. "On screen" = the panel is open and the tab is active or in the
+  // side-by-side view, or the session is popped out in its own window. The seen
+  // counts live in localStorage per session id so a reload keeps the label and
+  // a popped-out window can clear it (storage events carry it between windows).
+  const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
+  const viewedKeys = useMemo(() => {
+    const set = new Set<string>(poppedOutKeys);
+    if (expanded) for (const k of splitActive ? paneKeys : [activeKey]) set.add(k);
+    return set;
+  }, [poppedOutKeys, expanded, splitActive, paneKeys, activeKey]);
+  useEffect(() => {
+    const updates: Record<string, number> = {};
+    for (const entry of sessions) {
+      const summary = summaries[entry.key];
+      const sid = summary?.sessionId;
+      if (!sid) continue;
+      const reached = summary.messagesReached ?? 0;
+      const current = seenCounts[sid];
+      let next = current;
+      if (current === undefined) {
+        let stored: number | null = null;
+        try {
+          stored = parseStoredSeen(window.localStorage.getItem(MSG_SEEN_STORAGE_PREFIX + sid));
+        } catch {
+          /* storage unavailable: first sighting counts as seen */
+        }
+        next = initialSeen(stored, reached);
+      }
+      if (viewedKeys.has(entry.key) && reached > (next ?? 0)) next = reached;
+      if (next !== undefined && next !== current) {
+        updates[sid] = next;
+        try {
+          window.localStorage.setItem(MSG_SEEN_STORAGE_PREFIX + sid, String(next));
+        } catch {
+          /* best effort */
+        }
+      }
+    }
+    if (Object.keys(updates).length > 0) setSeenCounts((prev) => ({ ...prev, ...updates }));
+  }, [sessions, summaries, viewedKeys, seenCounts]);
+  useEffect(() => {
+    // A popped-out window (or another page of this app) cleared a label.
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key || !e.key.startsWith(MSG_SEEN_STORAGE_PREFIX)) return;
+      const n = parseStoredSeen(e.newValue);
+      if (n === null) return;
+      const sid = e.key.slice(MSG_SEEN_STORAGE_PREFIX.length);
+      setSeenCounts((prev) => (prev[sid] !== undefined && prev[sid] >= n ? prev : { ...prev, [sid]: n }));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  const unseenMessageKeys = useMemo(
+    () =>
+      sessions
+        .filter((entry) => {
+          const summary = summaries[entry.key];
+          const sid = summary?.sessionId;
+          if (!sid) return false;
+          const reached = summary.messagesReached ?? 0;
+          return hasUnseenMessage(reached, seenCounts[sid] ?? reached, viewedKeys.has(entry.key));
+        })
+        .map((entry) => entry.key)
+        .join("|"),
+    [sessions, summaries, seenCounts, viewedKeys],
+  );
+  // Held still while an "End session?" confirm or a rename is open (R10).
+  const [shownMessageKeys, setShownMessageKeys] = useState("");
+  const labelsArmed = confirmingKey !== null || renamingKey !== null;
+  useEffect(() => {
+    setShownMessageKeys((prev) => freezeWhileArmed(prev, unseenMessageKeys, labelsArmed));
+  }, [unseenMessageKeys, labelsArmed]);
+  const shownMessageSet = useMemo(
+    () => new Set(shownMessageKeys ? shownMessageKeys.split("|") : []),
+    [shownMessageKeys],
+  );
+  const prevShownMessageRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const key of shownMessageSet) {
+      if (!prevShownMessageRef.current.has(key)) announce(formatMessageAnnouncement(labelFor(key)));
+    }
+    prevShownMessageRef.current = shownMessageSet;
+  }, [shownMessageSet, announce, labelFor]);
+
   if (!enabled) return null;
 
   const resolvedClaudeEffort = resolveTerminalClaudeEffort({
@@ -2997,6 +3093,17 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               {chooserCounts.recent} recent
             </span>
           )}
+          {/* Card 8d85be83: with the panel folded no tab is on screen, so the
+              label moves to the bar (same look as the "running here" chip). */}
+          {!expanded && shownMessageSet.size > 0 && (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/50 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300"
+              title="Another session sent a message. Open the panel and the tab to clear it."
+            >
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+              {formatMessageChip(shownMessageSet.size)}
+            </span>
+          )}
           {sessions.length > 0 &&
             multi &&
             statusChips.map((chip) => (
@@ -3219,6 +3326,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                 const confirming = confirmingKey === entry.key;
                 const renaming = renamingKey === entry.key;
                 const renameLength = codePointLength(renameDraft);
+                const hasMessageLabel = shownMessageSet.has(entry.key);
                 return (
                   <DraggableTab key={entry.key} id={entry.key} disabled={poppedOut || renaming || confirming}>
                     {({ setNodeRef, listeners }) => (
@@ -3247,9 +3355,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                       // the mid-interaction reflow the comment below forbids:
                       // `isOtherBoard` only changes on a board navigation,
                       // never between an arm click and its confirm click.
-                      boardIdentity.isOtherBoard
-                        ? "min-w-[190px] max-w-[270px]"
-                        : "min-w-[110px] max-w-[190px]",
+                      // Card 8d85be83: the "message" pill adds the same room
+                      // again (270-350px with both).
+                      tabWidthClass((boardIdentity.isOtherBoard ? 1 : 0) + (hasMessageLabel ? 1 : 0)),
                       isActive && "border-t-sky-400 bg-[#0c0c0e] font-semibold text-zinc-100",
                       !isActive && "hover:bg-zinc-800/60 hover:text-zinc-100",
                       // Deliberately NO width change while renaming/confirming.
@@ -3405,6 +3513,19 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                           >
                             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-400" />
                             other board
+                          </span>
+                        )}
+                        {/* Card 8d85be83: the approved 11 Nov "message" pill, the
+                            amber pill's shape in sky. Never on a tab that is on
+                            screen; cleared when the tab is opened. */}
+                        {hasMessageLabel && (
+                          <span
+                            className="inline-flex flex-none items-center gap-1 rounded-full border border-sky-500/45 bg-sky-500/[0.13] px-2 py-px text-[10px] font-bold tracking-wide text-sky-300"
+                            title="Another session sent this one a message. Open the tab to clear this."
+                          >
+                            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                            message
+                            <span className="sr-only"> (new message)</span>
                           </span>
                         )}
                         {/* Pencil renders on the ACTIVE tab only (design §2's

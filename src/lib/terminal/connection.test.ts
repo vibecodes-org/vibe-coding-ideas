@@ -1018,6 +1018,25 @@ describe("bridge-cwd frame (card 6b2cb8ac) — mirrors terminal/shared/control-f
   });
 });
 
+describe("msg-count frame (card 8d85be83) — mirrors terminal/shared/control-frames.mjs", () => {
+  it("parses a whole count and rejects anything else", async () => {
+    const { parseMsgCountFrame } = await import("./connection");
+    const shared = await import("../../../terminal/shared/control-frames.mjs");
+    const cases = [
+      shared.encodeMsgCountFrame(0),
+      shared.encodeMsgCountFrame(7),
+      shared.encodeMsgCountFrame(1_000_000),
+      shared.encodeMsgCountFrame(1_000_001),
+      shared.encodeMsgCountFrame(-2),
+      shared.encodeMsgCountFrame(1.5),
+      JSON.stringify({ t: "msg-count", n: "3" }),
+      JSON.stringify({ t: "bridge-cwd", cwd: "/x" }),
+      "not json",
+    ];
+    for (const c of cases) expect(parseMsgCountFrame(c)).toBe(shared.parseMsgCountFrame(c));
+    expect(parseMsgCountFrame(cases[1])).toBe(7);
+  });
+});
 
 describe("parseEndedReason: setup reasons (card 63a60792)", () => {
   it("maps the four setup reasons, with the exit code as detail for the two failures", () => {

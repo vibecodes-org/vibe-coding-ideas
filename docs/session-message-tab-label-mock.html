@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock: "message" label on a terminal tab (card 8d85be83)</title>
+<!--
+  Design mock for card 8d85be83, part B. Built from the approved 11 Nov design
+  (card f0a13bde: a sky "message" pill, the same shape as the amber "other
+  board" pill) and placed next to the tab strip exactly as it looks today.
+  Colours, sizes and spacing are copied from the live classes in
+  src/components/board/terminal-dock.tsx (strip #141417, tab 12.5px, glyph
+  11px, pill 10px bold, 6px dot, 18px close button).
+-->
+<style>
+  :root {
+    --background:#09090b; --foreground:#fafafa; --card:#18181b; --muted-foreground:#a1a1aa;
+    --border:rgba(255,255,255,.10); --sky:#38bdf8; --amber:#fbbf24;
+    --sans:ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono:ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--background); color:var(--foreground); font-family:var(--sans); font-size:15px; line-height:1.55; }
+  .wrap { max-width:1320px; margin:0 auto; padding:32px 20px 80px; }
+  .kicker { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--sky); font-weight:600; }
+  h1 { font-size:26px; margin:6px 0 8px; }
+  h2 { font-size:18px; margin:40px 0 4px; }
+  .lede, .note { color:var(--muted-foreground); }
+  .note { font-size:13.5px; margin:6px 0 0; max-width:900px; }
+  .label { font-size:12px; font-weight:600; color:var(--muted-foreground); margin:18px 0 6px; text-transform:uppercase; letter-spacing:.06em; }
+
+  /* ---- the dock, copied from the live classes ---- */
+  .dock { width:1280px; max-width:100%; background:#0c0c0e; border:1px solid #27272a; border-radius:8px; overflow:hidden; color:#e4e4e7; }
+  .bar { display:flex; align-items:center; gap:10px; padding:6px 12px; background:#18181b; border-bottom:1px solid #27272a; font-size:12px; }
+  .bar .title { font-weight:600; display:inline-flex; align-items:center; gap:8px; }
+  .bar .right { margin-left:auto; display:inline-flex; align-items:center; gap:6px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; border-radius:6px; border:1px solid; padding:2px 6px; font-size:10.5px; font-weight:700; }
+  .chip.ok { border-color:rgba(16,185,129,.5); background:rgba(16,185,129,.1); color:#34d399; }
+  .chip.sky { border-color:rgba(14,165,233,.5); background:rgba(14,165,233,.1); color:#7dd3fc; font-size:11px; font-weight:600; padding:2px 8px; gap:6px; }
+  .ghost { color:#d4d4d8; font-size:12px; padding:2px 6px; }
+
+  .strip { display:flex; align-items:stretch; height:38px; background:#141417; border-bottom:1px solid #27272a; overflow-x:auto; }
+  .tab { flex:none; display:flex; align-items:center; gap:6px; min-width:110px; max-width:190px; padding:0 10px; font-size:12.5px; color:#a1a1aa; border-right:1px solid #27272a; border-top:2px solid transparent; white-space:nowrap; }
+  .tab.wide { min-width:190px; max-width:270px; }
+  .tab.wider { min-width:270px; max-width:350px; }
+  .tab.active { border-top-color:#38bdf8; background:#0c0c0e; color:#f4f4f5; font-weight:600; }
+  .glyph { flex:none; font-size:11px; color:#34d399; }
+  .name { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; }
+  .btn { flex:none; width:18px; height:18px; display:flex; align-items:center; justify-content:center; border-radius:4px; color:#71717a; font-size:12px; }
+  .plus { flex:none; display:flex; align-items:center; padding:0 12px; color:#a1a1aa; border-left:1px solid #27272a; margin-left:auto; font-size:15px; }
+
+  /* the two tab pills: the existing amber one, and the new sky one in the same shape */
+  .pill { flex:none; display:inline-flex; align-items:center; gap:4px; border-radius:999px; border:1px solid; padding:1px 8px; font-size:10px; font-weight:700; letter-spacing:.025em; }
+  .pill i { width:6px; height:6px; border-radius:999px; display:inline-block; }
+  .pill.amber { border-color:rgba(245,158,11,.45); background:rgba(245,158,11,.13); color:#fcd34d; }
+  .pill.amber i { background:#fbbf24; }
+  .pill.msg { border-color:rgba(14,165,233,.45); background:rgba(14,165,233,.13); color:#7dd3fc; }
+  .pill.msg i { background:#38bdf8; }
+
+  .term { font-family:var(--mono); font-size:12.5px; line-height:1.6; padding:12px 16px; height:92px; color:#a1a1aa; white-space:pre-wrap; }
+  .panes { display:flex; }
+  .panes > div { flex:1; border-right:1px solid #27272a; }
+  .panes > div:last-child { border-right:none; }
+
+  .phone { width:375px; border:1px solid #3f3f46; border-radius:18px; padding:10px 0 0; background:#09090b; overflow:hidden; }
+  .phone .dock { width:100%; border-radius:0; border-left:none; border-right:none; }
+
+  .new { outline:2px dashed rgba(56,189,248,.7); outline-offset:3px; }
+
+  table { width:100%; max-width:1100px; border-collapse:collapse; font-size:14px; margin-top:10px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted-foreground); font-weight:600; font-size:12.5px; }
+  .decision { border-left:3px solid var(--amber); padding:6px 12px; margin-top:12px; font-size:14px; max-width:1000px; background:rgba(251,191,36,.05); }
+  .decision b { color:#fcd34d; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">Mock for approval · in-app terminal</div>
+  <h1>A "message" label on a tab that got a message while you weren't looking</h1>
+  <p class="lede">This is the design you approved on 11 November (a small blue "message" label, the same shape as the amber "other board" label), shown against the tab strip exactly as it looks today. Nothing else on the strip changes. The dashed outline only marks what is new; it isn't part of the design.</p>
+
+  <h2>1. Today, and with the label (desktop, 1280px wide)</h2>
+  <div class="label">Today</div>
+  <div class="dock">
+    <div class="bar"><span class="title">▣ Terminals</span><span class="right"><span class="chip ok">● 3 connected</span><span class="ghost">☰ My sessions</span><span class="ghost">⌄</span></span></div>
+    <div class="strip">
+      <div class="tab active"><span class="glyph">●</span><span class="name">Plan the export feature</span><span class="btn">✎</span><span class="btn">✕</span></div>
+      <div class="tab"><span class="glyph">●</span><span class="name">Review export plan</span><span class="btn">✕</span></div>
+      <div class="tab wide"><span class="glyph">●</span><span class="name">Fix login bug</span><span class="pill amber"><i></i>other board</span><span class="btn">✕</span></div>
+      <div class="plus">＋</div>
+    </div>
+    <div class="term">› Working on the export plan…</div>
+  </div>
+
+  <div class="label">After: the Codex session in "Review export plan" received a message while you were on the first tab</div>
+  <div class="dock">
+    <div class="bar"><span class="title">▣ Terminals</span><span class="right"><span class="chip ok">● 3 connected</span><span class="ghost">☰ My sessions</span><span class="ghost">⌄</span></span></div>
+    <div class="strip">
+      <div class="tab active"><span class="glyph">●</span><span class="name">Plan the export feature</span><span class="btn">✎</span><span class="btn">✕</span></div>
+      <div class="tab wide"><span class="glyph">●</span><span class="name">Review export plan</span><span class="pill msg new"><i></i>message</span><span class="btn">✕</span></div>
+      <div class="tab wide"><span class="glyph">●</span><span class="name">Fix login bug</span><span class="pill amber"><i></i>other board</span><span class="btn">✕</span></div>
+      <div class="plus">＋</div>
+    </div>
+    <div class="term">› Working on the export plan…</div>
+  </div>
+  <p class="note">Same height, same rounded shape, same small bold text and dot as "other board", in the same place: after the session's name, before the close button. A tab with a label gets a little more room, exactly as tabs with "other board" do today, so the name isn't squeezed. Click the tab and the label goes away. The tab you're on never shows it, because you can watch the message arrive.</p>
+
+  <div class="label">Both labels on one tab (rare: a background session on another board got a message)</div>
+  <div class="dock">
+    <div class="strip">
+      <div class="tab active"><span class="glyph">●</span><span class="name">Plan the export feature</span><span class="btn">✎</span><span class="btn">✕</span></div>
+      <div class="tab wider"><span class="glyph">●</span><span class="name">Fix login bug</span><span class="pill amber"><i></i>other board</span><span class="pill msg new"><i></i>message</span><span class="btn">✕</span></div>
+      <div class="plus">＋</div>
+    </div>
+  </div>
+
+  <h2>2. Side-by-side view: every session on screen counts as "being looked at"</h2>
+  <div class="dock">
+    <div class="strip">
+      <div class="tab active" style="flex:1;max-width:none"><span class="glyph">●</span><span class="name">Plan the export feature</span><span class="btn">✎</span><span class="btn">✕</span></div>
+      <div class="tab" style="flex:1;max-width:none"><span class="glyph">●</span><span class="name">Review export plan</span><span class="btn">✕</span></div>
+    </div>
+    <div class="panes"><div class="term">› Working on the export plan…</div><div class="term">› [Message from session 3f2a91c0 (Claude Code) …]</div></div>
+  </div>
+  <p class="note">Both sessions are on screen, so neither tab gets a label, even when the second one receives a message. A session popped out into its own window counts as on screen too.</p>
+
+  <h2>3. When the terminal panel is folded away</h2>
+  <p class="note">With the panel folded down to its bar, no tab is on screen, so a label on a tab would go unseen. Recommended: a matching blue chip in the bar, styled like the bar's existing chips.</p>
+  <div class="label">Folded panel, recommended</div>
+  <div class="dock">
+    <div class="bar"><span class="title">▣ Terminals</span><span class="right"><span class="chip sky new"><i style="width:6px;height:6px;border-radius:999px;background:#38bdf8;display:inline-block"></i>1 tab has a message</span><span class="chip ok">● 3 connected</span><span class="ghost">☰ My sessions</span><span class="ghost">⌃</span></span></div>
+  </div>
+  <p class="note">Opening the panel clears the label on the tab that opens (you're now looking at it); any other tab keeps its label until you click it. With two or more: "2 tabs have a message".</p>
+
+  <h2>4. Phone width (375px)</h2>
+  <div class="phone">
+    <div class="dock">
+      <div class="bar"><span class="title">▣</span><span class="right"><span class="chip ok">● 2</span><span class="ghost">☰</span><span class="ghost">⌄</span></span></div>
+      <div class="strip">
+        <div class="tab active"><span class="glyph">●</span><span class="name">Plan the export feature</span><span class="btn">✎</span><span class="btn">✕</span></div>
+        <div class="tab wide"><span class="glyph">●</span><span class="name">Review export plan</span><span class="pill msg new"><i></i>message</span><span class="btn">✕</span></div>
+      </div>
+      <div class="term">› Working on the export…</div>
+    </div>
+  </div>
+  <p class="note">The tab strip already scrolls sideways on a phone; the label doesn't change that, and nothing else on the page scrolls sideways.</p>
+
+  <h2>5. What counts as "a message"</h2>
+  <table>
+    <tr><th>Situation</th><th>Label?</th></tr>
+    <tr><td>A message from another session reaches this one (typed in when it was free, or handed over at the end of its turn)</td><td>Yes, if you aren't looking at that tab</td></tr>
+    <tr><td>A message is still waiting because the session is busy</td><td>Not yet: it appears when the message is actually handed over</td></tr>
+    <tr><td>A waiting message is dropped after 30 minutes</td><td>No</td></tr>
+    <tr><td>You reload the page before opening the tab</td><td>Yes, the label comes back</td></tr>
+    <tr><td>Two Claude Code sessions talking through Claude Code's own built-in messaging</td><td>No: those messages travel inside Claude Code and never pass through the VibeCodes helper, so it can't see them arrive</td></tr>
+  </table>
+
+  <h2>Decisions for you</h2>
+  <div class="decision"><b>1. The label itself:</b> the approved 11 Nov design (blue, "message", same shape as "other board"). Recommended: keep it exactly as approved.</div>
+  <div class="decision"><b>2. Folded panel:</b> show the blue "1 tab has a message" chip in the bar (recommended), or show nothing until you open the panel.</div>
+  <div class="decision"><b>3. Claude Code's own built-in messaging gets no label.</b> Recommended: accept this, and say so in the guide.</div>
+</div>
+</body>
+</html>
