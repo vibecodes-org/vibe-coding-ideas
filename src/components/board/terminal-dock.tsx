@@ -51,6 +51,7 @@
 // exactly "true" (checked here AND at the board page mount) — B9: flag off means
 // zero new UI anywhere, including the tab strip and "+".
 
+import { leadingCardNumber } from "@/lib/card-number";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { ChevronUp, ChevronDown, ChevronLeft, Circle, ListTree, Loader2, Pencil, Plus, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
@@ -2124,6 +2125,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             machineNames: names,
             taskId: offer.next_task_id,
             taskTitle: offer.next_task_title,
+            taskNumber: leadingCardNumber(offer.next_task_title),
             agent: offer.agent === "codex" ? "codex" : "claude",
           }),
         );

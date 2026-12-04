@@ -10,6 +10,7 @@ import {
   chooseNextCard,
   oneLine,
   workflowFinishedText,
+  numberedTitle,
   workflowFinishedReply,
   type NextCardTask,
 } from "./next-card";
@@ -40,7 +41,7 @@ describe("chooseNextCard", () => {
       [t({ id: "b", position: 2 }), t({ id: "a", position: 2 }), t({ id: "z", position: 5 })],
       "x"
     );
-    expect(r).toEqual({ id: "a", title: "a", column: "To DO" });
+    expect(r).toEqual({ id: "a", task_number: null, title: "a", column: "To DO" });
   });
   it("falls back to Backlog when To Do is empty (A4)", () => {
     const r = chooseNextCard(cols, [t({ id: "k", column_id: "c-back" })], "x");
@@ -69,12 +70,24 @@ describe("chooseNextCard", () => {
   });
 });
 
+describe("numberedTitle", () => {
+  it("prefixes the number for the browser bar", () => {
+    expect(numberedTitle(42, "Fix it")).toBe("#42 Fix it");
+    expect(numberedTitle(null, "Fix it")).toBe("Fix it");
+  });
+});
+
 describe("workflowFinishedText", () => {
+  it("falls back to the title alone when a card has no number", () => {
+    const s = workflowFinishedText("Done", { id: "1", task_number: null, title: "Next", column: "To Do" });
+    expect(s).toContain('"Done" is finished.');
+    expect(s).toContain('Next up on the board: "Next".');
+  });
   it("names the next card and offers the fresh session (no 'in Verify')", () => {
-    const s = workflowFinishedText("Done card", { id: "1", title: "Next one", column: "To Do" });
-    expect(s).toContain('"Done card" is finished.');
+    const s = workflowFinishedText("Done card", { id: "1", task_number: 1096, title: "Next one", column: "To Do" }, 1095);
+    expect(s).toContain('#1095 "Done card" is finished.');
     expect(s).not.toContain("Verify");
-    expect(s).toContain('Next up on the board: "Next one".');
+    expect(s).toContain('Next up on the board: #1096 "Next one".');
     expect(s).toContain('pick "Launch in browser terminal"');
     expect(s).toContain('say "keep going here"');
   });
@@ -133,7 +146,7 @@ describe("workflowFinishedReply", () => {
     });
     const r = await workflowFinishedReply(ctx, "T1");
     expect(r.workflow_finished).toBe(true);
-    expect(r.finished_card).toEqual({ id: "T1", title: "Finished one" });
+    expect(r.finished_card).toEqual({ id: "T1", task_number: null, title: "Finished one" });
     expect(r.next_card?.id).toBe("T2");
     expect(r.instruction).toContain("then STOP");
     expect(r.instruction).toContain('"Finished one" is finished. Next up on the board: "Next one".');
@@ -170,7 +183,7 @@ describe("tool replies when the run finishes", () => {
     const r = (await skipStep(ctx, { step_id: stepId })) as Record<string, unknown>;
     expect(r.run_complete).toBe(true);
     expect(r.workflow_finished).toBe(true);
-    expect(r.finished_card).toEqual({ id: "T1", title: "Finished one" });
+    expect(r.finished_card).toEqual({ id: "T1", task_number: null, title: "Finished one" });
   });
   it("complete_step on the last step (A1)", async () => {
     const tok = mintClaimToken();
@@ -184,8 +197,8 @@ describe("tool replies when the run finishes", () => {
       },
       board_columns: cols,
       board_tasks: [
-        { id: "T1", title: "Finished one", idea_id: "I1", column_id: "c-todo", position: 1 },
-        { id: "T2", title: "Next one", idea_id: "I1", column_id: "c-todo", position: 2 },
+        { id: "T1", task_number: 1095, title: "Finished one", idea_id: "I1", column_id: "c-todo", position: 1 },
+        { id: "T2", task_number: 1096, title: "Next one", idea_id: "I1", column_id: "c-todo", position: 2 },
       ],
     });
     const r = (await completeStep(ctx, {
@@ -195,9 +208,9 @@ describe("tool replies when the run finishes", () => {
     })) as Record<string, unknown>;
     expect(r.run_complete).toBe(true);
     expect(r.workflow_finished).toBe(true);
-    expect(r.finished_card).toEqual({ id: "T1", title: "Finished one" });
-    expect(r.next_card).toEqual({ id: "T2", title: "Next one", column: "To DO" });
-    expect(r.instruction).toContain('"Finished one" is finished. Next up on the board: "Next one".');
+    expect(r.finished_card).toEqual({ id: "T1", task_number: 1095, title: "Finished one" });
+    expect(r.next_card).toEqual({ id: "T2", task_number: 1096, title: "Next one", column: "To DO" });
+    expect(r.instruction).toContain('#1095 "Finished one" is finished. Next up on the board: #1096 "Next one".');
   });
   it("approve_step (A2)", async () => {
     const ctx = fakeCtx({
@@ -344,7 +357,7 @@ describe("pickNextCard with the 50-card cap", () => {
       calls
     );
     const next = await pickNextCard(ctx, "I1", "FINISHED");
-    expect(next).toEqual({ id: "TODO1", title: "TODO1", column: "To DO" });
+    expect(next).toEqual({ id: "TODO1", task_number: null, title: "TODO1", column: "To DO" });
     expect(calls).toEqual(["c-todo"]); // Backlog never queried
   });
 

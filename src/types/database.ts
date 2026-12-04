@@ -452,6 +452,29 @@ export type Database = {
           },
         ];
       };
+      board_task_counters: {
+        Row: {
+          idea_id: string;
+          last_number: number;
+        };
+        Insert: {
+          idea_id: string;
+          last_number?: number;
+        };
+        Update: {
+          idea_id?: string;
+          last_number?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "board_task_counters_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: true;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       board_tasks: {
         Row: {
           id: string;
@@ -461,6 +484,7 @@ export type Database = {
           description: string | null;
           assignee_id: string | null;
           position: number;
+          task_number: number;
           due_date: string | null;
           workflow_step_total: number;
           workflow_step_completed: number;
@@ -488,6 +512,7 @@ export type Database = {
           description?: string | null;
           assignee_id?: string | null;
           position?: number;
+          task_number?: number;
           due_date?: string | null;
           workflow_step_total?: number;
           workflow_step_completed?: number;
@@ -513,6 +538,7 @@ export type Database = {
           description?: string | null;
           assignee_id?: string | null;
           position?: number;
+          task_number?: number;
           due_date?: string | null;
           workflow_step_total?: number;
           workflow_step_completed?: number;

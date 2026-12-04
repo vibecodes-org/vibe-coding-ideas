@@ -920,6 +920,8 @@ Use the MCP tools (get_board / get_task / claim_next_step / move_task / add_task
 export interface TaskBootstrapArgs extends CommonPromptArgs {
   taskId: string;
   taskTitle: string;
+  /** The card's short number on its board (#42), named in the prompt when known. */
+  taskNumber?: number;
 }
 
 /**
@@ -931,6 +933,7 @@ export function buildTaskBootstrapPrompt({
   ideaId,
   taskId,
   taskTitle,
+  taskNumber,
   mode,
   repoUrl,
   newProject,
@@ -938,7 +941,7 @@ export function buildTaskBootstrapPrompt({
   const dir = directoryBlock({ ideaId, mode, repoUrl, newProject });
   const mcp = mcpSetupHead(appUrl);
   const work = `Then, pick up this specific task on the VibeCodes board:
-  • Task: "${taskTitle}"  (task_id: ${taskId}, idea_id: ${ideaId})
+  • Task: ${taskNumber && taskNumber > 0 ? `#${taskNumber} ` : ""}"${taskTitle}"  (task_id: ${taskId}, idea_id: ${ideaId})
   • If that task has a workflow attached, use claim_next_step to claim its next step and follow the orchestration loop instead. If it has none, follow get_task's workflow_instruction.
 
 Use the MCP tools (get_task / claim_next_step / move_task / add_task_comment / …) to do the work. Move the task to In Progress and comment as you go.`;
@@ -953,6 +956,8 @@ export interface CompactBootstrapArgs extends CommonPromptArgs {
   ideaTitle: string;
   /** Per-task launch: targets this task instead of the top of the queue. */
   taskId?: string;
+  /** The card's short number (#42); named in the work step only (never the protected head). */
+  taskNumber?: number;
   /**
    * Existing-mode launches with a known folder — no-repo OR repo-backed: the
    * absolute folder the deep-link cwd will open in (a recorded DB path for
@@ -1134,6 +1139,7 @@ function buildCompactStepPieces({
   newProject,
   existingPath,
   taskId,
+  taskNumber,
   includeIsolationAdvisory,
   agent = "claude",
   guideBootstrap,
@@ -1234,7 +1240,7 @@ function buildCompactStepPieces({
   ];
 
   const work = taskId
-    ? `Work this task: get_task (task_id ${taskId}, idea_id ${ideaId}), move it to In Progress, then start. Comment as you go.`
+    ? `Work this task${taskNumber && taskNumber > 0 ? ` (#${taskNumber})` : ""}: get_task (task_id ${taskId}, idea_id ${ideaId}), move it to In Progress, then start. Comment as you go.`
     : `Find work, but ASK first: call get_board (idea_id ${ideaId}, up_next 5), NOT get_my_tasks. Only To Do/Backlog, never In Progress/Blocked/Verify (may be live). Name the top one, ask before starting it, and wait for my reply. Then get_task, move to In Progress, start. Comment as you go.`;
   // Same facts, fewer words — the budget-pressure fallback for `work`.
   const workCompact = taskId

@@ -479,6 +479,18 @@ describe("buildTaskBootstrapPrompt", () => {
     expect(p).toContain("claude mcp add");
   });
 
+  it("names the card by its number when known (card 1f8e5e7b)", () => {
+    const p = buildTaskBootstrapPrompt({
+      appUrl: APP_URL,
+      ideaId: "idea-1",
+      taskId: "task-9",
+      taskTitle: "Add OAuth rotation",
+      taskNumber: 42,
+      mode: "existing",
+    });
+    expect(p).toContain('#42 "Add OAuth rotation"');
+  });
+
   it("create-new branch adds bootstrap preamble", () => {
     const p = buildTaskBootstrapPrompt({
       appUrl: APP_URL,
@@ -1565,6 +1577,25 @@ describe("buildCompactBootstrapPromptParts (in-browser terminal parity)", () => 
 });
 
 // ── FR-6: agent-aware board-connect step (Codex can't use claude mcp add//mcp) ──
+
+describe("buildCompactPromptEssentials — card number (card 1f8e5e7b)", () => {
+  const args: CompactBootstrapArgs = {
+    appUrl: APP_URL,
+    ideaId: "idea-1",
+    ideaTitle: "My Idea",
+    mode: "existing",
+    repoUrl: null,
+    taskId: "task-9",
+  };
+  it("names the card number in the work step", () => {
+    const e = buildCompactPromptEssentials({ ...args, taskNumber: 42 });
+    expect(JSON.stringify(e)).toContain("Work this task (#42): get_task (task_id task-9");
+  });
+  it("is unchanged when the card has no number", () => {
+    const e = buildCompactPromptEssentials(args);
+    expect(JSON.stringify(e)).toContain("Work this task: get_task (task_id task-9");
+  });
+});
 
 describe("buildCompactPromptEssentials — agent param (FR-6)", () => {
   const baseArgs: CompactBootstrapArgs = {

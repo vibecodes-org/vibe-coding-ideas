@@ -23,7 +23,7 @@ test.describe("Board Filters", () => {
     await expect(page.getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     // Type in search
-    await page.getByPlaceholder("Search tasks...").fill("Task 2");
+    await page.getByPlaceholder("Search tasks or #number...").fill("Task 2");
 
     // Only Task 2 should be visible
     await expect(page.getByText("[E2E] Task 2")).toBeVisible({ timeout: EXPECT_TIMEOUT });
@@ -36,7 +36,7 @@ test.describe("Board Filters", () => {
     await expect(page.getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     // Search for something
-    const searchInput = page.getByPlaceholder("Search tasks...");
+    const searchInput = page.getByPlaceholder("Search tasks or #number...");
     await searchInput.fill("Task 1");
     await expect(page.getByText("[E2E] Task 2")).not.toBeVisible();
 

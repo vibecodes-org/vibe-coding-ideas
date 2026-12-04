@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SERVER_INSTRUCTIONS, LIVE_DATA_SENTENCE, RESPONSE_REMINDER, COMPACTION_RULES, STEP_FINISH_RULES } from "./steering-copy";
+import { SERVER_INSTRUCTIONS, LIVE_DATA_SENTENCE, RESPONSE_REMINDER, COMPACTION_RULES, STEP_FINISH_RULES, CARD_NUMBER_RULE } from "./steering-copy";
 
 // docs/mcp-usage-steering-design.html §3: one vocabulary across every
 // surface — an agent that has seen any one surface should recognise every
@@ -21,6 +21,17 @@ describe("steering-copy", () => {
 
     it("frames board data as live and shared", () => {
       expect(SERVER_INSTRUCTIONS).toMatch(/live and shared/i);
+    });
+  });
+
+  describe("CARD_NUMBER_RULE (card 1f8e5e7b)", () => {
+    it("is part of the server instructions and explains the number", () => {
+      expect(SERVER_INSTRUCTIONS).toContain(CARD_NUMBER_RULE);
+      expect(CARD_NUMBER_RULE).toContain("#42");
+      expect(CARD_NUMBER_RULE).toContain("idea_id");
+    });
+    it("keeps the whole instructions within the team's 1,700-character budget", () => {
+      expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(1700);
     });
   });
 

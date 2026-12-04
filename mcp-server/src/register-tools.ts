@@ -7,6 +7,7 @@ type AnyMcpServer = { registerTool: (...args: any[]) => any };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ServerExtra = { http?: { authInfo?: any; [key: string]: any }; [key: string]: any };
 
+import { resolveTaskRefs } from "./lib/task-ref";
 import {
   listIdeas,
   listIdeasSchema,
@@ -388,7 +389,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await getTask(ctx, getTaskSchema.parse(args)), { live: true });
+        return jsonResult(await getTask(ctx, await resolveTaskRefs(ctx, getTaskSchema.parse(args))), { live: true });
       } catch (e) {
         return errorResult(e);
       }
@@ -458,7 +459,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await updateTask(ctx, updateTaskSchema.parse(args)));
+        return jsonResult(await updateTask(ctx, await resolveTaskRefs(ctx, updateTaskSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -483,7 +484,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await moveTask(ctx, moveTaskSchema.parse(args)));
+        return jsonResult(await moveTask(ctx, await resolveTaskRefs(ctx, moveTaskSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -500,7 +501,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await deleteTask(ctx, deleteTaskSchema.parse(args)));
+        return jsonResult(await deleteTask(ctx, await resolveTaskRefs(ctx, deleteTaskSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -746,7 +747,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await manageLabels(ctx, manageLabelsSchema.parse(args)));
+        return jsonResult(await manageLabels(ctx, await resolveTaskRefs(ctx, manageLabelsSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -783,7 +784,7 @@ export function registerTools(
       try {
         const ctx = await getContext(extra);
         return jsonResult(
-          await addTaskComment(ctx, addTaskCommentSchema.parse(args))
+          await addTaskComment(ctx, await resolveTaskRefs(ctx, addTaskCommentSchema.parse(args)))
         );
       } catch (e) {
         return errorResult(e);
@@ -941,7 +942,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await listAttachments(ctx, listAttachmentsSchema.parse(args)));
+        return jsonResult(await listAttachments(ctx, await resolveTaskRefs(ctx, listAttachmentsSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -958,7 +959,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await uploadAttachment(ctx, uploadAttachmentSchema.parse(args)));
+        return jsonResult(await uploadAttachment(ctx, await resolveTaskRefs(ctx, uploadAttachmentSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -975,7 +976,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await deleteAttachment(ctx, deleteAttachmentSchema.parse(args)));
+        return jsonResult(await deleteAttachment(ctx, await resolveTaskRefs(ctx, deleteAttachmentSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -992,7 +993,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await requestUploadUrl(ctx, requestUploadUrlSchema.parse(args)));
+        return jsonResult(await requestUploadUrl(ctx, await resolveTaskRefs(ctx, requestUploadUrlSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -1009,7 +1010,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await confirmUpload(ctx, confirmUploadSchema.parse(args)));
+        return jsonResult(await confirmUpload(ctx, await resolveTaskRefs(ctx, confirmUploadSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -1026,7 +1027,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await downloadAttachment(ctx, downloadAttachmentSchema.parse(args)));
+        return jsonResult(await downloadAttachment(ctx, await resolveTaskRefs(ctx, downloadAttachmentSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -1456,7 +1457,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await suggestWorkflow(ctx, suggestWorkflowSchema.parse(args)));
+        return jsonResult(await suggestWorkflow(ctx, await resolveTaskRefs(ctx, suggestWorkflowSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -1473,7 +1474,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await applyWorkflowTemplate(ctx, applyWorkflowTemplateSchema.parse(args)));
+        return jsonResult(await applyWorkflowTemplate(ctx, await resolveTaskRefs(ctx, applyWorkflowTemplateSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -1492,7 +1493,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await claimNextStep(ctx, claimNextStepSchema.parse(args)));
+        return jsonResult(await claimNextStep(ctx, await resolveTaskRefs(ctx, claimNextStepSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -1639,7 +1640,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await rematchWorkflowAgents(ctx, rematchWorkflowAgentsSchema.parse(args)));
+        return jsonResult(await rematchWorkflowAgents(ctx, await resolveTaskRefs(ctx, rematchWorkflowAgentsSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -1656,7 +1657,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await resetWorkflow(ctx, resetWorkflowSchema.parse(args)));
+        return jsonResult(await resetWorkflow(ctx, await resolveTaskRefs(ctx, resetWorkflowSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }
@@ -1673,7 +1674,7 @@ export function registerTools(
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await removeWorkflow(ctx, removeWorkflowSchema.parse(args)));
+        return jsonResult(await removeWorkflow(ctx, await resolveTaskRefs(ctx, removeWorkflowSchema.parse(args))));
       } catch (e) {
         return errorResult(e);
       }

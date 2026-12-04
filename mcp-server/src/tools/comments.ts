@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { taskRefField } from "../lib/task-ref";
 import { logActivity } from "../activity";
 import type { McpContext } from "../context";
 import { notifyMentions } from "../lib/mention-notify";
@@ -40,7 +41,7 @@ export async function addIdeaComment(
 }
 
 export const addTaskCommentSchema = z.object({
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
   content: z.string().min(1).max(5000).describe("Comment content (markdown)"),
   mentioned_user_ids: mentionedUserIdsSchema,
