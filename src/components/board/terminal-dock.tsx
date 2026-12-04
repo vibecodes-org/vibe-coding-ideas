@@ -3414,10 +3414,19 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                             other board
                           </span>
                         )}
-                        {/* Pencil renders on the ACTIVE tab only (design §2's
-                            deliberate, human-approved trade — a permanent
-                            second icon on every background tab would crush
-                            the label below the 110px minimum width). */}
+                        {/* The pencil is clickable on the ACTIVE tab only (design
+                            §2). Background tabs reserve its exact 18px slot with
+                            an invisible placeholder so a tab's width never
+                            changes when it becomes active (card 824) — the
+                            same moving-click-target hazard as the close-confirm
+                            reflow (card 9f30ae15). */}
+                        {!isActive && (
+                          <span
+                            aria-hidden="true"
+                            data-rename-slot=""
+                            className="h-[18px] w-[18px] flex-none"
+                          />
+                        )}
                         {isActive && (
                           <button
                             type="button"
