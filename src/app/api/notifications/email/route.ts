@@ -162,10 +162,14 @@ export async function POST(request: Request) {
   if (notification.task_id) {
     const { data: task } = await supabase
       .from("board_tasks")
-      .select("title, description")
+      .select("title, description, task_number")
       .eq("id", notification.task_id)
       .maybeSingle();
-    taskTitle = task?.title || null;
+    taskTitle = task?.title
+      ? task.task_number > 0
+        ? `#${task.task_number} ${task.title}`
+        : task.title
+      : null;
     taskDescription = task?.description || null;
   }
 

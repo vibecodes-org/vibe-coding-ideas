@@ -600,6 +600,14 @@ export const BoardTaskCard = memo(function BoardTaskCard({
             {/* Metadata row */}
             <div className="mt-2 flex items-center gap-2">
               <div className="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
+                {task.task_number > 0 && (
+                  <span
+                    className="text-[10px] font-medium font-mono text-muted-foreground"
+                    data-testid="card-number"
+                  >
+                    #{task.task_number}
+                  </span>
+                )}
                 {isArchived && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                     <Archive className="h-3 w-3" />

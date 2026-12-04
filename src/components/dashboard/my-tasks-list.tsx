@@ -48,7 +48,12 @@ export function MyTasksList({ tasks }: MyTasksListProps) {
           className="flex items-center gap-3 rounded-md border border-border p-3 transition-colors hover:bg-muted"
         >
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium truncate">{task.title}</p>
+            <p className="text-sm font-medium truncate">
+              {task.task_number > 0 && (
+                <span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">#{task.task_number}</span>
+              )}
+              {task.title}
+            </p>
             <p className="text-xs text-muted-foreground truncate">
               {task.idea.title}
             </p>

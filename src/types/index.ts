@@ -40,6 +40,8 @@ export type CollaboratorWithUser = Collaborator & {
 export type NotificationWithDetails = Notification & {
   actor: User;
   idea: { id: string; title: string } | null;
+  /** The card a task notification is about (its short number), when there is one. */
+  task?: { task_number: number } | null;
 };
 
 // Notification preferences

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { taskRefField } from "../lib/task-ref";
 import { POSITION_GAP, isInProgressColumnTitle } from "../constants";
 import { logActivity } from "../activity";
 import type { McpContext } from "../context";
@@ -94,7 +95,7 @@ export async function createTask(ctx: McpContext, params: z.infer<typeof createT
       discussion_id: params.discussion_id ?? null,
       position,
     })
-    .select("id, title, column_id, position")
+    .select("id, title, column_id, position, task_number")
     .single();
 
   if (error) throw new Error(`Failed to create task: ${error.message}`);
@@ -163,7 +164,7 @@ export async function createTask(ctx: McpContext, params: z.infer<typeof createT
 }
 
 export const updateTaskSchema = z.object({
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
   title: z.string().min(1).max(200).optional().describe("New title"),
   description: z
@@ -302,7 +303,7 @@ export async function updateTask(ctx: McpContext, params: z.infer<typeof updateT
 }
 
 export const moveTaskSchema = z.object({
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
   column_id: z.string().uuid().describe("Target column ID"),
   position: z
@@ -313,17 +314,13 @@ export const moveTaskSchema = z.object({
         "before_task_id/after_task_id. Defaults to \"bottom\" when none of position, " +
         "before_task_id or after_task_id is given."
     ),
-  before_task_id: z
-    .string()
-    .uuid()
+  before_task_id: taskRefField()
     .optional()
     .describe(
       "Place immediately above this sibling task, which must already be in the target " +
         "column. Mutually exclusive with position and after_task_id."
     ),
-  after_task_id: z
-    .string()
-    .uuid()
+  after_task_id: taskRefField()
     .optional()
     .describe(
       "Place immediately below this sibling task, which must already be in the target " +
@@ -629,7 +626,7 @@ export async function moveTask(ctx: McpContext, params: z.infer<typeof moveTaskS
 }
 
 export const deleteTaskSchema = z.object({
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
 });
 

@@ -168,3 +168,25 @@ describe("Markdown attachment linkification (rendered)", () => {
     expect(screen.getByRole("button", { name: "shortlist.html" })).toBeInTheDocument();
   });
 });
+
+describe("Markdown card number links", () => {
+  afterEach(cleanup);
+
+  it("turns #42 into a link to that card on the board", () => {
+    render(<Markdown cardLinkIdeaId="idea-1">{"Start on #42 now."}</Markdown>);
+    const link = screen.getByRole("link", { name: "#42" });
+    expect(link).toHaveAttribute("href", "/ideas/idea-1/board?taskId=42");
+  });
+
+  it("leaves GitHub-style references and code alone", () => {
+    render(
+      <Markdown cardLinkIdeaId="idea-1">{"Merged PR #509. Run `echo #7` here."}</Markdown>
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("does nothing without a board", () => {
+    render(<Markdown>{"See #42"}</Markdown>);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+});

@@ -20,6 +20,7 @@ export interface TaskBrowserLaunchInput {
   machineNames: string[];
   taskId: string;
   taskTitle: string;
+  taskNumber?: number;
   agent: LaunchAgent;
 }
 
@@ -46,6 +47,7 @@ export function buildTaskBrowserLaunchPayload(input: TaskBrowserLaunchInput): Br
     newProject,
     existingPath,
     taskId: input.taskId,
+    taskNumber: input.taskNumber,
     includeIsolationAdvisory: false,
     agent: input.agent,
     guideBootstrap: true,

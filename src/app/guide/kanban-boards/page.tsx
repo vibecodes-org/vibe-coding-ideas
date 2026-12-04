@@ -106,6 +106,18 @@ export default function KanbanBoardsPage() {
           </p>
           <ul className="list-inside list-disc space-y-2 text-muted-foreground">
             <li>
+              <strong className="text-foreground">Card number</strong> — every
+              card has a short, permanent number on its board, like{" "}
+              <strong className="text-foreground">#42</strong>. It shows at the
+              start of the card&apos;s bottom row and above the title in the
+              card dialog (click it to copy). Numbers count up per board and are
+              never reused. Write{" "}
+              <strong className="text-foreground">#42</strong> in a comment or
+              description to link to that card, open a card with a link ending{" "}
+              <code className="rounded bg-muted px-1.5 py-0.5 text-xs">?taskId=42</code>
+              , or tell an agent &quot;start on #42&quot;.
+            </li>
+            <li>
               <strong className="text-foreground">Title & Description</strong>{" "}
               — markdown-supported description for detailed specs. Type{" "}
               <strong className="text-foreground">@</strong> in descriptions to
@@ -209,7 +221,7 @@ export default function KanbanBoardsPage() {
             Use the board toolbar to find specific tasks:
           </p>
           <ul className="list-inside list-disc space-y-2 text-muted-foreground">
-            <li>Search by task title and description</li>
+            <li>Search by task title and description, or by card number: type <strong className="text-foreground">#42</strong> to jump to that card (even if it is archived)</li>
             <li>Filter by assignee</li>
             <li>Filter by label (a card must have every label you pick)</li>
             <li>Filter by due date (overdue, or due soon: less than 24 hours away)</li>

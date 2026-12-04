@@ -415,6 +415,8 @@ interface StepDetailDialogProps {
   step: TaskWorkflowStep;
   stepNumber: number;
   ideaId: string;
+  /** Short number of the card this step belongs to (shown above the step title). */
+  cardNumber?: number;
   allSteps?: TaskWorkflowStep[];
   isReadOnly?: boolean;
   /** Called after a successful in-dialog edit so the parent can refetch and the
@@ -428,6 +430,7 @@ export function StepDetailDialog({
   step,
   stepNumber,
   ideaId,
+  cardNumber,
   allSteps = [],
   isReadOnly = false,
   onStepUpdated,
@@ -729,6 +732,9 @@ export function StepDetailDialog({
               )}
             </span>
             <div className="min-w-0 flex-1">
+              {cardNumber !== undefined && cardNumber > 0 && (
+                <p className="font-mono text-[10px] font-medium text-muted-foreground">#{cardNumber}</p>
+              )}
               <p className="truncate text-base font-semibold">{step.title}</p>
               <div className="flex items-center gap-2">
                 <Badge
@@ -927,7 +933,7 @@ export function StepDetailDialog({
                 <div className="space-y-1">
                   <p className="text-xs font-medium text-muted-foreground">Output</p>
                   <div className="rounded-md border border-blue-500/20 bg-blue-500/5 px-3 py-2 text-sm prose-sm">
-                    <Markdown attachments={attachments}>{step.output}</Markdown>
+                    <Markdown attachments={attachments} cardLinkIdeaId={ideaId}>{step.output}</Markdown>
                   </div>
                 </div>
               )}
@@ -1208,7 +1214,7 @@ export function StepDetailDialog({
                         {new Date(comment.created_at).toLocaleString()}
                       </span>
                     </div>
-                    <div className="text-xs"><Markdown attachments={attachments}>{comment.content}</Markdown></div>
+                    <div className="text-xs"><Markdown attachments={attachments} cardLinkIdeaId={ideaId}>{comment.content}</Markdown></div>
                   </div>
                 ))}
                 <div ref={commentsEndRef} />

@@ -10,6 +10,7 @@ export interface NextCardColumn {
 
 export interface NextCardTask {
   id: string;
+  task_number?: number | null;
   title: string;
   column_id: string;
   position: number;
@@ -20,6 +21,7 @@ export interface NextCardTask {
 
 export interface NextCard {
   id: string;
+  task_number: number | null;
   title: string;
   column: string;
 }
@@ -56,21 +58,41 @@ export function chooseNextCard(
         )
         .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
       if (candidates.length > 0) {
-        return { id: candidates[0].id, title: candidates[0].title, column: col.title };
+        return {
+          id: candidates[0].id,
+          task_number: candidates[0].task_number ?? null,
+          title: candidates[0].title,
+          column: col.title,
+        };
       }
     }
   }
   return null;
 }
 
+/** One line for the browser bar: `#42 Title` (just the title when there is no number). */
+export function numberedTitle(n: number | null | undefined, title: string): string {
+  return oneLine(n && n > 0 ? `#${n} ${title}` : title);
+}
+
+/** `#42 "Title"` (or just `"Title"` when the card has no number). */
+function cardLabel(n: number | null | undefined, title: string): string {
+  const quoted = `"${oneLine(title)}"`;
+  return n && n > 0 ? `#${n} ${quoted}` : quoted;
+}
+
 /** The exact words the session says to the user (Option A wording). */
-export function workflowFinishedText(finishedTitle: string, next: NextCard | null): string {
-  const done = `"${oneLine(finishedTitle)}" is finished.`;
+export function workflowFinishedText(
+  finishedTitle: string,
+  next: NextCard | null,
+  finishedNumber?: number | null
+): string {
+  const done = `${cardLabel(finishedNumber, finishedTitle)} is finished.`;
   if (!next) {
     return `${done} Nothing is waiting in To Do or Backlog. Close this session when you're done with it.`;
   }
   return (
-    `${done} Next up on the board: "${oneLine(next.title)}". ` +
+    `${done} Next up on the board: ${cardLabel(next.task_number, next.title)}. ` +
     `I suggest starting it in a fresh session. A fresh session starts small instead of re-reading this whole conversation, so every step on the next card costs less. ` +
     `To start it: open that card's "..." menu and pick "Launch in browser terminal". ` +
     `Or say "keep going here" and I'll carry on in this session.`
@@ -101,7 +123,7 @@ export async function pickNextCard(
       const { data: tasks, error: taskError } = await ctx.supabase
         .from("board_tasks")
         .select(
-          "id, title, column_id, position, archived, workflow_step_in_progress, workflow_step_awaiting_approval"
+          "id, task_number, title, column_id, position, archived, workflow_step_in_progress, workflow_step_awaiting_approval"
         )
         .eq("idea_id", ideaId)
         .eq("column_id", col.id)
@@ -135,18 +157,27 @@ export async function workflowFinishedReply(ctx: McpContext, taskId: string, fro
   try {
     const { data: card, error } = await ctx.supabase
       .from("board_tasks")
-      .select("id, title, idea_id")
+      .select("id, title, idea_id, task_number")
       .eq("id", taskId)
       .maybeSingle();
     if (error || !card) throw new Error(error?.message ?? "card not found");
-    const finished = card as { id: string; title: string; idea_id: string };
+    const finished = card as {
+      id: string;
+      title: string;
+      idea_id: string;
+      task_number: number | null;
+    };
     const next = await pickNextCard(ctx, finished.idea_id, finished.id);
     const offer = await raiseNextCardOffer(ctx, finished, next, fromSession);
-    const say = `This card's whole workflow is finished. Say this to the user, in these words, then STOP: ${workflowFinishedText(finished.title, next)} `;
+    const say = `This card's whole workflow is finished. Say this to the user, in these words, then STOP: ${workflowFinishedText(finished.title, next, finished.task_number)} `;
     const others = `${STAY_PUT} If you are still looking after other cards, say so and carry on with those only.`;
     return {
       workflow_finished: true,
-      finished_card: { id: finished.id, title: finished.title },
+      finished_card: {
+        id: finished.id,
+        task_number: finished.task_number ?? null,
+        title: finished.title,
+      },
       next_card: next,
       next_card_offer: { shown: offer.shown },
       instruction: offer.shown

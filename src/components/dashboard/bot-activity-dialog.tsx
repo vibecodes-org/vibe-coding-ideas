@@ -67,7 +67,7 @@ type BotActivityEntry = {
   action: string;
   details: Record<string, unknown> | null;
   created_at: string;
-  task: { id: string; title: string } | null;
+  task: { id: string; title: string; task_number?: number } | null;
   idea: { id: string; title: string } | null;
 };
 
@@ -75,7 +75,7 @@ type BotCommentEntry = {
   id: string;
   content: string;
   created_at: string;
-  task: { id: string; title: string } | null;
+  task: { id: string; title: string; task_number?: number } | null;
   idea: { id: string; title: string } | null;
 };
 
@@ -84,7 +84,7 @@ type FeedEntry = {
   id: string;
   kind: "activity" | "comment";
   created_at: string;
-  task: { id: string; title: string } | null;
+  task: { id: string; title: string; task_number?: number } | null;
   idea: { id: string; title: string } | null;
   // Activity-specific
   action?: string;
@@ -96,6 +96,7 @@ type FeedEntry = {
 type BotAssignedTask = {
   id: string;
   title: string;
+  task_number?: number;
   column: { title: string; is_done_column: boolean };
   idea: { id: string; title: string };
 };
@@ -158,6 +159,12 @@ type TaskGroup = {
   entries: FeedEntry[];
 };
 
+/** "#42 Title" when the card has a number, else just the title. */
+function numberedTitle(task: { title: string; task_number?: number } | null): string | null {
+  if (!task) return null;
+  return task.task_number && task.task_number > 0 ? `#${task.task_number} ${task.title}` : task.title;
+}
+
 /** Groups consecutive session entries by task — avoids repeating the task title on every line. */
 function groupByTask(entries: FeedEntry[]): TaskGroup[] {
   if (entries.length === 0) return [];
@@ -165,7 +172,7 @@ function groupByTask(entries: FeedEntry[]): TaskGroup[] {
   const groups: TaskGroup[] = [];
   let current: TaskGroup = {
     taskId: entries[0].task?.id ?? null,
-    taskTitle: entries[0].task?.title ?? null,
+    taskTitle: numberedTitle(entries[0].task),
     ideaId: entries[0].idea?.id ?? null,
     ideaTitle: entries[0].idea?.title ?? null,
     entries: [entries[0]],
@@ -179,7 +186,7 @@ function groupByTask(entries: FeedEntry[]): TaskGroup[] {
       groups.push(current);
       current = {
         taskId: entryTaskId,
-        taskTitle: entries[i].task?.title ?? null,
+        taskTitle: numberedTitle(entries[i].task),
         ideaId: entries[i].idea?.id ?? null,
         ideaTitle: entries[i].idea?.title ?? null,
         entries: [entries[i]],
@@ -251,7 +258,7 @@ export function BotActivityDialog({
           supabase
             .from("board_task_activity")
             .select(
-              "id, action, details, created_at, task:board_tasks!board_task_activity_task_id_fkey(id, title), idea:ideas!board_task_activity_idea_id_fkey(id, title)"
+              "id, action, details, created_at, task:board_tasks!board_task_activity_task_id_fkey(id, title, task_number), idea:ideas!board_task_activity_idea_id_fkey(id, title)"
             )
             .eq("actor_id", bot.id)
             .order("created_at", { ascending: false })
@@ -259,7 +266,7 @@ export function BotActivityDialog({
           supabase
             .from("board_task_comments")
             .select(
-              "id, content, created_at, task:board_tasks!board_task_comments_task_id_fkey(id, title), idea:ideas!board_task_comments_idea_id_fkey(id, title)"
+              "id, content, created_at, task:board_tasks!board_task_comments_task_id_fkey(id, title, task_number), idea:ideas!board_task_comments_idea_id_fkey(id, title)"
             )
             .eq("author_id", bot.id)
             .order("created_at", { ascending: false })
@@ -267,7 +274,7 @@ export function BotActivityDialog({
           supabase
             .from("board_tasks")
             .select(
-              "id, title, column:board_columns!board_tasks_column_id_fkey(title, is_done_column), idea:ideas!board_tasks_idea_id_fkey(id, title)"
+              "id, title, task_number, column:board_columns!board_tasks_column_id_fkey(title, is_done_column), idea:ideas!board_tasks_idea_id_fkey(id, title)"
             )
             .eq("assignee_id", bot.id)
             .eq("archived", false)
@@ -292,7 +299,7 @@ export function BotActivityDialog({
         const { data } = await supabase
           .from("board_task_activity")
           .select(
-            "id, action, details, created_at, task:board_tasks!board_task_activity_task_id_fkey(id, title), idea:ideas!board_task_activity_idea_id_fkey(id, title)"
+            "id, action, details, created_at, task:board_tasks!board_task_activity_task_id_fkey(id, title, task_number), idea:ideas!board_task_activity_idea_id_fkey(id, title)"
           )
           .eq("actor_id", bot.id)
           .order("created_at", { ascending: false })
@@ -389,7 +396,7 @@ export function BotActivityDialog({
                     onClick={() => onOpenChange(false)}
                   >
                     <div className="flex-1 min-w-0">
-                      <p className="truncate font-medium">{task.title}</p>
+                      <p className="truncate font-medium">{numberedTitle(task)}</p>
                       <p className="text-[10px] text-muted-foreground truncate">
                         {task.idea.title}
                       </p>

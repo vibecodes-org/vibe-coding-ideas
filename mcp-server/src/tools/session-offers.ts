@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { logger } from "../../../src/lib/logger";
 import type { McpContext } from "../context";
-import { oneLine, pickNextCard, type NextCard } from "./next-card";
+import { numberedTitle, pickNextCard, type NextCard } from "./next-card";
 import { verifyCallingSession, type CallingSessionRow } from "./session-identity";
 
 // --- "Start the next card" offer (card 7c728159) ---
@@ -71,7 +71,7 @@ export async function offerNextCard(ctx: McpContext, params: z.infer<typeof offe
   // 3. The card must be on this session's own board.
   const { data: task, error: taskError } = await ctx.supabase
     .from("board_tasks")
-    .select("id, title, idea_id")
+    .select("id, title, idea_id, task_number")
     .eq("id", params.finished_task_id)
     .maybeSingle();
   if (taskError) throw new Error("Couldn't look up that card.");
@@ -108,7 +108,7 @@ export async function offerNextCard(ctx: McpContext, params: z.infer<typeof offe
 
   return {
     shown: true,
-    next_card: next ? { id: next.id, title: next.title } : null,
+    next_card: next ? { id: next.id, task_number: next.task_number, title: next.title } : null,
     message: OFFER_SHOWN_MESSAGE,
   };
 }
@@ -118,7 +118,7 @@ function saveOffer(
   ctx: McpContext,
   owner: string,
   sender: CallingSessionRow,
-  task: { id: string; title: string; idea_id: string },
+  task: { id: string; title: string; idea_id: string; task_number?: number | null },
   next: NextCard | null,
   stillWorkingOn: number
 ) {
@@ -128,9 +128,9 @@ function saveOffer(
       user_id: owner,
       idea_id: task.idea_id,
       finished_task_id: task.id,
-      finished_task_title: oneLine(task.title),
+      finished_task_title: numberedTitle(task.task_number, task.title),
       next_task_id: next?.id ?? null,
-      next_task_title: next ? oneLine(next.title) : null,
+      next_task_title: next ? numberedTitle(next.task_number, next.title) : null,
       agent: sender.agent === "codex" ? "codex" : "claude",
       still_working_on: stillWorkingOn,
       status: "offered",
@@ -181,7 +181,7 @@ async function countStillWorkingOn(
  */
 export async function raiseNextCardOffer(
   ctx: McpContext,
-  task: { id: string; title: string; idea_id: string },
+  task: { id: string; title: string; idea_id: string; task_number?: number | null },
   next: NextCard | null,
   fromSession: string | undefined
 ): Promise<{ shown: boolean }> {

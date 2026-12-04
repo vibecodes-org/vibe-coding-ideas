@@ -107,6 +107,12 @@ export function ActivityFeed({ notifications }: ActivityFeedProps) {
                     <span className="font-medium">{notification.idea.title}</span>
                   </>
                 )}
+                {notification.task && notification.task.task_number > 0 && (
+                  <>
+                    {" "}
+                    <span className="font-mono text-xs text-muted-foreground">#{notification.task.task_number}</span>
+                  </>
+                )}
               </p>
               <p className="text-xs text-muted-foreground">{formatRelativeTime(notification.created_at)}</p>
             </div>

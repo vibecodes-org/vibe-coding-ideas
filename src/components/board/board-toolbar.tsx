@@ -278,7 +278,7 @@ export function BoardToolbar({
         <Input
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search tasks..."
+          placeholder="Search tasks or #number..."
           className="h-8 w-full md:w-48 pl-8 text-xs"
         />
       </div>

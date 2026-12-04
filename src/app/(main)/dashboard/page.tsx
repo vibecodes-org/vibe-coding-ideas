@@ -109,7 +109,7 @@ export default async function DashboardPage() {
     supabase
       .from("notifications")
       .select(
-        "*, actor:users!notifications_actor_id_fkey(id, full_name, avatar_url, email, bio, github_username, created_at, updated_at), idea:ideas!notifications_idea_id_fkey(id, title)"
+        "*, actor:users!notifications_actor_id_fkey(id, full_name, avatar_url, email, bio, github_username, created_at, updated_at), idea:ideas!notifications_idea_id_fkey(id, title), task:board_tasks!notifications_task_id_fkey(task_number)"
       )
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
@@ -252,7 +252,7 @@ export default async function DashboardPage() {
       ? supabase
           .from("board_tasks")
           .select(
-            "id, title, assignee_id, updated_at, column:board_columns!board_tasks_column_id_fkey(title, is_done_column), idea:ideas!board_tasks_idea_id_fkey(id, title)"
+            "id, title, task_number, assignee_id, updated_at, column:board_columns!board_tasks_column_id_fkey(title, is_done_column), idea:ideas!board_tasks_idea_id_fkey(id, title)"
           )
           .in("assignee_id", botUserIds)
           .eq("archived", false)
@@ -273,7 +273,7 @@ export default async function DashboardPage() {
       ? supabase
           .from("task_workflow_steps")
           .select(
-            "id, title, status, started_at, completed_at, position, bot_id, run_id, task:board_tasks!task_workflow_steps_task_id_fkey(id, title, archived, idea_id, workflow_step_completed, workflow_step_total, idea:ideas!board_tasks_idea_id_fkey(id, title), steps:task_workflow_steps!task_workflow_steps_task_id_fkey(run_id, created_at))"
+            "id, title, status, started_at, completed_at, position, bot_id, run_id, task:board_tasks!task_workflow_steps_task_id_fkey(id, title, task_number, archived, idea_id, workflow_step_completed, workflow_step_total, idea:ideas!board_tasks_idea_id_fkey(id, title), steps:task_workflow_steps!task_workflow_steps_task_id_fkey(run_id, created_at))"
           )
           .in("bot_id", botUserIds)
           .in("status", ["pending", "in_progress", "failed", "awaiting_approval"])
@@ -316,7 +316,7 @@ export default async function DashboardPage() {
   }));
 
   // Process bot dashboard data
-  type BotTaskRow = { id: string; title: string; assignee_id: string; updated_at: string; column: { title: string; is_done_column: boolean }; idea: { id: string; title: string } };
+  type BotTaskRow = { id: string; title: string; task_number: number; assignee_id: string; updated_at: string; column: { title: string; is_done_column: boolean }; idea: { id: string; title: string } };
   type BotActivityRow = { actor_id: string; action: string; created_at: string };
   type BotWorkflowStepRow = {
     id: string;
@@ -331,6 +331,7 @@ export default async function DashboardPage() {
       id: string;
       title: string;
       archived: boolean;
+      task_number: number;
       idea_id: string;
       workflow_step_completed: number | null;
       workflow_step_total: number | null;
@@ -351,7 +352,7 @@ export default async function DashboardPage() {
     if (!botFallbackTask.has(t.assignee_id)) {
       botFallbackTask.set(t.assignee_id, {
         taskId: t.id,
-        taskTitle: t.title,
+        taskTitle: t.task_number > 0 ? `#${t.task_number} ${t.title}` : t.title,
         ideaId: t.idea.id,
         ideaTitle: t.idea.title,
         columnTitle: t.column.title,
@@ -380,7 +381,7 @@ export default async function DashboardPage() {
       completedAt: row.completed_at,
       position: row.position,
       taskId: row.task.id,
-      taskTitle: row.task.title,
+      taskTitle: row.task.task_number > 0 ? `#${row.task.task_number} ${row.task.title}` : row.task.title,
       ideaId: row.task.idea.id,
       ideaTitle: row.task.idea.title,
       runStepsCompleted: row.task.workflow_step_completed ?? 0,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { taskRefField } from "../lib/task-ref";
 import { DEFAULT_BOARD_COLUMNS } from "../constants";
 import { pickCurrentRunKey } from "../../../src/lib/workflow-current-run";
 import { fetchAllRows } from "../../../src/lib/db-helpers";
@@ -232,6 +233,7 @@ export async function getBoard(ctx: McpContext, params: z.infer<typeof getBoardS
           // Build compact task summary — only include non-null/non-zero fields
           const summary: Record<string, unknown> = {
             id: t.id,
+            task_number: t.task_number,
             title: t.title,
           };
           if (assigneeData) summary.assignee = assigneeData.full_name;
@@ -267,7 +269,7 @@ const STEP_HASH_COLUMNS = ["claim_token_hash", "work_token_hash"] as const;
 const DETAIL_STATUSES = new Set(["in_progress", "awaiting_approval", "failed"]);
 
 export const getTaskSchema = z.object({
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID (for context)"),
   step_ids: z
     .array(z.string().uuid())
@@ -577,6 +579,7 @@ export async function getMyTasks(ctx: McpContext, params: z.infer<typeof getMyTa
     const desc = task.description;
     grouped[ideaId].tasks.push({
       id: task.id,
+      task_number: task.task_number,
       title: task.title,
       description: desc && desc.length > 200 ? desc.slice(0, 200) + "…" : desc,
       column: ((task as Record<string, unknown>).board_columns as Record<string, unknown>)?.title,
