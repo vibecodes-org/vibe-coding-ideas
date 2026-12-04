@@ -107,7 +107,7 @@ export function KitSummaryPanel({ summary }: { summary: KitSummary }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold">{summaryTitle(summary)}</div>
-          <div className="text-xs text-muted-foreground">{summarySubtitle(summary, compact)}</div>
+          <div className="text-xs leading-[1.45] text-muted-foreground">{summarySubtitle(summary, compact)}</div>
         </div>
         <button
           type="button"
@@ -125,7 +125,7 @@ export function KitSummaryPanel({ summary }: { summary: KitSummary }) {
           return (
             <div
               key={`p-${i}`}
-              className="flex flex-wrap items-start gap-2.5 rounded-md border border-rose-500/35 bg-rose-500/[0.07] px-2.5 py-2 text-xs text-rose-300 md:flex-nowrap"
+              className="flex flex-wrap items-start gap-2.5 rounded-md border border-rose-500/35 bg-rose-500/[0.07] px-2.5 py-2 text-xs leading-[1.45] text-rose-300 md:flex-nowrap"
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400 mt-[2px]" aria-hidden="true" />
               <span className="min-w-0 flex-1">
@@ -152,7 +152,7 @@ export function KitSummaryPanel({ summary }: { summary: KitSummary }) {
             <div
               key={`${line.kind}-${i}`}
               className={cn(
-                "flex flex-wrap items-start gap-2.5 text-xs md:flex-nowrap",
+                "flex flex-wrap items-start gap-2.5 text-xs leading-[1.45] md:flex-nowrap",
                 line.kind === "kept" && "border-t border-border pt-2"
               )}
             >

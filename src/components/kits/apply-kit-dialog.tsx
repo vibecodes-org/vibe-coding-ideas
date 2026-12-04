@@ -64,7 +64,7 @@ function ChangeRow({ segs, kind }: { segs: Seg[]; kind: "new" | "on" }) {
       <Badge
         variant="outline"
         className={cn(
-          "px-1.5 py-0 text-[10px] font-semibold leading-[18px]",
+          "rounded-md px-1.5 py-0 text-[10px] font-semibold leading-[18px]",
           kind === "new"
             ? "border-blue-500/30 bg-blue-500/[0.12] text-blue-400"
             : "border-emerald-500/25 bg-emerald-500/15 text-emerald-400"
@@ -72,21 +72,21 @@ function ChangeRow({ segs, kind }: { segs: Seg[]; kind: "new" | "on" }) {
       >
         {kind === "new" ? "New" : "Already on board"}
       </Badge>
-      <span className="min-w-0">
-        {segs.map((seg, i) =>
-          "br" in seg ? (
-            <br key={i} />
-          ) : "chip" in seg ? (
-            <KitChip key={i} name={seg.chip.name} color={seg.chip.color} />
-          ) : seg.bold ? (
-            <b key={i} className="font-medium text-foreground">
-              {seg.text}
-            </b>
-          ) : (
-            <span key={i}>{seg.text}</span>
-          )
-        )}
-      </span>
+      {/* As in the design, each part (the bold count, each label chip, the
+          words) is its own item in the row, 8px apart, wrapping as needed. */}
+      {segs.map((seg, i) =>
+        "br" in seg ? null : "chip" in seg ? (
+          <KitChip key={i} name={seg.chip.name} color={seg.chip.color} />
+        ) : seg.text.trim() === "" ? null : seg.bold ? (
+          <b key={i} className="font-medium text-foreground">
+            {seg.text.trim()}
+          </b>
+        ) : (
+          <span key={i} className="min-w-0">
+            {seg.text.trim()}
+          </span>
+        )
+      )}
     </li>
   );
 }
@@ -325,6 +325,7 @@ export function ApplyKitDialog({
         selectedKitId={selectedKitId}
         onSelect={handleSelect}
         compact
+        threeColumns
         surface="apply_kit_dialog"
         appliedKitId={appliedKitId}
       />
@@ -409,7 +410,9 @@ export function ApplyKitDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[700px]">
+      {/* Card #443: 700 wide as in the design (the shared default held it at
+          512), and it scrolls once the preview makes it taller than the screen. */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[700px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Package className="h-4 w-4" />
