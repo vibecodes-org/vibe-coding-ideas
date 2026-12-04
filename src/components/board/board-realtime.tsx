@@ -6,6 +6,7 @@ import type { RealtimeChannel, RealtimePostgresChangesPayload } from "@supabase/
 import { logger } from "@/lib/logger";
 import { msSinceLocalBoardMutation } from "./local-mutation-signal";
 import { refreshBoard } from "./board-refresh-registry";
+import { MAX_PER_CARD_REFETCH } from "@/lib/board-refetch";
 
 const DEBOUNCE_MS = 500;
 const FOLLOW_UP_DELAY_MS = 1500;
@@ -26,12 +27,21 @@ interface BoardRealtimeProps {
   taskIds: string[];
 }
 
+/** A field of the changed row (new row first, old row for deletes). */
+function recordField(payload: RealtimePostgresChangesPayload<Record<string, unknown>>, key: string): unknown {
+  const n = payload.new as Record<string, unknown> | undefined;
+  const o = payload.old as Record<string, unknown> | undefined;
+  return n && key in n ? n[key] : o && key in o ? o[key] : undefined;
+}
+
 export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const followUpRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const healthCheckRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const deferRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const followUpIdsRef = useRef<Set<string>>(new Set());
 
   // Memoize task ID set for O(1) lookups in realtime callbacks
   const taskIdSet = useMemo(() => new Set(taskIds), [taskIds]);
@@ -43,64 +53,119 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
     taskIdSetRef.current = taskIdSet;
   }, [taskIdSet]);
 
-  // Client-side refetch of the LIVE board tables (board-refetch.ts), merged
-  // into KanbanBoard's server-merge machinery via the board-refresh-registry
-  // sibling channel. Replaces router.refresh(): a full RSC re-render always
-  // re-suspends this force-dynamic segment through loading.tsx (proven not to
-  // be fixable with startTransition), while a scoped client fetch + merge
-  // never re-enters the Suspense boundary at all. Fire-and-forget — KanbanBoard's
-  // refreshFromServer already logs and no-ops on query failure, so this can't
-  // reject, but guard anyway in case KanbanBoard hasn't mounted yet.
-  const runRefresh = useCallback(() => {
-    refreshBoard(ideaId).catch((err) => {
+  // Client-side refetch (board-refetch.ts), merged into KanbanBoard's
+  // server-merge machinery via the board-refresh-registry sibling channel.
+  // Replaces router.refresh(): a full RSC re-render always re-suspends this
+  // force-dynamic segment through loading.tsx, while a scoped client fetch +
+  // merge never re-enters the Suspense boundary.
+  //
+  // Card 71f71404 (database egress): events no longer each trigger a reload of
+  // the whole board. We collect the ids of the cards that changed and fetch only
+  // those. A full reload is kept for the cases a per-card fetch cannot cover:
+  // columns/labels changing, a reconnect, an event with no card id, or more than
+  // MAX_PER_CARD_REFETCH cards changing at once. While the tab is hidden nothing
+  // is fetched; one catch-up runs when it becomes visible again.
+  const pendingIdsRef = useRef<Set<string>>(new Set());
+  const needFullRef = useRef(false);
+  const flushRef = useRef<() => void>(() => {});
+
+  const flush = useCallback(() => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (!needFullRef.current && pendingIdsRef.current.size === 0) return;
+    // Our own edit just happened: its echo is already on screen. Hold the
+    // pending ids (never drop them: an outside change to another card must
+    // still show) and fetch once the window has passed.
+    const wait = SELF_MUTATION_WINDOW_MS - msSinceLocalBoardMutation(ideaId);
+    if (wait > 0) {
+      if (deferRef.current) clearTimeout(deferRef.current);
+      deferRef.current = setTimeout(() => {
+        deferRef.current = null;
+        flushRef.current();
+      }, wait + 50);
+      return;
+    }
+    const full = needFullRef.current || pendingIdsRef.current.size > MAX_PER_CARD_REFETCH;
+    const ids = full ? undefined : [...pendingIdsRef.current];
+    needFullRef.current = false;
+    pendingIdsRef.current = new Set();
+    refreshBoard(ideaId, ids).catch((err) => {
       logger.warn("Board refresh callback failed", {
         ideaId,
         error: err instanceof Error ? err.message : String(err),
       });
     });
   }, [ideaId]);
+  // (flushRef is declared above flush so flush can re-run itself after a deferral)
+  useEffect(() => {
+    flushRef.current = flush;
+  }, [flush]);
 
-  const debouncedRefresh = useCallback(() => {
+  const scheduleFlush = useCallback(() => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => {
       timeoutRef.current = null;
-      // Drop the refresh if it lands within the window after a local mutation:
-      // it's the Realtime echo of the user's OWN change, which the board already
-      // shows optimistically (held by trusted-state). External changes arrive
-      // as their own (later) events and refresh normally.
-      if (msSinceLocalBoardMutation(ideaId) < SELF_MUTATION_WINDOW_MS) return;
-      runRefresh();
+      flushRef.current();
     }, DEBOUNCE_MS);
-  }, [runRefresh, ideaId]);
+  }, []);
 
-  // Workflow step changes need a follow-up refresh to catch denormalized
-  // column updates on board_tasks that may not be visible on the first read
-  // due to read replica lag or Next.js RSC caching.
-  const debouncedRefreshWithFollowUp = useCallback(() => {
-    debouncedRefresh();
-    if (followUpRef.current) clearTimeout(followUpRef.current);
-    followUpRef.current = setTimeout(() => {
-      followUpRef.current = null;
-      if (msSinceLocalBoardMutation(ideaId) < SELF_MUTATION_WINDOW_MS) return;
-      runRefresh();
-    }, FOLLOW_UP_DELAY_MS);
-  }, [debouncedRefresh, runRefresh, ideaId]);
+  const queueChange = useCallback(
+    (taskId: unknown, followUp = false) => {
+      if (typeof taskId === "string") pendingIdsRef.current.add(taskId);
+      else needFullRef.current = true;
+      scheduleFlush();
+      // Workflow step and suggestion changes also rewrite denormalized columns
+      // on board_tasks that may not be visible on the first read (replica lag),
+      // so fetch the same cards once more shortly after.
+      if (followUp) {
+        if (typeof taskId === "string") followUpIdsRef.current.add(taskId);
+        if (followUpRef.current) clearTimeout(followUpRef.current);
+        followUpRef.current = setTimeout(() => {
+          followUpRef.current = null;
+          const ids = [...followUpIdsRef.current];
+          followUpIdsRef.current = new Set();
+          if (ids.length === 0) needFullRef.current = true;
+          for (const i of ids) pendingIdsRef.current.add(i);
+          flushRef.current();
+        }, FOLLOW_UP_DELAY_MS);
+      }
+    },
+    [scheduleFlush]
+  );
+
+  const queueFull = useCallback(() => {
+    needFullRef.current = true;
+    scheduleFlush();
+  }, [scheduleFlush]);
+
+  const handleTaskChange = useCallback(
+    (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => queueChange(recordField(payload, "id")),
+    [queueChange]
+  );
+  const handleStepChange = useCallback(
+    (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) =>
+      queueChange(recordField(payload, "task_id"), true),
+    [queueChange]
+  );
 
   // Client-side filter for board_task_labels — the table has no idea_id column,
   // so we check if the task_id belongs to this board before refreshing.
   const handleTaskLabelChange = useCallback(
     (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => {
-      const record = (payload.new && typeof payload.new === "object" && "task_id" in payload.new)
-        ? payload.new
-        : (payload.old && typeof payload.old === "object" && "task_id" in payload.old)
-          ? payload.old
-          : null;
-      const taskId = record?.task_id;
+      const taskId = recordField(payload, "task_id");
       if (typeof taskId === "string" && !taskIdSetRef.current.has(taskId)) return;
-      debouncedRefresh();
+      queueChange(taskId);
     },
-    [debouncedRefresh]
+    [queueChange]
   );
+
+  // Catch up once when the tab becomes visible again.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") flushRef.current();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   useEffect(() => {
     const supabase = createClient();
@@ -119,7 +184,7 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
             table: "board_columns",
             filter: `idea_id=eq.${ideaId}`,
           },
-          debouncedRefresh
+          queueFull
         )
         .on(
           "postgres_changes",
@@ -129,7 +194,7 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
             table: "board_tasks",
             filter: `idea_id=eq.${ideaId}`,
           },
-          debouncedRefresh
+          handleTaskChange
         )
         .on(
           "postgres_changes",
@@ -139,7 +204,7 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
             table: "board_labels",
             filter: `idea_id=eq.${ideaId}`,
           },
-          debouncedRefresh
+          queueFull
         )
         .on(
           "postgres_changes",
@@ -158,7 +223,7 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
             table: "task_workflow_steps",
             filter: `idea_id=eq.${ideaId}`,
           },
-          debouncedRefreshWithFollowUp
+          handleStepChange
         )
         // Open workflow suggestions drive the card indicator. A suggestion
         // appearing (async AI verdict over Realtime) or resolving must update
@@ -172,7 +237,7 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
             table: "workflow_suggestions",
             filter: `idea_id=eq.${ideaId}`,
           },
-          debouncedRefreshWithFollowUp
+          handleStepChange
         )
         // board_task_comments and board_task_attachments are NOT subscribed here.
         // TaskCommentsSection and TaskAttachmentsSection have their own granular,
@@ -207,7 +272,8 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
             // Refetch to catch any events missed during disconnect — a full
             // board-refetch pulls the complete current state, so nothing is
             // "missed" the way an incremental event stream could drop one.
-            runRefresh();
+            needFullRef.current = true;
+            flushRef.current();
           } else if (status === "TIMED_OUT" || status === "CHANNEL_ERROR") {
             logger.warn("Board realtime reconnect failed, retrying", { ideaId, status });
             reconnect();
@@ -244,11 +310,12 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
       disposed = true;
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
       if (followUpRef.current) clearTimeout(followUpRef.current);
+      if (deferRef.current) clearTimeout(deferRef.current);
       if (reconnectRef.current) clearTimeout(reconnectRef.current);
       if (healthCheckRef.current) clearInterval(healthCheckRef.current);
       channel.unsubscribe();
     };
-  }, [ideaId, debouncedRefresh, debouncedRefreshWithFollowUp, handleTaskLabelChange, runRefresh]);
+  }, [ideaId, queueFull, handleTaskChange, handleStepChange, handleTaskLabelChange]);
 
   return null;
 }

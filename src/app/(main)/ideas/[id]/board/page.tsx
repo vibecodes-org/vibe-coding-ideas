@@ -18,7 +18,13 @@ import { McpConnectionBanner } from "@/components/shared/mcp-connection-banner";
 import { computeIdeaHealth } from "@/lib/idea-health";
 import { fetchAllRows } from "@/lib/db-helpers";
 import { loadUnmeasuredAlertData, toUnmeasuredAlert } from "@/lib/step-cost/unmeasured-alert-loader";
-import { composeBoardColumns, composeSuggestionsByTask, fetchTaskLabelsByLabelIds } from "@/lib/board-refetch";
+import {
+  composeBoardColumns,
+  composeSuggestionsByTask,
+  fetchTaskLabelsByLabelIds,
+  fetchArchivedCount,
+  COVER_URL_TTL_SECONDS,
+} from "@/lib/board-refetch";
 import type { BoardLabel } from "@/types";
 import type { Metadata } from "next";
 
@@ -135,6 +141,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
     { count: autoRuleCount },
     { data: recordedProjectPaths },
     unmeasuredData,
+    archivedCount,
   ] = await Promise.all([
     supabase.from("board_columns").select("*").eq("idea_id", id).order("position", { ascending: true }),
     // Assignee join column-scoped to what board-task-card.tsx / task-detail-dialog.tsx render.
@@ -145,6 +152,10 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
         .from("board_tasks")
         .select("*, assignee:users!board_tasks_assignee_id_fkey(id, full_name, email, avatar_url, is_bot)")
         .eq("idea_id", id)
+        // Live cards only (card 71f71404): archived cards are most of a board's bytes.
+        // They load on demand in the browser; only their count comes with the page.
+        // Keep in step with fetchBoardRefreshData in src/lib/board-refetch.ts.
+        .eq("archived", false)
         .order("position", { ascending: true })
         .order("id", { ascending: true })
         .range(from, to)
@@ -195,6 +206,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
     // Card fe1896ee: finished steps with no cost recorded. Team members only (the
     // table's read rule allows them); a failed read just means no strip.
     isTeamMember ? loadUnmeasuredAlertData(supabase, id) : Promise.resolve(null),
+    fetchArchivedCount(supabase, id),
   ]);
 
   const hasWorkflowTemplates = (workflowTemplateCount ?? 0) > 0;
@@ -251,7 +263,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
   const coverPaths = (rawTasks ?? []).map((t) => t.cover_image_path).filter((p): p is string => !!p);
   const coverImageUrls: Record<string, string> = {};
   if (coverPaths.length > 0) {
-    const { data: signedUrls } = await supabase.storage.from("task-attachments").createSignedUrls(coverPaths, 3600);
+    const { data: signedUrls } = await supabase.storage.from("task-attachments").createSignedUrls(coverPaths, COVER_URL_TTL_SECONDS);
     if (signedUrls) {
       for (const entry of signedUrls) {
         if (entry.signedUrl && entry.path) {
@@ -349,6 +361,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
           botProfiles={ideaAgentBotProfiles}
           coverImageUrls={coverImageUrls}
           suggestionsByTask={suggestionsByTask}
+          archivedCount={archivedCount ?? 0}
           isReadOnly={isReadOnly}
           hasWorkflowTemplates={hasWorkflowTemplates}
           hasKit={!!(idea as unknown as { project_kit: { name: string } | null }).project_kit}

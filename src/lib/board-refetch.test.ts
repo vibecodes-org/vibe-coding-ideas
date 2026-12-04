@@ -283,7 +283,7 @@ describe("board with more than 1,000 cards (database returns 1,000 rows per requ
     idea_id: "idea-1",
     column_id: "col-1",
     position: i,
-    archived: i % 2 === 0,
+    archived: false,
     cover_image_path: null,
     assignee: null,
   }));
