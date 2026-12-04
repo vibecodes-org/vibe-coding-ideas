@@ -1,0 +1,32 @@
+name: Changelog entry
+
+# Card d06fe44a. A change that affects the live site must add a changelog entry
+# (src/data/changelog/) or say "Changelog: none - <reason>" in its description.
+# A red light, not a lock: master has no required checks.
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  changelog:
+    name: Changelog entry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # The description goes in through env only, never inline in `run:`.
+      - run: node scripts/check-changelog-entry.mjs
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}

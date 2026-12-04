@@ -1,0 +1,9 @@
+{
+  "title": "The changelog now updates with every release",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "Each change to VibeCodes now comes with its own short note in plain English, and this page and the news feed pick the notes up automatically. Several changes on the same day now sit together under one date."
+    }
+  ]
+}

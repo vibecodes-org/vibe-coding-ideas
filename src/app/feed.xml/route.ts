@@ -1,4 +1,7 @@
-import { changelog } from "@/data/changelog";
+import { loadChangelog } from "@/lib/changelog";
+
+// Entries are files read at build time; keep the feed prerendered.
+export const dynamic = "force-static";
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://vibecodes.co.uk";
 
@@ -12,12 +15,12 @@ function escapeXml(str: string): string {
 }
 
 export function GET() {
-  const items = changelog
+  const items = loadChangelog()
     .map(
       (entry) => `    <item>
       <title>${escapeXml(entry.title)}</title>
-      <link>${BASE_URL}/changelog#${entry.isoDate}</link>
-      <guid isPermaLink="true">${BASE_URL}/changelog#${entry.isoDate}</guid>
+      <link>${BASE_URL}/changelog#${entry.id}</link>
+      <guid isPermaLink="true">${BASE_URL}/changelog#${entry.id}</guid>
       <pubDate>${new Date(entry.isoDate + "T12:00:00Z").toUTCString()}</pubDate>
       <description>${escapeXml(
         entry.items.map((item) => `[${item.type}] ${item.description}`).join("\n")

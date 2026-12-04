@@ -30,6 +30,9 @@ Applies even when resuming from context compaction or implementing a provided pl
 ### This repo is public
 It's on GitHub as vibecodes-org/vibe-coding-ideas. Never commit private board names, other accounts' data, agent prompts or a client's wording; refer to boards by id. Before a commit or push that mentions boards, list the owner's private boards live (read-only query) and check the diff names none of them.
 
+### Changelog entry with every user-visible change
+Every PR that changes what users see adds one plain-English JSON entry in `src/data/changelog/` (format and banned wording: the README there). If it has nothing for users, the PR description says `Changelog: none - <reason>`; the "Changelog entry" check shows red otherwise. Before pushing, list the owner's private boards live (read-only) and confirm the entry names none. The code reviewer checks the wording and says it did the private-name check.
+
 ### Push to Live = Move YOUR Task to Verify
 After pushing, move only the specific task you worked on to "Verify" (or "Done"). NEVER batch-move other tasks in the Verify column — those belong to other contributors.
 

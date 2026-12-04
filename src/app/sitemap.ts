@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { MetadataRoute } from "next";
 import { logger } from "@/lib/logger";
+import { loadChangelog } from "@/lib/changelog";
 import { GUIDE_SECTIONS } from "@/components/guide/guide-sections";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +10,9 @@ export const revalidate = 3600; // regenerate at most once per hour
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://vibecodes.co.uk";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const newest = loadChangelog()[0];
+  const newestChangelogDate = newest ? new Date(`${newest.isoDate}T12:00:00Z`) : undefined;
+
   const staticPages: MetadataRoute.Sitemap = [
     {
       url: BASE_URL,
@@ -27,7 +31,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })),
     {
       url: `${BASE_URL}/changelog`,
-      changeFrequency: "monthly",
+      lastModified: newestChangelogDate,
+      changeFrequency: "weekly",
       priority: 0.5,
     },
     {
