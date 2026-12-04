@@ -641,8 +641,31 @@ describe("claimNextStep", () => {
     const r = result as { instruction: string };
     expect(r.instruction).toContain("PROTECT PRIOR WORK");
     expect(r.instruction).toContain(
-      "SAVE-POINT COMMIT: Before spawning this step's subagent, if this project is a git repository and a previous step's completed work is still uncommitted, commit it locally now on the branch you are already on. Do not create a branch, worktree or folder for this, and never push. Skip this if there is nothing to commit or the project is not a git repository. Never commit secrets or files covered by `.gitignore`."
+      "SAVE-POINT COMMIT: before spawning the helper, if this is a git repository and a previous step's completed work is still uncommitted, commit it locally on the branch you are on. No new branch, worktree or folder; never push; never commit secrets or files covered by `.gitignore`. Skip if there is nothing to commit."
     );
+  });
+
+  // Card 1064: the deliverables list is said once on a Claude claim, in the
+  // expected_deliverables field the helper's brief names. Codex keeps the list.
+  it("a Claude claim does not repeat the deliverables list as text, only the format rule", async () => {
+    const step = makeStepRow({
+      step_order: 1,
+      expected_deliverables: ["Design document (HTML)", "Component inventory"],
+    });
+    const updatedStep = { ...step, status: "in_progress", claimed_by: USER_ID };
+    const ctx = makeClaimContext({ pendingStep: step, updatedStep, priorSteps: [] });
+    const r = (await claimNextStep(ctx, { task_id: TASK_ID })) as { instruction: string; expected_deliverables: string[] };
+    expect(r.expected_deliverables).toEqual(["Design document (HTML)", "Component inventory"]);
+    expect(r.instruction).not.toContain("EXPECTED DELIVERABLES");
+    expect(r.instruction).not.toContain("Component inventory");
+    expect(r.instruction).toContain('A format in parentheses in expected_deliverables is part of the deliverable');
+    expect(r.instruction).toContain("its expected_deliverables");
+    // No format named: no deliverables text at all.
+    const plain = makeStepRow({ step_order: 1, expected_deliverables: ["Requirements doc"] });
+    const ctx2 = makeClaimContext({ pendingStep: plain, updatedStep: { ...plain, status: "in_progress", claimed_by: USER_ID }, priorSteps: [] });
+    const r2 = (await claimNextStep(ctx2, { task_id: TASK_ID })) as { instruction: string };
+    expect(r2.instruction).not.toContain("Requirements doc");
+    expect(r2.instruction).not.toContain("A format in parentheses");
   });
 
   it("includes both PROTECT PRIOR WORK and SAVE-POINT COMMIT on the Codex path too", async () => {
@@ -684,7 +707,7 @@ describe("claimNextStep", () => {
     };
 
     const ctx = makeClaimContext({ pendingStep: step, updatedStep, priorSteps: [] });
-    const result = await claimNextStep(ctx, { task_id: TASK_ID });
+    const result = await claimNextStep(ctx, { task_id: TASK_ID, agent: "codex" });
 
     const r = result as { instruction: string };
     expect(r.instruction).toContain("EXPECTED DELIVERABLES");
@@ -708,7 +731,7 @@ describe("claimNextStep", () => {
     const updatedStep = { ...step, status: "in_progress", claimed_by: USER_ID };
 
     const ctx = makeClaimContext({ pendingStep: step, updatedStep, priorSteps: [] });
-    const r = (await claimNextStep(ctx, { task_id: TASK_ID })) as { instruction: string };
+    const r = (await claimNextStep(ctx, { task_id: TASK_ID, agent: "codex" })) as { instruction: string };
 
     expect(r.instruction).toContain("- Code review verdict (pass / blocking issues)\n");
     expect(r.instruction).toContain(
@@ -727,7 +750,7 @@ describe("claimNextStep", () => {
     const updatedStep = { ...step, status: "in_progress", claimed_by: USER_ID };
 
     const ctx = makeClaimContext({ pendingStep: step, updatedStep, priorSteps: [] });
-    const r = (await claimNextStep(ctx, { task_id: TASK_ID })) as { instruction: string };
+    const r = (await claimNextStep(ctx, { task_id: TASK_ID, agent: "codex" })) as { instruction: string };
 
     expect(r.instruction).toContain(
       "EXPECTED DELIVERABLES: produce the following:\n" +
@@ -750,7 +773,7 @@ describe("claimNextStep", () => {
     };
 
     const ctx = makeClaimContext({ pendingStep: step, updatedStep, priorSteps: [] });
-    const result = await claimNextStep(ctx, { task_id: TASK_ID });
+    const result = await claimNextStep(ctx, { task_id: TASK_ID, agent: "codex" });
 
     const r = result as { instruction: string };
     expect(r.instruction).toContain("EXPECTED DELIVERABLES");
@@ -807,7 +830,7 @@ describe("claimNextStep", () => {
     };
 
     const ctx = makeClaimContext({ pendingStep: step, updatedStep, priorSteps: [] });
-    const result = await claimNextStep(ctx, { task_id: TASK_ID });
+    const result = await claimNextStep(ctx, { task_id: TASK_ID, agent: "codex" });
 
     const r = result as { instruction: string };
     // Personas own the format choice; the old "choose a format" paragraph and
@@ -1151,9 +1174,9 @@ describe("claimNextStep — agent skills", () => {
     expect(r.native_subagent).toBeDefined();
     expect(r).not.toHaveProperty("persona_prompt");
     expect(r).not.toHaveProperty("persona_name");
-    expect(r.instruction).toContain('get_agent_prompt (agent_id');
+    expect(r.instruction).toContain('get_agent_prompt agent_id "');
     expect(r.instruction).toContain("as_persona true");
-    expect(r.instruction).toContain("Only on their explicit yes");
+    expect(r.instruction).toContain("Never use any other helper without the user's explicit yes");
     // The skills paragraph talks about persona_prompt, which isn't here.
     expect(r.instruction).not.toContain("SKILLS:");
   });
@@ -1481,14 +1504,14 @@ describe("claimNextStep — persona embedding", () => {
     }
     expect(hashes).toMatchInlineSnapshot(`
       {
-        "auto/embedded": "004ad04b32287521815815d70cab61955da2be8077969f8a5fe5bfde5da13e05",
-        "auto/missing": "c8c1da610f9348efe1c5852049dce73cfe3bc8e5281f9f00df6889634b4d4ffe",
-        "cheap/embedded": "2ffb633a01d26779237778fc1f6e05fe9d837464da4f07ef268099f51169a102",
-        "cheap/missing": "b7f03e8bfccb822e25efa1996833db41f9c2e9122ab37bc81aeb625f743f16fe",
-        "frontier/embedded": "5c30d698cac9bc7fb465d6eb305dba9763c010862a42685fab33fc1bfda80a1e",
-        "frontier/missing": "4ad8c39fa4ff62847e318ab77997aa52d052abe1ebd3f27ace44d576b600c80b",
-        "standard/embedded": "340e8a9ff8e36963b6f2e987686c17bb66704a36cd949287f233d89c934b2903",
-        "standard/missing": "e736ce306da1e1e875381fe63ce81e86b9ca316c9b62877a4487c486e0ee0e81",
+        "auto/embedded": "954b5e8a4f69a7abbe9582cef15723c38c7e84f47dfb4fb175a84e99f61e875c",
+        "auto/missing": "83f91b2fc4a1108074c7cf743e2b1cdcc027c8bf49a596b732092bde866d0120",
+        "cheap/embedded": "a2d27e24ef8bae6ffcfedf75dc695784d66550bfdf47292505a3c49bd44b0083",
+        "cheap/missing": "687bb2decaa0740b910f271c2d249ca4cae2d03e47a63bc99127ccb83cc0a151",
+        "frontier/embedded": "d68b392737cd9208416b3ee87b8f3d50073718e25c4334baed3f797a989ea5ad",
+        "frontier/missing": "a12ae741410e31f144d9e32913450e05c1be678aac463d1db27027a499240ecd",
+        "standard/embedded": "4a339ae9e5a09905c517127c2466f7a26b6803e4a50743e6823e80c126fc63e8",
+        "standard/missing": "125ef55402a58377644becb7053e99a33e74f1ad208fb19aaa577ef7e1050ecf",
       }
     `);
   });
@@ -1665,7 +1688,6 @@ describe("claimNextStep — persona embedding", () => {
     // Attestation obligation on the completion-reporting sentence.
     expect(r.instruction).toContain("persona_used");
     expect(r.instruction).toContain("persona_used (verbatim/adapted/none)");
-    expect(r.instruction).toContain("never blocks completion");
     // Untouched surrounding clauses.
     expect(r.instruction).toContain("FRESH SUBAGENT");
     expect(r.instruction).toContain("RELIABILITY");
@@ -2803,7 +2825,11 @@ describe("claimNextStep — rework instructions", () => {
     expect(full.rework_instructions.feedback.from_step).toBe("Test Step");
     // The step's own failure is its last list (card 5b35e0f5), not an earlier round of rework.
     expect(full.rework_instructions.earlier_rounds).toBe(0);
-    expect((full.rework_instructions as { own_last_list?: { content: string } }).own_last_list?.content).toBe("Please fix the validation logic");
+    // Claude gets the step's own last list as a pointer, not pasted (card 1064).
+    const own = (full.rework_instructions as unknown as { own_last_list: Record<string, unknown> }).own_last_list;
+    expect(own).not.toHaveProperty("content");
+    expect(own).toMatchObject({ step_id: STEP_ID, chars: "Please fix the validation logic".length });
+    expect(String(own.read_with)).toContain("get_task");
     expect(full.rework_instructions).not.toHaveProperty("previous_failure_output");
     expect(full.rework_instructions).not.toHaveProperty("changes_requested");
     expect(full.step).not.toHaveProperty("output");
@@ -2882,9 +2908,10 @@ describe("claimNextStep — rework instructions", () => {
     expect(r.rework_instructions).not.toBeNull();
     // A step that was never sent back is told it is background, never "this step failed".
     expect(r.instruction).not.toContain("REWORK REQUIRED");
-    expect(r.instruction).toContain("rework_instructions.feedback is background");
-    expect(r.rework_instructions).toMatchObject({ scope: "earlier_step", earlier_rounds: 1, feedback: { from_step: "Sibling" } });
-    expect(JSON.stringify(r.rework_instructions)).toContain("Fix the edge case handling");
+    expect(r.instruction).toContain("read rework_instructions.feedback.read_with");
+    expect(r.rework_instructions).toMatchObject({ scope: "earlier_step", earlier_rounds: 1, feedback: { from_step: "Sibling", step_id: "sibling-step" } });
+    // Claude gets a pointer to the feedback, not the text (card 1064).
+    expect(JSON.stringify(r.rework_instructions)).not.toContain("Fix the edge case handling");
     expect(r.instruction).not.toContain("Fix the edge case handling");
   });
 
@@ -3079,8 +3106,8 @@ describe("claimNextStep — approval_notes", () => {
     const r = result as { instruction: string };
 
     expect(r.instruction).toContain("APPROVER GUIDANCE");
-    expect(r.instruction).toContain("BINDING requirement");
-    expect(r.instruction).toContain('(see "approval_notes")');
+    expect(r.instruction).toContain("They bind this and all later steps");
+    expect(r.instruction).toContain('("approval_notes")');
     // Said once: the note text is in approval_notes, not copied into the instruction.
     expect(r.instruction).not.toContain("rename the field to retry_count");
     expect(
@@ -5987,13 +6014,13 @@ describe("modelTierClause", () => {
   // Design-Review CONDITION 1 — exact directive string, verbatim.
   it("produces the exact MANDATORY MODEL directive string for the Claude platform default (standard)", () => {
     expect(modelTierClause("standard")).toBe(
-      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "sonnet" and reasoning effort "medium". If "sonnet" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), don\'t substitute another model yourself: call fail_step with model_unavailable: true and name "sonnet" in the output. The board re-runs this step on the backup "opus" and steers later steps there until midnight UTC. When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user\'s current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.'
+      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "sonnet" and reasoning effort "medium". If "sonnet" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), never substitute another model yourself: call fail_step with model_unavailable: true and name "sonnet" in the output. The board re-runs this step on the backup "opus" and steers later steps there until midnight UTC. Pass complete_step/fail_step model_used and reasoning_effort_used as the subagent actually ran them. These settings are resolved live from the user\'s current Models configuration and override any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match.'
     );
   });
 
   it("produces the exact directive string for a user-overridden Claude tier", () => {
     expect(modelTierClause("frontier", "claude", { frontier: { claude: { model: "opus" } } })).toBe(
-      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "opus" and reasoning effort "medium". If "opus" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), don\'t substitute another model yourself: call fail_step with model_unavailable: true and name "opus" in the output. The board re-runs this step on the backup "fable" and steers later steps there until midnight UTC. When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user\'s current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.'
+      'MANDATORY MODEL: spawn this step\'s subagent with the Task tool parameter model: "opus" and reasoning effort "medium". If "opus" can\'t be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), never substitute another model yourself: call fail_step with model_unavailable: true and name "opus" in the output. The board re-runs this step on the backup "fable" and steers later steps there until midnight UTC. Pass complete_step/fail_step model_used and reasoning_effort_used as the subagent actually ran them. These settings are resolved live from the user\'s current Models configuration and override any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don\'t edit docs to match.'
     );
   });
 
@@ -6015,9 +6042,9 @@ describe("modelTierClause", () => {
 
   it("includes the doc-precedence rule for the platform-default path (URGENT stale-CLAUDE.md fix)", () => {
     const clause = modelTierClause("standard");
-    expect(clause).toContain("resolved live at claim time");
-    expect(clause).toContain("overrides any tier→model mapping");
-    expect(clause).toContain("don't edit docs to match it");
+    expect(clause).toContain("resolved live from the user's current Models configuration");
+    expect(clause).toContain("override any tier→model mapping");
+    expect(clause).toContain("don't edit docs to match");
   });
 
   it("includes the doc-precedence rule for the Codex path too", () => {
@@ -6029,9 +6056,8 @@ describe("modelTierClause", () => {
 
   it("includes the model_used + reasoning_effort_used capture sentence", () => {
     expect(modelTierClause("cheap")).toContain(
-      "pass model_used = the model the subagent actually ran on"
+      "model_used and reasoning_effort_used as the subagent actually ran them"
     );
-    expect(modelTierClause("cheap")).toContain("reasoning_effort_used = the effort it actually ran with");
   });
 
   it("names the resolved model, effort and fallback for every tier and agent", () => {
@@ -7215,7 +7241,9 @@ describe("slim hand-off (card 5e654dd1, stage 2)", () => {
 
   it("the instruction of that step is at most 4,600 characters with no rework and no notes", async () => {
     const r = (await midRunClaim()) as { instruction: string };
-    expect(r.instruction.length).toBeLessThanOrEqual(6500); // card a2f0fd71: +~250; card 1553d11e: +~105 (was 6100); // db4c7f7b: +~850; stage 3: 4,476 -> 5,013 (+537)
+    // Card 1064: was 6,265 on this step; now about 5,010, of which the approved MANDATORY MODEL text is about 710.
+    expect(r.instruction.length).toBeLessThanOrEqual(5200);
+    // Old ceiling history: // card a2f0fd71: +~250; card 1553d11e: +~105 (was 6100); // db4c7f7b: +~850; stage 3: 4,476 -> 5,013 (+537)
   });
 
   it("a first-step claim (no earlier steps) has an instruction of at most 3,500 characters", async () => {
@@ -7276,7 +7304,7 @@ describe("slim hand-off (card 5e654dd1, stage 2)", () => {
     expect(t).toContain("reasoning_effort_used");
     // fresh helper with its reason
     expect(t).toContain("FRESH SUBAGENT");
-    expect(t).toContain("keeps this step independent of the others");
+    expect(t).toContain("the persona, model and effort only take effect there");
     // claim token stays; work token goes to the helper
     expect(t).toContain("never give it to the helper");
     expect(t).toContain("the helper gets the work_token");
@@ -7284,15 +7312,18 @@ describe("slim hand-off (card 5e654dd1, stage 2)", () => {
     expect(t).toContain("you MUST STOP. Do NOT call approve_step yourself");
     // cascade rejection, save point, protect prior work (persona lacks the rule)
     expect(t).toContain("fail_step with reset_to_step_id");
-    expect(t).toContain("SAVE-POINT COMMIT: Before spawning this step's subagent");
+    expect(t).toContain("SAVE-POINT COMMIT: before spawning the helper");
     expect(t).toContain("PROTECT PRIOR WORK: Include this verbatim in your spawned subagent's brief");
     // retry / resume, inline exception, usage
     expect(t).toContain("retry or resume it");
     expect(t).toContain("Completed inline — no subagent capability.");
     expect(t).toContain("call complete_step with the claim_token, usage (run usage_command as is, or pass usage_unavailable + why)");
-    expect(t).toContain('persona_used "adapted" (an inline run is never verbatim)'); // db4c7f7b round 2
+    expect(t).toContain('reporting persona_used "adapted"');
     expect(t).toContain("run the usage_command");
     expect(t).toContain("pass the line it prints as usage");
+    // Safety wording kept in a gated claim (card 1064, AC2).
+    expect(t).toContain("don't do it yourself because it seems simpler");
+    expect(t).toContain("This is the only exception");
   });
 
   it("the model switch notice still comes first and the native helper is left out (AC1.10)", async () => {
@@ -7321,7 +7352,7 @@ describe("step cost (card ba37039b)", () => {
     // Near the top, so the session transcript holds the marker even if a long claim is cut short.
     expect(Object.keys(claude).slice(0, 2)).toEqual(["done", "usage_command"]);
     expect(claude.instruction).toContain("run the usage_command (swap AGENT_ID for the helper's agentId)");
-    expect(claude.instruction).toContain("pass the line it prints as usage, NO_TRANSCRIPT included (required, never skip it)");
+    expect(claude.instruction).toContain("pass the line it prints as usage, NO_TRANSCRIPT included (never skip it)");
     const codex = (await claimNextStep(ctx(), { task_id: TASK_ID, agent: "codex" })) as { usage_command?: string; instruction?: string };
     expect(codex).not.toHaveProperty("usage_command");
     expect(codex.instruction).not.toContain("usage_command");

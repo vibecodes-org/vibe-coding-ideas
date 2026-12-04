@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, it, expect } from "vitest";
 import { buildClaimInstruction, priorStepsLookup, STEP_IDS_PER_CALL, type ClaimInstructionInput } from "./claim-instruction";
 
@@ -71,9 +72,12 @@ describe("buildClaimInstruction", () => {
     expect(own).toContain("this step was sent back. Address rework_instructions.feedback first.");
     expect(own).not.toContain("failed before");
     const bg = build({ reworkScope: "earlier_step" });
-    expect(bg).toContain("rework_instructions.feedback is background");
+    // Claude's brief points at the feedback instead of pasting it (card 1064).
+    expect(bg).toContain("read rework_instructions.feedback.read_with");
     expect(bg).not.toContain("REWORK REQUIRED");
     expect(bg).not.toContain("failed");
+    // Codex keeps the full wording.
+    expect(build({ reworkScope: "earlier_step", agent: "codex" })).toContain("rework_instructions.feedback is background");
     expect(build()).not.toContain("rework_instructions.feedback");
   });
 
@@ -141,13 +145,76 @@ describe("buildClaimInstruction", () => {
   });
 
   it("is much shorter than the old hand-off for the common case (native helper, no notes)", () => {
-    expect(build().length).toBeLessThanOrEqual(3500);
+    expect(build().length).toBeLessThanOrEqual(3000);
+  });
+
+  // Card 1064, AC1.1: everything switched on at once still fits in 4,300 characters.
+  it("keeps the worst-case Claude instruction within 4,300 characters", () => {
+    const text = build({
+      gated: true,
+      reworkScope: "earlier_step",
+      hasOwnLastList: true,
+      approvalNotesCount: 2,
+      savedOutputChars: 900,
+      assigned: false,
+      fileDeliverable: false,
+      modelTierInstruction: "x".repeat(0),
+      priorSteps: Array.from({ length: 4 }, (_, n) => ({ step_id: `s${n}`, title: "T", output_chars: 10 })),
+    });
+    expect(text.length).toBeLessThanOrEqual(4300);
+    // The pointer lines are in the brief, and the feedback text is not.
+    expect(text).toContain("rework_instructions.own_last_list.read_with");
+  });
+
+  it("keeps every Claude safety phrase (card 1064, AC2)", () => {
+    const t = build({ gated: true, approvalNotesCount: 1, priorSteps: [{ step_id: "s1", title: "T", output_chars: 1 }] });
+    for (const phrase of [
+      "never give it to the helper",
+      "the helper gets the work_token",
+      "without output, because the helper saved it",
+      "you MUST STOP. Do NOT call approve_step yourself",
+      "fail_step with reset_to_step_id",
+      "PROTECT PRIOR WORK: Include this verbatim in your spawned subagent's brief",
+      "Completed inline — no subagent capability.",
+      'persona_used "adapted"',
+      "This is the only exception.",
+    ]) {
+      expect(t).toContain(phrase);
+    }
   });
 
   it("keeps the rework and cascade rules when there is rework or earlier work", () => {
     const text = build({ reworkScope: "this_step", priorSteps: [{ step_id: "s1", title: "A", output_chars: 1 }] });
     expect(text).toContain("rework_instructions");
     expect(text).toContain("reset_to_step_id");
+  });
+
+  // Card 1064, AC4.1: Codex and Antigravity text is unchanged. Checked against the
+  // pre-change build over 192 input combinations; these hashes pin it from now on.
+  it("keeps the Codex and Antigravity instruction text byte for byte", () => {
+    const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
+    const rich = {
+      gated: true,
+      reworkScope: "earlier_step" as const,
+      hasOwnLastList: true,
+      approvalNotesCount: 2,
+      savedOutputChars: 50,
+      deliverablesBlock: "DELIVERABLES",
+      priorSteps: [{ step_id: "s1", title: "T", output_chars: 5 }],
+    };
+    expect([
+      hash(build({ agent: "codex" })),
+      hash(build({ agent: "codex", ...rich })),
+      hash(build({ agent: "antigravity" })),
+      hash(build({ agent: "antigravity", ...rich })),
+    ]).toMatchInlineSnapshot(`
+      [
+        "ac58ced0602f8019",
+        "a78ab18dd2f19d19",
+        "bc134f3f0eeeaf93",
+        "9c80583318f9226e",
+      ]
+    `);
   });
 
   it("gives Codex its own full rulebook instead of relying on server instructions", () => {

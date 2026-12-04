@@ -219,7 +219,8 @@ describe("sessionAgentClaimHint", () => {
     const { instruction } = sessionAgentClaimHint({ bot: ATLAS, tier: "frontier", model: "opus", effort: "high" });
     expect(instruction).toContain('"vc-atlas-37e8ffb2-frontier"');
     expect(instruction).toContain('persona_used "verbatim"');
-    expect(instruction).toContain('model_used "opus", reasoning_effort_used "high"');
+    // The model and effort reporting is said once, in the hand-off's finish step.
+    expect(instruction).not.toContain("model_used");
     expect(instruction).toContain('subagent_type "vc-atlas-37e8ffb2-frontier"');
   });
 
@@ -256,19 +257,18 @@ describe("sessionAgentClaimHint", () => {
     it("tries the same agent under another tier/effort name first, with explicit model and effort", () => {
       const i = hint();
       expect(i).toContain('a type starting "vc-atlas-37e8ffb2"');
-      expect(i).toContain("model and effort above passed explicitly on the Agent tool");
+      expect(i).toContain('Always pass model "opus" and effort "high" on the Agent tool');
       expect(i).toContain("it counts as the named agent");
-      expect(i.indexOf("starting \"vc-atlas-37e8ffb2\"")).toBeLessThan(i.indexOf("STOP"));
+      const withSync = sessionAgentClaimHint({ bot: ATLAS, tier: "frontier", model: "opus", effort: "high", ideaId: "i", stepId: "s" }).instruction;
+      expect(withSync.indexOf("starting \"vc-atlas-37e8ffb2\"")).toBeLessThan(withSync.indexOf("STOP"));
     });
 
     it("same-agent alternative must carry the claim's persona hash (an out-of-date or names-only copy is not the named agent)", () => {
       const { instruction, tag } = sessionAgentClaimHint({ bot: ATLAS, tier: "frontier", model: "opus", effort: "high" });
       const hash = /^\[vc (\S+) /.exec(tag)![1];
-      expect(instruction).toContain(`AND its description ends with a tag starting "[vc ${hash} "`);
-      expect(instruction).toContain('"[vc skills-names-only" does not count');
-      // The exact name counts too when only its model or effort word differs (same hash).
-      expect(instruction).toContain('If that exact tag isn\'t offered but the same agent is (a type starting "vc-atlas-37e8ffb2", this exact name included');
-      expect(instruction).toContain("subagent_type its name");
+      expect(instruction).toContain(`ending in a tag starting "[vc ${hash} "`);
+      // Same agent under another name suffix (same hash) counts as the named agent.
+      expect(instruction).toContain('If only the same agent under another name suffix is listed (a type starting "vc-atlas-37e8ffb2")');
     });
 
     it("Codex is exempt: no board-native agents, so no stop-and-ask and no subagent_type", () => {
@@ -278,27 +278,27 @@ describe("sessionAgentClaimHint", () => {
       expect(instruction).toContain("ignore this note and follow the steps above");
     });
 
-    it("tells the user a too-large or names-only agent is a VibeCodes fault", () => {
-      const { instruction } = sessionAgentClaimHint({ bot: ATLAS, tier: "frontier", model: "opus", effort: "high" });
-      expect(instruction).toContain("is a VibeCodes fault");
+    it("leaves the too-large and names-only stops to the sync's own reply", () => {
+      const { instruction } = sessionAgentClaimHint({ bot: ATLAS, tier: "frontier", model: "opus", effort: "high", ideaId: "i", stepId: "s" });
+      expect(instruction).toContain("follow its reply");
+      expect(instruction).not.toContain("VibeCodes fault");
     });
 
     it("stops and asks the user, allowing a general helper only on their explicit yes, recorded as adapted", () => {
       const i = hint();
-      expect(i).toContain("STOP: tell the user plainly which agent");
-      expect(i).toContain("Only on their explicit yes may you spawn a general helper");
-      expect(i).toContain('persona_used "adapted" and subagent_type "general-purpose"');
+      expect(i).toContain("Never use any other helper without the user's explicit yes");
+      expect(i).toContain('get_agent_prompt agent_id "');
+      expect(i).toContain('persona_used "adapted", subagent_type "general-purpose"');
       expect(i).not.toContain("spawn a general helper instead");
-      expect(i.trim().endsWith('subagent_type "general-purpose".')).toBe(true);
     });
   });
 
   // Card 1553d11e: always passing the model and effort added a sentence (limit was 1,400).
-  it("stays compact: under 1,500 characters without the sync clause, under 2,200 with it", () => {
+  it("stays compact: under 1,300 characters without the sync clause, under 1,900 with it", () => {
     const base = { bot: ATLAS, tier: "frontier" as const, model: "opus", effort: "high" };
-    expect(sessionAgentClaimHint(base).instruction.length).toBeLessThan(1500);
+    expect(sessionAgentClaimHint(base).instruction.length).toBeLessThan(1300);
     const withSync = sessionAgentClaimHint({ ...base, ideaId: "i", stepId: "s" }).instruction;
-    expect(withSync.length).toBeLessThan(2200);
+    expect(withSync.length).toBeLessThan(1900);
   });
 
   describe("when the session wasn't launched by VibeCodes (cards 7939ee17, b9205d04)", () => {
@@ -311,20 +311,19 @@ describe("sessionAgentClaimHint", () => {
       const { instruction } = sessionAgentClaimHint(full);
       expect(instruction).toContain(`sync_board_agents (idea_id "${IDEA}", step_id "${STEP}")`);
       // The command, background run, wait and the two-sync limit are in the sync's own reply.
-      expect(instruction).toContain("do what its instruction says");
+      expect(instruction).toContain("follow its reply");
     });
 
     it("trusts a READY sync for the whole run even when the listing looks stale", () => {
       const { instruction, tag } = sessionAgentClaimHint(full);
-      expect(instruction).toContain("once a sync this session has ended READY with that tag, it is loaded");
+      expect(instruction).toContain("If a sync this session already ended READY for this tag, spawn it by name even if the listing looks stale");
       expect(instruction.split(tag)).toHaveLength(2); // the tag is named once
-      expect(instruction).toContain("spawn it by name even if the listing looks stale");
     });
 
     it("never syncs over an unmarked launch copy: stops and says to restart or resume", () => {
       const { instruction } = sessionAgentClaimHint(full);
-      expect(instruction).toMatch(
-        new RegExp(`without "${SYNC_MARKER}" at the start of its description, VibeCodes launched this session with its own copy, which a sync can't replace: STOP`),
+      expect(instruction).toContain(
+        `is listed with another tag and its description doesn't start "${SYNC_MARKER}", VibeCodes launched this session with its own copy: STOP`,
       );
       expect(instruction).toContain("Agent Atlas was changed after this session started. Restart or Resume the session to load the current version.");
       // The launch-copy rule comes before the instruction to sync.
@@ -333,15 +332,14 @@ describe("sessionAgentClaimHint", () => {
 
     it("still re-syncs a stale synced copy: the sync clause keys on 'offered with that tag'", () => {
       const { instruction } = sessionAgentClaimHint(full);
-      expect(instruction).toContain("If none is offered with that tag (a listed copy with an older tag counts as not offered)");
-      expect(instruction).not.toContain("If none is offered:");
-      expect(instruction).toContain("call sync_board_agents");
+      // A listed copy with another tag, from an earlier sync, is told to sync again: only an unmarked (launch) copy stops.
+      expect(instruction).toContain("If it isn't listed, call sync_board_agents");
+      expect(instruction).toContain("is listed with another tag and its description doesn't start");
     });
 
     it("ends by stopping to ask the user, never by falling back, in one paragraph", () => {
       const { instruction } = sessionAgentClaimHint(full);
-      expect(instruction).toContain("If it still can't be used, STOP");
-      expect(instruction.trim().endsWith('subagent_type "general-purpose".')).toBe(true);
+      expect(instruction).toContain("Never use any other helper without the user's explicit yes");
       expect(instruction).not.toContain("\n");
     });
 

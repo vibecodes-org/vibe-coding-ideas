@@ -331,45 +331,36 @@ export function sessionAgentClaimHint(input: {
   // spells out the command, NEW_FOLDER, MISMATCH, NOT_LOADED and the two-sync
   // limit, so this note keeps only what decides whether to sync at all.
   // The board-named agent is never optional (card db4c7f7b). There is no
-  // silent general-purpose stand-in: the only way down is to stop, tell the
-  // user which agent could not be loaded and why, and get an explicit yes.
-  // (Codex is exempt, see above: it has no board-native agents.)
+  // silent general-purpose stand-in: the only way down is an explicit yes from
+  // the user. (Codex is exempt, see above: it has no board-native agents.)
+  // Card 1064: one compact paragraph. The not-loaded steps live in the sync
+  // reply, and the model and effort reporting is said once, in the hand-off.
   const base = sessionAgentName(input.bot, null);
   const hash = /^\[vc (\S+) /.exec(tag)?.[1] ?? "";
-  const sameAgentStep =
-    `If that exact tag isn't offered but the same agent is (a type starting "${base}", this exact name included, ` +
-    `any tier or effort suffix) ` +
-    `AND its description ends with a tag starting "[vc ${hash} " (an out-of-date copy or "[vc skills-names-only" ` +
-    `does not count), spawn that one with the model and effort above passed explicitly on the Agent tool: it ` +
-    `counts as the named agent (persona_used "verbatim", subagent_type its name, and the model and effort actually used). `;
-  const syncStep =
-    input.ideaId && input.stepId
-      ? `If none is offered with that tag (a listed copy with an older tag counts as not offered): when the listing ` +
-        `has this name without "${SYNC_MARKER}" at the start of its description, VibeCodes launched this session ` +
-        `with its own copy, which a sync can't replace: STOP and tell the user "Agent ${input.bot.name} was changed ` +
-        `after this session started. Restart or Resume the session to load the current version." Otherwise call ` +
-        `sync_board_agents (idea_id "${input.ideaId}", step_id "${input.stepId}") and do what its instruction ` +
-        `says; once a sync this session has ended READY with that tag, it is loaded, so spawn it by name even if ` +
-        `the listing looks stale. `
-      : ``;
-  const stopStep =
-    `If it still can't be used, STOP: tell the user plainly which agent ("${input.bot.name}") couldn't be loaded ` +
-    `and why (a "too large" or "names only" agent is a VibeCodes fault: say so and ask them to report it), and ` +
-    `wait. Only on their explicit yes may you spawn a general helper on get_agent_prompt ` +
-    `(agent_id "${input.bot.id}", as_persona true), then report persona_used "adapted" and subagent_type "general-purpose".`;
   // Card 1553d11e: a session keeps the helper copies it was launched with, so
   // their model can be older than the user's settings. Always passing the
   // claim's model and effort makes that stale copy irrelevant. An Auto step
   // has no model to pass, so its definition (which sets none) stays as is.
   const modelPassing = input.model
-    ? `Always pass model "${input.model}"${input.effort ? ` and effort "${input.effort}"` : ""} on the Agent tool ` +
-      `(they override the definition, which may predate the user's settings). `
-    : `Its definition sets this step's model and effort, so pass no model parameter. `;
+    ? ` Always pass model "${input.model}"${input.effort ? ` and effort "${input.effort}"` : ""} on the Agent tool (they override the definition).`
+    : ` Its definition sets this step's model and effort: pass no model parameter.`;
+  const sameAgentStep =
+    ` If only the same agent under another name suffix is listed (a type starting "${base}") with a description ` +
+    `ending in a tag starting "[vc ${hash} ", spawn that one instead; it counts as the named agent.`;
+  const syncStep =
+    input.ideaId && input.stepId
+      ? ` If "${name}" is listed with another tag and its description doesn't start "${SYNC_MARKER}", VibeCodes ` +
+        `launched this session with its own copy: STOP and tell the user "Agent ${input.bot.name} was changed ` +
+        `after this session started. Restart or Resume the session to load the current version." If it isn't ` +
+        `listed, call sync_board_agents (idea_id "${input.ideaId}", step_id "${input.stepId}") and follow its ` +
+        `reply. If a sync this session already ended READY for this tag, spawn it by name even if the listing ` +
+        `looks stale.`
+      : ``;
   const instruction =
-    `NATIVE SUBAGENT: the board-named agent is never optional. If your Agent tool offers the type ` +
-    `"${name}" whose description ends with ${tag}, spawn it for this step: its system prompt already is this ` +
-    `step's persona, so pass no persona text. ${modelPassing}` +
-    `Report persona_used "verbatim"${reportTier} and subagent_type "${name}". ` +
-    `${sameAgentStep}${syncStep}${stopStep}`;
+    `NATIVE SUBAGENT: the board-named agent is never optional. Spawn the Agent type "${name}" (description ` +
+    `ends with ${tag}) for this step, with no persona text: its system prompt already is the persona.` +
+    `${modelPassing}${sameAgentStep}${syncStep} Never use any other helper without the user's explicit yes ` +
+    `(then: get_agent_prompt agent_id "${input.bot.id}", as_persona true; report persona_used "adapted", ` +
+    `subagent_type "general-purpose"). Report persona_used "verbatim" and subagent_type "${name}".`;
   return { name, tag, instruction, spawnModel: input.model, spawnEffort: input.effort };
 }

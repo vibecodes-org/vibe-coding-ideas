@@ -242,7 +242,11 @@ export function modelTierClause(
     return `${lead}MANDATORY MODEL: launch this step's fresh Codex subagent with model: "${resolved}" and reasoning_effort: "${effort}" as actual spawn parameters, not just words in its prompt. Use fork_turns: "none" when supported; a full-history fork inherits the parent's model and cannot accept these overrides. The execution object contains the resolved launch settings. ${unreachable(resolved)} Keep the accepted launch configuration with the returned child id. When calling complete_step/fail_step, pass agent: "codex", model_used and reasoning_effort_used from that child's accepted launch configuration (or a runtime-reported override). Do not ask the child to identify its model: lack of child introspection does not erase known launch settings. This is orchestrator-reported configuration, not independent verification of the provider runtime. Never report a requested configuration if the launch rejected it or fell back to something else. Do not switch the parent with /model or inherit its model for this tiered step. This model is resolved live at claim time from the user's current Models configuration — it OVERRIDES any tier→model mapping found in CLAUDE.md, AGENTS.md, or any other project documentation. Never edit project docs to reconcile a model mismatch or record concrete tier→model mappings there; follow this claim's execution settings.`;
   }
 
-  return `${lead}MANDATORY MODEL: spawn this step's subagent with the Task tool parameter model: "${resolved}" and reasoning effort "${effort}". ${unreachable(resolved)} When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user's current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don't edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.`;
+  // Card 1064: the Claude wording is the short form; Codex keeps its long one above.
+  const unreachableShort = applied.switched
+    ? `If "${resolved}" can't be reached either, don't substitute another model: call fail_step as a plain failure (no model_unavailable, this step already moved to the backup once) and name "${resolved}" in the output.`
+    : `If "${resolved}" can't be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), never substitute another model yourself: call fail_step with model_unavailable: true and name "${resolved}" in the output. The board re-runs this step on the backup "${fallback}" and steers later steps there until midnight UTC.`;
+  return `${lead}MANDATORY MODEL: spawn this step's subagent with the Task tool parameter model: "${resolved}" and reasoning effort "${effort}". ${unreachableShort} Pass complete_step/fail_step model_used and reasoning_effort_used as the subagent actually ran them. These settings are resolved live from the user's current Models configuration and override any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don't edit docs to match.`;
 }
 
 /**
@@ -1504,7 +1508,10 @@ export async function claimNextStep(
       runRework = (runComments ?? []) as ReworkRow[];
     }
   }
-  const rework_instructions = buildReworkInstructions(ownRework, runRework, reworkTitles, step.id);
+  const rework_instructions = buildReworkInstructions(ownRework, runRework, reworkTitles, step.id,
+    // Claude claims get pointers for background feedback and the step's own last
+    // list (get_task returns those comments uncut); Codex and Antigravity are unchanged.
+    (params.agent ?? "claude") === "claude" ? { taskId: step.task_id, ideaId: step.idea_id } : undefined);
 
   const available_agents = (ideaAgents ?? []).map((row) => {
     const bot = (row as Record<string, unknown>).bot as Record<string, unknown> | null;
@@ -1631,6 +1638,14 @@ export async function claimNextStep(
       (anyFormat
         ? `\nA format in parentheses is part of the deliverable (e.g. "(HTML)" means a valid HTML file, not markdown).`
         : "");
+    // Card 1064: a Claude claim already carries the list once, as the
+    // expected_deliverables field the helper's brief names, so the text block
+    // only keeps the format rule (and only when a format is named).
+    if ((params.agent ?? "claude") === "claude") {
+      deliverablesBlock = anyFormat
+        ? `A format in parentheses in expected_deliverables is part of the deliverable (e.g. "(HTML)" means a valid HTML file, not markdown).`
+        : "";
+    }
   }
   // Detect file-based format hints from deliverables
   const fileFormats = ["HTML", "JSON", "CSS", "SVG", "XML", "YAML", "CSV", "SQL"];
@@ -1782,15 +1797,17 @@ export async function claimNextStep(
       id: updated.id,
       task_id: updated.task_id,
       idea_id: updated.idea_id,
-      run_id: updated.run_id,
+      // Nothing in a Claude hand-off reads the run id, status or start time, so
+      // a Claude claim leaves them out (Codex and Antigravity are unchanged).
+      ...(claimingAgent === "claude" ? {} : { run_id: updated.run_id }),
       title: updated.title,
       description: updated.description,
       agent_role: updated.agent_role,
       bot_id: updated.bot_id,
       human_check_required: updated.human_check_required,
-      status: updated.status,
+      ...(claimingAgent === "claude" ? {} : { status: updated.status }),
       step_order: updated.step_order,
-      started_at: updated.started_at,
+      ...(claimingAgent === "claude" ? {} : { started_at: updated.started_at }),
       model_tier: updated.model_tier,
       ...(updated.effort_override ? { effort: updated.effort_override } : {}),
     },
