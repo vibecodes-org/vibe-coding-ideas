@@ -20,6 +20,7 @@ export function cappedSupabase(tables: Record<string, Row[]>) {
     const orders: { col: string; asc: boolean }[] = [];
     let range: [number, number] | null = null;
     let limit: number | null = null;
+    let head = false;
     const chain: Record<string, unknown> = {};
     const run = () => {
       requests.push({ table, range });
@@ -39,15 +40,17 @@ export function cappedSupabase(tables: Record<string, Row[]>) {
       const end = range ? range[1] + 1 : rows.length;
       let slice = rows.slice(start, end);
       if (limit !== null) slice = slice.slice(0, limit);
+      if (head) return { data: null, count: rows.length, error: null };
       return { data: slice.slice(0, SERVER_MAX_ROWS), error: null };
     };
-    chain.select = () => chain;
+    chain.select = (_cols?: string, opts?: { head?: boolean }) => ((head = !!opts?.head), chain);
     chain.eq = (c: string, v: unknown) => (eqs.push([c, v]), chain);
     chain.not = (c: string) => (notNulls.push(c), chain); // only .not(col, "is", null)
     chain.in = (c: string, vs: unknown[]) => (ins.push([c, vs]), chain);
     chain.order = (c: string, o?: { ascending?: boolean }) => (orders.push({ col: c, asc: o?.ascending !== false }), chain);
     chain.range = (a: number, b: number) => ((range = [a, b]), chain);
     chain.limit = (n: number) => ((limit = n), chain);
+    chain.maybeSingle = () => Promise.resolve(run()).then((r) => ({ data: (r.data as Row[] | null)?.[0] ?? null, error: null }));
     chain.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve(run()).then(resolve, reject);
     return chain;

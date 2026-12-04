@@ -1,6 +1,6 @@
 "use server";
 
-import { fetchAllRows } from "@/lib/db-helpers";
+import { buildRecentBoards } from "@/lib/recent-boards";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_BOARD_COLUMNS, POSITION_GAP } from "@/lib/constants";
@@ -813,46 +813,32 @@ export async function getUserRecentBoards(): Promise<RecentBoard[]> {
 
   if (ideasMap.size === 0) return [];
 
-  // Only include ideas that have board columns (i.e. have a board set up)
-  // Also get the most recent task update per idea for accurate "last activity"
+  // Only include ideas that have board columns (i.e. have a board set up).
+  // Also get the most recent task update per idea for accurate "last activity":
+  // one tiny newest-card lookup per board (card 71f71404). This used to read
+  // every card of every board just to find the newest one.
   const ideaIds = [...ideasMap.keys()];
-  const [{ data: columnsData }, { data: latestTasks }] = await Promise.all([
-    supabase
-      .from("board_columns")
-      .select("idea_id")
-      .in("idea_id", ideaIds),
-    fetchAllRows((from, to) =>
-      supabase
-        .from("board_tasks")
-        .select("idea_id, updated_at")
-        .in("idea_id", ideaIds)
-        .order("updated_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(from, to)
+  const [{ data: columnsData }, latestRows] = await Promise.all([
+    supabase.from("board_columns").select("idea_id").in("idea_id", ideaIds),
+    Promise.all(
+      ideaIds.map(async (ideaId) => {
+        const { data } = await supabase
+          .from("board_tasks")
+          .select("updated_at")
+          .eq("idea_id", ideaId)
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        return [ideaId, data?.updated_at ?? null] as const;
+      })
     ),
   ]);
 
   const ideaIdsWithBoards = new Set((columnsData ?? []).map((c) => c.idea_id));
-
-  // Build a map of most recent task activity per idea
   const latestTaskActivity = new Map<string, string>();
-  for (const task of latestTasks ?? []) {
-    if (!latestTaskActivity.has(task.idea_id)) {
-      latestTaskActivity.set(task.idea_id, task.updated_at);
-    }
+  for (const [ideaId, updatedAt] of latestRows) {
+    if (updatedAt) latestTaskActivity.set(ideaId, updatedAt);
   }
 
-  // Build result — use latest task activity, falling back to idea.updated_at
-  const boards: RecentBoard[] = [];
-  for (const idea of ideasMap.values()) {
-    if (!ideaIdsWithBoards.has(idea.id)) continue;
-    boards.push({
-      ideaId: idea.id,
-      title: idea.title,
-      lastActivity: latestTaskActivity.get(idea.id) ?? idea.updated_at,
-    });
-  }
-
-  boards.sort((a, b) => b.lastActivity.localeCompare(a.lastActivity));
-  return boards;
+  return buildRecentBoards(ideasMap.values(), ideaIdsWithBoards, latestTaskActivity);
 }
