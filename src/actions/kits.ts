@@ -9,6 +9,14 @@ import { BOT_ROLE_TEMPLATES, VIBECODES_USER_ID } from "@/lib/constants";
 import { generateInstructions } from "@/lib/agent-instructions";
 import { chunkIds } from "@/lib/db-helpers";
 import { logger } from "@/lib/logger";
+import {
+  planKitApply,
+  type BoardAgent,
+  type BoardSnapshot,
+  type KitPlan,
+  type KitSource,
+} from "@/lib/kit-plan";
+import type { KitSummary } from "@/lib/kit-summary";
 import type { Database } from "@/types/database";
 import type { BotProfile } from "@/types";
 
@@ -115,8 +123,10 @@ export async function getActiveKitsWithSteps(): Promise<KitWithSteps[]> {
   return kits;
 }
 
+
 export interface ApplyKitResult {
   agentsCreated: number;
+  /** Agents you already had that are on this board's team now (joined, or already there). */
   agentsSkipped: number;
   /** Roles whose agent couldn't be made (a failed skills copy discards the half-made copy). */
   agentsFailed: { role: string; reason: string }[];
@@ -126,6 +136,202 @@ export interface ApplyKitResult {
   // Backwards compat
   templateImported: boolean;
   autoRuleCreated: boolean;
+  /** Card #443: what happened, for the summary strip under the board tabs. */
+  summary: KitSummary;
+}
+
+type Client = Awaited<ReturnType<typeof createClient>>;
+type LibraryTemplate = { id: string; name: string; description: string | null; steps: unknown };
+
+/** The kit's workflows and triggers, from its mappings (or the old single-template fields). */
+async function loadKitSource(
+  supabase: Client,
+  kit: ProjectKit
+): Promise<{ source: KitSource; libraryTemplates: Map<string, LibraryTemplate> }> {
+  const agentRoles = ((kit.agent_roles ?? []) as AgentRole[]).filter((r) => r && r.role);
+  const labelPresets = ((kit.label_presets ?? []) as LabelPreset[]).filter((l) => l && l.name);
+  const libraryTemplates = new Map<string, LibraryTemplate>();
+  const workflows: KitSource["workflows"] = [];
+  const triggers: KitSource["triggers"] = [];
+
+  const { data: mappings, error: mappingsError } = await supabase
+    .from("kit_workflow_mappings")
+    .select(
+      "label_name, is_primary, workflow_library_template_id, template:workflow_library_templates!kit_workflow_mappings_workflow_library_template_id_fkey(id, name, description, steps, is_active)"
+    )
+    .eq("kit_id", kit.id);
+  if (mappingsError) throw new Error(mappingsError.message);
+
+  if (mappings && mappings.length > 0) {
+    for (const row of mappings as unknown[]) {
+      const m = row as {
+        label_name: string;
+        is_primary: boolean;
+        template: (LibraryTemplate & { is_active: boolean }) | null;
+      };
+      if (!m.template || !m.template.is_active) continue;
+      if (!libraryTemplates.has(m.template.id)) {
+        libraryTemplates.set(m.template.id, m.template);
+        workflows.push({ libraryTemplateId: m.template.id, name: m.template.name });
+      }
+      triggers.push({ labelName: m.label_name, libraryTemplateId: m.template.id, isPrimary: m.is_primary });
+    }
+  } else if (kit.workflow_library_template_id) {
+    // Old kits without mappings: one workflow, maybe one trigger.
+    const { data: libTemplate, error } = await supabase
+      .from("workflow_library_templates")
+      .select("id, name, description, steps")
+      .eq("id", kit.workflow_library_template_id)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (libTemplate) {
+      libraryTemplates.set(libTemplate.id, libTemplate as LibraryTemplate);
+      workflows.push({ libraryTemplateId: libTemplate.id, name: libTemplate.name });
+      if (kit.auto_rule_label) {
+        triggers.push({ labelName: kit.auto_rule_label, libraryTemplateId: libTemplate.id, isPrimary: true });
+      }
+    }
+  }
+
+  return { source: { agentRoles, labelPresets, workflows, triggers }, libraryTemplates };
+}
+
+/** What the board has today. Any failed read throws, so nothing is added twice. */
+async function loadBoardSnapshot(
+  supabase: Client,
+  ideaId: string,
+  userId: string
+): Promise<Omit<BoardSnapshot, "openLabelledCards">> {
+  const [team, owned, workflows, labels, rules] = await Promise.all([
+    supabase.from("idea_agents").select("bot_id, bot_profiles!inner(id, name, role)").eq("idea_id", ideaId),
+    supabase.from("bot_profiles").select("id, name, role").eq("owner_id", userId),
+    supabase.from("workflow_templates").select("id, name").eq("idea_id", ideaId),
+    supabase.from("board_labels").select("id, name, color").eq("idea_id", ideaId),
+    supabase.from("workflow_auto_rules").select("label_id, template_id").eq("idea_id", ideaId),
+  ]);
+  const firstError = [team, owned, workflows, labels, rules].find((r) => r.error)?.error;
+  if (firstError) throw new Error(firstError.message);
+
+  return {
+    teamAgents: ((team.data ?? []) as unknown[]).flatMap((row) => {
+      const bot = (row as { bot_profiles: BoardAgent | BoardAgent[] | null }).bot_profiles;
+      const b = Array.isArray(bot) ? bot[0] : bot;
+      return b ? [{ id: b.id, name: b.name, role: b.role }] : [];
+    }),
+    ownedAgents: (owned.data ?? []).map((b) => ({ id: b.id, name: b.name, role: b.role })),
+    workflows: (workflows.data ?? []).map((w) => ({ id: w.id, name: w.name })),
+    labels: (labels.data ?? []).map((l) => ({ id: l.id, name: l.name, color: l.color })),
+    triggers: (rules.data ?? []).map((r) => ({ labelId: r.label_id, templateId: r.template_id })),
+  };
+}
+
+/** Open cards carrying any of these labels, and whether each already has a workflow. */
+async function loadOpenLabelledCards(
+  supabase: Client,
+  labelIds: string[]
+): Promise<BoardSnapshot["openLabelledCards"]> {
+  if (labelIds.length === 0) return [];
+  // Filtered by label id (not a board_tasks join on idea_id) and chunked: see
+  // the note on fetchTaskLabelsByLabelIds in src/lib/board-refetch.ts.
+  const results = await Promise.all(
+    chunkIds(labelIds).map((chunk) =>
+      supabase
+        .from("board_task_labels")
+        .select("task_id, label_id, board_tasks!inner(archived, workflow_step_total)")
+        .in("label_id", chunk)
+        .eq("board_tasks.archived", false)
+    )
+  );
+  const firstError = results.find((r) => r.error)?.error;
+  if (firstError) throw new Error(firstError.message);
+  return results.flatMap((r) =>
+    ((r.data ?? []) as unknown[]).map((row) => {
+      const tl = row as {
+        task_id: string;
+        label_id: string;
+        board_tasks: { workflow_step_total: number | null } | { workflow_step_total: number | null }[] | null;
+      };
+      const task = Array.isArray(tl.board_tasks) ? tl.board_tasks[0] : tl.board_tasks;
+      return { taskId: tl.task_id, labelId: tl.label_id, hasWorkflow: (task?.workflow_step_total ?? 0) > 0 };
+    })
+  );
+}
+
+async function buildPlan(supabase: Client, ideaId: string, userId: string, source: KitSource): Promise<KitPlan> {
+  const board = await loadBoardSnapshot(supabase, ideaId, userId);
+  const first = planKitApply(source, { ...board, openLabelledCards: [] });
+  // Only labels already on the board that get a new trigger can affect cards.
+  const labelIds = first.triggers.add.flatMap((t) => (t.labelId ? [t.labelId] : []));
+  if (labelIds.length === 0) return first;
+  const openLabelledCards = await loadOpenLabelledCards(supabase, labelIds);
+  return planKitApply(source, { ...board, openLabelledCards });
+}
+
+async function loadKit(supabase: Client, kitId: string): Promise<ProjectKit> {
+  const { data: kit, error } = await supabase
+    .from("project_kits")
+    .select("*")
+    .eq("id", kitId)
+    .eq("is_active", true)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!kit) throw new Error("Kit not found or inactive");
+  return kit as ProjectKit;
+}
+
+/** What a kit preview sends to the kit window. */
+export interface KitPreviewResult {
+  agents: { add: { role: string; joins: boolean }[]; onBoard: string[] };
+  workflows: { add: string[]; onBoard: string[] };
+  labels: { add: LabelPreset[]; onBoard: LabelPreset[] };
+  triggers: {
+    add: { labelName: string; workflowName: string }[];
+    kept: { labelName: string; workflowName: string }[];
+  };
+  cards: { count: number; labelNames: string[]; workflowNames: string[] };
+  hasExisting: boolean;
+  nothingToAdd: boolean;
+}
+
+/**
+ * Card #443: a dry run. Works out what applying `kitId` would add to this
+ * board, what is already there and which open cards would get a workflow.
+ * Changes nothing. applyKit follows the same plan.
+ */
+export async function previewKit(ideaId: string, kitId: string): Promise<KitPreviewResult> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Not authenticated");
+
+  const kit = await loadKit(supabase, kitId);
+  const { source } = await loadKitSource(supabase, kit);
+  const plan = await buildPlan(supabase, ideaId, user.id, source);
+
+  return {
+    agents: {
+      add: [
+        ...plan.agents.create.map((a) => ({ role: a.role, joins: false })),
+        ...plan.agents.join.map((a) => ({ role: a.role, joins: true })),
+      ],
+      onBoard: plan.agents.onBoard.map((a) => a.role),
+    },
+    workflows: { add: plan.workflows.add.map((w) => w.name), onBoard: plan.workflows.onBoard.map((w) => w.name) },
+    labels: plan.labels,
+    triggers: {
+      add: plan.triggers.add.map((t) => ({ labelName: t.labelName, workflowName: t.workflowName })),
+      kept: plan.triggers.kept.map((t) => ({ labelName: t.labelName, workflowName: t.workflowName })),
+    },
+    cards: {
+      count: plan.cards.taskIds.length,
+      labelNames: plan.cards.labels.map((l) => l.name),
+      workflowNames: plan.cards.workflowNames,
+    },
+    hasExisting: plan.hasExisting,
+    nothingToAdd: plan.nothingToAdd,
+  };
 }
 
 export async function applyKit(
@@ -138,44 +344,43 @@ export async function applyKit(
   } = await supabase.auth.getUser();
   if (!user) throw new Error("Not authenticated");
 
-  // Fetch the kit
-  const { data: kit, error: kitError } = await supabase
-    .from("project_kits")
-    .select("*")
-    .eq("id", kitId)
-    .eq("is_active", true)
-    .maybeSingle();
+  const kit = await loadKit(supabase, kitId);
+  const { source, libraryTemplates } = await loadKitSource(supabase, kit);
+  // Same plan the preview showed: nothing already on the board is added twice.
+  const plan = await buildPlan(supabase, ideaId, user.id, source);
 
-  if (kitError) throw new Error(kitError.message);
-  if (!kit) throw new Error("Kit not found or inactive");
-
-  const agentRoles = (kit.agent_roles ?? []) as AgentRole[];
-  const labelPresets = (kit.label_presets ?? []) as LabelPreset[];
+  const summary: KitSummary = {
+    ideaId,
+    kitId,
+    kitName: kit.name,
+    kitIcon: kit.icon ?? "",
+    mode: plan.hasExisting ? "topup" : "fresh",
+    agents: { created: [], joined: [], onBoard: plan.agents.onBoard.map((a) => a.role) },
+    workflows: { added: [], onBoard: plan.workflows.onBoard.map((w) => w.name) },
+    labels: { added: [], onBoard: plan.labels.onBoard },
+    triggers: { added: [], kept: plan.triggers.kept.length },
+    cards: { count: 0, labels: [] },
+    problems: [],
+  };
   const result: ApplyKitResult = {
     agentsCreated: 0,
-    agentsSkipped: 0,
+    agentsSkipped: plan.agents.onBoard.length,
     agentsFailed: [],
     labelsCreated: 0,
     templatesImported: 0,
     triggersCreated: 0,
     templateImported: false,
     autoRuleCreated: false,
+    summary,
   };
 
-  // 1. Clone agents from kit roles (skip existing roles, reuse matching agents)
-  if (agentRoles.length > 0) {
-    const { data: existingBots } = await supabase
-      .from("bot_profiles")
-      .select("id, role")
-      .eq("owner_id", user.id);
+  // 1. Agents: yours join the team; missing roles are made from the library
+  //    agent (or the role's starting template).
+  const botIdsToAllocate: string[] = plan.agents.join.map((a) => a.botId);
+  const joinedRoles = plan.agents.join.map((a) => a.role);
+  const createdRoles: string[] = [];
 
-    const existingBotsByRole = new Map(
-      (existingBots ?? [])
-        .filter((b) => b.role)
-        .map((b) => [b.role!.toLowerCase(), b.id])
-    );
-
-    // Fetch library agents (admin-owned, published) to clone from
+  if (plan.agents.create.length > 0) {
     const { data: libraryAgents } = await supabase
       .from("bot_profiles")
       .select("*")
@@ -189,34 +394,25 @@ export async function applyKit(
         .map((b) => [b.role!.toLowerCase(), b as unknown as BotProfile])
     );
 
-    const botIdsToAllocate: string[] = [];
-
-    for (const agentRole of agentRoles) {
-      const roleLower = agentRole.role?.toLowerCase();
-      if (roleLower && existingBotsByRole.has(roleLower)) {
-        botIdsToAllocate.push(existingBotsByRole.get(roleLower)!);
-        result.agentsSkipped++;
-        continue;
-      }
-
+    for (const agentRole of plan.agents.create) {
+      const roleLower = agentRole.role.toLowerCase();
       try {
-        const libraryAgent = roleLower ? libraryByRole.get(roleLower) : null;
+        const libraryAgent = libraryByRole.get(roleLower);
         let newBotId: string | null = null;
 
         if (libraryAgent) {
           newBotId = await cloneBotProfile(supabase, libraryAgent, user.id);
         } else {
-          const template = BOT_ROLE_TEMPLATES.find(
-            (t) => t.role.toLowerCase() === roleLower
-          );
+          const template = BOT_ROLE_TEMPLATES.find((t) => t.role.toLowerCase() === roleLower);
           const systemPrompt = template ? generateInstructions(template.fields) : null;
 
-          const { data: botUser } = await supabase.rpc("create_bot_user", {
+          const { data: botUser, error: botError } = await supabase.rpc("create_bot_user", {
             p_owner_id: user.id,
-            p_name: agentRole.name_suggestion || agentRole.role,
+            p_name: agentRole.nameSuggestion,
             p_role: agentRole.role,
             p_system_prompt: systemPrompt,
           });
+          if (botError) throw new Error(botError.message);
 
           if (botUser) {
             newBotId = botUser;
@@ -234,256 +430,132 @@ export async function applyKit(
           }
         }
 
-        if (newBotId) {
-          botIdsToAllocate.push(newBotId);
-          result.agentsCreated++;
-        }
+        if (!newBotId) throw new Error("The agent wasn't created");
+        botIdsToAllocate.push(newBotId);
+        createdRoles.push(agentRole.role);
+        result.agentsCreated++;
       } catch (err) {
-        result.agentsFailed.push({
-          role: agentRole.role,
-          reason: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
-
-    if (botIdsToAllocate.length > 0) {
-      try {
-        await allocateAllAgents(ideaId, botIdsToAllocate);
-      } catch {
-        // Non-fatal
+        const reason = err instanceof Error ? err.message : String(err);
+        result.agentsFailed.push({ role: agentRole.role, reason });
+        summary.problems.push({ what: `the ${agentRole.role} agent`, reason });
       }
     }
   }
 
-  // 2. Create board labels (skip existing)
-  if (labelPresets.length > 0) {
-    const { data: existingLabels } = await supabase
-      .from("board_labels")
-      .select("name")
-      .eq("idea_id", ideaId);
-
-    const existingLabelNames = new Set(
-      (existingLabels ?? []).map((l) => l.name.toLowerCase())
-    );
-
-    for (const preset of labelPresets) {
-      if (existingLabelNames.has(preset.name.toLowerCase())) continue;
-
-      try {
-        await supabase.from("board_labels").insert({
-          idea_id: ideaId,
-          name: preset.name,
-          color: preset.color,
-        });
-        result.labelsCreated++;
-      } catch {
-        // Skip individual label creation failures
-      }
-    }
-  }
-
-  // 3. Import workflow templates from kit_workflow_mappings
-  const createdRuleIds: string[] = [];
-  const { data: mappings } = await supabase
-    .from("kit_workflow_mappings")
-    .select("label_name, is_primary, workflow_library_template_id")
-    .eq("kit_id", kitId);
-
-  if (mappings && mappings.length > 0) {
-    // Fetch all board labels for this idea (needed for auto-rule creation)
-    const { data: boardLabels } = await supabase
-      .from("board_labels")
-      .select("id, name")
-      .eq("idea_id", ideaId);
-
-    const labelsByName = new Map(
-      (boardLabels ?? []).map((l) => [l.name.toLowerCase(), l.id])
-    );
-
-    // Deduplicate: group mappings by library template ID
-    const templateToLabels = new Map<string, { labelName: string; isPrimary: boolean }[]>();
-    for (const m of mappings) {
-      const existing = templateToLabels.get(m.workflow_library_template_id) ?? [];
-      existing.push({ labelName: m.label_name, isPrimary: m.is_primary });
-      templateToLabels.set(m.workflow_library_template_id, existing);
-    }
-
-    // Import each unique library template once, create auto-rules for all its labels
-    for (const [libTemplateId, labels] of templateToLabels) {
-      try {
-        const { data: libTemplate } = await supabase
-          .from("workflow_library_templates")
-          .select("*")
-          .eq("id", libTemplateId)
-          .eq("is_active", true)
-          .maybeSingle();
-
-        if (!libTemplate) continue;
-
-        const { data: newTemplate } = await supabase
-          .from("workflow_templates")
-          .insert({
-            idea_id: ideaId,
-            name: libTemplate.name,
-            description: libTemplate.description,
-            steps: libTemplate.steps,
-            created_by: user.id,
-          })
-          .select("id")
-          .single();
-
-        if (!newTemplate) continue;
-        result.templatesImported++;
-
-        // Create auto-rules for each label that maps to this template
-        for (const { labelName, isPrimary } of labels) {
-          const labelId = labelsByName.get(labelName.toLowerCase());
-          if (!labelId) continue;
-
-          try {
-            const { data: newRule } = await supabase.from("workflow_auto_rules").insert({
-              idea_id: ideaId,
-              label_id: labelId,
-              template_id: newTemplate.id,
-            }).select("id").single();
-            result.triggersCreated++;
-            if (newRule) createdRuleIds.push(newRule.id);
-            // Backwards compat: mark first trigger
-            if (isPrimary) {
-              result.templateImported = true;
-              result.autoRuleCreated = true;
-            }
-          } catch {
-            // Skip duplicate auto-rules
-          }
-        }
-      } catch {
-        // Non-fatal
-      }
-    }
-  } else if (kit.workflow_library_template_id) {
-    // Fallback: old singular template flow for kits without mappings
+  if (botIdsToAllocate.length > 0) {
     try {
-      const { data: libTemplate } = await supabase
-        .from("workflow_library_templates")
-        .select("*")
-        .eq("id", kit.workflow_library_template_id)
-        .eq("is_active", true)
-        .maybeSingle();
-
-      if (libTemplate) {
-        const { data: newTemplate } = await supabase
-          .from("workflow_templates")
-          .insert({
-            idea_id: ideaId,
-            name: libTemplate.name,
-            description: libTemplate.description,
-            steps: libTemplate.steps,
-            created_by: user.id,
-          })
-          .select("id")
-          .single();
-
-        if (newTemplate) {
-          result.templateImported = true;
-          result.templatesImported = 1;
-
-          if (kit.auto_rule_label) {
-            const { data: matchingLabel } = await supabase
-              .from("board_labels")
-              .select("id")
-              .eq("idea_id", ideaId)
-              .ilike("name", kit.auto_rule_label)
-              .maybeSingle();
-
-            if (matchingLabel) {
-              const { data: newRule } = await supabase.from("workflow_auto_rules").insert({
-                idea_id: ideaId,
-                label_id: matchingLabel.id,
-                template_id: newTemplate.id,
-              }).select("id").single();
-              result.autoRuleCreated = true;
-              result.triggersCreated = 1;
-              if (newRule) createdRuleIds.push(newRule.id);
-            }
-          }
-        }
-      }
-    } catch {
-      // Non-fatal
+      await allocateAllAgents(ideaId, botIdsToAllocate);
+      result.agentsSkipped += joinedRoles.length;
+      summary.agents.created = createdRoles;
+      summary.agents.joined = joinedRoles;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      logger.error("applyKit: adding agents to the board's team failed", { ideaId, kitId, error: reason });
+      summary.problems.push({ what: "the agents to this board's team", reason });
     }
   }
 
-  // 4. Set project_kit_id on the idea
-  await supabase
+  // 2. Labels (only the ones the board doesn't have, ignoring capitals).
+  const labelIdByName = new Map<string, string>();
+  for (const preset of plan.labels.add) {
+    const { data: label, error } = await supabase
+      .from("board_labels")
+      .insert({ idea_id: ideaId, name: preset.name, color: preset.color })
+      .select("id")
+      .single();
+    if (error || !label) {
+      logger.warn("applyKit: label not added", { ideaId, kitId, label: preset.name, error: error?.message });
+      summary.problems.push({ what: `the ${preset.name} label`, reason: error?.message ?? "not saved" });
+      continue;
+    }
+    labelIdByName.set(preset.name.trim().toLowerCase(), label.id);
+    result.labelsCreated++;
+    summary.labels.added.push(preset);
+  }
+
+  // 3. Workflows (never one the board already has by name).
+  const templateIdByLibId = new Map<string, string>(
+    plan.workflows.onBoard.map((w) => [w.libraryTemplateId, w.id])
+  );
+  for (const wf of plan.workflows.add) {
+    const lib = libraryTemplates.get(wf.libraryTemplateId);
+    if (!lib) continue;
+    const { data: newTemplate, error } = await supabase
+      .from("workflow_templates")
+      .insert({
+        idea_id: ideaId,
+        name: lib.name,
+        description: lib.description,
+        steps: lib.steps as Database["public"]["Tables"]["workflow_templates"]["Insert"]["steps"],
+        created_by: user.id,
+      })
+      .select("id")
+      .single();
+    if (error || !newTemplate) {
+      logger.warn("applyKit: workflow not added", { ideaId, kitId, workflow: lib.name, error: error?.message });
+      summary.problems.push({ what: `the ${lib.name} workflow`, reason: error?.message ?? "not saved" });
+      continue;
+    }
+    templateIdByLibId.set(wf.libraryTemplateId, newTemplate.id);
+    result.templatesImported++;
+    summary.workflows.added.push(lib.name);
+  }
+  if (result.templatesImported > 0) result.templateImported = true;
+
+  // 4. Triggers. One per label; only ones really saved are counted.
+  const createdTriggerLabelIds = new Set<string>();
+  for (const t of plan.triggers.add) {
+    const labelId = t.labelId ?? labelIdByName.get(t.labelName.trim().toLowerCase());
+    const templateId = t.boardTemplateId ?? templateIdByLibId.get(t.libraryTemplateId);
+    // Its label or workflow failed above, and that is already reported.
+    if (!labelId || !templateId) continue;
+    const { error } = await supabase
+      .from("workflow_auto_rules")
+      .insert({ idea_id: ideaId, label_id: labelId, template_id: templateId })
+      .select("id")
+      .single();
+    if (error) {
+      logger.warn("applyKit: trigger not added", { ideaId, kitId, label: t.labelName, error: error.message });
+      // 23505: the label got a trigger meanwhile, and it keeps that one.
+      if (error.code !== "23505") {
+        summary.problems.push({ what: `the trigger for the ${t.labelName} label`, reason: error.message });
+      }
+      continue;
+    }
+    createdTriggerLabelIds.add(labelId);
+    result.triggersCreated++;
+    result.autoRuleCreated = true;
+    summary.triggers.added.push({ labelName: t.labelName, labelColor: t.labelColor, workflowName: t.workflowName });
+  }
+
+  // 5. Remember the kit on the board (the purple tag shows the newest one).
+  const { error: kitIdError } = await supabase
     .from("ideas")
     .update({ project_kit_id: kitId })
     .eq("id", ideaId);
+  if (kitIdError) {
+    logger.warn("applyKit: couldn't record the kit on the idea", { ideaId, kitId, error: kitIdError.message });
+  }
 
-  // 5. Retroactively apply auto-rules to existing labeled tasks (uses batched, cached path)
-  if (createdRuleIds.length > 0) {
-    // Filter by label_id (this idea's label ids, fetched fresh here since the
-    // "2." block's board labels are out of scope and the "3." block's are
-    // conditional on `mappings`) rather than joining through board_tasks by
-    // idea_id. The old board_tasks!inner(idea_id) + .eq("board_tasks.idea_id",
-    // …) join forced Postgres RLS to run its per-row EXISTS check against the
-    // ENTIRE platform-wide board_task_labels table before narrowing — this was
-    // the undocumented 4th query variant found eating prod DB time alongside
-    // the board page's. label_id is a safe filter because every board_labels
-    // row belongs to exactly one idea.
-    const { data: ideaLabels } = await supabase
-      .from("board_labels")
-      .select("id")
-      .eq("idea_id", ideaId);
-    const ideaLabelIds = (ideaLabels ?? []).map((l) => l.id);
-
-    // Chunked the same way fetchTaskLabelsByLabelIds (src/lib/board-refetch.ts)
-    // chunks its label_id filter — this call site needs a different column
-    // set (task_id, label_id, no label embed) and the archived filter that
-    // helper doesn't have, so it isn't reused directly, but filtering
-    // board_task_labels by every one of this idea's label ids in one
-    // unchunked call would carry the exact same silently-drops-rows-at-scale
-    // risk chunkIds exists to close off (src/lib/db-helpers.ts). Prod's
-    // largest idea has 67 labels today — under IN_FILTER_CHUNK_SIZE, but not
-    // a bound we should rely on staying true.
-    const taskLabelsResults = await Promise.all(
-      chunkIds(ideaLabelIds).map((chunk) =>
-        supabase
-          .from("board_task_labels")
-          .select("task_id, label_id, board_tasks!inner(archived)")
-          .in("label_id", chunk)
-          .eq("board_tasks.archived", false)
-      )
-    );
-
-    // A failed chunk must not silently become "no rows" — that would apply
-    // auto-rules to only the labels whose chunk happened to succeed, with no
-    // signal the coverage was partial. Same non-fatal-to-the-whole-kit-apply
-    // convention every other step in this function follows (see the try/catch
-    // blocks above): log and skip only this step — NOT `return result` here,
-    // which would also skip the revalidatePath calls below for the
-    // agents/labels/templates/rules that steps 1-4 already created
-    // successfully.
-    const firstTaskLabelsError = taskLabelsResults.find((r) => r.error)?.error;
-    if (firstTaskLabelsError) {
-      logger.error("applyKit: retroactive auto-rule label lookup failed", {
-        ideaId,
-        kitId,
-        error: firstTaskLabelsError.message,
-      });
-    } else {
-      const taskLabels = taskLabelsResults.flatMap((r) => r.data ?? []);
-
-      if (taskLabels.length > 0) {
-        const pairMap = new Map<string, string[]>();
-        for (const tl of taskLabels) {
-          const arr = pairMap.get(tl.task_id) ?? [];
-          arr.push(tl.label_id);
-          pairMap.set(tl.task_id, arr);
-        }
-        const pairs = [...pairMap.entries()].map(([taskId, labelIds]) => ({ taskId, labelIds }));
-        await triggerAutoRulesForTasks(pairs, ideaId);
-      }
+  // 6. Open cards with no workflow, labelled with a label that just got a
+  //    trigger, get that workflow now. Cards that have one keep it.
+  const pairs = plan.cards.pairs
+    .map((p) => ({ taskId: p.taskId, labelIds: p.labelIds.filter((id) => createdTriggerLabelIds.has(id)) }))
+    .filter((p) => p.labelIds.length > 0);
+  if (pairs.length > 0) {
+    try {
+      await triggerAutoRulesForTasks(pairs, ideaId);
+      const usedLabelIds = new Set(pairs.flatMap((p) => p.labelIds));
+      summary.cards = {
+        count: pairs.length,
+        labels: plan.triggers.add
+          .filter((t) => t.labelId && usedLabelIds.has(t.labelId))
+          .map((t) => ({ name: t.labelName, color: t.labelColor })),
+      };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      logger.error("applyKit: starting workflows on existing cards failed", { ideaId, kitId, error: reason });
+      summary.problems.push({ what: "workflows to the existing cards", reason });
     }
   }
 
