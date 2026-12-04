@@ -28,6 +28,16 @@ vi.mock("./launch-claude-code", async (importOriginal) => {
   return { ...actual, buildBoundedDeepLink: vi.fn(actual.buildBoundedDeepLink) };
 });
 
+// Memory-limit sources: viewer's personal value and the site default.
+let viewerAutoCompact: { claude: number | null; codex: number | null } | undefined;
+let platformAutoCompact: number | null | undefined;
+vi.mock("@/hooks/use-viewer-terminal-auto-compact", () => ({
+  useViewerTerminalAutoCompact: () => viewerAutoCompact,
+}));
+vi.mock("@/hooks/use-platform-terminal-auto-compact-default", () => ({
+  usePlatformTerminalAutoCompactDefault: () => platformAutoCompact,
+}));
+
 import { useLaunchClaudeCode } from "./use-launch-claude-code";
 import {
   mcpEndpoint,
@@ -46,6 +56,8 @@ const APP_URL =
 let clickSpy: ReturnType<typeof vi.spyOn>;
 let lastHref: string;
 beforeEach(() => {
+  viewerAutoCompact = { claude: null, codex: null };
+  platformAutoCompact = 300000;
   vi.useFakeTimers();
   lastHref = "";
   clickSpy = vi
@@ -270,5 +282,39 @@ describe("useLaunchClaudeCode — copy command", () => {
     expect(toastSuccess).toHaveBeenCalledWith(
       "Launch command copied — paste it in your terminal"
     );
+  });
+});
+
+describe("useLaunchClaudeCode — copy command memory limit", () => {
+  async function copied(): Promise<string> {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      writable: true,
+      configurable: true,
+    });
+    const { result } = renderHook(() =>
+      useLaunchClaudeCode({ ideaId: "idea-77", ideaTitle: "Copy me" })
+    );
+    await act(async () => {
+      await result.current.copyCommand();
+    });
+    return writeText.mock.calls[0][0] as string;
+  }
+
+  it("adds the site default memory limit", async () => {
+    expect(await copied()).toMatch(/(^|&& )claude --autocompact 300000 '/);
+  });
+
+  it("a personal value wins over the site default", async () => {
+    viewerAutoCompact = { claude: 150000, codex: null };
+    const cmd = await copied();
+    expect(cmd).toMatch(/(^|&& )claude --autocompact 150000 '/);
+    expect(cmd).not.toContain("300000");
+  });
+
+  it("adds no flag when both are empty", async () => {
+    platformAutoCompact = null;
+    expect(await copied()).not.toContain("--autocompact");
   });
 });

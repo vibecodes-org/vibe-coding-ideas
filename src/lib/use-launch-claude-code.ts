@@ -13,6 +13,9 @@ import {
   buildLaunchCommand,
 } from "@/lib/launch-claude-code";
 import { logger } from "@/lib/logger";
+import { useViewerTerminalAutoCompact } from "@/hooks/use-viewer-terminal-auto-compact";
+import { usePlatformTerminalAutoCompactDefault } from "@/hooks/use-platform-terminal-auto-compact-default";
+import { resolveTerminalAutoCompact } from "@/lib/terminal/auto-compact";
 
 /**
  * Shared "Launch Claude Code" client logic — the single source of truth for the
@@ -81,10 +84,22 @@ export function useLaunchClaudeCode({
   // rapid double-clicks don't fire two assigns + two fallback timers.
   const launchingRef = useRef(false);
   const router = useRouter();
+  // Memory limit for the copied command, same sources as the board's copy button.
+  // (The claude-cli:// link itself has no slot for it.)
+  const viewerAutoCompact = useViewerTerminalAutoCompact();
+  const platformClaudeAutoCompact = usePlatformTerminalAutoCompactDefault("claude");
 
   const copyCommand = useCallback(async () => {
     const { prompt, mode } = promptFor(ideaId, ideaTitle, ideaGithubUrl);
-    const command = buildLaunchCommand({ prompt, mode, repoUrl: ideaGithubUrl });
+    const command = buildLaunchCommand({
+      prompt,
+      mode,
+      repoUrl: ideaGithubUrl,
+      autoCompactWindow: resolveTerminalAutoCompact({
+        userValue: viewerAutoCompact?.claude,
+        platformValue: platformClaudeAutoCompact,
+      }).window,
+    });
     try {
       await navigator.clipboard.writeText(command);
       toast.success("Launch command copied — paste it in your terminal");
@@ -92,7 +107,7 @@ export function useLaunchClaudeCode({
       logger.error("launch-claude-code copy failed", { err });
       toast.error("Couldn't copy the launch command");
     }
-  }, [ideaId, ideaTitle, ideaGithubUrl]);
+  }, [ideaId, ideaTitle, ideaGithubUrl, viewerAutoCompact, platformClaudeAutoCompact]);
 
   const launch = useCallback(() => {
     // Ignore re-entry while a launch is mid-flight (double-click / Enter+click).
