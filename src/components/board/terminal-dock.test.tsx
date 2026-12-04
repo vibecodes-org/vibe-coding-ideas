@@ -2532,6 +2532,36 @@ describe("TerminalDock — wrong-tab-closes-on-confirm fix (task 9f30ae15)", () 
     expect(tabContainer(activeKey).className).not.toMatch(/flex-1|max-w-\[300px\]/);
   });
 
+  it("every tab reserves the rename pencil's slot, so switching the active tab never changes any tab's content width (card 824)", async () => {
+    stubFetch(Promise.resolve([liveElsewhereRow()]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    const keys = await mintThreeSessions();
+
+    // jsdom can't measure pixels, so assert the slot at the DOM level: each
+    // tab has exactly one 18px flex-none slot between the name and the
+    // close button — the real pencil on the active tab, an invisible
+    // placeholder on the others.
+    const slotsFor = (key: string) =>
+      Array.from(tabContainer(key).querySelectorAll("button, [data-rename-slot]")).filter(
+        (el) =>
+          el.matches("[data-rename-slot]") || /^Rename session/.test(el.getAttribute("aria-label") ?? ""),
+      );
+    for (const key of keys) {
+      const slots = slotsFor(key);
+      expect(slots).toHaveLength(1);
+      expect(slots[0].className).toMatch(/h-\[18px\]/);
+      expect(slots[0].className).toMatch(/w-\[18px\]/);
+      expect(slots[0].className).toMatch(/flex-none/);
+    }
+    // Inactive tabs get a non-interactive placeholder, not a second button.
+    const inactive = keys.filter((k) => tabContainer(k).getAttribute("aria-selected") !== "true");
+    expect(inactive.length).toBe(2);
+    for (const key of inactive) {
+      expect(within(tabContainer(key)).queryByRole("button", { name: /^Rename session/ })).toBeNull();
+      expect(slotsFor(key)[0].getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("✕ cancels an armed confirm — the tab and its session both survive, untouched", async () => {
     stubFetch(Promise.resolve([liveElsewhereRow()]));
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
