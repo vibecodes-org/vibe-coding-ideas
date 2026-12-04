@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { EXPECT_TIMEOUT } from "../fixtures/constants";
+import { MCP_TOOL_COUNT } from "../../src/lib/site-facts";
 
 // The front page is public: these tests run signed out.
 test.describe("Front page (Aurora look)", () => {
@@ -8,7 +9,7 @@ test.describe("Front page (Aurora look)", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("team of AI agents");
     await expect(page.getByText("tools, one command")).toBeVisible();
-    await expect(page.getByText("90", { exact: true })).toBeVisible();
+    await expect(page.getByText(String(MCP_TOOL_COUNT), { exact: true })).toBeVisible();
     await expect(page.getByText(/AI agents (have shipped|ship cards)/)).toBeVisible();
   });
 

@@ -14,7 +14,13 @@ export const SUGGEST_WORKFLOW_INSTRUCTION =
   `(reuse what the board already has), and record it with suggest_workflow(task_id, template_id, reason) ` +
   `giving a one-sentence reason. Do NOT call apply_workflow_template yourself. ` +
   `Then tell the user which workflow you suggested and why, and stop: ` +
-  `a human keeps, replaces or removes it on the card.`;
+  `the human keeps, replaces or removes it on the card, or tells you which and you record it with resolve_workflow_suggestion.`;
+
+/** An open suggestion on the card: show it to the human, record only their decision. */
+export const OPEN_SUGGESTION_INSTRUCTION =
+  `This task has an unresolved workflow suggestion. Do NOT begin work or assign yourself. ` +
+  `Show the user the suggested workflow and its reason and ask whether to Keep, Replace (and with which workflow) or Remove it. ` +
+  `Only when they tell you, record it with resolve_workflow_suggestion(task_id, decision). Never decide it yourself.`;
 
 export const NO_TEMPLATES_PREFIX = "This board has no workflows to suggest. ";
 

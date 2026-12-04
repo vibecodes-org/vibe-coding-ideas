@@ -30,7 +30,14 @@ import { WORKFLOW_AI_ADJUDICATION_TIMEOUT_MS } from "../../../src/lib/workflow-m
 import { pickCurrentRunKey, pickNextOpenStep } from "../../../src/lib/workflow-current-run";
 import { logActivity } from "../activity";
 import { fetchOpenSuggestions } from "./board-read";
-import { noWorkflowInstruction } from "../lib/no-workflow";
+import {
+  markSuggestionResolved,
+  reopenSuggestion,
+  findActiveRun,
+  suggestionStatusFor,
+  RUNNING_WORKFLOW_MESSAGE,
+} from "../../../src/lib/workflow-suggestion-resolve";
+import { noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } from "../lib/no-workflow";
 import { workflowFinishedReply } from "./next-card";
 import { finishingSessionParam } from "./session-identity";
 import {
@@ -773,6 +780,188 @@ export async function suggestWorkflow(
   };
 }
 
+// --- Resolve Workflow Suggestion (human-only) ---
+
+export const resolveWorkflowSuggestionSchema = z.object({
+  task_id: z.string().uuid().describe("The board task ID that has an open workflow suggestion"),
+  decision: z.enum(["keep", "replace", "remove"]).describe(
+    "The human's decision: keep (attach the suggested workflow), replace (attach replacement_template_id), remove (attach nothing)"
+  ),
+  replacement_template_id: z.string().uuid().optional().describe(
+    "Required for replace, refused otherwise: the workflow template the human chose instead"
+  ),
+  suggestion_id: z.string().uuid().optional().describe(
+    "Only needed when the card has more than one open suggestion"
+  ),
+});
+
+const SUGGESTION_OUTCOME_WORDS: Record<string, string> = {
+  accepted: "kept",
+  replaced: "replaced",
+  dismissed: "removed",
+};
+
+type ClosedSuggestionRow = { status: string; resolved_at: string | null };
+
+function alreadyResolvedMessage(row: ClosedSuggestionRow | null) {
+  if (!row) return "There is no open suggestion on this card.";
+  const word = SUGGESTION_OUTCOME_WORDS[row.status] ?? row.status;
+  const when = row.resolved_at ? ` on ${row.resolved_at.slice(0, 10)}` : "";
+  return `There is no open suggestion on this card: it was already ${word}${when}. Tell the human it is already done.`;
+}
+
+export async function resolveWorkflowSuggestion(
+  ctx: McpContext,
+  params: z.infer<typeof resolveWorkflowSuggestionSchema>
+) {
+  // 1. Human-only. Unlike approve_step this fails closed: if the caller's row
+  // can't be read, refuse.
+  const { data: caller, error: callerError } = await ctx.supabase
+    .from("users")
+    .select("is_bot")
+    .eq("id", ctx.userId)
+    .maybeSingle();
+  if (callerError || !caller || caller.is_bot) {
+    throw new Error(
+      "Only humans can resolve workflow suggestions. This connection is authenticated as an agent " +
+      "(or its account could not be verified). Ask the human to choose Keep / Replace / Remove on the " +
+      "card, or use a connection signed in as the human. Do NOT resolve without the human's explicit decision."
+    );
+  }
+
+  // 2. Decision / template pairing.
+  if (params.decision === "replace" && !params.replacement_template_id) {
+    throw new Error("replacement_template_id is required when decision is replace.");
+  }
+  if (params.decision !== "replace" && params.replacement_template_id) {
+    throw new Error("replacement_template_id is only allowed when decision is replace.");
+  }
+
+  // 3. Task and suggestion.
+  const { data: task, error: taskError } = await ctx.supabase
+    .from("board_tasks")
+    .select("id, idea_id")
+    .eq("id", params.task_id)
+    .maybeSingle();
+  if (taskError || !task) throw new Error(`Task not found: ${params.task_id}`);
+
+  const open = await fetchOpenSuggestions(ctx, params.task_id);
+  let suggestion: (typeof open)[number];
+  if (params.suggestion_id) {
+    const found = open.find((s) => s.suggestion_id === params.suggestion_id);
+    if (!found) {
+      const { data: row } = await ctx.supabase
+        .from("workflow_suggestions")
+        .select("status, resolved_at")
+        .eq("id", params.suggestion_id)
+        .eq("task_id", params.task_id)
+        .maybeSingle();
+      if (!row) throw new Error("That suggestion was not found on this card.");
+      throw new Error(alreadyResolvedMessage(row as ClosedSuggestionRow));
+    }
+    suggestion = found;
+  } else if (open.length === 0) {
+    const { data: rows } = await ctx.supabase
+      .from("workflow_suggestions")
+      .select("status, resolved_at")
+      .eq("task_id", params.task_id)
+      .neq("status", "suggested")
+      .order("resolved_at", { ascending: false })
+      .limit(1);
+    throw new Error(alreadyResolvedMessage(((rows ?? [])[0] as ClosedSuggestionRow | undefined) ?? null));
+  } else if (open.length > 1) {
+    const ids = open.map((s) => s.suggested_template_id).filter((id): id is string => !!id);
+    const { data: tpls } = ids.length
+      ? await ctx.supabase.from("workflow_templates").select("id, name").eq("idea_id", task.idea_id).in("id", ids)
+      : { data: [] };
+    const names = new Map(((tpls ?? []) as Array<{ id: string; name: string }>).map((t) => [t.id, t.name]));
+    const list = open
+      .map(
+        (s) =>
+          `${s.suggestion_id} (${names.get(s.suggested_template_id ?? "") ?? "no workflow named"}, raised by ${s.source})`
+      )
+      .join("; ");
+    throw new Error(
+      `This card has more than one open suggestion. Ask the human which one, then pass suggestion_id. Open: ${list}`
+    );
+  } else {
+    suggestion = open[0];
+  }
+
+  // 4. AI fit check still running.
+  if (suggestion.adjudication_started_at) {
+    const started = Date.parse(suggestion.adjudication_started_at);
+    if (Number.isFinite(started) && Date.now() - started < WORKFLOW_AI_ADJUDICATION_TIMEOUT_MS) {
+      return {
+        adjudication_pending: true,
+        retry_after_seconds: 10,
+        instruction:
+          "Workflow fit is being checked for this task. Try resolve_workflow_suggestion again shortly.",
+      };
+    }
+  }
+
+  // 5. Template to attach.
+  let templateId: string | null = null;
+  if (params.decision === "keep") {
+    if (!suggestion.suggested_template_id) throw new Error("This suggestion has no template to apply.");
+    templateId = suggestion.suggested_template_id;
+  } else if (params.decision === "replace") {
+    const { data: tpl } = await ctx.supabase
+      .from("workflow_templates")
+      .select("id")
+      .eq("id", params.replacement_template_id!)
+      .eq("idea_id", task.idea_id)
+      .maybeSingle();
+    if (!tpl) throw new Error("That template isn't available for this idea.");
+    templateId = params.replacement_template_id!;
+  }
+
+  // 6. A running workflow blocks keep / replace (remove is still allowed).
+  if (templateId && (await findActiveRun(ctx.supabase, params.task_id))) {
+    throw new Error(RUNNING_WORKFLOW_MESSAGE + " The suggestion is still open.");
+  }
+
+  // 7. Claim it (guarded), then 8. attach.
+  const status = suggestionStatusFor(params.decision);
+  const claimed = await markSuggestionResolved(ctx.supabase, {
+    suggestionId: suggestion.suggestion_id,
+    decision: params.decision,
+    replacementTemplateId: params.replacement_template_id,
+    resolvedBy: ctx.ownerUserId ?? ctx.userId,
+  });
+  if (!claimed) throw new Error("This suggestion has already been resolved.");
+
+  let applied: Record<string, unknown> | null = null;
+  if (templateId) {
+    try {
+      applied = (await applyWorkflowTemplate(ctx, {
+        task_id: params.task_id,
+        template_id: templateId,
+      })) as Record<string, unknown>;
+    } catch (e) {
+      await reopenSuggestion(ctx.supabase, { suggestionId: suggestion.suggestion_id, fromStatus: status });
+      throw new Error(
+        `Nothing was attached; the suggestion is still open: ${e instanceof Error ? e.message : String(e)}`
+      );
+    }
+  }
+
+  // 9. Refresh the card live.
+  await touchBoardTask(ctx, params.task_id);
+
+  return {
+    task_id: params.task_id,
+    suggestion_id: suggestion.suggestion_id,
+    decision: params.decision,
+    status,
+    ...(applied ? { run: applied.run, steps: applied.steps } : {}),
+    instruction: templateId
+      ? "Workflow attached. Tell the user. Start it with claim_next_step(task_id) only if they asked you to work on this card."
+      : "Suggestion removed; this card has no workflow. Tell the user. If they asked you to work on it, follow get_task's workflow_instruction.",
+  };
+}
+
 // --- Apply Workflow Template ---
 
 export const applyWorkflowTemplateSchema = z.object({
@@ -1030,8 +1219,7 @@ export async function claimNextStep(
         blocked_on_suggestion: true,
         done: false,
         suggestion,
-        instruction:
-          "This task has an unresolved workflow suggestion — do NOT start work. Surface it to a human to Keep / Replace / Remove first. Agents cannot resolve suggestions.",
+        instruction: OPEN_SUGGESTION_INSTRUCTION,
       };
     }
 

@@ -480,7 +480,7 @@ describe("getTask — workflow_suggestions", () => {
     expect(result.workflow_instruction).not.toBeNull();
     expect(result.workflow_instruction).toContain("unresolved workflow suggestion");
     expect(result.workflow_instruction).toContain("Do NOT begin work");
-    expect(result.workflow_instruction).toContain("Keep / Replace / Remove");
+    expect(result.workflow_instruction).toContain("resolve_workflow_suggestion");
     // Suppresses the self-assign directive
     expect(result.workflow_instruction).not.toContain("update_task");
     expect(result.workflow_instruction).not.toContain("assignee_id");

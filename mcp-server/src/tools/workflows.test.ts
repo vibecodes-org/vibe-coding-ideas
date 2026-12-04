@@ -872,7 +872,8 @@ describe("claimNextStep — workflow suggestion precedence", () => {
     expect(result.done).toBe(false);
     expect(result).not.toHaveProperty("claim_token");
     expect((result.suggestion as Record<string, unknown>).suggestion_id).toBe("sug-1");
-    expect(result.instruction).toContain("do NOT start work");
+    expect(result.instruction).toContain("Do NOT begin work");
+    expect(result.instruction).toContain("resolve_workflow_suggestion");
 
     // No claim token minted, no rows written.
     expect(stepChain!.captured.updated).toBeNull();
