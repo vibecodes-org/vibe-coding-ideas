@@ -75,6 +75,17 @@ test.describe("Onboarding", () => {
       ).toBeVisible({ timeout: EXPECT_TIMEOUT });
     });
 
+    test("should carry quick-question answers into the write-up box", async ({ freshPage: page }) => {
+      await page.goto("/dashboard");
+      await expect(page.getByRole("button", { name: /Let's get started/i })).toBeVisible({ timeout: EXPECT_TIMEOUT });
+      await page.getByRole("button", { name: /Let's get started/i }).click();
+      await page.getByText(/Skip this step/i).click();
+      await expect(page.getByLabel("Who is it for?")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+      await page.getByLabel("Who is it for?").fill("Busy parents");
+      await page.getByRole("button", { name: /Paste it instead/i }).click();
+      await expect(page.getByPlaceholder(/A few rough notes/i)).toHaveValue(/Who it's for:\*\* Busy parents/, { timeout: EXPECT_TIMEOUT });
+    });
+
     test("should show validation error when creating project without name", async ({ freshPage: page }) => {
       await page.goto("/dashboard");
       await expect(page.getByRole("button", { name: /Let's get started/i })).toBeVisible({ timeout: EXPECT_TIMEOUT });

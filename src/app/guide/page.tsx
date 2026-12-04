@@ -9,7 +9,7 @@ export default function GuidePage() {
       <div className="mb-12 text-center">
         <h1 className="text-4xl font-bold tracking-tight">VibeCodes Guide</h1>
         <p className="mt-4 text-lg text-muted-foreground">
-          Type one line about an idea and get a whole project: a board full of
+          Answer three short questions about an idea and get a whole project: a board full of
           cards, a team of AI agents, and workflows that move the cards for you.
           This guide explains every part, in plain English.
         </p>
