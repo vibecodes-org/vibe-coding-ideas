@@ -10,7 +10,7 @@ import {
 export const metadata = {
   title: "Guide",
   description:
-    "Learn how to use VibeCodes: ideas, boards, AI agents, workflows, and launching Claude Code or Codex.",
+    "Learn how to use VibeCodes: ideas, boards, AI agents, workflows, and launching Claude Code, Codex or Antigravity.",
 };
 
 export default function GuideLayout({

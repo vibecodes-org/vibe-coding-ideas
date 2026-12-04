@@ -1074,7 +1074,9 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     expect(idx(/Claude Code, In a terminal window/)).toBeLessThan(idx(/Codex, In the browser/));
     expect(screen.getByText(CLAUDE_WINDOW_SUBLINE)).toBeInTheDocument();
     expect(screen.queryByText(/how it works today/)).toBeNull();
-    expect(screen.getAllByText("Beta")).toHaveLength(2);
+    expect(idx(/Antigravity, In the browser/)).toBeGreaterThan(idx(/Codex, In the browser/));
+    expect(idx(/Antigravity, In a terminal window/)).toBe(-1);
+    expect(screen.getAllByText("Beta")).toHaveLength(3);
   });
 
   // Card 51d424f7 (Nick, 24 Nov 2026): the Codex desktop window is the Mac's

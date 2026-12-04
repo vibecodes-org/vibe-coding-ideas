@@ -304,6 +304,46 @@ export function codexAgentConfigArgs(written) {
 }
 
 /**
+ * Antigravity: one Markdown agent file per board agent, read from
+ * `<folder>/.agents/agents/<name>.md` once the folder is passed with
+ * `--add-dir`. Stage 1 always writes `model: inherit` (the file accepts only
+ * inherit, flash or pro), so every agent runs on the session's own model.
+ * Name and description are written as quoted strings so a colon or newline in
+ * them can't break the header.
+ * @param {unknown} body
+ * @returns {{ name: string, relPath: string, text: string }[] | null}
+ */
+export function antigravityAgentFiles(body) {
+  const clean = validateSessionAgents(body);
+  if (!clean) return null;
+  return Object.entries(clean).map(([name, def]) => ({
+    name,
+    relPath: `.agents/agents/${name}.md`,
+    text: ["---", `name: ${JSON.stringify(name)}`, `description: ${JSON.stringify(def.description)}`, "model: inherit", "---", "", def.prompt, ""].join("\n"),
+  }));
+}
+
+/**
+ * Antigravity: the per-session settings that let the board's tools run without
+ * a prompt for this one session only, and keep paid credits off. Built as one
+ * argv element in code; never `--dangerously-skip-permissions`.
+ * @returns {string}
+ */
+export function antigravitySettingsJson() {
+  return JSON.stringify({ permissions: { allow: ["mcp(vibecodes/*)"] }, useG1Credits: false });
+}
+
+/**
+ * Antigravity: the flags every launch carries (settings, and the session
+ * folder so it can read the prompt file and the agent files).
+ * @param {string} dir the session's private folder
+ * @returns {string[]}
+ */
+export function antigravityLaunchFlags(dir) {
+  return ["--settings", antigravitySettingsJson(), "--add-dir", dir];
+}
+
+/**
  * The argv for pty.spawn: the command's own flags, then the agents flags, then
  * the prompt. The agents values and the prompt each travel as their own argv
  * elements — never through shellSplit — so their contents arrive as data.
@@ -326,7 +366,7 @@ export function buildSpawnArgs(cmdArgs, agentArgs, prompt) {
  * @param {{ agent: string, explicitCmd: string | null }} launch
  */
 export function wantsSessionAgents({ agent, explicitCmd }) {
-  return (agent === "claude" || agent === "codex") && !explicitCmd;
+  return (agent === "claude" || agent === "codex" || agent === "antigravity") && !explicitCmd;
 }
 
 /**
@@ -342,10 +382,16 @@ export function wantsSessionAgents({ agent, explicitCmd }) {
  * @returns {{ prompt: string, flags: string[], fileText: string | null }}
  */
 export function promptOffCommandLine({ agent, platform, explicitCmd, prompt, filePath }) {
-  if (!prompt || explicitCmd || platform === "win32" || (agent !== "claude" && agent !== "codex")) {
+  // Antigravity takes its starting prompt after `-i`, never as a bare argument.
+  if (!prompt || explicitCmd || (agent !== "claude" && agent !== "codex" && agent !== "antigravity")) {
     return { prompt, flags: [], fileText: null };
+  }
+  if (platform === "win32") {
+    return { prompt, flags: agent === "antigravity" ? ["-i"] : [], fileText: null };
   }
   const pointer = startPromptPointer(filePath);
   const dir = filePath.slice(0, Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\")));
-  return { prompt: pointer, flags: agent === "claude" ? [`--add-dir=${dir}`] : [], fileText: prompt };
+  // Antigravity's session folder is already passed by antigravityLaunchFlags, so only `-i` is added.
+  const flags = agent === "claude" ? [`--add-dir=${dir}`] : agent === "antigravity" ? ["-i"] : [];
+  return { prompt: pointer, flags, fileText: prompt };
 }

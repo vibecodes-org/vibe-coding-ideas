@@ -36,7 +36,7 @@ export default function AiAgentTeamsPage() {
           </p>
           <p className="mt-3 text-muted-foreground">
             You can add ready-made agents from the library, write your own, or
-            import one from a skill file. Claude Code or Codex then does the
+            import one from a skill file. Claude Code, Codex or Antigravity then does the
             work as that agent, and its comments and activity show the
             agent&apos;s own name and icon.
           </p>
@@ -320,10 +320,10 @@ export default function AiAgentTeamsPage() {
           </h2>
           <p className="mb-4 text-muted-foreground">
             Agents don&apos;t need to be manually activated. Assign one to a
-            workflow step (or a task), then ask Claude Code or Codex to work the
+            workflow step (or a task), then ask Claude Code, Codex or Antigravity to work the
             board. The easiest way is the Launch button on the board; see{" "}
             <Link href="/guide/launching-claude-code" className="text-primary hover:underline">
-              Launching Claude Code or Codex
+              Launching Claude Code, Codex or Antigravity
             </Link>
             . A card&apos;s menu has{" "}
             <strong className="text-foreground">Launch in Codex</strong> next

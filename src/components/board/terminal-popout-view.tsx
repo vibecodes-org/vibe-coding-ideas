@@ -126,7 +126,9 @@ export function TerminalPopoutView({ payload, onSessionActions }: TerminalPopout
   useEffect(() => {
     // Codex support (design §4d): " · Codex" suffix on the pop-out title.
     document.title =
-      payload.agent === "codex" ? `Terminal · ${payload.label} · Codex` : `Terminal · ${payload.label}`;
+      payload.agent === "codex" || payload.agent === "antigravity"
+        ? `Terminal · ${payload.label} · ${payload.agent === "codex" ? "Codex" : "Antigravity"}`
+        : `Terminal · ${payload.label}`;
   }, [payload.label, payload.agent]);
 
   const view = resolveDockView(state.status, launchPhase, platform.supported, paired, state.errorKind);
@@ -181,6 +183,15 @@ export function TerminalPopoutView({ payload, onSessionActions }: TerminalPopout
             tabIndex={0}
           >
             Codex
+          </span>
+        )}
+        {payload.agent === "antigravity" && (
+          <span
+            className="inline-flex flex-none items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] font-semibold text-zinc-300"
+            title="This session runs Antigravity (Google). Model and permissions are Antigravity's own settings."
+            tabIndex={0}
+          >
+            Antigravity
           </span>
         )}
         {/* Auto-accept badge (task d3de150c) — same "whole session life, not

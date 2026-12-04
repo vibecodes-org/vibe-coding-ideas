@@ -81,7 +81,7 @@ export function remoteControlForLaunch(a: {
   appliesToResume?: boolean;
 }): true | undefined {
   const applies = a.appliesToResume ?? REMOTE_CONTROL_APPLIES_TO_RESUME;
-  if (!a.requested || a.agent === "codex" || (a.isResume && !applies)) return undefined;
+  if (!a.requested || a.agent === "codex" || a.agent === "antigravity" || (a.isResume && !applies)) return undefined;
   return true;
 }
 

@@ -107,7 +107,7 @@ export async function POST(req: Request) {
     // (user's level, else the site default). Fail-soft: none.
     let effort: string | undefined;
     let userEffort: string | null = null;
-    if (row.agent !== "codex") {
+    if (row.agent !== "codex" && row.agent !== "antigravity") {
       try {
         const { data: prefs, error: prefsErr } = await supabase
           .from("users")

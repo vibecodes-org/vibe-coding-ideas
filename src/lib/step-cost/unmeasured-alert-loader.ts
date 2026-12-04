@@ -39,6 +39,7 @@ export async function loadUnmeasuredAlertData(
         .select("run_id, kind, reason, created_at")
         .eq("idea_id", ideaId)
         .neq("kind", "codex")
+        .neq("kind", "antigravity")
         .gte("created_at", since)
         .order("created_at", { ascending: true })
         .order("id", { ascending: true })

@@ -13,7 +13,7 @@ import type { EndedReason } from "./connection";
 import { forMachine } from "./machine-words";
 import type { TerminalOs } from "./platform";
 
-export type EndedCopyAgent = "claude" | "codex";
+export type EndedCopyAgent = "claude" | "codex" | "antigravity";
 
 /** One run of the message: plain text, or a short `code`-styled value. */
 export interface EndedCopyPart {
@@ -55,8 +55,8 @@ export interface EndedCopy {
   barText: string;
 }
 
-const AGENT_NAME: Record<EndedCopyAgent, string> = { claude: "Claude Code", codex: "Codex" };
-const AGENT_COMMAND: Record<EndedCopyAgent, string> = { claude: "claude", codex: "codex" };
+const AGENT_NAME: Record<EndedCopyAgent, string> = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
+const AGENT_COMMAND: Record<EndedCopyAgent, string> = { claude: "claude", codex: "codex", antigravity: "agy" };
 
 /** Reasons where the agent never really started — nothing to resume. */
 const NEVER_STARTED: ReadonlySet<EndedReason> = new Set<EndedReason>([

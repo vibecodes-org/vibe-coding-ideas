@@ -716,3 +716,12 @@ describe("buildLaunchDeepLink with setup (card 63a60792)", () => {
     expect(url.indexOf("setup=")).toBeLessThan(url.indexOf("prompt="));
   });
 });
+
+describe("antigravity deep link", () => {
+  it("carries agent=antigravity, round-trips, and matches the helper's copy", () => {
+    const url = buildLaunchDeepLink({ ...SAMPLE, agent: "antigravity" });
+    expect(url).toContain("agent=antigravity");
+    expect(parseLaunchDeepLink(url)).toEqual({ ...SAMPLE, agent: "antigravity" });
+    expect(buildSharedLaunchDeepLink({ ...SAMPLE, agent: "antigravity" })).toBe(url);
+  });
+});

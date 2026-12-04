@@ -41,7 +41,7 @@ const BodySchema = z.object({
   token: z.string().min(1).max(4096),
   // Which CLI the session runs — picks whose tier models and efforts the
   // definitions carry. Bridges from before Codex support send none.
-  agent: z.enum(["claude", "codex"]).default("claude"),
+  agent: z.enum(["claude", "codex", "antigravity"]).default("claude"),
 });
 
 export async function POST(req: Request) {
@@ -94,11 +94,15 @@ export async function POST(req: Request) {
     });
     // The owner's memory limit rides on this answer so the launch link stays
     // the same length (task 5e654dd1). Left out when nothing resolves.
-    const autoCompactWindow = await loadSessionAutoCompactWindow(supabase, {
-      userId: session.user_id,
-      agent,
-      logContext: { sid },
-    });
+    // Antigravity has no memory-limit setting, so nothing is looked up for it.
+    const autoCompactWindow =
+      agent === "antigravity"
+        ? undefined
+        : await loadSessionAutoCompactWindow(supabase, {
+            userId: session.user_id,
+            agent,
+            logContext: { sid },
+          });
     return NextResponse.json({
       agents,
       ...(autoCompactWindow === undefined ? {} : { autoCompactWindow }),

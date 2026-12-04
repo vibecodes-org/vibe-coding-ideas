@@ -27,10 +27,10 @@ export const getBotPromptSchema = z.object({
       "true: return the agent's persona exactly as claim_next_step would have sent it as persona_prompt — the system prompt, the read-only Tools note when it applies, and the agent's skills in full — as `persona_prompt`. Never use it to swap in for a native vc- helper claim_next_step named: that agent is never optional. If it can't be loaded, try the same agent under another tier/effort name, otherwise tell the user and stop; use this only after they explicitly say yes. Omit for the raw profile."
     ),
   agent: z
-    .enum(["claude", "codex"])
+    .enum(["claude", "codex", "antigravity"])
     .optional()
     .describe(
-      "With as_persona: which agent will run the persona. Defaults to claude. Claude's persona ends with a short note about checking back during slow work; codex's does not.",
+      "With as_persona: which agent will run the persona. Defaults to claude. Claude's persona ends with a short note about checking back during slow work; codex's and antigravity's do not.",
     ),
 });
 

@@ -131,7 +131,7 @@ function saveOffer(
       finished_task_title: oneLine(task.title),
       next_task_id: next?.id ?? null,
       next_task_title: next ? oneLine(next.title) : null,
-      agent: sender.agent === "codex" ? "codex" : "claude",
+      agent: (sender.agent === "codex" || sender.agent === "antigravity" ? sender.agent : "claude"),
       still_working_on: stillWorkingOn,
       status: "offered",
       updated_at: new Date().toISOString(),

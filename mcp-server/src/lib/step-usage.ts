@@ -71,7 +71,7 @@ export function noScriptRetryMessage(marker: string): string {
  */
 export function missingUsageError(params: {
   claim_token?: string | null;
-  agent?: "claude" | "codex";
+  agent?: "claude" | "codex" | "antigravity";
   usage?: unknown;
   usage_unavailable?: string | null;
 }): string | null {
@@ -143,7 +143,7 @@ export function parseReportedUsage(raw: unknown): StepUsage | null {
 }
 
 type Outcome = "completed" | "awaiting_approval" | "failed";
-export type UnmeasuredKind = "unavailable" | "no_transcript" | "unreadable" | "codex";
+export type UnmeasuredKind = "unavailable" | "no_transcript" | "unreadable" | "codex" | "antigravity";
 
 /**
  * Card 1117ac6b stage 2: a lasting record that a finished attempt's cost
@@ -191,13 +191,13 @@ export async function recordStepUsage(
   outcome: Outcome,
   raw: unknown,
   unavailableReason?: string | null,
-  agent: "claude" | "codex" = "claude"
+  agent: "claude" | "codex" | "antigravity" = "claude"
 ): Promise<void> {
   // Card 1117ac6b: a step finished without a cost is logged at warn, so a
   // gap shows in production logs instead of vanishing.
   if (raw === undefined || raw === null || raw === "") {
-    if (agent === "codex") {
-      await recordUnmeasured(ctx, step, outcome, "codex", null);
+    if (agent === "codex" || agent === "antigravity") {
+      await recordUnmeasured(ctx, step, outcome, agent, null);
     } else if (unavailableReason?.trim()) {
       logger.warn("step usage unavailable", { stepId: step.id, reason: unavailableReason.trim().slice(0, 300) });
       await recordUnmeasured(ctx, step, outcome, "unavailable", unavailableReason);
@@ -205,7 +205,7 @@ export async function recordStepUsage(
     return;
   }
   let value: unknown = raw;
-  if (noScriptMarker(value) && unavailableReason?.trim() && agent !== "codex") {
+  if (noScriptMarker(value) && unavailableReason?.trim() && agent !== "codex" && agent !== "antigravity") {
     // The session ran the short command, got the no-script line, then said it can't run the full one either.
     logger.warn("step usage unavailable", { stepId: step.id, reason: unavailableReason.trim().slice(0, 300) });
     await recordUnmeasured(ctx, step, outcome, "unavailable", unavailableReason);

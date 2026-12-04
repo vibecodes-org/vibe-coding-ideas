@@ -396,3 +396,11 @@ describe("normalizeUserModelTierMap", () => {
     expect(normalizeUserModelTierMap({ frontier: "" })).toEqual({});
   });
 });
+
+describe("resolveModelTier for antigravity", () => {
+  it("resolves to nothing and never falls back to Claude's mapping", async () => {
+    const { resolveModelTier } = await import("./platform-model-defaults");
+    expect(resolveModelTier("frontier", "antigravity")).toBeNull();
+    expect(resolveModelTier("cheap", "antigravity")).toBeNull();
+  });
+});

@@ -13,7 +13,7 @@ export function composePersonaPrompt(
   botId: string,
   bot: { system_prompt: string | null; tool_access: ToolAccess | null; helper_agents?: HelperAgents | null },
   skillRows: SkillText[],
-  agent: "claude" | "codex" = "claude",
+  agent: "claude" | "codex" | "antigravity" = "claude",
 ): { prompt: string; skills: SkillsSection } {
   const skills = buildSkillsSection(botId, skillRows);
   // The persona ends with the Tools note (Read-only agents) and the Waiting

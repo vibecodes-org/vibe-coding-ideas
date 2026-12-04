@@ -1,7 +1,7 @@
 // Card 1117ac6b stage 2: plain-English labels and grouping for "this step's
 // cost couldn't be measured" records (table workflow_step_unmeasured).
 
-export type UnmeasuredKind = "unavailable" | "no_transcript" | "unreadable" | "codex";
+export type UnmeasuredKind = "unavailable" | "no_transcript" | "unreadable" | "codex" | "antigravity";
 
 export interface UnmeasuredLabel {
   text: string;
@@ -26,6 +26,8 @@ export function unmeasuredLabel(kind: UnmeasuredKind, reason: string | null): Un
       return { text: "The cost report it sent couldn't be read" };
     case "codex":
       return { text: "Codex step: Codex doesn't report its cost" };
+    case "antigravity":
+      return { text: "Antigravity step: Antigravity doesn't report its cost" };
   }
 }
 

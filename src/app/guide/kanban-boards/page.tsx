@@ -47,7 +47,7 @@ export default function KanbanBoardsPage() {
               project type
             </Link>{" "}
             is applied (in the New Idea form, the welcome steps, the setup
-            banner, or from Claude Code or Codex), the board comes
+            banner, or from Claude Code, Codex or Antigravity), the board comes
             pre-configured with labels, workflows and label rules tailored to
             your project type, without adding any cards. The board has three
             tabs: <strong className="text-foreground">Board</strong>,{" "}
@@ -82,7 +82,7 @@ export default function KanbanBoardsPage() {
             If the board has no workflows yet, the banner offers{" "}
             <strong className="text-foreground">Apply a Kit</strong> (a project
             type). You can dismiss the banner; it stays away for that browser
-            session unless more gaps appear. Connecting Claude Code or Codex has
+            session unless more gaps appear. Connecting Claude Code, Codex or Antigravity has
             its own separate banner.
           </p>
         </section>
@@ -306,12 +306,12 @@ export default function KanbanBoardsPage() {
         </section>
 
         <section>
-          <h2 className="mb-4 text-2xl font-semibold">Launch Claude Code or Codex</h2>
+          <h2 className="mb-4 text-2xl font-semibold">Launch Claude Code, Codex or Antigravity</h2>
           <p className="mb-4 text-muted-foreground">
             On desktop, the board toolbar has a{" "}
             <strong className="text-foreground">Launch</strong>{" "}
             button (and each task card and detail view has a launch option) that
-            starts Claude Code or Codex already connected to this board, ready
+            starts Claude Code, Codex or Antigravity already connected to this board, ready
             to pick up the top unstarted task — or the specific task you
             launched from. The agent can run in the browser terminal (Beta),
             docked under your cards, or in a terminal window on your computer;
@@ -322,7 +322,7 @@ export default function KanbanBoardsPage() {
               href="/guide/launching-claude-code"
               className="text-primary hover:underline"
             >
-              Read the full Launching Claude Code or Codex guide &rarr;
+              Read the full Launching Claude Code, Codex or Antigravity guide &rarr;
             </Link>
           </p>
         </section>

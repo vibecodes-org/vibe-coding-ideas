@@ -15,8 +15,8 @@ function makeFakeBin(dir, name) {
   fs.writeFileSync(path.join(dir, process.platform === "win32" ? `${name}.exe` : name), "#!/bin/sh\necho fake\n", { mode: 0o755 });
 }
 
-test("KNOWN_AGENT_BINARIES names exactly claude and codex", () => {
-  assert.deepEqual(KNOWN_AGENT_BINARIES, { claude: "claude", codex: "codex" });
+test("KNOWN_AGENT_BINARIES names exactly claude, codex and antigravity (agy)", () => {
+  assert.deepEqual(KNOWN_AGENT_BINARIES, { claude: "claude", codex: "codex", antigravity: "agy" });
 });
 
 test("both installed -> both true", async () => {

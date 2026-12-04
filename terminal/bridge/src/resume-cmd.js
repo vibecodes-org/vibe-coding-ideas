@@ -196,6 +196,14 @@ function codexModelFlags(model, effort) {
  * @returns {{ cmd: string, conv: string | null }}
  */
 export function resolveAgentLaunch({ agent, explicitCmd, resumeId, resume, model, codexModel, codexEffort, permissionMode, worktree, remoteControl, effort, mintId }) {
+  if (agent === "antigravity") {
+    // `agy`: no model, effort, permission mode, worktree or remote-control flags.
+    // The session settings and starting prompt are added by the bridge.
+    if (explicitCmd) return { cmd: explicitCmd, conv: null };
+    if (resumeId) return { cmd: `agy --conversation ${resumeId}`, conv: resumeId };
+    if (resume) return { cmd: "agy -c", conv: null };
+    return { cmd: "agy", conv: null };
+  }
   if (agent !== "codex") {
     return resolveClaudeLaunch({ explicitCmd, resumeId, resume, model, permissionMode, worktree, remoteControl, effort, mintId });
   }

@@ -56,8 +56,8 @@ export interface SetupScreenCopy {
   barText: string;
 }
 
-const MAKER: Record<SetupAgent, string> = { claude: "Anthropic's", codex: "OpenAI's" };
-const ACCOUNT: Record<SetupAgent, string> = { claude: "Claude account", codex: "ChatGPT account" };
+const MAKER: Record<SetupAgent, string> = { claude: "Anthropic's", codex: "OpenAI's", antigravity: "Google's" };
+const ACCOUNT: Record<SetupAgent, string> = { claude: "Claude account", codex: "ChatGPT account", antigravity: "Google account" };
 
 export const TERMINAL_STEPS_LEAD =
   "Open Terminal on your Mac (Applications, then Utilities, then Terminal), paste this and press Enter:";

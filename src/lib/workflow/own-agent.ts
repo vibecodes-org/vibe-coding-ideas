@@ -84,13 +84,13 @@ export function isNamedAgentFor(subagentType: string, botId: string): boolean {
 }
 
 export function resolveRanInOwnAgent(args: {
-  agent: "claude" | "codex";
+  agent: "claude" | "codex" | "antigravity";
   botId: string | null;
   /** True only when the claim named a board agent for this step (see claimNamedNativeSubagent). */
   nativeNamed: boolean;
   attestedType: string | null;
 }): RanInOwnAgent {
-  if (args.agent === "codex") return "cant_confirm";
+  if (args.agent === "codex" || args.agent === "antigravity") return "cant_confirm";
   if (!args.botId || !args.nativeNamed) return "cant_confirm";
   if (!args.attestedType) return "not_confirmed";
   return isNamedAgentFor(args.attestedType, args.botId) ? "confirmed" : "other_agent";

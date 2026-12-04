@@ -35,7 +35,7 @@ import { validateCodexModelValue, validateReasoningEffort } from "@/lib/codex-mo
 import { CLAUDE_EFFORT_LEVELS } from "@/lib/platform-model-defaults";
 
 /** The two agents VibeCodes can launch. */
-export type LaunchAgent = "claude" | "codex";
+export type LaunchAgent = "claude" | "codex" | "antigravity";
 
 /**
  * Whitelist: anything other than the exact literal "codex" (absent, "claude",
@@ -44,7 +44,9 @@ export type LaunchAgent = "claude" | "codex";
  * forwarded, it just silently falls back rather than erroring.
  */
 export function normalizeAgent(value: unknown): LaunchAgent {
-  return value === "codex" ? "codex" : "claude";
+  if (value === "codex") return "codex";
+  if (value === "antigravity") return "antigravity";
+  return "claude";
 }
 
 export interface AgentLaunchOptions {
@@ -163,6 +165,15 @@ export function resolveAgentLaunch(opts: AgentLaunchOptions): ResolvedAgentLaunc
   const agent = normalizeAgent(opts.agent);
 
   if (explicitCmd) return { cmd: explicitCmd, conv: null };
+
+  if (agent === "antigravity") {
+    // Antigravity (`agy`): only explicit resume shapes; the starting prompt,
+    // --add-dir and --settings are added by the bridge (session-agents.js).
+    // None of the Claude-only options are ever read.
+    if (resumeId) return { cmd: `agy --conversation ${resumeId}`, conv: resumeId };
+    if (resume) return { cmd: "agy -c", conv: null };
+    return { cmd: "agy", conv: null };
+  }
 
   if (agent === "codex") {
     // Never emit the Claude-only --model / --permission-mode / --session-id /

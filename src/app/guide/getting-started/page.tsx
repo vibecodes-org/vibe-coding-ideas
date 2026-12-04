@@ -136,7 +136,7 @@ export default function GettingStartedPage() {
             You can also apply one later, for example from the board&apos;s setup
             banner or the Workflows tab while a board has no workflows yet. No
             cards are added, but cards that already carry a matching label get
-            the workflow. Claude Code or Codex can do it too, using the{" "}
+            the workflow. Claude Code, Codex or Antigravity can do it too, using the{" "}
             <code className="rounded bg-muted px-1.5 py-0.5 text-sm">
               list_kits
             </code>{" "}

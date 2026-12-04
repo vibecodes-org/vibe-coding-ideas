@@ -2,9 +2,9 @@ import Link from "next/link";
 import { SquareTerminal, ArrowLeft } from "lucide-react";
 
 export const metadata = {
-  title: "Launching Claude Code or Codex Guide",
+  title: "Launching Claude Code, Codex or Antigravity Guide",
   description:
-    "Start Claude Code or Codex already wired to your board with one click — deep-link launch, project folder setup, copy-command fallback, and more on VibeCodes.",
+    "Start Claude Code, Codex or Antigravity already wired to your board with one click — deep-link launch, project folder setup, copy-command fallback, and more on VibeCodes.",
 };
 
 export default function LaunchingClaudeCodePage() {
@@ -23,7 +23,7 @@ export default function LaunchingClaudeCodePage() {
           <SquareTerminal className="h-6 w-6 text-emerald-400" />
         </div>
         <h1 className="text-3xl font-bold tracking-tight">
-          Launching Claude Code or Codex
+          Launching Claude Code, Codex or Antigravity
         </h1>
       </div>
 
@@ -61,7 +61,7 @@ export default function LaunchingClaudeCodePage() {
           <h2 className="mb-4 text-2xl font-semibold">Where You Can Launch From</h2>
           <p className="mb-4 text-muted-foreground">
             There are several entry points throughout the app — wherever you
-            are, launching Claude Code or Codex is close at hand:
+            are, launching Claude Code, Codex or Antigravity is close at hand:
           </p>
           <ul className="list-inside list-disc space-y-2 text-muted-foreground">
             <li>
@@ -169,13 +169,22 @@ export default function LaunchingClaudeCodePage() {
               >
                 learn.chatgpt.com/docs/codex/cli
               </a>{" "}
-              for Codex — whichever is your remembered agent
+              for Codex, or{" "}
+              <a
+                href="https://antigravity.google/docs/cli"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline"
+              >
+                antigravity.google/docs/cli
+              </a>{" "}
+              for Antigravity — whichever is your remembered agent
             </li>
           </ul>
           <p className="mt-4 text-muted-foreground">
             <strong className="text-foreground">The &quot;Set up&quot; panel</strong>{" "}
             is not a menu item. It appears inside the terminal itself when
-            Claude Code or Codex isn&apos;t on your Mac and your helper is up
+            Claude Code, Codex or Antigravity isn&apos;t on your Mac and your helper is up
             to date: the tab offers to install it for you. It runs the
             maker&apos;s own installer in the tab so you can watch, then helps
             you sign in, then starts it. Nothing runs until you click. If
@@ -212,6 +221,49 @@ export default function LaunchingClaudeCodePage() {
         </section>
 
         <section>
+          <h2 className="mb-4 text-2xl font-semibold">Launching Antigravity</h2>
+          <p className="mb-4 text-muted-foreground">
+            Antigravity is Google&apos;s coding agent. It runs in the in-app
+            browser terminal on your Mac through the VibeCodes helper, and you
+            choose it from the same Claude Code / Codex / Antigravity picker. It
+            needs:
+          </p>
+          <ul className="list-inside list-disc space-y-2 text-muted-foreground">
+            <li>The VibeCodes helper installed and reasonably up to date</li>
+            <li>
+              The Antigravity command line tool (<code className="rounded bg-muted px-1.5 py-0.5 text-xs">agy</code>)
+              installed and signed in with your own Google account. The
+              &quot;Set up&quot; panel can install it for you with the line from{" "}
+              <a
+                href="https://antigravity.google/docs/cli"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline"
+              >
+                antigravity.google/docs/cli
+              </a>
+              .
+            </li>
+            <li>
+              A one-time sign-in to the VibeCodes board the first time it
+              connects. The first session asks you to approve it in your
+              browser; after that it stays connected.
+            </li>
+          </ul>
+          <p className="mt-4 text-muted-foreground">
+            What is different for now: Antigravity always works directly in
+            your project folder (no separate copy for a second session, like
+            Codex), has no Terminal window launch, and has no auto-accept,
+            Remote Control or memory-limit setting. New sessions start on
+            Antigravity&apos;s own default model; the model and effort
+            settings on this page do not apply to it. VibeCodes keeps
+            Antigravity&apos;s paid credits switched off for these sessions.
+            Its steps show &quot;not measured&quot; for cost, because
+            Antigravity does not report it.
+          </p>
+        </section>
+
+        <section>
           <h2 className="mb-4 text-2xl font-semibold">
             Running It In The Browser — Multiple Sessions at Once
           </h2>
@@ -223,7 +275,7 @@ export default function LaunchingClaudeCodePage() {
               &quot;In the browser&quot;
             </strong>{" "}
             (Beta) from the launch menu. It opens a live terminal
-            docked to the bottom of the board, mirroring Claude Code or Codex
+            docked to the bottom of the board, mirroring Claude Code, Codex or Antigravity
             running on your own machine through the VibeCodes helper. Your code
             and files stay on your computer. When you use the browser terminal,
             what it shows travels through VibeCodes to reach your browser. With
@@ -343,7 +395,7 @@ export default function LaunchingClaudeCodePage() {
           </ul>
           <div className="rounded-xl border border-border bg-muted/30 p-6">
             <p className="text-sm text-muted-foreground">
-              Each session runs a real Claude Code or Codex process on your computer —
+              Each session runs a real Claude Code, Codex or Antigravity process on your computer —
               running several at once uses more of your machine&apos;s
               resources. Close sessions you&apos;re done with rather than
               leaving them running indefinitely.
@@ -567,7 +619,7 @@ export default function LaunchingClaudeCodePage() {
           <div className="rounded-xl border border-border bg-muted/30 p-6">
             <p className="text-sm text-muted-foreground">
               Choose which model a new in-browser session starts on, and how
-              hard it thinks, for Claude Code and for Codex under{" "}
+              hard it thinks, for Claude Code and for Codex (not Antigravity) under{" "}
               <strong className="text-foreground">
                 Settings → Model Tiers → Terminal sessions
               </strong>
@@ -691,7 +743,7 @@ export default function LaunchingClaudeCodePage() {
             </p>
           </div>
           <p className="text-muted-foreground">
-            You need Claude Code (or Codex) installed first. See the{" "}
+            You need Claude Code (or Codex or Antigravity) installed first. See the{" "}
             <Link
               href="/guide/mcp-integration"
               className="text-primary hover:underline"

@@ -75,7 +75,7 @@ export default function CollaborationPage() {
             <li>The added user receives a notification letting them know</li>
             <li>
               There is no remove button on the website. To take someone off a
-              project, ask Claude Code or Codex (the{" "}
+              project, ask Claude Code, Codex or Antigravity (the{" "}
               <code className="rounded bg-muted px-1.5 py-0.5 text-sm">
                 remove_collaborator
               </code>{" "}

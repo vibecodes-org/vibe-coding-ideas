@@ -30,7 +30,7 @@ export function LaunchSection() {
         </div>
         <h2 className={styles.h2}>Hit Launch. Watch the cards move themselves.</h2>
         <p className={styles.sub}>
-          No copy-pasting tasks into a terminal. Claude Code or Codex opens right under your cards,
+          No copy-pasting tasks into a terminal. Claude Code, Codex or Antigravity opens right under your cards,
           takes the next one and gets to work. You watch every line, and step in whenever you like.
         </p>
         {/* Decorative example, not working terminals: hidden from screen readers. */}

@@ -305,3 +305,37 @@ test("promptOffCommandLine leaves windows, explicit commands and empty prompts a
     assert.deepEqual(r.flags, []);
   }
 });
+
+import { antigravityAgentFiles, antigravityLaunchFlags, antigravitySettingsJson, wantsSessionAgents as wantsAgentsAg } from "./session-agents.js";
+
+test("antigravity: the prompt goes after -i as a pointer, and the folder is passed once by the launch flags", () => {
+  const r = promptOffCommandLine({ ...OFF, agent: "antigravity" });
+  assert.deepEqual(r.flags, ["-i"]);
+  assert.equal(r.fileText, OFF.prompt);
+  assert.notEqual(r.prompt, OFF.prompt);
+});
+
+test("antigravity on Windows keeps the prompt inline after -i", () => {
+  const r = promptOffCommandLine({ ...OFF, agent: "antigravity", platform: "win32" });
+  assert.deepEqual(r, { prompt: OFF.prompt, flags: ["-i"], fileText: null });
+});
+
+test("antigravity agent files: inherit the session model, quoted header, under .agents/agents", () => {
+  const files = antigravityAgentFiles({ agents: { "vc-reviewer": { description: 'Reviews: "code"\nfast', prompt: "Be careful." } } });
+  assert.equal(files.length, 1);
+  assert.equal(files[0].relPath, ".agents/agents/vc-reviewer.md");
+  assert.equal(files[0].text, '---\nname: "vc-reviewer"\ndescription: "Reviews: \\"code\\"\\nfast"\nmodel: inherit\n---\n\nBe careful.\n');
+  assert.equal(antigravityAgentFiles(null), null);
+});
+
+test("antigravity settings: board tools allowed for this session, paid credits off, never skip-permissions", () => {
+  assert.deepEqual(JSON.parse(antigravitySettingsJson()), { permissions: { allow: ["mcp(vibecodes/*)"] }, useG1Credits: false });
+  const flags = antigravityLaunchFlags("/tmp/x");
+  assert.deepEqual(flags, ["--settings", antigravitySettingsJson(), "--add-dir", "/tmp/x"]);
+  assert.ok(!flags.join(" ").includes("dangerously"));
+});
+
+test("antigravity launches get board agents (not an explicit command)", () => {
+  assert.equal(wantsAgentsAg({ agent: "antigravity", explicitCmd: null }), true);
+  assert.equal(wantsAgentsAg({ agent: "antigravity", explicitCmd: "bash" }), false);
+});

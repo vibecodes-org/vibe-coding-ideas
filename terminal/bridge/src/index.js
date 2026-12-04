@@ -52,7 +52,7 @@ import { isWake, reconnectDelay, endCourtesyMs, WAKE_TICK_MS } from "./link-poli
 import { resolveAgentLaunch } from "./resume-cmd.js";
 import { autoCompactArgs, parseAutoCompactWindow } from "./auto-compact.js";
 import { parseStepUsageScript, saveStepUsageScript, stepUsageScriptDir } from "./step-usage-script.js";
-import { agentsForClaudeVersion, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents } from "./session-agents.js";
+import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents } from "./session-agents.js";
 import { createPrivateFiles } from "./private-files.js";
 import { resolveSpawnDims } from "./spawn-dims.js";
 import { checkWorktreeEligibility, worktreeFallbackBanner } from "./worktree-eligibility.js";
@@ -198,7 +198,10 @@ const TOKEN = launched?.token || args.token || process.env.BRIDGE_TOKEN || "";
 // "codex" or absent (see deep-link.mjs's isAgentSafe); re-normalized here as
 // defense in depth, same posture as RESUME_ID's re-check below. `BRIDGE_AGENT`
 // mirrors BRIDGE_CMD/BRIDGE_MODEL's own dev/test convenience env fallback.
-const AGENT = (launched?.agent || process.env.BRIDGE_AGENT) === "codex" ? "codex" : "claude";
+const AGENT = (() => {
+  const raw = launched?.agent || process.env.BRIDGE_AGENT;
+  return raw === "codex" || raw === "antigravity" ? raw : "claude";
+})();
 // Session entry chooser — Resume (card cbe60db5, design item 7/F4), LEGACY
 // path: a `resume=1` launch (no tracked conversation id) runs
 // `claude --continue`, continuing whatever's most recent ON DISK in CWD —
@@ -656,6 +659,19 @@ process.on("exit", removeAgentFiles);
  */
 function sessionAgentArgs(body) {
   if (!body) return [];
+  if (AGENT === "antigravity") {
+    const files = antigravityAgentFiles(body);
+    if (!files) return [];
+    try {
+      for (const f of files) privateFiles.writeNested(f.relPath, f.text);
+      // The folder itself is already passed by antigravityLaunchFlags.
+      return [];
+    } catch (e) {
+      log("warn", "couldn't write antigravity agent files — launching without them", { err: String(e?.message || e) });
+      removeAgentFiles();
+      return [];
+    }
+  }
   if (AGENT === "codex") {
     const files = codexAgentFiles(body);
     if (!files) return [];
@@ -785,7 +801,11 @@ function closeMailbox() {
 process.on("exit", closeMailbox);
 // Tells the Mac app who this session is (again once the folder is known).
 let sayPeerHello = () => {};
-const launchFlags = () => [...autoCompactFlags, ...sessionAgentFlags, ...peerHookFlags];
+// Antigravity always carries its per-session settings and the session folder
+// (setup sessions and explicit commands excepted).
+const antigravityFlags = () =>
+  AGENT === "antigravity" && !explicitCmd && !SETUP ? antigravityLaunchFlags(privateFiles.pathFor("")) : [];
+const launchFlags = () => [...antigravityFlags(), ...autoCompactFlags, ...sessionAgentFlags, ...peerHookFlags];
 /**
  * argv for the agent. The starting prompt goes into a private file and only a
  * short pointer rides on the command line, so another session's `pkill -f
@@ -1496,7 +1516,10 @@ async function main() {
     const agentsBody =
       AGENT === "claude" ? agentsForClaudeVersion(SESSION_AGENTS_BODY, CLAUDE_VERSION_TEXT) : SESSION_AGENTS_BODY;
     const agentArgs = sessionAgentArgs(agentsBody);
-    if (agentArgs.length > 0) {
+    if (AGENT === "antigravity") {
+      spawnArgs = buildLaunchArgs();
+      log("info", "session agents collected", { agent: AGENT });
+    } else if (agentArgs.length > 0) {
       sessionAgentFlags = agentArgs;
       spawnArgs = buildLaunchArgs();
       log("info", "session agents collected", { agent: AGENT, flags: agentArgs.length });
@@ -1518,7 +1541,7 @@ async function main() {
     if (!process.send || !process.channel) return false;
     try { process.send(m); return true; } catch { return false; }
   };
-  if (process.send && process.channel && !term && sameMachineMessagesSupported() && wantsSessionAgents({ agent: AGENT, explicitCmd })) {
+  if (process.send && process.channel && !term && sameMachineMessagesSupported() && wantsSessionAgents({ agent: AGENT, explicitCmd }) && AGENT !== "antigravity") {
     try {
       mailbox = createMailbox({ send: toApp, log });
     } catch (e) {

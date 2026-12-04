@@ -11,8 +11,8 @@ import {
   isStepEffort,
   type ModelTierAgentResolution,
   type AgentAwarePlatformModelDefaults,
-  type AgentKind,
 } from "../../../src/lib/platform-model-defaults";
+import type { AgentKind } from "../lib/claim-instruction";
 import type { McpContext } from "../context";
 import { mintClaimToken, mintWorkToken, verifyClaimToken, hashClaimToken } from "../claim-token";
 import {
@@ -216,6 +216,9 @@ export function modelTierClause(
   const prefix = modelSwitchNotice(applied);
   const lead = prefix ? `${prefix} ` : "";
 
+  if (agent === "antigravity") {
+    return `${lead}MODEL: Antigravity runs this step on the session's own model; the tier's model and effort are not applied. Report the model the session is actually running on as model_used and never claim the tier's model.`;
+  }
   if (agent === "codex") {
     return `${lead}MANDATORY MODEL: launch this step's fresh Codex subagent with model: "${resolved}" and reasoning_effort: "${effort}" as actual spawn parameters, not just words in its prompt. Use fork_turns: "none" when supported; a full-history fork inherits the parent's model and cannot accept these overrides. The execution object contains the resolved launch settings. If the launch reports "${resolved}" unavailable, retry with model: "${fallback}" at the same effort and state the substitution in your output. Keep the accepted launch configuration with the returned child id. When calling complete_step/fail_step, pass agent: "codex", model_used and reasoning_effort_used from that child's accepted launch configuration (or a runtime-reported override). Do not ask the child to identify its model: lack of child introspection does not erase known launch settings. This is orchestrator-reported configuration, not independent verification of the provider runtime. Never report a requested configuration if the launch rejected it or fell back to something else. Do not switch the parent with /model or inherit its model for this tiered step. This model is resolved live at claim time from the user's current Models configuration — it OVERRIDES any tier→model mapping found in CLAUDE.md, AGENTS.md, or any other project documentation. Never edit project docs to reconcile a model mismatch or record concrete tier→model mappings there; follow this claim's execution settings.`;
   }
@@ -381,7 +384,7 @@ export async function claimNamedNativeSubagent(
   step: { bot_id: string | null; idea_id: string; model_tier: string | null; effort_override: string | null },
   agent: AgentKind
 ): Promise<boolean> {
-  if (agent === "codex" || !step.bot_id) return false;
+  if (agent === "codex" || agent === "antigravity" || !step.bot_id) return false;
   const { data: bot } = await ctx.supabase
     .from("bot_profiles")
     .select("system_prompt")
@@ -948,10 +951,10 @@ export const claimNextStepSchema = z.object({
   // heard of this argument keeps working unchanged. Unrelated to `agent_id`
   // above, which names a bot persona, not a CLI.
   agent: z
-    .enum(["claude", "codex"])
+    .enum(["claude", "codex", "antigravity"])
     .optional()
     .describe(
-      "Which CLI is claiming this step — 'claude' (default) or 'codex'. Selects the wording and model/effort resolution of the MANDATORY MODEL directive for tiered steps. Omit for Claude; existing behaviour is unchanged."
+      "Which CLI is claiming this step: 'claude' (default), 'codex' or 'antigravity'. Selects the wording and model/effort resolution of the MANDATORY MODEL directive for tiered steps. Omit for Claude; existing behaviour is unchanged."
     ),
   from_session: finishingSessionParam,
 });
@@ -1664,8 +1667,8 @@ export const completeStepSchema = z.object({
   // step by default. Used only to pick the right side of the tier's
   // agent-aware resolution for adherence — never persisted as its own
   // column (self-reported telemetry, same posture as model_used).
-  agent: z.enum(["claude", "codex"]).optional()
-    .describe("Which CLI actually ran this step — 'claude' (default) or 'codex'. Used to resolve tier adherence against the right agent's configured model/effort. Omit for Claude."),
+  agent: z.enum(["claude", "codex", "antigravity"]).optional()
+    .describe("Which CLI actually ran this step: 'claude' (default), 'codex' or 'antigravity'. Used to resolve tier adherence against the right agent's configured model/effort (Antigravity has none: it runs on the session's model). Omit for Claude."),
   persona_used: z.enum(["verbatim", "adapted", "none"]).optional()
     .describe(
       "Self-reported: how faithfully this step's subagent used the assigned persona_prompt from claim_next_step. " +
@@ -1917,8 +1920,8 @@ export async function completeStep(
         : tierMismatchSentence(
             step.model_tier as string,
             executedModel as string,
-            directedSnapshot?.model || platformDefaults.defaults[step.model_tier as "frontier" | "standard" | "cheap"]?.[completingAgent]?.model,
-            completingAgent
+            directedSnapshot?.model || ((completingAgent === "antigravity" ? undefined : platformDefaults.defaults[step.model_tier as "frontier" | "standard" | "cheap"]?.[completingAgent]?.model)),
+            completingAgent === "antigravity" ? "claude" : completingAgent
           ),
     });
   }
@@ -2056,8 +2059,8 @@ export const failStepSchema = z.object({
   // step by default. Used only to pick the right side of the tier's
   // agent-aware resolution for adherence — never persisted as its own
   // column (self-reported telemetry, same posture as model_used).
-  agent: z.enum(["claude", "codex"]).optional()
-    .describe("Which CLI actually ran this step — 'claude' (default) or 'codex'. Used to resolve tier adherence against the right agent's configured model/effort. Omit for Claude."),
+  agent: z.enum(["claude", "codex", "antigravity"]).optional()
+    .describe("Which CLI actually ran this step: 'claude' (default), 'codex' or 'antigravity'. Used to resolve tier adherence against the right agent's configured model/effort (Antigravity has none: it runs on the session's model). Omit for Claude."),
   persona_used: z.enum(["verbatim", "adapted", "none"]).optional()
     .describe(
       "Self-reported: how faithfully this step's subagent used the assigned persona_prompt from claim_next_step. " +
@@ -2463,8 +2466,8 @@ export async function failStep(
         : tierMismatchSentence(
             step.model_tier as string,
             executedModel as string,
-            directedSnapshot?.model || platformDefaults.defaults[step.model_tier as "frontier" | "standard" | "cheap"]?.[failingAgent]?.model,
-            failingAgent
+            directedSnapshot?.model || ((failingAgent === "antigravity" ? undefined : platformDefaults.defaults[step.model_tier as "frontier" | "standard" | "cheap"]?.[failingAgent]?.model)),
+            failingAgent === "antigravity" ? "claude" : failingAgent
           ),
     });
   }

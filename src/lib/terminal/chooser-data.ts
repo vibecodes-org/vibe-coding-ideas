@@ -108,7 +108,7 @@ export const RECENT_MAX = 10;
 
 /** "Existing rows with no recorded agent read as Claude Code" (design §4c/FR-5) — the one place every row-agent reader should call through. */
 export function rowAgent(agent: LaunchAgent | undefined): LaunchAgent {
-  return agent === "codex" ? "codex" : "claude";
+  return (agent === "codex" || agent === "antigravity" ? agent : "claude");
 }
 
 /** One row as the (extended) list route returns it — active or recently-ended. */

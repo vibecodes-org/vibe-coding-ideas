@@ -761,7 +761,19 @@ interface CommonPromptArgs {
  * these two verbose builders aren't on the Codex desktop/browser launch path
  * today), so leaving `agent` unset keeps every current call byte-identical.
  */
-function mcpSetupHead(appUrl: string, agent: "claude" | "codex" = "claude"): string {
+function mcpSetupHead(appUrl: string, agent: "claude" | "codex" | "antigravity" = "claude"): string {
+  if (agent === "antigravity") {
+    return `Make sure you can reach the VibeCodes board over MCP. If the board tools (get_my_tasks, claim_next_step, get_task, move_task) are already available, skip this section.
+
+If they aren't, add the hosted connector, then hand sign-in back to me:
+1. run \`agy mcp add --type http vibecodes ${mcpEndpoint(appUrl)}\`
+2. Then stop and ask me to sign in: run \`/mcp\`, select "vibecodes", sign in in the browser and paste the code back into Antigravity.
+3. Once I confirm it's connected, re-check the board tools and continue.
+
+\`claude mcp add\` and \`codex mcp add\` are other agents' commands, so don't use them. Leave other MCP servers alone. Read the project's CLAUDE.md before starting work; Antigravity doesn't load it by itself.
+
+You are Antigravity: whenever you call claim_next_step, complete_step or fail_step, pass agent: "antigravity". For each workflow step, hand it to a fresh subagent with the context returned by claim_next_step; report the model actually used on completion.`;
+  }
   if (agent === "codex") {
     return `Make sure you can reach the VibeCodes board over MCP. If the board tools (get_my_tasks, claim_next_step, get_task, move_task) are already available, skip this section.
 
@@ -993,7 +1005,7 @@ export interface CompactBootstrapArgs extends CommonPromptArgs {
    * Codex session has no `claude mcp add`/`/mcp`, so sending it that text left
    * Codex unable to connect to the board (the bug this fixes).
    */
-  agent?: "claude" | "codex";
+  agent?: "claude" | "codex" | "antigravity";
   /**
    * Task b563f4da (docs/browser-agent-guide-bootstrap-ux-design.html): add the
    * agent-guide bootstrap step — read the launched agent's NATIVE guide
@@ -1028,7 +1040,7 @@ export const GUIDE_LAUNCH_REFUSAL_MESSAGE =
  * it is required bootstrap content, never trimmed or fragmented to fit a URL
  * budget (see buildBoundedDeepLink's `guideStep` rule).
  */
-export function buildGuideBootstrapStep(agent: "claude" | "codex" = "claude"): string {
+export function buildGuideBootstrapStep(agent: "claude" | "codex" | "antigravity" = "claude"): string {
   const native = agent === "codex" ? "AGENTS.md" : "CLAUDE.md";
   const fallback = agent === "codex" ? "CLAUDE.md" : "AGENTS.md";
   return `In the safe current checkout root, before work: read/follow ${native} if present; else if ${fallback} exists, read it and create ${native} without clobbering, preserving project guidance and adapting only agent-specific CLI/workflow directions; then read/follow ${native}. Never overwrite/merge/sync existing guides, including races. Neither exists: create neither. Read/create errors: explain and pause.`;
@@ -1208,7 +1220,9 @@ function buildCompactStepPieces({
   // do nothing for Codex, which was the bug (Codex couldn't connect to the
   // board).
   const connectStep =
-    agent === "codex"
+    agent === "antigravity"
+      ? `Connect if board tools are unavailable: run \`agy mcp add --type http vibecodes ${mcpEndpoint(appUrl)}\`, then \`/mcp\` → vibecodes → sign in and paste the code back. Do NOT use \`claude mcp add\` or \`codex mcp add\`. Read CLAUDE.md first. Pass agent: "antigravity" to claim_next_step/complete_step/fail_step. Hand each workflow step to a fresh subagent with claim_next_step's context; report the model used.`
+      : agent === "codex"
       ? `Connect if board tools are unavailable: run \`codex mcp add vibecodes --url ${mcpEndpoint(appUrl)}\`, then \`codex mcp login vibecodes\` (ChatGPT/OpenAI sign-in). Do NOT use \`claude mcp add\` or \`/mcp\`. Pass agent: "codex" to claim_next_step/complete_step/fail_step. For each workflow step, spawn a fresh subagent with the model/effort and context returned by claim_next_step; report its launch settings.`
       : `Connect the board tools (if they're already available, skip this step): run \`claude mcp add -s local --transport http vibecodes ${mcpEndpoint(appUrl)}\`, then \`/mcp\` → vibecodes → Authenticate in the browser. Use the built-in /mcp flow; do NOT hand-build the OAuth URL.`;
   // Codex's connect step, packed for a guide launch that doesn't otherwise fit
@@ -1217,7 +1231,9 @@ function buildCompactStepPieces({
   // the fresh-subagent-per-step rule — in fewer words. Claude's step is left
   // alone: its guide launches fit without it.
   const connectStepPacked =
-    agent === "codex"
+    agent === "antigravity"
+      ? connectStep
+      : agent === "codex"
       ? `If board tools are unavailable: run \`codex mcp add vibecodes --url ${mcpEndpoint(appUrl)}\`, then \`codex mcp login vibecodes\` (ChatGPT/OpenAI sign-in); never \`claude mcp add\` or \`/mcp\`. Pass agent: "codex" to claim_next_step/complete_step/fail_step. Run each workflow step in a fresh subagent with claim_next_step's model/effort and context; report its launch settings.`
       : connectStep;
   const essentialSteps = [
@@ -1470,7 +1486,7 @@ function withPackedForm(pieces: CompactStepPieces): CompactPromptEssentials {
  */
 export function essentialsForAgent(
   essentials: CompactPromptEssentials,
-  agent: "claude" | "codex"
+  agent: "claude" | "codex" | "antigravity"
 ): CompactPromptEssentials | null {
   const args = essentialsBuiltFrom.get(essentials);
   if (!args) return null;
@@ -2024,8 +2040,8 @@ export function buildLaunchCommand({
   agent = "claude",
   autoCompactWindow,
 }: ShellCommandArgs): string {
-  const binName = agent === "codex" ? "codex" : "claude";
-  const limitFlag = !isValidAutoCompactWindow(autoCompactWindow)
+  const binName = agent === "codex" ? "codex" : agent === "antigravity" ? "agy" : "claude";
+  const limitFlag = !isValidAutoCompactWindow(autoCompactWindow) || agent === "antigravity"
     ? ""
     : agent === "codex"
       ? ` -c model_auto_compact_token_limit=${autoCompactWindow}`

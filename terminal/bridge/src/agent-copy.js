@@ -19,7 +19,7 @@ export { AGENT_INSTALL_GUIDE_URLS };
  * The one visible line written into the terminal (in place of the agent's own
  * output) when the chosen binary isn't on PATH. Calm, names the agent, points
  * at the install guide for Codex — never a raw "command not found" (FR-3).
- * @param {"claude"|"codex"} agent
+ * @param {"claude"|"codex"|"antigravity"} agent
  * @returns {string}
  */
 export function agentNotInstalledBanner(agent) {
