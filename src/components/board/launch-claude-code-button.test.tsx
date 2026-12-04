@@ -182,13 +182,17 @@ describe("LaunchClaudeCodeButton — task-menu-item variant (browser launch item
     const items = screen.getAllByRole("menuitem");
     // Codex support (implementation slice 2): the Claude items keep their
     // exact positions; two Codex twins follow (design §7b).
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(5);
     expect(items[0]).toHaveTextContent("Launch in Claude Code");
     expect(items[1]).toHaveTextContent("Launch in browser terminal");
     expect(items[1]).toHaveTextContent("Beta");
     expect(items[2]).toHaveTextContent("Launch in Codex");
     expect(items[3]).toHaveTextContent("Launch Codex in browser terminal");
     expect(items[3]).toHaveTextContent("Beta");
+    // Antigravity: in-app only, so just the browser item (card 9aabd771).
+    expect(items[4]).toHaveTextContent("Launch Antigravity in browser terminal");
+    expect(items[4]).toHaveTextContent("Beta");
+    expect(screen.queryByRole("menuitem", { name: /^Launch in Antigravity/i })).toBeNull();
     // Same Codex sub-line as the board menu (it used to say "Opens a Terminal window on this Mac").
     expect(items[2]).toHaveTextContent(CODEX_WINDOW_SUBLINE);
   });
@@ -201,6 +205,7 @@ describe("LaunchClaudeCodeButton — task-menu-item variant (browser launch item
       expect.stringContaining("Launch in Claude Code"),
       expect.stringContaining("Launch in browser terminal"),
       expect.stringContaining("Launch Codex in browser terminal"),
+      expect.stringContaining("Launch Antigravity in browser terminal"),
     ]);
   });
 
@@ -244,6 +249,19 @@ describe("LaunchClaudeCodeButton — task-menu-item variant (browser launch item
     await waitFor(() => expect(mockRequestBrowserLaunch).toHaveBeenCalledTimes(1));
     const payload = mockRequestBrowserLaunch.mock.calls[0][0] as { agent?: string };
     expect(payload.agent).toBe("codex");
+  });
+
+  it("carries agent:'antigravity' and the task id when launching Antigravity in the browser", async () => {
+    renderMenuItem({ taskId: "task-abc-789" });
+    fireEvent.click(screen.getByRole("menuitem", { name: /Launch Antigravity in browser terminal/i }));
+
+    await waitFor(() => expect(mockRequestBrowserLaunch).toHaveBeenCalledTimes(1));
+    const payload = mockRequestBrowserLaunch.mock.calls[0][0] as {
+      agent?: string;
+      essentials: { head: string; tail: string };
+    };
+    expect(payload.agent).toBe("antigravity");
+    expect(`${payload.essentials.head}\n${payload.essentials.tail}`).toContain("task-abc-789");
   });
 
   // Nick, 3 Sep 2026: the board page's recorded-folder list is a one-shot SSR
