@@ -201,7 +201,11 @@ export function AgentsHub({
       )}
 
       <CreateAgentDialog open={createOpen} onOpenChange={setCreateOpen} userIdeas={userIdeas} />
-      <ImportSkillDialog open={importOpen} onOpenChange={setImportOpen} />
+      <ImportSkillDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        existingAgentNames={myBots.map((b) => b.name)}
+      />
     </div>
   );
 }

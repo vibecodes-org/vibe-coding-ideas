@@ -100,3 +100,44 @@ describe("parseSkillMd tool settings (task 472d5672)", () => {
     expect(parsed.metadata.tool_access).toBe("read_only");
   });
 });
+
+describe("agent file role and block descriptions (card 8c87fd5f)", () => {
+  it("takes the role from the name when the description starts 'Use this agent'", () => {
+    const parsed = parseSkillMd(
+      "---\nname: code-reviewer\ndescription: Use this agent when you need to review code.\ntools: Read, Grep\n---\nBody."
+    );
+    expect(inferRole(parsed)).toBe("Code Reviewer");
+  });
+
+  it("still takes 'QA Engineer agent — ...' as QA Engineer", () => {
+    const parsed = parseSkillMd(
+      "---\nname: qa\ndescription: QA Engineer agent — tests things\ntools: Read\n---\nBody."
+    );
+    expect(inferRole(parsed)).toBe("QA Engineer");
+  });
+
+  it("gives null for a SKILL.md with no tools and no role pattern", () => {
+    const parsed = parseSkillMd("---\nname: pdf\ndescription: Use this agent when handling PDFs\n---\nBody.");
+    expect(inferRole(parsed)).toBeNull();
+  });
+
+  it("ignores a very long match before the word agent", () => {
+    const parsed = parseSkillMd(
+      `---\nname: big-helper\ndescription: ${"word ".repeat(12)}agent for things\ntools: Read\n---\nBody.`
+    );
+    expect(inferRole(parsed)).toBe("Big Helper");
+  });
+
+  it("reads a folded description block in full", () => {
+    const parsed = parseSkillMd(
+      "---\nname: arm\ndescription: >\n  First line\n  second line.\ntools: Read\n---\nBody."
+    );
+    expect(parsed.description).toBe("First line second line.");
+    expect(parsed.tools).toBe("Read");
+  });
+
+  it("reads a literal description block with its line breaks", () => {
+    const parsed = parseSkillMd("---\nname: arm\ndescription: |-\n  One\n  Two\n---\nBody.");
+    expect(parsed.description).toBe("One\nTwo");
+  });
+});
