@@ -39,13 +39,20 @@ vi.mock("@/lib/workflow-helpers", () => ({
   checkAndCompleteRun: vi.fn().mockResolvedValue(false),
 }));
 
+const mockRaiseBar = vi.fn().mockResolvedValue(undefined);
+vi.mock("../../mcp-server/src/tools/session-offers", () => ({
+  raiseBarAfterWebsiteFinish: (...args: unknown[]) => mockRaiseBar(...args),
+}));
+
 const mockRematch = vi.fn().mockResolvedValue({ matched: 1, unmatched: 0, upgraded: 0, matches: {} });
 vi.mock("./workflow-templates", () => ({
   rematchWorkflowAgentsWithClient: (...args: unknown[]) => mockRematch(...args),
 }));
 
+import { checkAndCompleteRun } from "@/lib/workflow-helpers";
 import {
   approveWorkflowStep,
+  skipWorkflowStep,
   completeWorkflowStep,
   failWorkflowStep,
   removeWorkflow,
@@ -304,5 +311,49 @@ describe("web paths clear the work token (card 24936814)", () => {
     mockMaybeSingle.mockResolvedValueOnce({ data: { id: "s1", run_id: null }, error: null });
     await approveWorkflowStep("s1");
     expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: "completed", ...BOTH_CLEARED }));
+  });
+});
+
+// Card 5f769707: finishing the last step on the website puts the next-card bar
+// in the terminal tab that ran the card.
+describe("website finishes raise the next-card bar", () => {
+  const finished = vi.mocked(checkAndCompleteRun);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSingle.mockReset();
+    mockMaybeSingle.mockReset();
+    finished.mockResolvedValue(false);
+  });
+
+  it("approving the last step raises the bar for this card and person", async () => {
+    finished.mockResolvedValueOnce(true);
+    mockMaybeSingle.mockResolvedValueOnce({ data: { id: "s1", run_id: "run-1", task_id: "task-1" }, error: null });
+    const step = await approveWorkflowStep("s1");
+    expect(step).toMatchObject({ id: "s1" });
+    expect(mockRaiseBar).toHaveBeenCalledWith(expect.anything(), HUMAN_USER_ID, "task-1");
+  });
+
+  it("completing (no approval needed) the last step raises the bar", async () => {
+    finished.mockResolvedValueOnce(true);
+    mockSingle.mockResolvedValueOnce({ data: { human_check_required: false, idea_id: "i" }, error: null });
+    mockMaybeSingle.mockResolvedValueOnce({ data: { id: "s1", run_id: "run-1", task_id: "task-1" }, error: null });
+    await completeWorkflowStep("s1");
+    expect(mockRaiseBar).toHaveBeenCalledWith(expect.anything(), HUMAN_USER_ID, "task-1");
+  });
+
+  it("skipping the last step raises the bar", async () => {
+    finished.mockResolvedValueOnce(true);
+    mockMaybeSingle.mockResolvedValueOnce({ data: { id: "s1", run_id: "run-1", task_id: "task-1" }, error: null });
+    await skipWorkflowStep("s1");
+    expect(mockRaiseBar).toHaveBeenCalledWith(expect.anything(), HUMAN_USER_ID, "task-1");
+  });
+
+  it("does nothing when the workflow has not finished (approval pause, more steps to go)", async () => {
+    mockMaybeSingle.mockResolvedValueOnce({ data: { id: "s1", run_id: "run-1", task_id: "task-1" }, error: null });
+    await approveWorkflowStep("s1");
+    mockMaybeSingle.mockResolvedValueOnce({ data: { id: "s1", run_id: "run-1", task_id: "task-1" }, error: null });
+    await skipWorkflowStep("s1");
+    expect(mockRaiseBar).not.toHaveBeenCalled();
   });
 });

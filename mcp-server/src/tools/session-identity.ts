@@ -86,5 +86,5 @@ export const finishingSessionParam = z
   .max(300)
   .optional()
   .describe(
-    "Only in VibeCodes' browser terminal: your session value (the VIBECODES_SESSION environment variable), so that when this call finishes the card's whole workflow the board shows the \"Start in a new tab\" bar in your own tab. Claude Code sessions fill this in automatically: leave it out. Codex: pass it (run `printenv VIBECODES_SESSION` once). Outside the browser terminal, leave it out."
+    "Only in VibeCodes' browser terminal: your session value (the VIBECODES_SESSION environment variable), so that when this call finishes the card's whole workflow the board shows the \"Start in a new tab\" bar in your own tab. Claude Code sessions fill this in automatically: leave it out. Codex tabs on a recent Mac helper fill it in automatically on claim_next_step and offer_next_card; on complete_step, approve_step and skip_step Codex can pass it (run `printenv VIBECODES_SESSION` once). Outside the browser terminal, leave it out."
   );

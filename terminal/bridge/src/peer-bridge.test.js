@@ -6,6 +6,7 @@ import {
   CODEX_HOOK_COMMAND,
   CODEX_HOOK_ENV,
   codexHookArgs,
+  CODEX_SEND_TOOL_MATCHER,
   codexHookHash,
   codexHookCurlConfig,
   codexHookUrl,
@@ -195,11 +196,14 @@ test("Codex launch flags: one hook per event, all pre-approved, no address baked
   const values = args.filter((_, i) => i % 2 === 1);
   assert.ok(args.filter((_, i) => i % 2 === 0).every((a) => a === "-c"));
   const events = values.filter((v) => !v.startsWith("hooks.state=")).map((v) => v.split("=")[0]);
-  assert.deepEqual(events, ["hooks.UserPromptSubmit", "hooks.Stop", "hooks.PostToolUse", "hooks.PermissionRequest", "hooks.SessionStart"]);
+  assert.deepEqual(events, ["hooks.UserPromptSubmit", "hooks.Stop", "hooks.PostToolUse", "hooks.PermissionRequest", "hooks.SessionStart", "hooks.PreToolUse"]);
   const state = values.find((v) => v.startsWith("hooks.state="));
   for (const label of ["user_prompt_submit", "stop", "post_tool_use", "permission_request", "session_start"]) {
     assert.ok(state.includes(`"/<session-flags>/config.toml:${label}:0:0"={trusted_hash="${codexHookHash(label, null, CODEX_HOOK_COMMAND)}"}`));
   }
+  // Card 5f769707: the PreToolUse hook is only for claim_next_step / offer_next_card, and is pre-approved with its matcher.
+  assert.ok(state.includes(`"/<session-flags>/config.toml:pre_tool_use:0:0"={trusted_hash="${codexHookHash("pre_tool_use", CODEX_SEND_TOOL_MATCHER, CODEX_HOOK_COMMAND)}"}`));
+  assert.match(values.find((v) => v.startsWith("hooks.PreToolUse=")), /matcher=/);
   assert.ok(!args.join(" ").includes("127.0.0.1"));
   assert.ok(CODEX_HOOK_COMMAND.includes(`curl -K "$${CODEX_HOOK_ENV}"`), "the secret address is read from a config file named by the env variable");
   // Nothing readable on the launch line: the word curl and the content type are \u-escaped.
@@ -228,6 +232,19 @@ test("the tools that can finish a card get from_session filled in too, without p
   const offer = hook(bridge, "PreToolUse", { tool_name: "mcp__vibecodes__offer_next_card", tool_input: {} });
   assert.equal(offer.hookSpecificOutput.permissionDecision, "allow");
   assert.deepEqual(hook(bridge, "PreToolUse", { tool_name: "mcp__vibecodes__fail_step", tool_input: {} }), {});
+});
+
+test("Codex tabs: claim_next_step and offer_next_card get from_session filled in and are pre-approved; nothing else does (card 5f769707)", () => {
+  const { bridge } = make({ agent: "codex" });
+  for (const tool of ["claim_next_step", "offer_next_card"]) {
+    const r = hook(bridge, "PreToolUse", { tool_name: `mcp__vibecodes__${tool}`, tool_input: { task_id: "t" } });
+    assert.equal(r.hookSpecificOutput.permissionDecision, "allow", tool);
+    assert.deepEqual(r.hookSpecificOutput.updatedInput, { task_id: "t", from_session: "me.proof" }, tool);
+  }
+  for (const tool of ["complete_step", "approve_step", "skip_step", "fail_step"]) {
+    assert.deepEqual(hook(bridge, "PreToolUse", { tool_name: `mcp__vibecodes__${tool}`, tool_input: {} }), {}, tool);
+  }
+  assert.deepEqual(hook(make({ agent: "codex", envValue: null }).bridge, "PreToolUse", { tool_name: "mcp__vibecodes__claim_next_step", tool_input: {} }), {});
 });
 
 test("hook settings use the secret path and cover every event", () => {

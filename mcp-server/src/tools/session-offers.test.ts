@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpContext } from "../context";
-import { offerNextCard } from "./session-offers";
+import { offerNextCard, raiseBarAfterWebsiteFinish, recordCardSession } from "./session-offers";
 import { workflowFinishedReply } from "./next-card";
 import { buildSessionEnvValue } from "../../../terminal/shared/peer-message.mjs";
 
@@ -19,6 +19,9 @@ let updateFilters: Array<[string, unknown]> = [];
 let updateValues: Row | null = null;
 let nextTaskRows: Row[] = [];
 let failUpsert = false;
+let cards: Row[] = [];
+let cardUpserts: Row[] = [];
+let failCardUpsert = false;
 
 function ctx(): McpContext {
   const from = (table: string) => {
@@ -29,6 +32,12 @@ function ctx(): McpContext {
     c.update = vi.fn((v: Row) => ((op = "update"), (updateValues = v), c));
     c.eq = vi.fn((k: string, v: unknown) => (filters.push([k, v]), c));
     c.upsert = vi.fn(async (row: Row) => {
+      if (table === "terminal_session_cards") {
+        if (failCardUpsert) return { error: { message: "boom" } };
+        cardUpserts.push(row);
+        cards = [...cards.filter((r) => r.task_id !== row.task_id), row];
+        return { error: null };
+      }
       if (failUpsert) return { error: { message: "boom" } };
       upsertCalls.push(row);
       offers = [row];
@@ -43,6 +52,7 @@ function ctx(): McpContext {
       }
       if (table === "workflow_runs") return runs.filter((r) => filters.every(([k, v]) => r[k] === v));
       if (table === "board_columns") return [{ id: "c-todo", title: "To Do" }];
+      if (table === "terminal_session_cards") return cards.filter((r) => filters.every(([k, v]) => r[k] === v));
       if (table === "terminal_session_offers") return offers.filter((r) => filters.every(([k, v]) => r[k] === v));
       return [];
     };
@@ -62,6 +72,9 @@ beforeEach(() => {
   process.env.TERMINAL_SESSION_SECRET = "test-secret";
   upsertCalls = [];
   failUpsert = false;
+  cards = [];
+  cardUpserts = [];
+  failCardUpsert = false;
   updateFilters = [];
   updateValues = null;
   offers = [];
@@ -202,7 +215,7 @@ describe("workflowFinishedReply raises the bar for the calling session", () => {
     expect(r.instruction).toContain("Close this session");
   });
 
-  it("works out still_working_on on the server: only other cards with a step in progress now; not awaiting approval, not column-only, not another tab's card", async () => {
+  it("works out still_working_on on the server: only other cards this tab ran with a step in progress now; not awaiting approval, not column-only, not another tab's card", async () => {
     tasks.push(
       { id: "b1", title: "Busy here", idea_id: "idea-1", archived: false, workflow_step_in_progress: 1, workflow_step_awaiting_approval: 0 },
       { id: "b2", title: "Waiting on approval", idea_id: "idea-1", archived: false, workflow_step_in_progress: 0, workflow_step_awaiting_approval: 1 },
@@ -211,7 +224,9 @@ describe("workflowFinishedReply raises the bar for the calling session", () => {
       { id: "b5", title: "In the In Progress column only", idea_id: "idea-1", column_id: "c-progress", archived: false, workflow_step_in_progress: 0, workflow_step_awaiting_approval: 0 },
       { id: "b6", title: "Also busy here", idea_id: "idea-1", archived: false, workflow_step_in_progress: 1, workflow_step_awaiting_approval: 1 },
     );
-    sessions.push({ ...sessions[0], sid: "sid-2", task_id: "b3" });
+    // Cards this tab ran (card 5f769707); b3 belongs to another tab, b4 is idle, b5 only sits in a column.
+    const mineCard = (task_id: string) => ({ task_id, user_id: ME, sid: "sid-1", idea_id: "idea-1" });
+    cards = [mineCard("b1"), mineCard("b2"), mineCard("b4"), mineCard("b5"), mineCard("b6"), { ...mineCard("b3"), sid: "sid-2" }];
     await workflowFinishedReply(ctx(), TASK, mine());
     // b1 and b6 only: b2 is waiting for approval, b3 belongs to another tab,
     // b4 is idle and b5 merely sits in the In Progress column.
@@ -250,5 +265,125 @@ describe("workflowFinishedReply raises the bar for the calling session", () => {
     const r = await workflowFinishedReply(ctx(), TASK, mine());
     expect(upsertCalls).toHaveLength(0);
     expect(r.next_card_offer).toEqual({ shown: false });
+  });
+});
+
+// Card 5f769707: remember the tab that ran each card, and use it when the card
+// finishes from somewhere that can't name the tab.
+describe("recordCardSession", () => {
+  it("records the card for the proven tab, and a later claim from another tab replaces it", async () => {
+    await recordCardSession(ctx(), { id: TASK, idea_id: "idea-1" }, mine());
+    expect(cardUpserts[0]).toMatchObject({ task_id: TASK, user_id: ME, sid: "sid-1", idea_id: "idea-1" });
+    sessions.push({ ...sessions[0], sid: "sid-2" });
+    await recordCardSession(ctx(), { id: TASK, idea_id: "idea-1" }, buildSessionEnvValue(Buffer.from(KEY, "base64"), "sid-2"));
+    expect(cards).toHaveLength(1);
+    expect(cards[0].sid).toBe("sid-2");
+  });
+
+  it("records nothing with no proof, a bad proof, or a tab on another board", async () => {
+    await recordCardSession(ctx(), { id: TASK, idea_id: "idea-1" }, undefined);
+    await recordCardSession(ctx(), { id: TASK, idea_id: "idea-1" }, "sid-1.wrongproof");
+    await recordCardSession(ctx(), { id: TASK, idea_id: "idea-2" }, mine());
+    expect(cardUpserts).toHaveLength(0);
+  });
+
+  it("never throws when saving fails", async () => {
+    failCardUpsert = true;
+    await expect(recordCardSession(ctx(), { id: TASK, idea_id: "idea-1" }, mine())).resolves.toBeUndefined();
+  });
+});
+
+describe("the finish can't name the tab: the bar goes to the tab that ran the card", () => {
+  const remember = () => {
+    cards = [{ task_id: TASK, user_id: ME, sid: "sid-1", idea_id: "idea-1" }];
+  };
+
+  it("with no proof on the finishing call, raises the bar in the remembered tab and says so", async () => {
+    remember();
+    const r = await workflowFinishedReply(ctx(), TASK);
+    expect(upsertCalls).toHaveLength(1);
+    expect(upsertCalls[0]).toMatchObject({ sid: "sid-1", user_id: ME, finished_task_id: TASK, next_task_id: "n1", status: "offered" });
+    expect(r.next_card_offer).toEqual({ shown: false, shown_in_card_tab: true });
+    expect(r.instruction).toContain('shown the "Card finished" bar in the terminal tab that ran this card');
+  });
+
+  it("with no next card the reply still never mentions 'Start in a new tab'", async () => {
+    remember();
+    nextTaskRows = [];
+    const r = await workflowFinishedReply(ctx(), TASK);
+    expect(upsertCalls[0]).toMatchObject({ next_task_id: null });
+    expect(r.instruction).not.toContain("Start in a new tab");
+  });
+
+  it("a wrong proof also falls back to the remembered tab", async () => {
+    remember();
+    await workflowFinishedReply(ctx(), TASK, "sid-1.wrongproof");
+    expect(upsertCalls).toHaveLength(1);
+  });
+
+  it("a proven tab that dismissed its bar never pushes one into another tab", async () => {
+    sessions.push({ ...sessions[0], sid: "sid-2" });
+    cards = [{ task_id: TASK, user_id: ME, sid: "sid-2", idea_id: "idea-1" }];
+    offers = [{ sid: "sid-1", user_id: ME, finished_task_id: TASK, status: "dismissed" }];
+    const r = await workflowFinishedReply(ctx(), TASK, mine());
+    expect(upsertCalls).toHaveLength(0);
+    expect(r.next_card_offer).toEqual({ shown: false });
+  });
+
+  it.each([
+    ["no remembered tab", () => { cards = []; }],
+    ["the tab has ended", () => { remember(); sessions[0].status = "ended"; }],
+    ["the tab has expired", () => { remember(); sessions[0].expires_at = new Date(Date.now() - 1000).toISOString(); }],
+    ["the tab is on a different board", () => { remember(); sessions[0].idea_id = "idea-2"; }],
+    ["the remembered row is on a different board", () => { cards = [{ task_id: TASK, user_id: ME, sid: "sid-1", idea_id: "idea-2" }]; }],
+    ["the remembered row belongs to someone else", () => { cards = [{ task_id: TASK, user_id: "someone-else", sid: "sid-1", idea_id: "idea-1" }]; }],
+    ["the tab belongs to someone else", () => { remember(); sessions[0].user_id = "someone-else"; }],
+  ])("raises nothing when %s", async (_name, setup) => {
+    setup();
+    const r = await workflowFinishedReply(ctx(), TASK);
+    expect(upsertCalls).toHaveLength(0);
+    expect(r.next_card_offer).toEqual({ shown: false });
+  });
+
+  it("leaves a tab that already has an offer for this card alone (dismissed stays dismissed)", async () => {
+    remember();
+    offers = [{ sid: "sid-1", user_id: ME, finished_task_id: TASK, status: "dismissed" }];
+    const r = await workflowFinishedReply(ctx(), TASK);
+    expect(upsertCalls).toHaveLength(0);
+    expect(r.next_card_offer).toEqual({ shown: false });
+  });
+
+  it("a failed save never fails the finish", async () => {
+    remember();
+    failUpsert = true;
+    const r = await workflowFinishedReply(ctx(), TASK);
+    expect(r.workflow_finished).toBe(true);
+    expect(r.next_card_offer).toEqual({ shown: false });
+  });
+
+  it("caps the still-working count at 20", async () => {
+    remember();
+    for (let i = 0; i < 25; i++) {
+      tasks.push({ id: `m${i}`, title: "x", idea_id: "idea-1", archived: false, workflow_step_in_progress: 1 });
+      cards.push({ task_id: `m${i}`, user_id: ME, sid: "sid-1", idea_id: "idea-1" });
+    }
+    await workflowFinishedReply(ctx(), TASK);
+    expect(upsertCalls[0].still_working_on).toBe(20);
+  });
+});
+
+describe("raiseBarAfterWebsiteFinish", () => {
+  it("raises the bar in the person's remembered tab", async () => {
+    cards = [{ task_id: TASK, user_id: ME, sid: "sid-1", idea_id: "idea-1" }];
+    await raiseBarAfterWebsiteFinish(ctx().supabase, ME, TASK);
+    expect(upsertCalls[0]).toMatchObject({ sid: "sid-1", finished_task_id: TASK, next_task_id: "n1" });
+  });
+
+  it("never throws, even when the card can't be read or the save fails", async () => {
+    cards = [{ task_id: TASK, user_id: ME, sid: "sid-1", idea_id: "idea-1" }];
+    failUpsert = true;
+    await expect(raiseBarAfterWebsiteFinish(ctx().supabase, ME, TASK)).resolves.toBeUndefined();
+    await expect(raiseBarAfterWebsiteFinish(ctx().supabase, ME, "missing-card")).resolves.toBeUndefined();
+    expect(upsertCalls).toHaveLength(0);
   });
 });

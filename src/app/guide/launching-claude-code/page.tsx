@@ -458,15 +458,19 @@ export default function LaunchingClaudeCodePage() {
             &quot;...&quot; menu instead of carrying on in the same growing
             conversation. It then stops and waits; say &quot;keep going
             here&quot; if you would rather stay in the same session. If you
-            approve the last step on the card&apos;s web page, the session
-            gives this offer (and, in the browser terminal, the bar) the next
-            time it checks the card.
+            approve (or finish, or skip) the last step on the card&apos;s web
+            page, the session says nothing until you talk to it, but in the
+            browser terminal the bar below appears by itself in the tab that
+            ran the card, if that tab is still open.
           </p>
           <p className="mt-4 text-muted-foreground">
             In the browser terminal the board also puts up a bar at the
             bottom of that session&apos;s tab by itself, as soon as the
-            session finishes the card&apos;s last step (the session
-            doesn&apos;t have to ask for it): &quot;Card finished. Next up:
+            card&apos;s last step is finished, by the session or by you on the
+            web page (the session doesn&apos;t have to ask for it). The board
+            remembers which tab last picked up or finished a step on each
+            card, so the bar only ever goes to a tab that ran the card, never
+            to someone else&apos;s session or another board: &quot;Card finished. Next up:
             &lt;card&gt;&quot; with{" "}
             <strong className="text-foreground">&quot;Not now&quot;</strong> and{" "}
             <strong className="text-foreground">&quot;Start in a new tab&quot;</strong>.

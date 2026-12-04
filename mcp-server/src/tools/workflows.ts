@@ -39,6 +39,7 @@ import {
 } from "../../../src/lib/workflow-suggestion-resolve";
 import { noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } from "../lib/no-workflow";
 import { workflowFinishedReply } from "./next-card";
+import { recordCardSession } from "./session-offers";
 import { finishingSessionParam } from "./session-identity";
 import {
   buildApprovalNotes,
@@ -1478,6 +1479,10 @@ export async function claimNextStep(
   // Touch board_tasks so Realtime fires before denormalized counts arrive
   await touchBoardTask(ctx, params.task_id);
 
+  // Remember which in-app tab runs this card, so a finish from the website can
+  // show the next-card bar there (card 5f769707). Never throws.
+  await recordCardSession(ctx, { id: step.task_id, idea_id: step.idea_id }, params.from_session);
+
   // Rework feedback, sent once (stage 3): the newest round in full plus a count
   // of older rounds. Sources are failure / changes_requested COMMENTS only; the
   // step's own output is never one (it can now hold a helper's saved write-up).
@@ -2098,6 +2103,9 @@ export async function completeStep(
 
   // Touch board_tasks so Realtime fires before denormalized counts arrive
   await touchBoardTask(ctx, updated.task_id);
+
+  // Remember which in-app tab ran this step (card 5f769707). Never throws.
+  await recordCardSession(ctx, { id: updated.task_id, idea_id: step.idea_id }, params.from_session);
 
   // P2c FR-12 (Design-Review CONDITION 4): dishonored tiers are signalled, never
   // blocked — a logger.warn for ops-side aggregation, AND an auto step comment
