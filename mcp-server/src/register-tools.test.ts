@@ -70,6 +70,7 @@ const EXPECTED_TOOL_NAMES = [
   "delete_workflow_template",
   "resync_workflow_template",
   "suggest_workflow",
+  "resolve_workflow_suggestion",
   "apply_workflow_template",
   "claim_next_step",
   "complete_step",
@@ -101,13 +102,13 @@ function createMockServer() {
 }
 
 describe("registerTools", () => {
-  it("registers exactly 90 tools", () => {
+  it("registers exactly 91 tools", () => {
     const server = createMockServer();
     const getContext = vi.fn();
 
     registerTools(server, getContext);
 
-    expect(server.registerTool).toHaveBeenCalledTimes(90);
+    expect(server.registerTool).toHaveBeenCalledTimes(91);
   });
 
   it("declares a result size limit on sync_board_agents so its file isn't saved to disk", () => {

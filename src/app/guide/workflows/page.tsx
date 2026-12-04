@@ -310,8 +310,9 @@ export default function WorkflowsPage() {
             <p className="text-sm text-muted-foreground">
               <strong className="text-foreground">Humans only:</strong>{" "}
               Keeping, replacing, or removing a suggestion can only be done by a
-              human team member — AI agents can&apos;t resolve suggestions. This
-              keeps a person in control of which workflow runs.
+              human team member. An agent may record your decision when you tell
+              it to, but never decide a suggestion itself. This keeps a person
+              in control of which workflow runs.
             </p>
           </div>
         </section>

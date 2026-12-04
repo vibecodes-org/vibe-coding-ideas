@@ -39,6 +39,8 @@ function makeBuilder(table: string) {
       state.op = "delete";
       return builder;
     },
+    not: () => builder,
+    limit: () => builder,
     eq: (col: string, val: unknown) => {
       state.filters[col] = val;
       return builder;
@@ -118,6 +120,9 @@ function happyDefaults(overrides?: {
     data: { id: "tpl-2" },
     error: null,
   }));
+
+  // No running workflow on the card by default.
+  setHandler("workflow_runs:select", () => ({ data: null, error: null }));
 
   mockApply.mockResolvedValue({ run: { id: "run-1" }, steps: [] });
 }
@@ -294,6 +299,63 @@ describe("workflow-suggestions server actions", () => {
       const result = await keepWorkflowSuggestion("sug-1");
 
       expect(result).toEqual({ error: "This task already has an active workflow." });
+    });
+  });
+
+  describe("card with a running workflow", () => {
+    const RUNNING = "This card already has a workflow running. Remove that workflow first, or choose Remove.";
+
+    it("keep is refused up front and the suggestion is left open", async () => {
+      happyDefaults();
+      setHandler("workflow_runs:select", () => ({ data: { id: "run-9" }, error: null }));
+      const { keepWorkflowSuggestion } = await getActions();
+
+      expect(await keepWorkflowSuggestion("sug-1")).toEqual({ error: RUNNING });
+      expect(mockApply).not.toHaveBeenCalled();
+      expect(lastUpdate("workflow_suggestions")).toBeUndefined();
+    });
+
+    it("replace is refused up front and the suggestion is left open", async () => {
+      happyDefaults();
+      setHandler("workflow_runs:select", () => ({ data: { id: "run-9" }, error: null }));
+      const { replaceWorkflowSuggestion } = await getActions();
+
+      expect(await replaceWorkflowSuggestion("sug-1", "tpl-2")).toEqual({ error: RUNNING });
+      expect(mockApply).not.toHaveBeenCalled();
+      expect(lastUpdate("workflow_suggestions")).toBeUndefined();
+    });
+
+    it("remove is still allowed", async () => {
+      happyDefaults();
+      setHandler("workflow_runs:select", () => ({ data: { id: "run-9" }, error: null }));
+      const { removeWorkflowSuggestion } = await getActions();
+
+      expect(await removeWorkflowSuggestion("sug-1")).toEqual({ success: true });
+    });
+  });
+
+  describe("apply failure reopens the suggestion", () => {
+    it("keep: puts the suggestion back to suggested and returns the error", async () => {
+      happyDefaults();
+      mockApply.mockRejectedValue(new Error("boom"));
+      const { keepWorkflowSuggestion } = await getActions();
+
+      expect(await keepWorkflowSuggestion("sug-1")).toEqual({ error: "boom" });
+      const upd = lastUpdate("workflow_suggestions")?.__update as Record<string, unknown>;
+      expect(upd.status).toBe("suggested");
+      expect(upd.resolved_at).toBeNull();
+      expect(upd.resolved_by).toBeNull();
+    });
+
+    it("replace: puts the suggestion back to suggested and clears the replacement", async () => {
+      happyDefaults();
+      mockApply.mockRejectedValue(new Error("boom"));
+      const { replaceWorkflowSuggestion } = await getActions();
+
+      expect(await replaceWorkflowSuggestion("sug-1", "tpl-2")).toEqual({ error: "boom" });
+      const upd = lastUpdate("workflow_suggestions")?.__update as Record<string, unknown>;
+      expect(upd.status).toBe("suggested");
+      expect(upd.replacement_template_id).toBeNull();
     });
   });
 });

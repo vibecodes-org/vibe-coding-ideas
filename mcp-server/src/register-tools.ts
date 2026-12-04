@@ -166,6 +166,8 @@ import {
   applyWorkflowTemplateSchema,
   suggestWorkflow,
   suggestWorkflowSchema,
+  resolveWorkflowSuggestion,
+  resolveWorkflowSuggestionSchema,
   claimNextStep,
   claimNextStepSchema,
   completeStep,
@@ -1450,13 +1452,32 @@ export function registerTools(
     "suggest_workflow",
     {
       description:
-        "Suggest one of this board's existing workflow templates for a task that has no workflow. Records an open suggestion for a human to Keep / Replace / Remove; it does NOT attach anything. Use only when get_task or claim_next_step tells you the task has no workflow.",
+        "Suggest one of this board's existing workflow templates for a task that has no workflow. Records an open suggestion for a human to Keep / Replace / Remove; it does NOT attach anything. Use only when get_task or claim_next_step tells you the task has no workflow. Only a human's explicit decision resolves it: record that with resolve_workflow_suggestion.",
       inputSchema: suggestWorkflowSchema,
     },
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
         return jsonResult(await suggestWorkflow(ctx, suggestWorkflowSchema.parse(args)));
+      } catch (e) {
+        return errorResult(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "resolve_workflow_suggestion",
+    {
+      description:
+        "HUMAN-ONLY: record a human's decision on a card's suggested workflow: keep (attach the suggested workflow), replace (attach replacement_template_id instead) or remove (attach nothing; the card goes ahead with no workflow). Only call when a human has explicitly told you their decision in this conversation. Never decide yourself, never resolve a suggestion you raised without their say-so. Bot identities are rejected. Same result as the Keep / Replace / Remove buttons on the card.",
+      inputSchema: resolveWorkflowSuggestionSchema,
+    },
+    async (args: Record<string, unknown>, extra: ServerExtra) => {
+      try {
+        const ctx = await getContext(extra);
+        return jsonResult(
+          await resolveWorkflowSuggestion(ctx, resolveWorkflowSuggestionSchema.parse(args))
+        );
       } catch (e) {
         return errorResult(e);
       }
