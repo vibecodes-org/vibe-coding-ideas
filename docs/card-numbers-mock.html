@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card numbers (#42) — Design mock</title>
+<style>
+  /* Zinc dark palette (shadcn New York, Zinc) — matches the app's dark default */
+  :root {
+    --bg: #09090b; --panel: #18181b; --col: rgba(39,39,42,.5);
+    --border: #27272a; --border-2: #3f3f46;
+    --fg: #fafafa; --muted: #a1a1aa; --muted-2: #71717a;
+    --blue: #60a5fa; --blue-bg: rgba(59,130,246,.15); --blue-bd: rgba(59,130,246,.25);
+    --amber: #fbbf24; --amber-bg: rgba(245,158,11,.15); --amber-bd: rgba(245,158,11,.25);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; padding: 32px 24px 80px; }
+  h1 { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+  h2 { font-size: 15px; font-weight: 600; margin: 44px 0 6px; }
+  .sub { color: var(--muted); max-width: 76ch; margin-top: 6px; }
+  .note { color: var(--muted); font-size: 13px; max-width: 76ch; margin: 6px 0 16px; }
+  .note strong, .sub strong { color: var(--fg); font-weight: 600; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-left: 8px; vertical-align: 2px; }
+  .tag.rec { background: rgba(16,185,129,.15); color: #6ee7b7; border: 1px solid rgba(16,185,129,.3); }
+  .tag.alt { background: var(--panel); color: var(--muted); border: 1px solid var(--border-2); }
+  .stage { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; margin-top: 16px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  /* ---- Column + card (mirrors board-column.tsx / board-task-card.tsx) ---- */
+  .col { width: 300px; background: var(--col); border: 1px solid var(--border); border-radius: 8px; }
+  .col.narrow { width: 280px; }
+  .col-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding: 8px 12px; font-weight: 600; font-size: 14px; }
+  .col-head .count { color: var(--muted); font-weight: 500; }
+  .col-body { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .card { position: relative; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.4); cursor: pointer; }
+  .card.active { border-color: rgba(59,130,246,.4); box-shadow: 0 0 0 1px rgba(59,130,246,.2); }
+  .card.hl { border-color: var(--fg); box-shadow: 0 0 0 2px rgba(250,250,250,.45); }
+  .labels { display: flex; gap: 4px; margin-bottom: 6px; }
+  .lbl { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 3px; }
+  .lbl.pink { background: rgba(236,72,153,.18); color: #f9a8d4; }
+  .lbl.violet { background: rgba(139,92,246,.2); color: #c4b5fd; }
+  .lbl.red { background: rgba(239,68,68,.18); color: #fca5a5; }
+  .title { font-size: 14px; font-weight: 500; line-height: 1.35; }
+  .desc { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .meta { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .num { font: 500 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  .num-inline { font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted-2); margin-right: 4px; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .badge.blue { background: var(--blue-bg); border: 1px solid var(--blue-bd); color: var(--blue); }
+  .badge.amber { background: var(--amber-bg); border: 1px solid var(--amber-bd); color: var(--amber); }
+  .frac { font: 500 10px/1 ui-monospace, monospace; color: var(--muted); }
+  .icon-count { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; color: var(--muted); }
+  .avatar { width: 20px; height: 20px; border-radius: 999px; margin-left: auto; background: #3b0764; color: #e9d5ff; font-size: 9px; display: flex; align-items: center; justify-content: center; font-weight: 600; flex: none; }
+  .spin { width: 10px; height: 10px; border: 1.5px solid var(--blue); border-top-color: transparent; border-radius: 999px; }
+  svg.i { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---- Toolbar search ---- */
+  .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .search { position: relative; width: 210px; }
+  .search input { width: 100%; height: 32px; background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--fg); font-size: 12px; padding: 0 10px 0 30px; outline: none; }
+  .search input:focus { border-color: var(--border-2); box-shadow: 0 0 0 3px rgba(250,250,250,.12); }
+  .search svg { position: absolute; left: 10px; top: 10px; width: 13px; height: 13px; color: var(--muted); }
+  .btn-o { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; color: var(--fg); background: transparent; display: inline-flex; align-items: center; gap: 6px; }
+
+  /* ---- Detail dialog header (mirrors task-detail-dialog.tsx) ---- */
+  .dialog { width: 640px; max-width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 20px 50px rgba(0,0,0,.6); overflow: hidden; }
+  .dh { padding: 22px 24px 0; }
+  .numbtn { display: inline-flex; align-items: center; gap: 5px; font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); background: transparent; border: 0; padding: 3px 6px; margin: 0 0 6px -6px; border-radius: 5px; cursor: pointer; }
+  .numbtn:hover, .numbtn.hover { background: var(--border); color: var(--fg); }
+  .numbtn svg { width: 12px; height: 12px; opacity: 0; }
+  .numbtn:hover svg, .numbtn.hover svg { opacity: 1; }
+  .dh-row { display: flex; align-items: flex-start; gap: 8px; }
+  .dh-title { flex: 1; font-size: 18px; font-weight: 600; line-height: 1.35; }
+  .ib { width: 32px; height: 32px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+  .ib svg { width: 16px; height: 16px; }
+  .launch { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--fg); flex: none; }
+  .tabs { display: flex; gap: 18px; padding: 10px 24px 0; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  .tabs span { padding-bottom: 8px; }
+  .tabs span.on { color: var(--fg); border-bottom: 2px solid var(--fg); }
+  .dbody { padding: 16px 24px 22px; color: var(--muted); font-size: 13px; }
+  .tip { position: relative; display: inline-block; margin-top: 26px; }
+  .tip .bubble { position: absolute; left: 0; top: -28px; background: var(--fg); color: var(--panel); font-size: 11px; padding: 3px 8px; border-radius: 5px; white-space: nowrap; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .toast { display: inline-flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.5); margin-top: 14px; }
+  .toast .ok { width: 16px; height: 16px; border-radius: 999px; background: #22c55e; display: inline-flex; align-items: center; justify-content: center; color: #052e16; font-size: 11px; font-weight: 700; }
+
+  /* ---- Terminal ---- */
+  .term { width: 640px; max-width: 100%; background: #0c0c0e; border: 1px solid var(--border); border-radius: 8px; font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 14px 16px; color: #d4d4d8; }
+  .term .you { color: var(--fg); }
+  .term .you::before { content: "> "; color: var(--muted-2); }
+  .term .tool { color: var(--muted-2); }
+  .term b { color: #93c5fd; font-weight: 600; }
+
+  .frame375 { width: 375px; border: 1px dashed var(--border-2); border-radius: 12px; padding: 14px 12px; }
+  .frame375 .cap { font-size: 11px; color: var(--muted-2); margin-bottom: 8px; }
+  .frame375 .col { width: 100%; }
+  table.dec { border-collapse: collapse; margin-top: 10px; font-size: 13px; max-width: 900px; }
+  table.dec td, table.dec th { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+  table.dec th { color: var(--muted); font-weight: 600; background: var(--panel); }
+</style>
+</head>
+<body>
+
+<h1>Card numbers: every card gets a short number like <span class="mono">#42</span></h1>
+<p class="sub">Each board counts its own cards: #1, #2, #3… A number never changes and is never given out again. You can say "start on #1095" to Claude Code or Codex and it opens the right card first time. The numbers below are real: on the VibeCodes board the existing 1,095 cards get numbered oldest first, and this card would be <strong class="mono">#1095</strong>.</p>
+
+<!-- ============================================================ -->
+<h2>1. On the board <span class="tag rec">Recommended</span></h2>
+<p class="note">The number sits at the <strong>start of the card's bottom row</strong>, in the same small grey type the step count ("0/4") already uses. It's on every card but doesn't compete with the title. Archived cards keep their number.</p>
+
+<div class="stage">
+  <div class="col">
+    <div class="col-head"><span>In Progress <span class="count">3</span></span><span style="color:var(--muted)">⋯</span></div>
+    <div class="col-body">
+      <div class="card active">
+        <div class="labels"><span class="lbl pink">UX</span><span class="lbl violet">Feature</span></div>
+        <div class="title">Give every card a short number (like #42) so you can say "start on #42"</div>
+        <div class="meta">
+          <span class="num">#1095</span>
+          <span class="badge blue"><span class="spin"></span>Plan in progress</span>
+          <span class="frac">0/4</span>
+          <span class="icon-count"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>1</span>
+          <span class="avatar">P</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="labels"><span class="lbl violet">Feature</span></div>
+        <div class="title">Add Google Antigravity as a third coding agent, alongside Claude Code and Codex</div>
+        <div class="meta">
+          <span class="num">#1094</span>
+          <span class="badge amber"><svg class="i" viewBox="0 0 24 24" style="width:10px;height:10px"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/></svg>Plan needs approval</span>
+          <span class="frac">1/4</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="title">Tidy the empty-board message</div>
+        <div class="desc">The first-run text still mentions the old setup banner.</div>
+        <div class="meta"><span class="num">#1088</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame375">
+    <div class="cap">Phone, 375 px wide</div>
+    <div class="col">
+      <div class="col-head"><span>To Do <span class="count">2</span></span><span style="color:var(--muted)">⋯</span></div>
+      <div class="col-body">
+        <div class="card">
+          <div class="labels"><span class="lbl red">Bug</span></div>
+          <div class="title">Show the card number in notifications and emails</div>
+          <div class="meta"><span class="num">#1096</span><span class="badge" style="border:1px solid var(--border-2);color:var(--muted)">Feature Development</span><span class="frac">0/4</span></div>
+        </div>
+        <div class="card">
+          <div class="title">Long titles still wrap normally and the number stays on the bottom row, never squeezing the title</div>
+          <div class="meta"><span class="num">#1097</span><span class="avatar" style="background:#1e3a8a;color:#bfdbfe">NB</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>1b. Alternative: number in front of the title <span class="tag alt">Not recommended</span></h2>
+<p class="note">Easier to spot at a glance, but it pushes every title along by five characters on a board with four-digit numbers, so long titles wrap sooner. Shown only so you can compare.</p>
+<div class="stage">
+  <div class="col narrow">
+    <div class="col-body">
+      <div class="card">
+        <div class="labels"><span class="lbl pink">UX</span><span class="lbl violet">Feature</span></div>
+        <div class="title"><span class="num-inline">#1095</span>Give every card a short number (like #42) so you can say "start on #42"</div>
+        <div class="meta"><span class="badge blue"><span class="spin"></span>Plan in progress</span><span class="frac">0/4</span><span class="avatar">P</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2>2. Inside a card: click the number to copy it</h2>
+<p class="note">The number sits just above the title. Hovering shows a copy icon and the hint <strong>"Copy #1095"</strong>. Clicking copies <span class="mono">#1095</span>, ready to paste into a terminal, and a small "Copied #1095" message appears. The existing "Copy link" button doesn't change.</p>
+<div class="stage" style="flex-direction:column">
+  <div class="dialog">
+    <div class="dh">
+      <span class="tip"><span class="bubble">Copy #1095</span>
+        <button class="numbtn hover">#1095<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+      </span>
+      <div class="dh-row">
+        <div class="dh-title">Give every card a short number (like #42) so you can say "start on #42"</div>
+        <span class="launch"><svg class="i" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Launch</span>
+        <span class="ib" title="Copy link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" y1="12" x2="16" y2="12"/></svg></span>
+      </div>
+    </div>
+    <div class="tabs"><span class="on">Details</span><span>Comments 1</span><span>Files</span><span>Activity</span></div>
+    <div class="dbody">Description, labels, workflow… (unchanged)</div>
+  </div>
+  <div class="toast"><span class="ok">✓</span>Copied #1095</div>
+</div>
+
+<!-- ============================================================ -->
+<h2>3. Board search finds a card by its number</h2>
+<p class="note">Type <span class="mono">#1095</span> (or just <span class="mono">1095</span>) in the search box and the board narrows to that card. <span class="mono">#1095</span> finds only that card, even if it's archived. A plain <span class="mono">1095</span> also still matches cards whose words contain "1095". The search box hint becomes <strong>"Search tasks or #number…"</strong>.</p>
+<div class="stage" style="flex-direction:column">
+  <div class="toolbar">
+    <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input value="#1095" aria-label="Search"></div>
+    <span class="btn-o">Assignee</span><span class="btn-o">Labels</span><span class="btn-o">Due</span>
+  </div>
+  <div class="stage" style="margin-top:0">
+    <div class="col">
+      <div class="col-head"><span>In Progress <span class="count">(1 of 3)</span></span></div>
+      <div class="col-body">
+        <div class="card">
+          <div class="labels"><span class="lbl pink">UX</span><span class="lbl violet">Feature</span></div>
+          <div class="title">Give every card a short number (like #42) so you can say "start on #42"</div>
+          <div class="meta"><span class="num">#1095</span><span class="badge blue"><span class="spin"></span>Plan in progress</span><span class="frac">0/4</span><span class="avatar">P</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="col-head"><span>To Do <span class="count">(0 of 41)</span></span></div>
+      <div class="col-body"><div style="font-size:12px;color:var(--muted-2);padding:18px 0;text-align:center">No matching tasks</div></div>
+    </div>
+  </div>
+  <div class="search" style="width:auto;margin-top:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input placeholder="Search tasks or #number…" style="width:210px" aria-label="Empty search"></div>
+  <p class="note" style="margin-top:6px">Empty search box, showing the new hint.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2>4. Talking to an agent</h2>
+<p class="note">Nothing new to click. In the in-app terminal, Claude Code or Codex, you just say the number. The agent already knows which board it's on, looks the card up, and names it back with its number so you can see it picked the right one.</p>
+<div class="term">
+  <div class="you">start on #1095</div>
+  <div class="tool">  (looks up card #1095 on this board)</div>
+  <div>Starting on <b>#1095: Give every card a short number (like #42)…</b> It has a 4-step workflow; taking the Plan step now.</div>
+  <br>
+  <div class="you">what's next after that?</div>
+  <div class="tool">  (reads the board)</div>
+  <div>Top of To Do: <b>#1096</b> Show the card number in notifications and emails, then <b>#1097</b> Tidy the empty-board message.</div>
+</div>
+<p class="note" style="margin-top:10px">If that number doesn't exist on the board, the agent says so ("There's no card #9999 on this board") instead of guessing.</p>
+
+<!-- ============================================================ -->
+<h2>5. Links that use the number</h2>
+<p class="note">A board address ending <span class="mono">?taskId=1095</span> opens card #1095, the same way the long links do today. Existing long links keep working.</p>
+
+<h2>Later (stage 2, not in this mock)</h2>
+<p class="note">Typing #1095 in a comment or description turns it into a link to the card; the number in notifications, emails, the dashboard and step pop-ups; and the "start work" text the Launch button gives an agent. One thing to settle then: agents already write "PR #509" in about 500 comments on the board, so those text links must leave GitHub pull-request numbers alone.</p>
+
+<h2>Decisions</h2>
+<table class="dec">
+  <tr><th>#</th><th>Question</th><th>Recommendation</th></tr>
+  <tr><td>1</td><td>Plain <span class="mono">#42</span>, or a board prefix like <span class="mono">VC-42</span>?</td><td>Plain <span class="mono">#42</span>. Shortest to say; agents already know the board.</td></tr>
+  <tr><td>2</td><td>Number on the card face, or only inside the card?</td><td>On the card face, start of the bottom row (section 1), small and grey.</td></tr>
+  <tr><td>3</td><td>Do the work in two stages?</td><td>Yes. Stage 1 (this mock): numbers, board, search, agents. Stage 2: links in text, notifications, emails, launch text.</td></tr>
+</table>
+
+</body>
+</html>
