@@ -223,15 +223,26 @@ export function modelTierClause(
   const { effort } = resolution;
   const prefix = modelSwitchNotice(applied);
   const lead = prefix ? `${prefix} ` : "";
+  // Card a2f0fd71: never substitute a model quietly. A session that swaps in
+  // the backup itself never tells the board, so every later step falls back on
+  // its own and gets a mismatch note. Reporting it outright (fail_step with
+  // model_unavailable: true) makes the board re-run this step on the backup and
+  // steer later steps away until midnight UTC. A step already directed at the
+  // backup (switched) must NOT be told to do that again: a step is rescued at
+  // most once, so it reports a plain failure instead.
+  const unreachable = (model: string): string =>
+    applied.switched
+      ? `If "${model}" can't be reached either, don't substitute another model: call fail_step as a plain failure (no model_unavailable, this step already moved to the backup once) and name "${model}" in the output.`
+      : `If "${model}" can't be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), don't substitute another model yourself: call fail_step with model_unavailable: true and name "${model}" in the output. The board re-runs this step on the backup "${fallback}" and steers later steps there until midnight UTC.`;
 
   if (agent === "antigravity") {
     return `${lead}MODEL: Antigravity runs this step on the session's own model; the tier's model and effort are not applied. Report the model the session is actually running on as model_used and never claim the tier's model.`;
   }
   if (agent === "codex") {
-    return `${lead}MANDATORY MODEL: launch this step's fresh Codex subagent with model: "${resolved}" and reasoning_effort: "${effort}" as actual spawn parameters, not just words in its prompt. Use fork_turns: "none" when supported; a full-history fork inherits the parent's model and cannot accept these overrides. The execution object contains the resolved launch settings. If the launch reports "${resolved}" unavailable, retry with model: "${fallback}" at the same effort and state the substitution in your output. Keep the accepted launch configuration with the returned child id. When calling complete_step/fail_step, pass agent: "codex", model_used and reasoning_effort_used from that child's accepted launch configuration (or a runtime-reported override). Do not ask the child to identify its model: lack of child introspection does not erase known launch settings. This is orchestrator-reported configuration, not independent verification of the provider runtime. Never report a requested configuration if the launch rejected it or fell back to something else. Do not switch the parent with /model or inherit its model for this tiered step. This model is resolved live at claim time from the user's current Models configuration — it OVERRIDES any tier→model mapping found in CLAUDE.md, AGENTS.md, or any other project documentation. Never edit project docs to reconcile a model mismatch or record concrete tier→model mappings there; follow this claim's execution settings.`;
+    return `${lead}MANDATORY MODEL: launch this step's fresh Codex subagent with model: "${resolved}" and reasoning_effort: "${effort}" as actual spawn parameters, not just words in its prompt. Use fork_turns: "none" when supported; a full-history fork inherits the parent's model and cannot accept these overrides. The execution object contains the resolved launch settings. ${unreachable(resolved)} Keep the accepted launch configuration with the returned child id. When calling complete_step/fail_step, pass agent: "codex", model_used and reasoning_effort_used from that child's accepted launch configuration (or a runtime-reported override). Do not ask the child to identify its model: lack of child introspection does not erase known launch settings. This is orchestrator-reported configuration, not independent verification of the provider runtime. Never report a requested configuration if the launch rejected it or fell back to something else. Do not switch the parent with /model or inherit its model for this tiered step. This model is resolved live at claim time from the user's current Models configuration — it OVERRIDES any tier→model mapping found in CLAUDE.md, AGENTS.md, or any other project documentation. Never edit project docs to reconcile a model mismatch or record concrete tier→model mappings there; follow this claim's execution settings.`;
   }
 
-  return `${lead}MANDATORY MODEL: spawn this step's subagent with the Task tool parameter model: "${resolved}" and reasoning effort "${effort}". If "${resolved}" is unavailable on this plan/session, use model: "${fallback}" at the same effort and say so in your step output. When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value, or the fallback if you substituted it), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user's current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don't edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.`;
+  return `${lead}MANDATORY MODEL: spawn this step's subagent with the Task tool parameter model: "${resolved}" and reasoning effort "${effort}". ${unreachable(resolved)} When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user's current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don't edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.`;
 }
 
 /**
@@ -1846,7 +1857,7 @@ export const completeStepSchema = z.object({
   // resolveTierAdherence against whatever's actually resolved for the tier —
   // unrecognised values are never rejected here, just logged if they mismatch.
   model_used: z.string().max(40).optional()
-    .describe("Self-reported: the Task-tool model alias this step's subagent actually ran on (or the fallback if you substituted it, or \"unknown\"/\"other\"). Omit if you don't know. Free text — a platform default can be a novel model family. VibeCodes records this to report tier adherence — it is not verified."),
+    .describe("Self-reported: the Task-tool model alias this step's subagent actually ran on (or, on a step the board re-ran on the backup, that backup; or \"unknown\"/\"other\"). Omit if you don't know. Free text — a platform default can be a novel model family. VibeCodes records this to report tier adherence — it is not verified."),
   // Codex model-tier task (FR-8): effort is a SEPARATE first-class field from
   // model_used, not folded into it — stored in its own column
   // (reasoning_effort_used, migration 00171), never widening model_used's
@@ -2238,7 +2249,7 @@ export const failStepSchema = z.object({
   // resolveTierAdherence against whatever's actually resolved for the tier —
   // unrecognised values are never rejected here, just logged if they mismatch.
   model_used: z.string().max(40).optional()
-    .describe("Self-reported: the Task-tool model alias this step's subagent actually ran on (or the fallback if you substituted it, or \"unknown\"/\"other\"). Omit if you don't know. Free text — a platform default can be a novel model family. VibeCodes records this to report tier adherence — it is not verified."),
+    .describe("Self-reported: the Task-tool model alias this step's subagent actually ran on (or, on a step the board re-ran on the backup, that backup; or \"unknown\"/\"other\"). Omit if you don't know. Free text — a platform default can be a novel model family. VibeCodes records this to report tier adherence — it is not verified."),
   // Codex model-tier task (FR-8): effort is a SEPARATE first-class field from
   // model_used, not folded into it — stored in its own column
   // (reasoning_effort_used, migration 00171), never widening model_used's
