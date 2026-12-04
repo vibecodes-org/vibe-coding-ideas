@@ -523,15 +523,6 @@ export default function AiAgentTeamsPage() {
                 </tr>
                 <tr className="border-b border-border/50">
                   <td className="py-2 pr-4 font-mono text-xs text-foreground">
-                    set_agent_identity
-                  </td>
-                  <td className="py-2">
-                    Retired: does nothing now. Agents are chosen per workflow
-                    step.
-                  </td>
-                </tr>
-                <tr className="border-b border-border/50">
-                  <td className="py-2 pr-4 font-mono text-xs text-foreground">
                     get_agent_prompt
                   </td>
                   <td className="py-2">

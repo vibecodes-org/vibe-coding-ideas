@@ -8,6 +8,7 @@
 // era and raw JSON-RPC for the old one.
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { MCP_TOOL_COUNT } from "@/lib/site-facts";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
@@ -127,14 +128,56 @@ describe("MCP route serves both protocol eras on one endpoint (card 739db945)", 
     expect(body.result.instructions.length).toBeGreaterThan(0);
   });
 
-  it("old era: tools/list returns all 91 tools", async () => {
+  it("old era: tools/list returns all MCP_TOOL_COUNT tools", async () => {
     const res = await rawPost({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
     expect(res.status).toBe(200);
     const body = await parseRpc(res);
-    expect(body.result.tools).toHaveLength(91);
+    expect(body.result.tools).toHaveLength(MCP_TOOL_COUNT);
     for (const t of body.result.tools) {
       expect(t.description.length).toBeGreaterThan(0);
       expect(t.inputSchema.type).toBe("object");
+    }
+  });
+
+  // Phase B of the agent-voice retirement (card ec2bde45, design AC-9): the
+  // retired tool is gone from the list and a call gets a clean unknown-tool error.
+  it("old era: set_agent_identity is not listed anywhere in tools/list", async () => {
+    const res = await rawPost({ jsonrpc: "2.0", id: 20, method: "tools/list", params: {} });
+    const text = await res.text();
+    expect(text).not.toContain("set_agent_identity");
+  });
+
+  it("old era: calling set_agent_identity gets a clean unknown-tool error", async () => {
+    const res = await rawPost({
+      jsonrpc: "2.0",
+      id: 21,
+      method: "tools/call",
+      params: { name: "set_agent_identity", arguments: {} },
+    });
+    const body = await parseRpc(res);
+    const message = body.error?.message ?? body.result?.content?.[0]?.text ?? "";
+    expect(body.error !== undefined || body.result?.isError === true).toBe(true);
+    expect(message).toContain("set_agent_identity");
+    expect(message.toLowerCase()).toContain("not found");
+  });
+
+  it("new era: calling set_agent_identity gets the same clean unknown-tool error", async () => {
+    const client = await connectNewEra();
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name)).not.toContain("set_agent_identity");
+      let message = "";
+      try {
+        const result = await client.callTool({ name: "set_agent_identity", arguments: {} });
+        expect(result.isError).toBe(true);
+        message = JSON.stringify(result.content);
+      } catch (e) {
+        message = e instanceof Error ? e.message : String(e);
+      }
+      expect(message).toContain("set_agent_identity");
+      expect(message.toLowerCase()).toContain("not found");
+    } finally {
+      await client.close();
     }
   });
 
@@ -146,7 +189,7 @@ describe("MCP route serves both protocol eras on one endpoint (card 739db945)", 
     try {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toEqual(oldNames);
-      expect(tools).toHaveLength(91);
+      expect(tools).toHaveLength(MCP_TOOL_COUNT);
     } finally {
       await client.close();
     }

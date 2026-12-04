@@ -456,12 +456,11 @@ export default function McpIntegrationPage() {
               />
             </CollapsibleTools>
 
-            <CollapsibleTools title="Agents & Identity" toolCount={15}>
+            <CollapsibleTools title="Agents & Identity" toolCount={14}>
               <ToolTable
                 tools={[
                   { name: "list_agents", description: "List your agent personas with name, role, and active status" },
                   { name: "get_agent_prompt", description: "Get the system prompt for a specific agent (pass agent_id)" },
-                  { name: "set_agent_identity", description: "Retired: does nothing now. Agents are chosen per workflow step" },
                   { name: "create_agent", description: "Create a new agent with name, role, and system prompt" },
                   { name: "toggle_agent_vote", description: "Upvote or remove vote on a community agent" },
                   { name: "clone_agent", description: "Clone a published agent into your account" },

@@ -166,9 +166,6 @@ const handler = createMcpHandler(
           sessionId,
         } satisfies McpContext;
       },
-      // set_agent_identity is a Phase A deprecation stub — there is no
-      // identity-change state left for this callback to update.
-      () => {},
       // Full parity attachment reader (incl. PDF text extraction) for
       // get_idea_enhancement_prompt — the remote transport runs inside the
       // Next app, so the real getAttachmentContext (with unpdf) is available.

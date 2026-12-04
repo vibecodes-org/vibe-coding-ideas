@@ -2931,9 +2931,8 @@ export async function approveStep(
     .single();
 
   if (caller?.is_bot) {
-    // set_agent_identity is retired — this connection's agent identity is now
-    // either a stdio install's static VIBECODES_BOT_ID or (remotely) can no
-    // longer happen at all, since ctx.userId is always the real human there.
+    // A connection's agent identity is only ever a stdio install's static
+    // VIBECODES_BOT_ID; remotely ctx.userId is always the real human.
     // The guard stays (docs/agent-voice-comments-design.html §4.1, Q7 §5):
     // it still protects a bot-configured stdio install, and it keeps
     // "approval is a human act" enforced rather than assumed.
