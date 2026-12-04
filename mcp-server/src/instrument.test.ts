@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { instrumentServer, type ToolLogEntry } from "./instrument";
+import { instrumentServer, extractCardRef, type ToolLogEntry } from "./instrument";
 import type { McpContext } from "./context";
 
 // Mock AnyMcpServer
@@ -439,5 +439,43 @@ describe("instrumentServer", () => {
     expect(result).toEqual({ content: [{ type: "text", text: "ok" }] });
     // No log entry since context failed
     expect(logEntries).toHaveLength(0);
+  });
+});
+
+describe("extractCardRef", () => {
+  const U = "25fcad40-4713-4315-8d6c-cb5050c6429b";
+  const S = "89bed217-45f1-4ffc-af1e-91ab56cbf941";
+
+  it("reads a uuid task_id and step_id", () => {
+    expect(extractCardRef({ task_id: U, step_id: S })).toEqual({ task_id: U, task_number: null, step_id: S });
+  });
+  it("reads card numbers with or without #", () => {
+    expect(extractCardRef({ task_id: "#42" }).task_number).toBe(42);
+    expect(extractCardRef({ task_id: "42" }).task_number).toBe(42);
+    expect(extractCardRef({ task_id: 7 }).task_number).toBe(7);
+    expect(extractCardRef({ task_id: "#42" }).task_id).toBeNull();
+  });
+  it("gives nulls for junk and never throws", () => {
+    const nulls = { task_id: null, task_number: null, step_id: null };
+    expect(extractCardRef({ task_id: "task-1", step_id: "nope" })).toEqual(nulls);
+    expect(extractCardRef({ task_id: "12345678901" })).toEqual(nulls);
+    expect(extractCardRef({ task_id: -3 })).toEqual(nulls);
+    expect(extractCardRef({ task_id: { a: 1 } })).toEqual(nulls);
+    expect(extractCardRef({})).toEqual(nulls);
+    expect(extractCardRef(undefined)).toEqual(nulls);
+  });
+});
+
+describe("instrumentServer card attribution", () => {
+  it("logs the card on success and on the error path", async () => {
+    const { server, registeredTools } = createMockServer();
+    const logEntries: ToolLogEntry[] = [];
+    const instrumented = instrumentServer(server, () => mockContext, (e) => logEntries.push(e), "remote");
+    instrumented.registerTool("ok_tool", {}, vi.fn(async () => ({ content: [] })));
+    instrumented.registerTool("bad_tool", {}, vi.fn(async () => { throw new Error("boom"); }));
+    await registeredTools.get("ok_tool")!({ task_id: "#12", idea_id: "i" }, {});
+    await expect(registeredTools.get("bad_tool")!({ step_id: "89bed217-45f1-4ffc-af1e-91ab56cbf941" }, {})).rejects.toThrow();
+    expect(logEntries[0]).toMatchObject({ task_id: null, task_number: 12, step_id: null });
+    expect(logEntries[1]).toMatchObject({ is_error: true, step_id: "89bed217-45f1-4ffc-af1e-91ab56cbf941" });
   });
 });

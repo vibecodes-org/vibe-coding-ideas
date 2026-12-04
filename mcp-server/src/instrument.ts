@@ -15,6 +15,9 @@ export interface ToolLogEntry {
   idea_id: string | null;
   bot_id: string | null;
   session_id: string | null;
+  task_id: string | null;
+  task_number: number | null;
+  step_id: string | null;
 }
 
 type LogFn = (entry: ToolLogEntry) => void;
@@ -51,6 +54,41 @@ function extractAgentId(args: Record<string, unknown>): string | null {
   const id = args.agent_id ?? args.bot_id;
   if (typeof id === "string" && id.length > 0) return id;
   return null;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CARD_NUMBER_RE = /^#?(\d{1,9})$/;
+
+/**
+ * Extract which card (and workflow step) a call is about, for per-card
+ * staleness checks. task_id may be a uuid or a per-board number ("#42" / "42");
+ * a number is stored as task_number and resolved to the card by a database
+ * trigger. Anything unrecognised gives nulls. Never throws.
+ */
+export function extractCardRef(args: Record<string, unknown> | null | undefined): {
+  task_id: string | null;
+  task_number: number | null;
+  step_id: string | null;
+} {
+  const out = { task_id: null as string | null, task_number: null as number | null, step_id: null as string | null };
+  try {
+    const t = args?.task_id;
+    if (typeof t === "string") {
+      const trimmed = t.trim();
+      if (UUID_RE.test(trimmed)) out.task_id = trimmed.toLowerCase();
+      else {
+        const m = CARD_NUMBER_RE.exec(trimmed);
+        if (m) out.task_number = parseInt(m[1], 10);
+      }
+    } else if (typeof t === "number" && Number.isInteger(t) && t > 0 && t < 1_000_000_000) {
+      out.task_number = t;
+    }
+    const s = args?.step_id;
+    if (typeof s === "string" && UUID_RE.test(s.trim())) out.step_id = s.trim().toLowerCase();
+  } catch {
+    // never let logging break tool execution
+  }
+  return out;
 }
 
 /**
@@ -117,6 +155,7 @@ export function instrumentServer(
                 idea_id: extractIdeaId(args),
                 bot_id: extractAgentId(args),
                 session_id: ctx.sessionId ?? null,
+                ...extractCardRef(args),
               });
             } catch {
               // Never let logging break tool execution
@@ -149,6 +188,7 @@ export function instrumentServer(
                 idea_id: extractIdeaId(args),
                 bot_id: extractAgentId(args),
                 session_id: ctx.sessionId ?? null,
+                ...extractCardRef(args),
               });
             } catch {
               // Never let logging break tool execution
