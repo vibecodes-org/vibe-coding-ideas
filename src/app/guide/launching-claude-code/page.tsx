@@ -318,7 +318,16 @@ export default function LaunchingClaudeCodePage() {
               same files. Your first/only session keeps working in the repo
               folder itself, unchanged — and the folder VibeCodes remembers
               for the project is always the repo itself, never one of those
-              copies.
+              copies. This also counts a Claude Code or Codex session you
+              started yourself, for example in Terminal: if one is already
+              working in the project folder on that Mac when VibeCodes starts
+              a session, the new session gets its own copy. A session you
+              start by hand after an in-app one is not moved, so start it
+              with{" "}
+              <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                claude --worktree
+              </code>{" "}
+              if you want it kept apart.
               <br />
               An isolated session&apos;s work stays on its own branch until
               it&apos;s brought home: when that second (isolated) session

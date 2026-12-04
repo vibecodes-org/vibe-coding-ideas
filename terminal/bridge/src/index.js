@@ -56,6 +56,7 @@ import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, 
 import { createPrivateFiles } from "./private-files.js";
 import { resolveSpawnDims } from "./spawn-dims.js";
 import { checkWorktreeEligibility, worktreeFallbackBanner } from "./worktree-eligibility.js";
+import { countAgentSessionsInFolder, decideWorktree } from "./folder-peers.js";
 import { agentNotInstalledBanner } from "./agent-copy.js";
 import { setupCommand, setupIntroLines, setupOutroLines, checkSignedIn, setupEndReason } from "./agent-setup.js";
 import { resolveResumeFolder, resolveWorkspaceFolder, sanitizeWorkspace } from "./folder-resolve.js";
@@ -840,11 +841,14 @@ let spawnArgs = buildLaunchArgs();
  * the command and argv (with the possibly-noted prompt).
  * @param {string} folder @param {{ isolateHere: boolean }} opts
  */
-function prepareLaunch(folder, { isolateHere }) {
-  const wantWorktree = WORKTREE_REQUESTED && isolateHere && !explicitCmd;
+function prepareLaunch(folder, { isolateHere, localPeers = null }) {
+  const wantWorktree = decideWorktree({ requested: WORKTREE_REQUESTED, isolateHere, localPeers, explicitCmd });
+  if ((localPeers ?? 0) > 0) {
+    log("info", "another agent session is already working in this folder on this Mac — starting this one in its own working copy", { count: localPeers });
+  }
   const eligibility = wantWorktree ? checkWorktreeEligibility(folder, { run: runGitSync }) : { eligible: true, reason: /** @type {const} */ ("ok") };
   WORKTREE_FALLBACK_BANNER = wantWorktree ? worktreeFallbackBanner(eligibility.reason) : null;
-  if (WORKTREE_REQUESTED && !isolateHere) {
+  if (WORKTREE_REQUESTED && !isolateHere && !wantWorktree) {
     log("info", "worktree isolation requested, but no other live session runs on this Mac — using the main folder");
   }
   if (WORKTREE_FALLBACK_BANNER) {
@@ -856,6 +860,25 @@ function prepareLaunch(folder, { isolateHere }) {
   ({ cmd: CMD } = computeLaunch(wantWorktree && eligibility.eligible));
   [file, ...cmdArgs] = shellSplit(CMD);
   spawnArgs = buildLaunchArgs();
+}
+
+/**
+ * Other claude/codex/agy processes already working in `folder` on this Mac
+ * (card c30487ef), for a FRESH Claude launch only; null when not applicable or
+ * the scan failed (the caller then uses today's rule). Read-only: ps + lsof.
+ */
+function scanLocalPeers(folder) {
+  if (AGENT !== "claude" || IS_RESUME || explicitCmd) return null;
+  const { spawnSync } = require("node:child_process");
+  const { count, reason } = countAgentSessionsInFolder(folder, {
+    platform: process.platform,
+    selfPid: process.pid,
+    runPs: () => spawnSync("ps", ["-axo", "pid=,comm="], { timeout: 2000, encoding: "utf8" }),
+    runLsof: (pids) => spawnSync("lsof", ["-a", "-d", "cwd", "-Fn", "-p", pids.join(",")], { timeout: 2000, encoding: "utf8" }),
+    realpath: (p) => fs.realpathSync(p),
+  });
+  if (count === null) log("info", "couldn't check for other sessions in this folder — using the usual rule", { reason });
+  return count;
 }
 
 /** The real path of the page's hint, or null (for "did the bridge pick another folder?"). */
@@ -1717,7 +1740,10 @@ async function main() {
     // The page's prompt may still say "cd into your clone, or git clone…";
     // tell the agent it is already in the right place (local argv only).
     if (PROMPT && res.path !== realHint()) PROMPT = `${promptFolderNote(res)}\n\n${PROMPT}`;
-    prepareLaunch(res.path, { isolateHere: WORKSPACE ? WORKSPACE.otherLiveSessionsOnThisMac > 0 : true });
+    prepareLaunch(res.path, {
+      isolateHere: WORKSPACE ? WORKSPACE.otherLiveSessionsOnThisMac > 0 : true,
+      localPeers: scanLocalPeers(res.path),
+    });
     spawnPty(res.path);
   }
   /**
