@@ -40,7 +40,7 @@ const stages = [
   {
     icon: LinkIcon,
     title: "Launch",
-    description: "Claude Code or Codex does the work.",
+    description: "Claude Code, Codex or Antigravity does the work.",
     color: "cyan",
   },
 ];

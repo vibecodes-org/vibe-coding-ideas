@@ -42,9 +42,9 @@ export function claudeEffortForLaunch({
   agent,
 }: {
   effort: unknown;
-  agent: "claude" | "codex" | string | null | undefined;
+  agent: "claude" | "codex" | "antigravity" | string | null | undefined;
 }): ClaudeEffort | undefined {
-  if (agent === "codex") return undefined;
+  if (agent === "codex" || agent === "antigravity") return undefined;
   return isClaudeEffort(effort) ? effort : undefined;
 }
 

@@ -100,7 +100,7 @@ const BodySchema = z.object({
   // "claude" (the only other legal value the client ever sends is the exact
   // literal "codex") stamps the new row's `agent` column as 'claude', same
   // as every row that predates this field — see normalizeAgent below.
-  agent: z.enum(["claude", "codex"]).optional(),
+  agent: z.enum(["claude", "codex", "antigravity"]).optional(),
   // Card 63a60792 (in-app setup): a short session that only installs or signs
   // in to `agent` on the user's Mac. It carries no task, no resume and no
   // folder, gets a readable name, and is never offered to resume.
@@ -459,10 +459,12 @@ export async function POST(req: Request) {
         effectiveEffort = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.standard.codex.effort;
       }
     }
+    // Antigravity starts on the machine's own default model (Stage 1): never send Claude's.
+    if (effectiveAgent === "antigravity") effectiveModel = undefined;
     // Task 18a37612: Claude's starting effort, user -> site default -> none, for
     // fresh AND resumed mints. The site read is skipped for Codex (it has its
     // own pair above) and never throws, so it can't block a launch.
-    if (effectiveAgent !== "codex") {
+    if (effectiveAgent === "claude") {
       const platformEffort = await getPlatformTerminalEffortDefault(supabase);
       effectiveEffort = resolveTerminalClaudeEffort({
         userValue: userTerminalEffort,
@@ -476,7 +478,7 @@ export async function POST(req: Request) {
     const effectivePermissionMode = userAutoAccept ? AUTO_PERMISSION_MODE : undefined;
     // Task 5c8969cc: only the user's own row decides; never Codex. `true` or
     // undefined (dropped by JSON.stringify) — off = byte-identical response.
-    const effectiveRemoteControl = userRemoteControl === true && effectiveAgent !== "codex" ? true : undefined;
+    const effectiveRemoteControl = userRemoteControl === true && effectiveAgent === "claude" ? true : undefined;
 
     // ── (c.7) CONCURRENT-SESSION ISOLATION ──────────────────────────────────
     // Does this user ALREADY have a live in-app session on this board? If so

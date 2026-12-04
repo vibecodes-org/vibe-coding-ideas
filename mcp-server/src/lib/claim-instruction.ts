@@ -20,7 +20,7 @@
 // fail_step with reset_to_step_id, SAVE-POINT COMMIT and PROTECT PRIOR WORK
 // word for word, retry/resume, the inline exception, and the usage command.
 
-export type AgentKind = "claude" | "codex";
+export type AgentKind = "claude" | "codex" | "antigravity";
 
 export interface PriorStepRef {
   step_id: string;
@@ -187,12 +187,45 @@ function codexIdentity(i: ClaimInstructionInput): string {
   );
 }
 
+/**
+ * Antigravity: a fresh subagent through Antigravity's own subagent tool. Its
+ * hand-off tool is not documented, so this never names a tool: it says what to
+ * do and what not to claim. Never the Claude "Agent" tool wording, never Codex's
+ * spawn_agent wording, and never a model promise (Stage 1 agents inherit the
+ * session's model).
+ */
+function antigravityIdentity(i: ClaimInstructionInput): string {
+  const pick = i.assigned
+    ? ""
+    : `0. Review the available_agents list and pick the best match for the "${i.agentRole}" role.\n`;
+  const personaItem = i.personaPromptSent
+    ? `2. Use persona_prompt verbatim as the subagent's persona instructions: ${i.personaRef}. It is already included; do not call get_agent_prompt.\n`
+    : i.nativeInstruction
+      ? `2. The subagent's persona is ${i.personaRef}. The NATIVE SUBAGENT note below names an agent that already carries it; if none is available, call get_agent_prompt with agent_id ${i.agentIdArg}, as_persona true and agent "antigravity", and use its persona_prompt verbatim as the subagent's persona instructions.\n`
+      : `2. Call get_agent_prompt with agent_id ${i.agentIdArg} and agent "antigravity" to obtain ${i.personaRef}'s full persona instructions.\n`;
+  const priorLine =
+    i.priorSteps.length > 0
+      ? `earlier steps (tell the subagent to read them in full with ${priorStepsLookup(i.taskId, i.ideaId, i.priorSteps.map((p) => p.step_id))} before starting; do not paste or summarise them), `
+      : ``;
+  return (
+    `MANDATORY: run this workflow step in a FRESH SUBAGENT using Antigravity's own subagent capability, not in this conversation.\n` +
+    pick +
+    `1. Keep claim_token to yourself. Never forward the entire claim response, because it contains this completion credential.\n` +
+    personaItem +
+    `3. Start a fresh subagent with a worker message holding: this step's description, ${priorLine}the work_token, and this line word for word: ${saveLine(i.stepId)}\n` +
+    `4. The subagent does this step's work, comments with work_token, saves its deliverable with save_step_output, and returns a short summary and any failure or rework request. It must not claim another step, complete or fail this step, or approve anything. You own those transitions.\n` +
+    `5. Wait for it to finish; retry or resume the same subagent if interrupted, or if it reports having no VibeCodes board tools (point it at them once; if it still has none, take its full deliverable and pass it as output). Complete only after it reports the save, using agent: "antigravity", claim_token, no output, and persona_used (verbatim/adapted/none). Report the model the session is actually running on as model_used; never claim a model or effort that was not applied. On failure use fail_step with the same reporting fields; preserve any requested reset_to_step_id. Respect human_check_required and stop at awaiting_approval.\n` +
+    `NO SUBAGENT CAPABILITY: if Antigravity offers no way to start a subagent, do the step inline as that persona, pass the work_token on comments, and call complete_step with the claim_token and your full write-up as output, stating verbatim in your output: "Completed inline - no subagent capability." and reporting persona_used "adapted".`
+  );
+}
+
 /** Builds the full `instruction` string for a claim. */
 export function buildClaimInstruction(i: ClaimInstructionInput): string {
-  const identity = i.agent === "codex" ? codexIdentity(i) : claudeIdentity(i);
+  const identity =
+    i.agent === "codex" ? codexIdentity(i) : i.agent === "antigravity" ? antigravityIdentity(i) : claudeIdentity(i);
   const blocks: string[] = [];
 
-  if (i.agent === "codex") {
+  if (i.agent === "codex" || i.agent === "antigravity") {
     blocks.push(
       `CLAIM TOKEN: This response includes a one-time "claim_token" for this step. Keep it and pass it as the "claim_token" parameter of complete_step (or fail_step). If you lose it (e.g. after context compaction), call claim_next_step again to re-claim and receive a fresh one.`
     );

@@ -11,7 +11,11 @@ import { type LaunchAgent } from "./agent-launch";
 export const AGENT_LABEL: Record<LaunchAgent, string> = {
   claude: "Claude Code",
   codex: "Codex",
+  antigravity: "Antigravity",
 };
+
+/** Antigravity's counterpart of CODEX_SETTINGS_LINE. */
+export const ANTIGRAVITY_SETTINGS_LINE = "Antigravity uses its own model and permission settings.";
 
 /** Design §10: codexSettingsLine — replaces the model/auto-accept lines one-for-one when Codex is selected (§1a annotation 3), keeping the launch-surface block's height stable. */
 export const CODEX_SETTINGS_LINE = "Codex uses its own model and permission settings.";
@@ -22,6 +26,9 @@ export const CODEX_SIGNIN_HINT =
 
 /** Design §5/§8: the honest "most recent conversation" resume copy, agent-named. */
 export function resumeConfirmLine(agent: LaunchAgent, folder: string): string {
+  if (agent === "antigravity") {
+    return `Starts a new terminal that picks up your most recent Antigravity conversation in ${folder}.`;
+  }
   return agent === "codex"
     ? `Starts a new terminal that picks up your most recent Codex conversation in ${folder}.`
     : `Starts a new terminal that picks up the most recent conversation in ${folder}.`;

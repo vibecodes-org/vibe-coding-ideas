@@ -89,7 +89,7 @@ export type Database = {
            *  Checked `in ('claude', 'codex')` at the DB level; drives the
            *  picker's default and "Start with Claude Code instead" flips it
            *  back to `'claude'`. See migration 00170. */
-          terminal_agent: "claude" | "codex";
+          terminal_agent: "claude" | "codex" | "antigravity";
           /** When the one-time "your launch button now starts X" Undo toast
            *  was shown for this account (docs/launch-button-remembered-
            *  agent-option-a-spec.html §3). NULL = never shown. See
@@ -146,7 +146,7 @@ export type Database = {
           terminal_effort?: string | null;
           terminal_auto_compact?: number | null;
           terminal_codex_auto_compact?: number | null;
-          terminal_agent?: "claude" | "codex";
+          terminal_agent?: "claude" | "codex" | "antigravity";
           terminal_agent_toast_seen_at?: string | null;
           is_admin?: boolean;
           is_super_admin?: boolean;
@@ -193,7 +193,7 @@ export type Database = {
           terminal_effort?: string | null;
           terminal_auto_compact?: number | null;
           terminal_codex_auto_compact?: number | null;
-          terminal_agent?: "claude" | "codex";
+          terminal_agent?: "claude" | "codex" | "antigravity";
           terminal_agent_toast_seen_at?: string | null;
           is_admin?: boolean;
           is_super_admin?: boolean;
@@ -1335,7 +1335,7 @@ export type Database = {
           run_id: string | null;
           idea_id: string;
           outcome: "completed" | "awaiting_approval" | "failed";
-          kind: "unavailable" | "no_transcript" | "unreadable" | "codex";
+          kind: "unavailable" | "no_transcript" | "unreadable" | "codex" | "antigravity";
           reason: string | null;
           reported_by: string | null;
           created_at: string;
@@ -1346,7 +1346,7 @@ export type Database = {
           run_id?: string | null;
           idea_id: string;
           outcome: "completed" | "awaiting_approval" | "failed";
-          kind: "unavailable" | "no_transcript" | "unreadable" | "codex";
+          kind: "unavailable" | "no_transcript" | "unreadable" | "codex" | "antigravity";
           reason?: string | null;
           reported_by?: string | null;
           created_at?: string;
@@ -1357,7 +1357,7 @@ export type Database = {
           run_id?: string | null;
           idea_id?: string;
           outcome?: "completed" | "awaiting_approval" | "failed";
-          kind?: "unavailable" | "no_transcript" | "unreadable" | "codex";
+          kind?: "unavailable" | "no_transcript" | "unreadable" | "codex" | "antigravity";
           reason?: string | null;
           reported_by?: string | null;
           created_at?: string;
@@ -3254,7 +3254,7 @@ export type Database = {
         // NOT NULL, default 'claude' (migration 00170) so every pre-existing
         // row reads as Claude. Stamped by the mint route from the launch
         // request; never changes after the row is created.
-        agent: "claude" | "codex";
+        agent: "claude" | "codex" | "antigravity";
         // How the agent ended (migration 00209, card 4cd8270f): "signal 9" /
         // "code 1" from the relay's bridge_ended callback; null otherwise.
         end_detail: string | null;
@@ -3275,7 +3275,7 @@ export type Database = {
         ended_at?: string | null;
         expires_at: string;
         e2ee_session_key?: string | null;
-        agent?: "claude" | "codex";
+        agent?: "claude" | "codex" | "antigravity";
         end_detail?: string | null;
       };
       Update: {
@@ -3294,7 +3294,7 @@ export type Database = {
         ended_at?: string | null;
         expires_at?: string;
         e2ee_session_key?: string | null;
-        agent?: "claude" | "codex";
+        agent?: "claude" | "codex" | "antigravity";
         end_detail?: string | null;
       };
       Relationships: [

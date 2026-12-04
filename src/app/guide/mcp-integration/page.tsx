@@ -6,8 +6,8 @@ import { CollapsibleTools } from "@/components/guide/collapsible-tools";
 import { MCP_TOOL_COUNT, INSTALL_COMMAND } from "@/lib/site-facts";
 
 export const metadata: Metadata = {
-  title: "MCP Integration Guide — Connect Claude Code or Codex to VibeCodes",
-  description: `Step-by-step guide to connecting Claude Code or Codex to VibeCodes via MCP. Manage ideas, boards, tasks, workflows, and agents from your terminal with ${MCP_TOOL_COUNT} tools.`,
+  title: "MCP Integration Guide — Connect Claude Code, Codex or Antigravity to VibeCodes",
+  description: `Step-by-step guide to connecting Claude Code, Codex or Antigravity to VibeCodes via MCP. Manage ideas, boards, tasks, workflows, and agents from your terminal with ${MCP_TOOL_COUNT} tools.`,
 };
 
 function ToolTable({
@@ -71,7 +71,7 @@ export default function McpIntegrationPage() {
             <strong className="text-foreground">
               Model Context Protocol (MCP)
             </strong>{" "}
-            is an open standard that lets AI assistants like Claude Code and Codex
+            is an open standard that lets AI assistants like Claude Code, Codex and Antigravity
             interact with external tools and services. VibeCodes includes a
             remote MCP server that gives them direct access to your ideas,
             boards, and tasks — so you can manage your projects without leaving
@@ -166,14 +166,14 @@ export default function McpIntegrationPage() {
             <div className="rounded-xl border border-border bg-muted/30 p-6">
               <p className="text-sm text-muted-foreground">
                 <strong className="text-foreground">Prefer one click?</strong>{" "}
-                You can launch Claude Code or Codex straight from a board or
+                You can launch Claude Code, Codex or Antigravity straight from a board or
                 task — it connects this MCP server for you and starts working.
                 See the{" "}
                 <Link
                   href="/guide/launching-claude-code"
                   className="text-primary hover:underline"
                 >
-                  Launching Claude Code or Codex
+                  Launching Claude Code, Codex or Antigravity
                 </Link>{" "}
                 guide.
               </p>

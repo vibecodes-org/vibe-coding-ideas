@@ -66,6 +66,8 @@ const INSTALL_GUIDE_URL = AGENT_INSTALL_GUIDE_URLS.claude;
 // Codex support (docs/codex-terminal-ux-design.html §2/§10).
 export const CODEX_INSTALL_GUIDE_URL = AGENT_INSTALL_GUIDE_URLS.codex;
 
+export const ANTIGRAVITY_IN_APP_ONLY = "Antigravity only runs in the in-app terminal";
+
 // Copy for the default-destination work (card 5a24479e). Exported for tests.
 export const BOARD_PRIMARY_TITLE_BROWSER = "Opens the browser terminal on this board";
 export const BOARD_PRIMARY_TITLE_WINDOW = "Opens a Terminal window on your computer";
@@ -130,7 +132,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   // server-side (the menu below also collapses to today's single item).
   // Loading (`undefined`) also reads as Claude — see the hook's own comment.
   const rememberedAgent: LaunchAgent = browserLaunchAvailable ? (rememberedAgentRaw ?? "claude") : "claude";
-  const otherAgent: LaunchAgent = rememberedAgent === "codex" ? "claude" : "codex";
+  const otherAgents: LaunchAgent[] = (["claude", "codex", "antigravity"] as const).filter((a) => a !== rememberedAgent);
 
   // The user's saved localStorage config — CREATE-NEW mode only now (an
   // existing-mode pin is retired as a read source; see resolveDefaultLaunchState).
@@ -316,7 +318,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
     (
       state: LaunchPathState,
       includeIsolationAdvisory = false,
-      agent: "claude" | "codex" = "claude",
+      agent: "claude" | "codex" | "antigravity" = "claude",
       guideBootstrap = false
     ): CompactPromptEssentials => {
       const { newProject, existingPath } = compactDirArgsFor(state);
@@ -348,6 +350,12 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
 
   const copyCommand = useCallback(
     async (state: LaunchPathState, agent: LaunchAgent = "claude") => {
+      // Antigravity is in-app terminal only (decisions 5 and 9): a pasted
+      // command would skip the paid-credits-off settings, so copy nothing.
+      if (agent === "antigravity") {
+        toast.error(ANTIGRAVITY_IN_APP_ONLY);
+        return;
+      }
       const prompt = buildPrompt(state);
       const cwd = state.mode === "new" ? undefined : state.path;
       const command = buildLaunchCommand({
@@ -521,7 +529,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   // (the default) produces the byte-identical payload/event this always
   // fired before `agent` existed.
   const handleLaunchInBrowser = useCallback(
-    (agent: "claude" | "codex" = "claude"): Promise<boolean> => {
+    (agent: "claude" | "codex" | "antigravity" = "claude"): Promise<boolean> => {
       // Own in-flight guard (not launchingRef, which belongs to the claude-cli://
       // path): the fresh read below is async, so a double-click would otherwise
       // dispatch two launch requests. Resolves true once the request is dispatched.
@@ -592,11 +600,11 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   // cache update re-renders every label/group/chip/footer live. Never shows
   // the one-time toast — `source: "footer"` is the one value
   // persistViewerTerminalAgent never toasts for.
-  const handleSwitchDefaultAgent = useCallback(() => {
-    void persistViewerTerminalAgent(otherAgent, { source: "footer" }).catch(() => {
+  const handleSwitchDefaultAgent = useCallback((agent: LaunchAgent) => {
+    void persistViewerTerminalAgent(agent, { source: "footer" }).catch(() => {
       toast.error("Couldn't switch your default agent — try again");
     });
-  }, [otherAgent]);
+  }, []);
 
   const openDialog = useCallback((mode: LaunchMode, launchAgent: LaunchAgent | null) => {
     setPendingLaunchAgent(launchAgent);
@@ -796,7 +804,9 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   });
   const orderedModes = launchModeOptions(browserLaunchAvailable, platformSupported);
   const modesFor = (agent: LaunchAgent) =>
-    orderedModes.filter((mode) => codexWindowAvailable || agent !== "codex" || mode === "browser");
+    orderedModes.filter((mode) =>
+      agent === "antigravity" ? mode === "browser" : codexWindowAvailable || agent !== "codex" || mode === "browser"
+    );
   const onLaunchedInBrowser = props.variant === "task-icon" ? props.onLaunchedInBrowser : undefined;
   const handleDefaultLaunch = useCallback(() => {
     const target = defaultLaunchTarget({
@@ -825,6 +835,10 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
       void handleLaunchInBrowser(rememberedAgent).catch(() =>
         toast.error("Couldn't start the browser terminal")
       );
+      return;
+    }
+    if (rememberedAgent === "antigravity") {
+      toast.error(ANTIGRAVITY_IN_APP_ONLY);
       return;
     }
     if (rememberedAgent === "codex") {
@@ -861,13 +875,17 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
           <div className="px-2.5 pt-2 pb-1 text-[12.5px] text-muted-foreground">
             Launching runs on your Mac, so it isn&apos;t available here.
           </div>
-          <DropdownMenuItem onSelect={handleCopy} className="min-h-11 py-2.5">
-            <Copy className="mr-2 h-4 w-4" />
-            <div className="flex flex-col">
-              <span>Copy {AGENT_LABEL[rememberedAgent]} command for this task</span>
-              <span className="text-[11px] text-muted-foreground">Paste it into Terminal on your Mac</span>
-            </div>
-          </DropdownMenuItem>
+          {rememberedAgent === "antigravity" ? (
+            <div className="px-2.5 pb-2 text-[12.5px] text-muted-foreground">{ANTIGRAVITY_IN_APP_ONLY}.</div>
+          ) : (
+            <DropdownMenuItem onSelect={handleCopy} className="min-h-11 py-2.5">
+              <Copy className="mr-2 h-4 w-4" />
+              <div className="flex flex-col">
+                <span>Copy {AGENT_LABEL[rememberedAgent]} command for this task</span>
+                <span className="text-[11px] text-muted-foreground">Paste it into Terminal on your Mac</span>
+              </div>
+            </DropdownMenuItem>
+          )}
         </>
       );
     }
@@ -991,7 +1009,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
               // PR #281's chooser-default tests). Headings are
               // DropdownMenuLabel inside a DropdownMenuGroup (role="group").
               <>
-                {([rememberedAgent, otherAgent] as const).map((agent) => (
+                {([rememberedAgent, ...otherAgents] as LaunchAgent[]).map((agent) => (
                   <DropdownMenuGroup key={agent}>
                     <DropdownMenuLabel className="flex items-center gap-2 px-2 py-1.5 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground/70">
                       {AGENT_LABEL[agent]}
@@ -1046,12 +1064,15 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
                     Default agent: <b className="font-semibold text-foreground/90">{AGENT_LABEL[rememberedAgent]}</b>
                     {" · "}
                   </span>
-                  <DropdownMenuItem
-                    onSelect={handleSwitchDefaultAgent}
-                    className="inline h-auto cursor-pointer rounded-none p-0 text-xs text-sky-300 underline underline-offset-2 hover:text-sky-400 focus:bg-transparent focus:text-sky-400"
-                  >
-                    Switch to {AGENT_LABEL[otherAgent]}
-                  </DropdownMenuItem>
+                  {otherAgents.map((other) => (
+                    <DropdownMenuItem
+                      key={other}
+                      onSelect={() => handleSwitchDefaultAgent(other)}
+                      className="inline h-auto cursor-pointer rounded-none p-0 text-xs text-sky-300 underline underline-offset-2 hover:text-sky-400 focus:bg-transparent focus:text-sky-400"
+                    >
+                      Switch to {AGENT_LABEL[other]}
+                    </DropdownMenuItem>
+                  ))}
                 </div>
                 <DropdownMenuSeparator />
               </>
@@ -1081,13 +1102,17 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
               <FolderPlus className="mr-2 h-4 w-4" />
               Start a new project…
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={handleCopy}>
-              <Copy className="mr-2 h-4 w-4" />
-              <div className="flex flex-col">
-                <span>Copy launch command</span>
-                <span className="text-[11px] text-muted-foreground">For {AGENT_LABEL[rememberedAgent]}</span>
-              </div>
-            </DropdownMenuItem>
+            {rememberedAgent === "antigravity" ? (
+              <div className="px-2 py-1.5 text-[11px] text-muted-foreground">{ANTIGRAVITY_IN_APP_ONLY}.</div>
+            ) : (
+              <DropdownMenuItem onSelect={handleCopy}>
+                <Copy className="mr-2 h-4 w-4" />
+                <div className="flex flex-col">
+                  <span>Copy launch command</span>
+                  <span className="text-[11px] text-muted-foreground">For {AGENT_LABEL[rememberedAgent]}</span>
+                </div>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => openDialog("existing", null)}>
               <FolderCog className="mr-2 h-4 w-4" />
@@ -1096,7 +1121,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
               <a
-                href={rememberedAgent === "codex" ? CODEX_INSTALL_GUIDE_URL : INSTALL_GUIDE_URL}
+                href={rememberedAgent === "codex" ? CODEX_INSTALL_GUIDE_URL : rememberedAgent === "antigravity" ? AGENT_INSTALL_GUIDE_URLS.antigravity : INSTALL_GUIDE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -1104,7 +1129,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
                 <div className="flex flex-col">
                   <span>Install guide</span>
                   <span className="text-[11px] text-muted-foreground">
-                    {rememberedAgent === "codex" ? "Codex CLI docs" : "Claude Code docs"}
+                    {rememberedAgent === "codex" ? "Codex CLI docs" : rememberedAgent === "antigravity" ? "Antigravity CLI docs" : "Claude Code docs"}
                   </span>
                 </div>
               </a>

@@ -227,7 +227,7 @@ export interface PopoutPayload {
    * Absent on a payload sent by a sender that predates this card (deploy
    * skew) — treated as "claude" by `parsePopoutPayload`, the safe default.
    */
-  agent?: "claude" | "codex";
+  agent?: "claude" | "codex" | "antigravity";
 }
 
 export type PopoutChannelMessage =
@@ -326,7 +326,7 @@ function parsePopoutPayload(value: unknown): PopoutPayload | null {
     // Codex support: same leniency as autoAccept — a sender that predates
     // this card simply never sets it, and "claude" (no chip) is the safe
     // default, not a reason to reject the whole hand-off.
-    agent: p.agent === "codex" ? "codex" : "claude",
+    agent: (p.agent === "codex" || p.agent === "antigravity" ? p.agent : "claude"),
   };
   // Optional and leniently parsed (design §1's decision callout): a
   // malformed/absent buffer is dropped on its own — the credentials above

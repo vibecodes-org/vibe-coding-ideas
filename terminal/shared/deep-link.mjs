@@ -235,7 +235,7 @@ function isRemoteControlFlagSafe(v) {
  *  @param {unknown} v
  *  @returns {boolean} */
 function isAgentSafe(v) {
-  return v === "codex";
+  return v === "codex" || v === "antigravity";
 }
 
 /** The reasoning effort a launch opens on. Hard whitelist per agent: Codex's
@@ -311,7 +311,7 @@ export function buildLaunchDeepLink({ relay, session, token, helperToken, cwd, p
   if (model) parts.push(`model=${encodeURIComponent(model)}`);
   // The reasoning effort, alongside `model` — same insertion point,
   // whitelist-checked here too (per agent) so a malformed value is never fired.
-  if (effort && isEffortSafe(effort, agent === "codex" ? "codex" : "claude")) parts.push(`effort=${encodeURIComponent(effort)}`);
+  if (effort && agent !== "antigravity" && isEffortSafe(effort, agent === "codex" ? "codex" : "claude")) parts.push(`effort=${encodeURIComponent(effort)}`);
   // Task d3de150c: same insertion point as `model` — before `prompt`.
   // Whitelist-checked here too (not just at parse time), so a malformed or
   // forbidden value can never even be fired in a link.
@@ -327,10 +327,10 @@ export function buildLaunchDeepLink({ relay, session, token, helperToken, cwd, p
   // Codex support (FR-1): only ever the literal "codex" is put on the wire —
   // "claude" (the default) is OMITTED, not encoded, so an absent/"claude"
   // launch is byte-identical to before this field existed (AC-1).
-  if (agent && isAgentSafe(agent)) parts.push(`agent=codex`);
+  if (agent && isAgentSafe(agent)) parts.push(`agent=${agent}`);
   // Card 63a60792: a setup session (install / sign in) — only a whitelisted word
   // ever rides the wire, and `signin-code` only with agent=codex.
-  if (setup && isSetupSafe(setup, agent && isAgentSafe(agent) ? "codex" : "claude")) parts.push(`setup=${setup}`);
+  if (setup && isSetupSafe(setup, agent && isAgentSafe(agent) ? agent : "claude")) parts.push(`setup=${setup}`);
   if (prompt) parts.push(`prompt=${encodePromptParam(prompt)}`);
   return `${LAUNCH_SCHEME}://${LAUNCH_HOST}?${parts.join("&")}`;
 }
@@ -449,7 +449,7 @@ export function parseLaunchDeepLink(url) {
   const effort = rawEffort && isEffortSafe(rawEffort) ? rawEffort : undefined;
   // Card 63a60792: re-validated like agent above; an old bridge never reads it.
   const rawSetup = parsed.searchParams.get("setup");
-  const setup = rawSetup && isSetupSafe(rawSetup, agent === "codex" ? "codex" : "claude") ? rawSetup : undefined;
+  const setup = rawSetup && isSetupSafe(rawSetup, agent ?? "claude") ? rawSetup : undefined;
   if (!relay || !session || !token) return null;
 
   const out = { relay, session, token };

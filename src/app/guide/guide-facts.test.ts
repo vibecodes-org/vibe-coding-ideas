@@ -48,7 +48,7 @@ describe("guide page list", () => {
 
   it("keeps the old addresses and gives the renamed pages their new titles", () => {
     const title = (slug: string) => GUIDE_SECTIONS.find((s) => s.slug === slug)?.title;
-    expect(title("launching-claude-code")).toBe("Launching Claude Code or Codex");
+    expect(title("launching-claude-code")).toBe("Launching Claude Code, Codex or Antigravity");
     expect(title("project-kits")).toBe("Project Types");
   });
 });

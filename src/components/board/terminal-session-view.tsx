@@ -926,13 +926,15 @@ export function TerminalSessionView({
           <span
             className="inline-flex flex-none items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] font-semibold text-zinc-300"
             title={
-              entry.agent === "codex"
+              entry.agent === "antigravity"
+                ? "This session runs Antigravity (Google). Model and permissions are Antigravity's own settings; workflow steps run on the model the session started with."
+                : entry.agent === "codex"
                 ? "This session runs Codex (OpenAI). Permissions are Codex's own settings. The model and reasoning effort follow your Model Tiers for each workflow step; new sessions start on your Standard tier's Codex model."
                 : "This session runs Claude Code. The model follows your Model Tiers for each workflow step; permissions are Claude Code's own settings."
             }
             tabIndex={0}
           >
-            {AGENT_LABEL[entry.agent === "codex" ? "codex" : "claude"]}
+            {AGENT_LABEL[(entry.agent === "codex" || entry.agent === "antigravity" ? entry.agent : "claude")]}
           </span>
           {/* Auto-accept / "auto mode" is deliberately NOT shown as a header
               chip for in-browser terminals (Nick, 7 Sep 2026): the terminal

@@ -31,7 +31,7 @@
 // outside any asar, where the relative path is just a normal file) and never
 // actually executes in the packaged app.
 
-export const KNOWN_AGENT_BINARIES = Object.freeze({ claude: "claude", codex: "codex" });
+export const KNOWN_AGENT_BINARIES = Object.freeze({ claude: "claude", codex: "codex", antigravity: "agy" });
 
 let _fallbackDeps = null;
 /** Lazily import the real implementations — ONLY reached when a caller omits

@@ -514,14 +514,14 @@ export interface PairInfo {
 
 export interface TerminalSessionActions {
   /** Mint a session and open the browser leg; autoLaunch fires the vibecodes:// deep link. */
-  connect: (options?: { autoLaunch?: boolean; agent?: "claude" | "codex"; setup?: SetupAction }) => Promise<void>;
+  connect: (options?: { autoLaunch?: boolean; agent?: "claude" | "codex" | "antigravity"; setup?: SetupAction }) => Promise<void>;
   /**
    * Card 63a60792 (in-app setup): start a short setup session in this tab (the
    * helper runs only the agent's own installer or sign-in), reusing the tab the
    * way "Start again" does. Always fires the launch link: the user already has a
    * paired helper, or setup would not have been offered.
    */
-  beginSetup: (action: SetupAction, agent: "claude" | "codex") => void;
+  beginSetup: (action: SetupAction, agent: "claude" | "codex" | "antigravity") => void;
   /**
    * Install-first entry gate. This is the ONE place a browser "open" is turned into
    * either a setup panel, a coming-soon panel, or an auto-connect — the deep link is
@@ -760,7 +760,7 @@ export function useTerminalSession(
   // Card 63a60792 (in-app setup): the setup action of the session being started
   // or running in this tab. Read by connect() (the mint) and fireLaunchDeepLink
   // (the link); reset on every connect(), so only beginSetup() ever sets it.
-  const setupActionRef = useRef<{ action: SetupAction; agent: "claude" | "codex" } | null>(null);
+  const setupActionRef = useRef<{ action: SetupAction; agent: "claude" | "codex" | "antigravity" } | null>(null);
   const [setupAction, setSetupAction] = useState<SetupAction | null>(null);
   const [remoteControlEarlyExit, setRemoteControlEarlyExit] = useState(false);
   const [pair, setPair] = useState<PairInfo | null>(null);
@@ -1711,7 +1711,7 @@ export function useTerminalSession(
             helperToken: effectiveHelperToken,
             cols: dims?.cols,
             rows: dims?.rows,
-            agent: setupRun.agent === "codex" ? "codex" : undefined,
+            agent: (setupRun.agent === "codex" || setupRun.agent === "antigravity" ? setupRun.agent : undefined),
             setup: setupRun.action,
           });
         } catch (err) {
@@ -1772,7 +1772,7 @@ export function useTerminalSession(
             // shows the picker; it fires with the ROW's own recorded agent
             // (carried on the payload by chooser-data.ts's row.agent /
             // buildResumePayload), never the chooser's current picker value.
-            agent: agent === "codex" ? "codex" : undefined,
+            agent: (agent === "codex" || agent === "antigravity" ? agent : undefined),
             remoteControl: resumeRc,
             // Task 18a37612: a resumed conversation does NOT keep its effort,
             // so a resume asks for the resolved level again (Claude only).
@@ -1917,7 +1917,7 @@ export function useTerminalSession(
               // reads promptPartsRef.current, itself the BrowserLaunchPayload
               // the launch button/chooser built). Absent/"claude" is dropped
               // entirely by buildLaunchDeepLink (byte-identical link, AC-1).
-              agent: promptPartsRef.current?.agent === "codex" ? "codex" : undefined,
+              agent: (promptPartsRef.current?.agent === "codex" || promptPartsRef.current?.agent === "antigravity" ? promptPartsRef.current?.agent : undefined),
               // Task 5c8969cc: never Codex; off = field omitted (byte-identical).
               remoteControl: freshRc,
             }),
@@ -2718,7 +2718,7 @@ export function useTerminalSession(
   // (manual reconnect), we stay in the cross-machine "copy a command" flow. Callers
   // must gate autoLaunch behind the install-first flow (setup Connect / paired
   // auto-connect / Retry) — never on a bare "open" for an unpaired browser.
-  const connect = useCallback(async (opts?: { autoLaunch?: boolean; agent?: "claude" | "codex"; setup?: SetupAction }) => {
+  const connect = useCallback(async (opts?: { autoLaunch?: boolean; agent?: "claude" | "codex" | "antigravity"; setup?: SetupAction }) => {
     // Claim this attempt's generation. A later connect() bumps it, which makes this
     // one abort at the post-mint checkpoint below instead of racing a 2nd session.
     const gen = (connectGenRef.current = claimConnectGeneration(connectGenRef.current));
@@ -2733,7 +2733,7 @@ export function useTerminalSession(
     rcLaunchRef.current = null;
     setRemoteControlEarlyExit(false);
     // Card 63a60792: this attempt is a setup session only when asked to be.
-    const setupRun = opts?.setup ? { action: opts.setup, agent: opts.agent === "codex" ? ("codex" as const) : ("claude" as const) } : null;
+    const setupRun = opts?.setup ? { action: opts.setup, agent: (opts.agent === "codex" || opts.agent === "antigravity" ? opts.agent : ("claude" as const)) } : null;
     setupActionRef.current = setupRun;
     setSetupAction(setupRun?.action ?? null);
     removeLaunchIframe();
@@ -2768,8 +2768,8 @@ export function useTerminalSession(
       // gets; only ever seeds an otherwise-still-null ref (a resume/task
       // launch that somehow also reaches here already carries its own
       // payload and is left untouched).
-      if (opts?.agent === "codex" && !promptPartsRef.current) {
-        promptPartsRef.current = { agent: "codex" };
+      if ((opts?.agent === "codex" || opts?.agent === "antigravity") && !promptPartsRef.current) {
+        promptPartsRef.current = { agent: opts.agent };
       }
     }
 
@@ -2817,9 +2817,9 @@ export function useTerminalSession(
           // (the mint route's own default) — same posture as every other
           // optional field here.
           ...(setupRun
-            ? { setup: setupRun.action, ...(setupRun.agent === "codex" ? { agent: "codex" as const } : {}) }
-            : promptPartsRef.current?.agent === "codex"
-              ? { agent: "codex" as const }
+            ? { setup: setupRun.action, ...(setupRun.agent !== "claude" ? { agent: setupRun.agent } : {}) }
+            : promptPartsRef.current?.agent === "codex" || promptPartsRef.current?.agent === "antigravity"
+              ? { agent: promptPartsRef.current.agent }
               : {}),
         }),
       });
@@ -3356,7 +3356,7 @@ export function useTerminalSession(
 
   // Card 63a60792 (in-app setup): a short install / sign-in session in this tab.
   const beginSetup = useCallback(
-    (action: SetupAction, agent: "claude" | "codex") => {
+    (action: SetupAction, agent: "claude" | "codex" | "antigravity") => {
       // Counts only: never the installer's output, an address or a command.
       posthogRef.current?.capture("terminal_setup_clicked", { agent, action });
       requestExpand();

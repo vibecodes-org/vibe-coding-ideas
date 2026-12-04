@@ -15,16 +15,17 @@
 // "isn't installed" banner (agent-copy.js) also reads. The app keeps a typed
 // copy in src/lib/terminal/agent-install.ts; a drift test pins the two.
 
-/** @typedef {"claude"|"codex"} SetupAgent */
+/** @typedef {"claude"|"codex"|"antigravity"} SetupAgent */
 /** @typedef {"install"|"signin"|"signin-code"} SetupAction */
 
 /** @type {Record<SetupAgent, string>} */
-export const AGENT_DISPLAY_NAMES = Object.freeze({ claude: "Claude Code", codex: "Codex" });
+export const AGENT_DISPLAY_NAMES = Object.freeze({ claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" });
 
 /** Each maker's current install page (opened in a real browser 11 Nov 2026). */
 export const AGENT_INSTALL_GUIDE_URLS = Object.freeze({
   claude: "https://code.claude.com/docs/en/setup",
   codex: "https://learn.chatgpt.com/docs/codex/cli",
+  antigravity: "https://antigravity.google/docs/cli",
 });
 
 /** The exact line each maker's own website tells you to paste. Shown to the
@@ -33,10 +34,11 @@ export const AGENT_INSTALL_GUIDE_URLS = Object.freeze({
 export const AGENT_INSTALL_COMMANDS = Object.freeze({
   claude: "curl -fsSL https://claude.ai/install.sh | bash",
   codex: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+  antigravity: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
 });
 
 /** The shell that runs each install line (the one the maker's line pipes into). */
-const INSTALL_SHELL = Object.freeze({ claude: "/bin/bash", codex: "/bin/sh" });
+const INSTALL_SHELL = Object.freeze({ claude: "/bin/bash", codex: "/bin/sh", antigravity: "/bin/bash" });
 
 /** The only values the launch link's `setup` may take. */
 export const SETUP_ACTION_NAMES = Object.freeze(["install", "signin", "signin-code"]);
@@ -59,11 +61,13 @@ export function setupCommand(agent, action, binaryPath = null, platform = proces
   // Mac's shell; the Windows version is release 1c. Until then a PC refuses
   // every setup action (Nick, 24 Nov 2026). Release 1c removes this.
   if (platform === "win32") return null;
-  if (agent !== "claude" && agent !== "codex") return null;
+  if (agent !== "claude" && agent !== "codex" && agent !== "antigravity") return null;
   if (action === "install") {
     return { file: INSTALL_SHELL[agent], args: ["-c", AGENT_INSTALL_COMMANDS[agent]] };
   }
   if (typeof binaryPath !== "string" || binaryPath.length === 0) return null;
+  // Antigravity signs in on its own first launch (Google account), so it has no separate sign-in command here.
+  if (agent === "antigravity") return null;
   if (action === "signin") {
     return { file: binaryPath, args: agent === "claude" ? ["auth", "login"] : ["login"] };
   }
@@ -85,7 +89,7 @@ const RESET = "\x1b[0m";
  */
 export function setupIntroLines(agent, action) {
   const name = AGENT_DISPLAY_NAMES[agent] || agent;
-  const maker = agent === "codex" ? "OpenAI's" : "Anthropic's";
+  const maker = agent === "codex" ? "OpenAI's" : agent === "antigravity" ? "Google's" : "Anthropic's";
   if (action === "install") {
     return (
       `${GREY}VibeCodes${RESET}  Installing ${name} with ${maker} installer.\r\n` +
@@ -106,7 +110,7 @@ export function setupIntroLines(agent, action) {
  * @returns {boolean | null}
  */
 export function checkSignedIn(agent, { binary, env, run }) {
-  if (!binary) return null;
+  if (!binary || agent === "antigravity") return null;
   let res;
   try {
     res = run(

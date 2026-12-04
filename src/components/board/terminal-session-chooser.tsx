@@ -418,13 +418,13 @@ export function TerminalSessionChooser({
             files. Appears the instant Codex is selected under that
             condition; disappears the instant Claude Code is (warn, don't
             block — Start stays enabled). */}
-        {agent === "codex" && sharesFolderWarning && (
+        {(agent === "codex" || agent === "antigravity") && sharesFolderWarning && (
           <div className="mt-2.5 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11.5px] text-amber-200">
             <span aria-hidden="true">⚠</span>
             <span>
               <b className="text-amber-300">This one will share the project folder.</b> A session is
               already running on this board. Claude Code can work in a separate copy of the folder;
-              Codex can&apos;t — so both sessions will be editing the same files. Fine for reading and
+              {AGENT_LABEL[agent]} can&apos;t — so both sessions will be editing the same files. Fine for reading and
               asking questions; take care if both are making changes.
             </span>
           </div>

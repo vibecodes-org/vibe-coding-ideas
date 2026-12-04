@@ -28,3 +28,15 @@ test("nothing is created until a file is written", () => {
   assert.equal(pf.dir, null);
   pf.remove();
 });
+
+test("writeNested writes under sub-folders and refuses escapes", () => {
+  const pf = createPrivateFiles();
+  try {
+    const p = pf.writeNested(".agents/agents/a.md", "x");
+    assert.ok(p.replace(/\\/g, "/").endsWith("/.agents/agents/a.md"));
+    assert.throws(() => pf.writeNested("../evil.md", "x"));
+    assert.throws(() => pf.writeNested("/abs/evil.md", "x"));
+  } finally {
+    pf.remove();
+  }
+});

@@ -68,7 +68,7 @@ vi.mock("@/actions/launch-path", () => ({
 // test controls the label/menu state directly, independent of the hook's
 // own module-level cache and server round-trips (those get their own tests
 // in use-viewer-terminal-agent.test.ts).
-const mockRememberedAgent = vi.fn<() => "claude" | "codex" | undefined>(() => "claude");
+const mockRememberedAgent = vi.fn<() => "claude" | "codex" | "antigravity" | undefined>(() => "claude");
 const mockPersistViewerTerminalAgent = vi.fn(
   async (agent: "claude" | "codex", _opts?: { source?: "picker" | "footer" | "undo" }) => agent
 );
@@ -891,6 +891,17 @@ describe("LaunchClaudeCodeButton — board menu: remembered-agent group order + 
     expect(command).toMatch(/(^|&& )codex /);
   });
 
+  it("Antigravity: no copy-launch-command item, only the in-app-only reason (decisions 5 and 9)", () => {
+    mockRememberedAgent.mockReturnValue("antigravity");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    renderBoardButton();
+    openBoardMenu();
+    expect(screen.queryByRole("menuitem", { name: /Copy launch command/i })).toBeNull();
+    expect(screen.getByText("Antigravity only runs in the in-app terminal.")).toBeInTheDocument();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it("Copy launch command carries the resolved memory limit for each agent (task 5e654dd1)", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
@@ -954,6 +965,16 @@ describe("LaunchClaudeCodeButton — mobile task-card menu (variant task-menu-it
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(location.assign).not.toHaveBeenCalled();
     location.restore();
+  });
+
+  it("Antigravity on a phone: shows the in-app-only reason and no copy item", () => {
+    mockRememberedAgent.mockReturnValue("antigravity");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    renderMenuItem();
+    expect(screen.getByText("Antigravity only runs in the in-app terminal.")).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Copy .* command/i })).toBeNull();
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   it("copies the remembered agent's command (Codex)", () => {
@@ -1074,7 +1095,9 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     expect(idx(/Claude Code, In a terminal window/)).toBeLessThan(idx(/Codex, In the browser/));
     expect(screen.getByText(CLAUDE_WINDOW_SUBLINE)).toBeInTheDocument();
     expect(screen.queryByText(/how it works today/)).toBeNull();
-    expect(screen.getAllByText("Beta")).toHaveLength(2);
+    expect(idx(/Antigravity, In the browser/)).toBeGreaterThan(idx(/Codex, In the browser/));
+    expect(idx(/Antigravity, In a terminal window/)).toBe(-1);
+    expect(screen.getAllByText("Beta")).toHaveLength(3);
   });
 
   // Card 51d424f7 (Nick, 24 Nov 2026): the Codex desktop window is the Mac's

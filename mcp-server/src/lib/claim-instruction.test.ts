@@ -158,3 +158,16 @@ describe("buildClaimInstruction", () => {
     expect(codex).toContain("Do NOT call approve_step yourself");
   });
 });
+
+describe("antigravity claim hand-off", () => {
+  it("never uses Claude Agent-tool or Codex spawn_agent wording and never promises a model", () => {
+    const text = buildClaimInstruction({ ...base, agent: "antigravity" });
+    expect(text).toContain("Antigravity's own subagent capability");
+    expect(text).toContain('agent: "antigravity"');
+    expect(text).toContain("NO SUBAGENT CAPABILITY");
+    expect(text).not.toContain("subagent_type");
+    expect(text).not.toContain("spawn_agent");
+    expect(text).not.toMatch(/Agent tool/);
+    expect(text).toContain("never claim a model or effort that was not applied");
+  });
+});

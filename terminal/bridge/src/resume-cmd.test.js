@@ -446,3 +446,11 @@ test("a Codex launch never carries the Claude --effort, and keeps its own pair",
     assert.ok(!resolveAgentLaunch({ agent: "codex", effort: "high", ...extra, mintId: () => MINTED }).cmd.includes("--effort"));
   }
 });
+
+test("antigravity: fresh, resume and exact resume use agy and never carry Claude or Codex flags", () => {
+  const base = { agent: "antigravity", model: "opus", codexModel: "gpt-5", codexEffort: "high", permissionMode: "auto", worktree: true, remoteControl: true, effort: "high", mintId: () => MINTED };
+  assert.deepEqual(resolveAgentLaunch(base), { cmd: "agy", conv: null });
+  assert.deepEqual(resolveAgentLaunch({ ...base, resume: true }), { cmd: "agy -c", conv: null });
+  assert.deepEqual(resolveAgentLaunch({ ...base, resumeId: RESUME_ID }), { cmd: `agy --conversation ${RESUME_ID}`, conv: RESUME_ID });
+  assert.deepEqual(resolveAgentLaunch({ ...base, explicitCmd: "bash" }), { cmd: "bash", conv: null });
+});

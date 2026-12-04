@@ -30,7 +30,7 @@ export function isDeliberateSkip(row: Pick<UnmeasuredAlertRow, "kind" | "reason"
 
 /** Rows that can raise the warning. */
 export function countsTowardAlert(row: UnmeasuredAlertRow): boolean {
-  return row.kind !== "codex" && !!row.run_id && !isDeliberateSkip(row);
+  return row.kind !== "codex" && row.kind !== "antigravity" && !!row.run_id && !isDeliberateSkip(row);
 }
 
 export interface FlaggedReason {

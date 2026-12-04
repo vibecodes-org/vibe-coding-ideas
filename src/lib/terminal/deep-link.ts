@@ -75,7 +75,7 @@ export const MAX_OPEN_TERMINAL_URL_LENGTH = 2048;
 export const SETUP_ACTIONS = ["install", "signin", "signin-code"] as const;
 export type SetupAction = (typeof SETUP_ACTIONS)[number];
 
-function isSetupSafe(v: string, agent: "claude" | "codex"): v is SetupAction {
+function isSetupSafe(v: string, agent: "claude" | "codex" | "antigravity"): v is SetupAction {
   if (!(SETUP_ACTIONS as readonly string[]).includes(v)) return false;
   return v === "signin-code" ? agent === "codex" : true;
 }
@@ -220,7 +220,7 @@ export interface LaunchDeepLinkParams {
    * posture; skew is instead handled by the app refusing a Codex launch
    * against an old helper, FR-7 — not this builder's concern).
    */
-  agent?: "claude" | "codex";
+  agent?: "claude" | "codex" | "antigravity";
   /**
    * Card 63a60792 — a setup session: the helper runs only its own fixed
    * installer or sign-in for `agent`, with no folder, prompt or resume.
@@ -287,7 +287,7 @@ export function buildLaunchDeepLink({
   // The reasoning effort, alongside `model` — same insertion point. Hard
   // whitelist per agent (Codex minimal...xhigh, Claude low...max); anything
   // else is never fired.
-  if (effort && isValidEffortValue(effort, agent)) {
+  if (effort && agent !== "antigravity" && isValidEffortValue(effort, agent)) {
     parts.push(`effort=${encodeURIComponent(effort)}`);
   }
   // Task d3de150c: same insertion point as `model` — before `prompt`,
@@ -302,12 +302,13 @@ export function buildLaunchDeepLink({
   // (no version-skew risk for an old bridge/helper).
   if (worktree) parts.push(`worktree=1`);
   // Task 5c8969cc: only ever the literal "1"; never alongside agent=codex.
-  if (remoteControl === true && agent !== "codex") parts.push(`remoteControl=1`);
+  if (remoteControl === true && agent !== "codex" && agent !== "antigravity") parts.push(`remoteControl=1`);
   // Codex support (FR-1): only ever the literal "codex" is put on the wire —
   // "claude" (the default) is OMITTED, not encoded, so an absent/"claude"
   // launch is byte-identical to before this field existed (AC-1).
   if (agent === "codex") parts.push(`agent=codex`);
-  if (setup && isSetupSafe(setup, agent === "codex" ? "codex" : "claude")) parts.push(`setup=${setup}`);
+  if (agent === "antigravity") parts.push(`agent=antigravity`);
+  if (setup && isSetupSafe(setup, agent ?? "claude")) parts.push(`setup=${setup}`);
   if (prompt) parts.push(`prompt=${encodePromptParam(prompt)}`);
   return `${LAUNCH_SCHEME}://${LAUNCH_HOST}?${parts.join("&")}`;
 }

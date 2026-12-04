@@ -148,7 +148,7 @@ function definitionFor(
   input: SessionAgentInput,
   withSkillContent: boolean,
   autoCompactWindow?: number,
-  agent: "claude" | "codex" = "claude",
+  agent: "claude" | "codex" | "antigravity" = "claude",
 ): ClaudeCodeAgentDefinition {
   const { bot, tier, model, effort, skills } = input;
   const role = bot.role ? ` (${bot.role})` : "";
@@ -201,7 +201,7 @@ function build(
   inputs: SessionAgentInput[],
   withSkillContent: boolean,
   autoCompactWindow?: number,
-  agent: "claude" | "codex" = "claude",
+  agent: "claude" | "codex" | "antigravity" = "claude",
 ): Record<string, ClaudeCodeAgentDefinition> {
   const agents: Record<string, ClaudeCodeAgentDefinition> = {};
   for (const input of inputs) {
@@ -226,7 +226,7 @@ function sizeOf(agents: Record<string, ClaudeCodeAgentDefinition>): number {
 export function buildSessionAgents(
   inputs: SessionAgentInput[],
   maxBytes: number = SESSION_AGENTS_MAX_BYTES,
-  options: { optional?: SessionAgentInput[]; autoCompactWindow?: number; agent?: "claude" | "codex" } = {},
+  options: { optional?: SessionAgentInput[]; autoCompactWindow?: number; agent?: "claude" | "codex" | "antigravity" } = {},
 ): Record<string, ClaudeCodeAgentDefinition> | null {
   type Agents = Record<string, ClaudeCodeAgentDefinition>;
   const window = options.autoCompactWindow;
@@ -274,7 +274,7 @@ export function sessionAgentClaimHint(input: {
   stepEffort?: string | null;
   /** The Skills section the claim sends (buildSkillsSection(...).text); "" for an agent without skills. */
   skillsText?: string;
-  agent?: "claude" | "codex";
+  agent?: "claude" | "codex" | "antigravity";
   /**
    * The board's idea id and the claimed step's id. When both are given, a
    * Claude claim also says how to fetch the agent if the session wasn't
@@ -293,6 +293,21 @@ export function sessionAgentClaimHint(input: {
   const reportTier = input.model
     ? ` and model_used "${input.model}"${input.effort ? `, reasoning_effort_used "${input.effort}"` : ""}`
     : "";
+  if (input.agent === "antigravity") {
+    // Antigravity (`agy`) loads the board agents from a private folder as agent
+    // files with `model: inherit`, so the child runs on the starting model
+    // (Stage 1; per-tier Pro/Flash comes later). Without a matching agent the
+    // persona goes in the hand-off message, as for Codex.
+    const instruction =
+      `NATIVE SUBAGENT: If your subagent tool offers an agent named "${name}" whose description ends with ` +
+      `${tag}, hand this step to that agent. Its instructions already are this step's persona: don't put ` +
+      `persona_prompt in its message. Give it everything else listed above (task requirements, step details, ` +
+      `the earlier-steps pointer, expected_deliverables, work_token, working directory, and where to find its ` +
+      `board tools), wait for it to finish, then complete the step. When completing, report agent "antigravity", ` +
+      `persona_used "verbatim" and the model actually used. If no agent with that exact name and tag is ` +
+      `available, ignore this note and follow the steps above.`;
+    return { name, tag, instruction, spawnModel: null, spawnEffort: null };
+  }
   if (input.agent === "codex") {
     // EXEMPT from the never-swap rule (card db4c7f7b, Nick 28 Oct): Codex has
     // no board-native agents of its own, so its persona path (the persona in

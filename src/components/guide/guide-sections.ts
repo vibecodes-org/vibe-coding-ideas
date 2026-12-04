@@ -98,11 +98,11 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     iconClass: "text-cyan-400",
     bgClass: "bg-cyan-500/10",
     description:
-      `The ${MCP_TOOL_COUNT} tools Claude Code or Codex uses to read and run your board: how to connect, and what each one does.`,
+      `The ${MCP_TOOL_COUNT} tools Claude Code, Codex or Antigravity uses to read and run your board: how to connect, and what each one does.`,
   },
   {
     slug: "launching-claude-code",
-    title: "Launching Claude Code or Codex",
+    title: "Launching Claude Code, Codex or Antigravity",
     icon: SquareTerminal,
     iconClass: "text-emerald-400",
     bgClass: "bg-emerald-500/10",

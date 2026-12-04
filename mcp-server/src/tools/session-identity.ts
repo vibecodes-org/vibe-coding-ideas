@@ -22,7 +22,7 @@ export interface CallingSessionRow {
   sid: string;
   display_name: string | null;
   task_title: string | null;
-  agent: "claude" | "codex";
+  agent: "claude" | "codex" | "antigravity";
   idea_id: string;
   task_id: string | null;
   machine_label: string | null;

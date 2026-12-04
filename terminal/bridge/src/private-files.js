@@ -46,6 +46,23 @@ export function createPrivateFiles(deps = {}) {
       try { f.chmodSync(filePath, 0o600); } catch { /* not supported on Windows */ }
       return filePath;
     },
+    /**
+     * Write a file under a relative sub-folder of the session folder (used for
+     * Antigravity's `.agents/agents/<name>.md`). No `..`, no absolute paths.
+     * @param {string} relPath e.g. ".agents/agents/reviewer.md"
+     * @param {string} text
+     */
+    writeNested(relPath, text) {
+      const parts = relPath.split("/");
+      if (!parts.length || parts.some((x) => x === "" || x === "." || x === ".." || x !== p.basename(x))) {
+        throw new Error("private nested path must be plain relative folders");
+      }
+      const filePath = p.join(ensureDir(), ...parts);
+      f.mkdirSync(p.dirname(filePath), { recursive: true, mode: 0o700 });
+      f.writeFileSync(filePath, text, { mode: 0o600 });
+      try { f.chmodSync(filePath, 0o600); } catch { /* not supported on Windows */ }
+      return filePath;
+    },
     /** Where a file of this name would live (makes the folder). */
     pathFor(/** @type {string} */ fileName) {
       return p.join(ensureDir(), fileName);

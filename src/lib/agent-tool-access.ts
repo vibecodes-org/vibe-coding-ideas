@@ -24,7 +24,7 @@ const READ_ONLY_NOTE =
 export function toolAccessSection(
   access: ToolAccess | null | undefined,
   helpers?: HelperAgents | string | null,
-  agent: "claude" | "codex" = "claude",
+  agent: "claude" | "codex" | "antigravity" = "claude",
 ): string {
   const readOnly = normalizeToolAccess(access) === "read_only";
   const blocked = agent === "claude" && normalizeHelperAgents(helpers) === "blocked";
@@ -55,7 +55,7 @@ const HELPER_TOOL = "Agent";
 export function disallowedToolsFor(
   access: ToolAccess | null | undefined,
   helpers?: HelperAgents | string | null,
-  agent: "claude" | "codex" = "claude",
+  agent: "claude" | "codex" | "antigravity" = "claude",
 ): string[] | null {
   const list: string[] = [];
   if (normalizeToolAccess(access) === "read_only") list.push(...FILE_WRITING_TOOLS);
@@ -90,7 +90,7 @@ export const WAITING_NOTE_TEXT = WAITING_NOTE;
 export function agentPersonaBody(
   systemPrompt: string,
   access: ToolAccess | null | undefined,
-  agent: "claude" | "codex" = "claude",
+  agent: "claude" | "codex" | "antigravity" = "claude",
   helpers?: HelperAgents | string | null,
 ): string {
   const parts = [systemPrompt, toolAccessSection(access, helpers, agent), agent === "claude" ? WAITING_NOTE : ""].filter(

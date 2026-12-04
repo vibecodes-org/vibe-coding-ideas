@@ -68,7 +68,7 @@ type InputBuilder = (pairs: SessionAgentPair[]) => SessionAgentInput[];
  */
 async function loadInputBuilder(
   supabase: SupabaseClient<Database>,
-  opts: { botIds: string[]; userId: string; agent: "claude" | "codex"; logContext: Record<string, unknown> },
+  opts: { botIds: string[]; userId: string; agent: "claude" | "codex" | "antigravity"; logContext: Record<string, unknown> },
 ): Promise<InputBuilder | null> {
   const { botIds, userId, agent, logContext } = opts;
   const [{ data: bots }, skillsByBot, { data: owner }, platformDefaults] = await Promise.all([
@@ -96,7 +96,7 @@ async function loadInputBuilder(
       if (!bot?.system_prompt) continue;
       // Resolved exactly as claim_next_step resolves it, so the definition's
       // model/effort match the step's MANDATORY MODEL directive.
-      const resolution = tier ? resolveModelTier(tier, agent, owner?.model_tier_map ?? null, platformDefaults, stepEffort) : null;
+      const resolution = tier && agent !== "antigravity" ? resolveModelTier(tier, agent, owner?.model_tier_map ?? null, platformDefaults, stepEffort) : null;
       inputs.push({
         bot: {
           id: bot.id,
@@ -124,7 +124,7 @@ async function loadInputBuilder(
  */
 export async function loadBoardSessionAgents(
   supabase: SupabaseClient<Database>,
-  opts: { ideaId: string; userId: string; agent: "claude" | "codex"; logContext?: Record<string, unknown> },
+  opts: { ideaId: string; userId: string; agent: "claude" | "codex" | "antigravity"; logContext?: Record<string, unknown> },
 ): Promise<Record<string, ClaudeCodeAgentDefinition> | null> {
   const { ideaId, userId, agent } = opts;
   const logContext = opts.logContext ?? { ideaId };

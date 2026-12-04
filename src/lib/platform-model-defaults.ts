@@ -415,11 +415,15 @@ export function stepEffortForAgent(agent: AgentKind, stepEffort: unknown): Reaso
  */
 export function resolveModelTier(
   tier: "frontier" | "standard" | "cheap",
-  agent: AgentKind = "claude",
+  agent: AgentKind | "antigravity" = "claude",
   userModelTierMap?: unknown,
   platformDefaults: AgentAwarePlatformModelDefaults = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS,
   stepEffort?: string | null
 ): ModelTierAgentResolution | null {
+  // Antigravity has no model or effort mapping in Stage 1 (its agents run on the
+  // session's own model), so a tier resolves to nothing for it. Never fall
+  // through to Claude's mapping.
+  if (agent === "antigravity") return null;
   const tierDefaults = platformDefaults.defaults[tier] ?? SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults[tier];
   if (!tierDefaults) return null;
   const platformAgentDefault = tierDefaults[agent];

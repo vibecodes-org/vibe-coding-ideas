@@ -99,7 +99,7 @@ import {
 } from "@/lib/terminal/remote-control-mode";
 import { useViewerTerminalAgent, persistViewerTerminalAgent } from "@/hooks/use-viewer-terminal-agent";
 import type { LaunchAgent } from "@/lib/terminal/agent-launch";
-import { CODEX_SETTINGS_LINE, agentDedupeToast } from "@/lib/terminal/agent-copy";
+import { ANTIGRAVITY_SETTINGS_LINE, CODEX_SETTINGS_LINE, agentDedupeToast } from "@/lib/terminal/agent-copy";
 import {
   generatePopoutNonce,
   popoutChannelName,
@@ -1669,7 +1669,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         autoAccept: summary.autoAccept,
         // Codex support (design §4d): this tab's own agent, captured once at
         // entry creation — see SessionEntry.agent's doc.
-        agent: entry?.agent === "codex" ? "codex" : "claude",
+        agent: (entry?.agent === "codex" || entry?.agent === "antigravity" ? entry?.agent : "claude"),
         // Pop-out fix (2 Sep 2026): the popped window opens its OWN attach
         // (attachToExisting → a fresh socket), so it needs the session's E2EE
         // key just like a reattach does. Without it, it painted ciphertext
@@ -1890,7 +1890,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       // tab's own agent, not the just-clicked launch's — that's the session
       // the user is actually being switched to.
       const existingAgent = currentSessions.find((s) => s.key === dedupe.key)?.agent;
-      toast.info(agentDedupeToast(existingAgent === "codex" ? "codex" : "claude"));
+      toast.info(agentDedupeToast((existingAgent === "codex" || existingAgent === "antigravity" ? existingAgent : "claude")));
       return;
     }
 
@@ -2126,7 +2126,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             taskId: offer.next_task_id,
             taskTitle: offer.next_task_title,
             taskNumber: leadingCardNumber(offer.next_task_title),
-            agent: offer.agent === "codex" ? "codex" : "claude",
+            agent: (offer.agent === "codex" || offer.agent === "antigravity" ? offer.agent : "claude"),
           }),
         );
         await setOfferStatus(offer.sid, "started");
@@ -2267,7 +2267,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         // label — without this the tab read as Claude Code after a hard refresh
         // (Nick, 7 Sep 2026). Normalised the same way every other row-agent
         // reader does (chooser-data.ts's rowAgent): only the literal "codex".
-        agent: data.agent === "codex" ? "codex" : "claude",
+        agent: (data.agent === "codex" || data.agent === "antigravity" ? data.agent : "claude"),
       };
       setSessions((prev) => (pristineKey ? prev.map((s) => (s.key === pristineKey ? entry : s)) : [...prev, entry]));
       setActiveKey(entry.key);
@@ -2767,14 +2767,15 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // Codex support (design §1a annotation 3): Codex has none of our model/
   // auto-accept settings — replace both footer lines with one grey line,
   // keeping the block's height stable (never hide, only replace).
-  const chooserModelLine = chooserAgent === "codex" ? CODEX_SETTINGS_LINE : terminalModelLine;
-  const chooserAutoAcceptChip = chooserAgent === "codex" ? null : terminalAutoAcceptChip;
+  const chooserModelLine =
+    chooserAgent === "codex" ? CODEX_SETTINGS_LINE : chooserAgent === "antigravity" ? ANTIGRAVITY_SETTINGS_LINE : terminalModelLine;
+  const chooserAutoAcceptChip = chooserAgent !== "claude" ? null : terminalAutoAcceptChip;
   // Task 5c8969cc — the violet label straight after the auto chip; hidden for
   // Codex, null while loading or off. Its reminder only shows when resumes
   // don't carry Remote Control.
   const terminalRemoteControlChip =
     viewerRemoteControl === undefined ? null : terminalLaunchRemoteControlChip(viewerRemoteControl);
-  const chooserRemoteControlChip = chooserAgent === "codex" ? null : terminalRemoteControlChip;
+  const chooserRemoteControlChip = chooserAgent !== "claude" ? null : terminalRemoteControlChip;
   const chooserRemoteControlReminder = chooserRemoteControlChip ? terminalLaunchRemoteControlReminder("chooser") : null;
   const activeSummary = summaries[activeKey];
   const activeStatus: TerminalStatus = activeSummary?.status ?? "idle";
@@ -2848,10 +2849,15 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     viewerAutoAccept === undefined ? null : terminalLaunchAutoAcceptChip(viewerAutoAccept);
   // Codex support (design §1c) — same one-line swap as the chooser's footer,
   // scoped to "Start fresh anyway" (Reconnect/Resume never read either line).
-  const taskDialogModelLine = taskDialogAgent === "codex" ? CODEX_SETTINGS_LINE : terminalTaskDialogModelLine;
-  const taskDialogAutoAcceptChip = taskDialogAgent === "codex" ? null : terminalTaskDialogAutoAcceptChip;
+  const taskDialogModelLine =
+    taskDialogAgent === "codex"
+      ? CODEX_SETTINGS_LINE
+      : taskDialogAgent === "antigravity"
+        ? ANTIGRAVITY_SETTINGS_LINE
+        : terminalTaskDialogModelLine;
+  const taskDialogAutoAcceptChip = taskDialogAgent !== "claude" ? null : terminalTaskDialogAutoAcceptChip;
   // Task 5c8969cc — same label and reminder for "Start fresh anyway".
-  const taskDialogRemoteControlChip = taskDialogAgent === "codex" ? null : terminalRemoteControlChip;
+  const taskDialogRemoteControlChip = taskDialogAgent !== "claude" ? null : terminalRemoteControlChip;
   const taskDialogRemoteControlReminder = taskDialogRemoteControlChip
     ? terminalLaunchRemoteControlReminder("dialog")
     : null;

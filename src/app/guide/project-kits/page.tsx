@@ -128,7 +128,7 @@ export default function ProjectKitsPage() {
               button shows only while the board has no workflows yet.
             </li>
             <li>
-              <strong className="text-foreground">Claude Code or Codex</strong>{" "}
+              <strong className="text-foreground">Claude Code, Codex or Antigravity</strong>{" "}
               — using the <code className="rounded bg-muted px-1.5 py-0.5 text-xs">apply_kit</code>{" "}
               tool.
             </li>
@@ -217,14 +217,14 @@ export default function ProjectKitsPage() {
             . So a task that is already labelled{" "}
             <code className="rounded bg-muted px-1.5 py-0.5 text-xs">bug</code>{" "}
             gets the Bug Fix workflow attached automatically — without you
-            having to re-label anything. (The Claude Code and Codex tool does
+            having to re-label anything. (The Claude Code, Codex and Antigravity tool does
             not do this step.)
           </p>
         </section>
 
         <section>
           <h2 className="mb-4 text-2xl font-semibold">
-            Via Claude Code or Codex
+            Via Claude Code, Codex or Antigravity
           </h2>
           <p className="mb-4 text-muted-foreground">
             Kits are also available programmatically. Using the{" "}
@@ -236,7 +236,7 @@ export default function ProjectKitsPage() {
               apply_kit
             </code>{" "}
             MCP tools, you — or an agent — can browse and apply a project type at
-            any time directly from Claude Code or Codex, without opening the
+            any time directly from Claude Code, Codex or Antigravity, without opening the
             dialog.
           </p>
           <p className="text-muted-foreground">
