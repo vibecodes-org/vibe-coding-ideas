@@ -122,8 +122,24 @@ export function inferRole(skill: ParsedSkill): string | null {
   if (skill.metadata.role) return skill.metadata.role;
 
   // Try to extract role from description pattern: "Role agent — ..."
+  // Ignore sentences like "Use this agent when ..." and anything long enough
+  // to be a sentence rather than a job title.
   const match = skill.description.match(/^(.+?)\s+agent\b/i);
-  if (match) return match[1].trim();
+  if (match) {
+    const candidate = match[1].trim();
+    if (candidate.length <= 40 && !/^(use|invoke|call|when)\b/i.test(candidate)) {
+      return candidate;
+    }
+  }
+
+  // A Claude Code agent file (it lists tools) is named for its job:
+  // "code-reviewer" -> "Code Reviewer".
+  if (skill.tools !== undefined || skill.disallowedTools !== undefined) {
+    const words = skill.name.split(/[-_\s]+/).filter(Boolean);
+    if (words.length > 0) {
+      return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+    }
+  }
 
   return null;
 }
@@ -140,7 +156,8 @@ function parseSimpleYaml(raw: string): Record<string, unknown> {
   let currentBlock: string | null = null;
   let blockData: Record<string, unknown> = {};
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     // Skip empty lines and comments
     if (!line.trim() || line.trim().startsWith("#")) continue;
 
@@ -176,7 +193,18 @@ function parseSimpleYaml(raw: string): Record<string, unknown> {
     const key = line.slice(0, colonIdx).trim();
     const val = line.slice(colonIdx + 1).trim();
 
-    if (!val) {
+    if (/^[>|][+-]?$/.test(val)) {
+      // Folded (>) or literal (|) block scalar: collect the indented lines.
+      const collected: string[] = [];
+      while (i + 1 < lines.length && (!lines[i + 1].trim() || /^\s/.test(lines[i + 1]))) {
+        collected.push(lines[i + 1].trim());
+        i++;
+      }
+      const text = val.startsWith(">")
+        ? collected.filter(Boolean).join(" ")
+        : collected.join("\n");
+      result[key] = text.trim();
+    } else if (!val) {
       // Start of a nested block (e.g., `metadata:`)
       currentBlock = key;
       blockData = {};

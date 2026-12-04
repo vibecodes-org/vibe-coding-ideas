@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Import agents from community collections</title>
+<!--
+  Design mock for card 8c87fd5f, stage 1: fill the "Browse Directory" tab of
+  the Import Agent dialog (Agents page) with agents from two public MIT-licensed
+  collections. Layout, chips, cards, detail view and button colours are copied
+  from the existing Add Skill dialog (src/components/agents/add-skill-dialog.tsx);
+  the confirm step is the existing preview in import-skill-dialog.tsx.
+  Zinc dark palette as the app's default theme. Agent names and descriptions
+  below are real entries from the two collections (MIT licence).
+-->
+<style>
+  :root {
+    --bg:#09090b; --fg:#fafafa; --card:#18181b; --muted:#27272a; --mfg:#a1a1aa;
+    --border:rgba(255,255,255,.1);
+    --violet:#a78bfa; --emerald:#34d399; --amber:#fbbf24; --sky:#38bdf8;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:var(--sans); font-size:15px; line-height:1.55; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:1060px; margin:0 auto; padding:32px 16px 80px; }
+  .kicker { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--violet); font-weight:600; }
+  h1 { font-size:26px; margin:6px 0 8px; }
+  h2 { font-size:20px; margin:52px 0 6px; }
+  .lede, .note { color:var(--mfg); }
+  .note { font-size:13.5px; margin:6px 0 0; max-width:760px; }
+  .rec { display:inline-block; font-size:10.5px; font-weight:700; letter-spacing:.06em; color:#052e16; background:#34d399; border-radius:4px; padding:1px 6px; margin-left:6px; vertical-align:2px; }
+  .decisions { border:1px solid var(--border); border-radius:10px; padding:16px 20px; margin-top:18px; background:rgba(39,39,42,.35); }
+  .decisions ol { margin:8px 0 0; padding-left:20px; }
+  .decisions li { margin:8px 0; }
+  .decisions li span { color:var(--mfg); }
+  .row { display:flex; gap:28px; flex-wrap:wrap; align-items:flex-start; margin-top:16px; }
+
+  /* Page backdrop behind the dialog */
+  .stage { position:relative; background:#0b0b0d; border:1px solid var(--border); border-radius:12px; padding:28px 20px; display:flex; justify-content:center; }
+  .stage::before { content:""; position:absolute; inset:0; background:rgba(0,0,0,.55); border-radius:12px; }
+
+  /* shadcn DialogContent */
+  .dialog { position:relative; width:100%; max-width:576px; background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:24px; box-shadow:0 20px 50px rgba(0,0,0,.6); display:flex; flex-direction:column; gap:16px; }
+  .dialog .close { position:absolute; right:16px; top:16px; color:var(--mfg); font-size:15px; opacity:.7; }
+  .dtitle { font-size:18px; font-weight:600; display:flex; align-items:center; gap:8px; line-height:1.2; }
+  .dtitle svg { color:var(--violet); }
+  .ddesc { font-size:14px; color:var(--mfg); margin-top:6px; }
+  .ddesc b { color:var(--fg); font-weight:500; }
+
+  .tabs { display:flex; gap:4px; background:rgba(39,39,42,.5); padding:4px; border-radius:8px; }
+  .tab { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; font-weight:500; padding:6px 12px; border-radius:6px; color:var(--mfg); }
+  .tab.on { background:var(--bg); color:var(--fg); box-shadow:0 1px 2px rgba(0,0,0,.4); }
+
+  .search { position:relative; }
+  .search input { width:100%; height:32px; background:transparent; border:1px solid var(--border); border-radius:6px; color:var(--fg); font:inherit; font-size:12px; padding:0 10px 0 30px; }
+  .search svg { position:absolute; left:10px; top:9px; color:var(--mfg); }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { border:1px solid var(--border); border-radius:999px; padding:1px 10px; font-size:11px; font-weight:500; color:var(--mfg); }
+  .chip.pv { background:rgba(16,185,129,.12); color:#34d399; border-color:rgba(16,185,129,.3); }
+  .chip.cv { background:rgba(139,92,246,.12); color:#a78bfa; border-color:rgba(139,92,246,.3); }
+
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .acard { border:1px solid var(--border); background:rgba(39,39,42,.2); border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:6px; }
+  .acard:hover { border-color:rgba(139,92,246,.3); }
+  .acard .top { display:flex; justify-content:space-between; gap:4px; align-items:flex-start; }
+  .aname { font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .adesc { font-size:11px; color:var(--mfg); line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .abot { display:flex; justify-content:space-between; align-items:center; padding-top:2px; }
+  .prov { font-size:10px; color:rgba(161,161,170,.6); display:flex; align-items:center; gap:4px; }
+  .badge { font-size:9px; font-weight:600; border:1px solid; border-radius:6px; padding:0 6px; white-space:nowrap; flex:none; }
+  .b-core { background:rgba(139,92,246,.12); color:#a78bfa; border-color:rgba(139,92,246,.25); }
+  .b-lang { background:rgba(14,165,233,.12); color:#38bdf8; border-color:rgba(14,165,233,.25); }
+  .b-infra { background:rgba(59,130,246,.12); color:#60a5fa; border-color:rgba(59,130,246,.25); }
+  .b-qa { background:rgba(244,63,94,.12); color:#fb7185; border-color:rgba(244,63,94,.25); }
+  .b-data { background:rgba(6,182,212,.12); color:#22d3ee; border-color:rgba(6,182,212,.25); }
+  .b-dx { background:rgba(245,158,11,.12); color:#fbbf24; border-color:rgba(245,158,11,.25); }
+  .b-biz { background:rgba(236,72,153,.12); color:#f472b6; border-color:rgba(236,72,153,.25); }
+  .btn-em { background:rgba(16,185,129,.12); color:#34d399; border:1px solid rgba(16,185,129,.25); border-radius:6px; font-size:10px; font-weight:500; height:24px; padding:0 8px; display:inline-flex; align-items:center; }
+  .btn-em.lg { font-size:13px; height:32px; padding:0 12px; }
+  .done { font-size:10px; font-weight:500; color:#10b981; display:inline-flex; align-items:center; gap:4px; }
+  .foot { text-align:center; font-size:12px; color:var(--mfg); padding-top:6px; }
+  .foot a { color:var(--violet); text-decoration:none; }
+  .banner { display:flex; gap:8px; align-items:flex-start; border:1px solid rgba(245,158,11,.2); background:rgba(245,158,11,.05); color:#fbbf24; border-radius:8px; padding:8px 12px; font-size:12px; }
+
+  /* Detail view */
+  .back { font-size:12px; color:var(--mfg); display:inline-flex; gap:4px; align-items:center; }
+  .label { font-size:10px; font-weight:600; color:var(--mfg); text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px; }
+  .collap { border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+  .collap .head { display:flex; justify-content:space-between; padding:10px 12px; font-size:12px; font-weight:500; color:var(--mfg); border-bottom:1px solid var(--border); }
+  .collap .head span:last-child { color:var(--violet); font-size:10px; }
+  .collap .body { padding:12px; font-size:11.5px; color:var(--mfg); max-height:170px; overflow:auto; line-height:1.5; }
+  .collap .body p { margin:0 0 8px; }
+  .collap .body ul { margin:0 0 8px; padding-left:16px; }
+
+  /* Preview (existing confirm step) */
+  .flabel { font-size:12px; font-weight:500; color:var(--mfg); }
+  .combo { margin-top:2px; border:1px solid var(--border); border-radius:6px; height:36px; display:flex; align-items:center; justify-content:space-between; padding:0 12px; font-size:14px; }
+  .pre { margin-top:4px; border:1px solid var(--border); background:rgba(39,39,42,.3); border-radius:8px; padding:12px; font-family:var(--mono); font-size:11.5px; color:var(--mfg); white-space:pre-wrap; max-height:150px; overflow:hidden; position:relative; }
+  .pre::after { content:""; position:absolute; left:0; right:0; bottom:0; height:44px; background:linear-gradient(transparent, rgba(39,39,42,.85)); }
+  .info { border:1px solid rgba(56,189,248,.2); background:rgba(56,189,248,.05); border-radius:8px; padding:10px 12px; font-size:12px; color:var(--mfg); }
+  .info b { color:var(--fg); font-weight:500; }
+  .new { outline:2px dashed rgba(52,211,153,.7); outline-offset:3px; border-radius:8px; }
+  .footer { display:flex; justify-content:flex-end; gap:8px; }
+  .btn { font-size:13px; font-weight:500; height:32px; padding:0 12px; border-radius:6px; display:inline-flex; align-items:center; }
+  .btn.out { border:1px solid var(--border); }
+  .btn.pri { background:var(--fg); color:var(--bg); }
+  .legend { font-size:12.5px; color:var(--mfg); margin-top:8px; }
+  .legend i { display:inline-block; width:22px; height:12px; outline:2px dashed rgba(52,211,153,.7); border-radius:3px; vertical-align:-1px; margin-right:6px; }
+
+  /* Phone */
+  .phone { width:375px; border:1px solid var(--border); border-radius:20px; padding:10px; background:#0b0b0d; flex:none; }
+  .phone .dialog { padding:16px; max-width:none; }
+  .phone .grid { grid-template-columns:1fr 1fr; }
+  ul.diff { margin:8px 0 0; padding-left:20px; font-size:14px; color:var(--mfg); }
+  ul.diff li { margin:5px 0; }
+  ul.diff b { color:var(--fg); font-weight:500; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">Card #537 &middot; stage 1 mock</div>
+  <h1>Import agents from community collections</h1>
+  <p class="lede">On the Agents page, <b>Import Agent</b> already has a <b>Browse Directory</b> tab that just says "Coming soon". This fills it with about 260 ready-made agents from two popular free collections on GitHub, so you can pick one, read it, and add it to your team in two clicks.</p>
+
+  <div class="decisions">
+    <b>Decisions for you</b> (my recommendation first)
+    <ol>
+      <li><b>Which collections.</b> VoltAgent's collection (166 agents, MIT licence) plus Seth Hobson's (134 agents, MIT licence). Where both have an agent with the same name, show VoltAgent's. <span>Other: VoltAgent only.</span></li>
+      <li><b>What "Import" does.</b> Opens the same check-and-confirm screen the other two tabs already use (you can fix the role, and it warns if you already have an agent with that name), then <b>Create Agent</b>. <span>Other: create straight away in one click.</span></li>
+      <li><b>Open on Browse Directory first.</b> Move that tab to the front and open on it, the same as the Add Skill window. <span>Other: keep Upload File first.</span></li>
+      <li><b>Credit to the authors.</b> Add one line at the end of the imported instructions naming the collection, its copyright holder and the licence link. Their free licence asks for that credit to travel with copies. <span>Other: store the source separately (needs a database change).</span></li>
+      <li><b>Keep the file's own settings.</b> If the file says the agent only reads files or works without helpers, keep that, and say so on the confirm screen. You can change it afterwards on the agent's page. <span>Other: ignore them and give every import full access.</span></li>
+    </ol>
+  </div>
+
+  <!-- ============ 1. Browse ============ -->
+  <h2>1. Browse Directory (opens first)</h2>
+  <p class="note">Same search box, filter chips, two-column cards and green button as the Add Skill window on an agent's page. Collection chips are green, category chips are purple. Agents you already have show a tick instead of the button.</p>
+  <div class="row"><div class="stage" style="flex:1">
+    <div class="dialog">
+      <span class="close">&#x2715;</span>
+      <div>
+        <div class="dtitle"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>Import Agent</div>
+        <div class="ddesc new">Pick a ready-made agent from a community collection, or import a <b>.md agent file</b> (Claude Code agent file or SKILL.md).</div>
+      </div>
+      <div class="tabs new">
+        <div class="tab on">&#x1F310; Browse Directory</div>
+        <div class="tab">&#x2B06; Upload File</div>
+        <div class="tab">&#x1F517; From URL</div>
+      </div>
+      <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input placeholder="Search agents..." /></div>
+      <div class="chips"><span class="chip pv">All</span><span class="chip">VoltAgent</span><span class="chip">wshobson</span></div>
+      <div class="chips"><span class="chip cv">All</span><span class="chip">Core Development</span><span class="chip">Languages</span><span class="chip">Infrastructure</span><span class="chip">Quality &amp; Security</span><span class="chip">Data &amp; AI</span><span class="chip">Developer Experience</span><span class="chip">Specialised</span><span class="chip">Business &amp; Product</span><span class="chip">Orchestration</span><span class="chip">Research</span></div>
+      <div class="grid">
+        <div class="acard"><div class="top"><span class="aname">Code Reviewer</span><span class="badge b-qa">Quality &amp; Security</span></div><div class="adesc">Use this agent when you need to conduct comprehensive code reviews focusing on code quality, security vulnerabilities, and best practices.</div><div class="abot"><span class="prov">&#x25CF; VoltAgent</span><span class="done">&#x2713; On your team</span></div></div>
+        <div class="acard"><div class="top"><span class="aname">Backend Developer</span><span class="badge b-core">Core Development</span></div><div class="adesc">Use this agent when building server-side APIs, microservices, and backend systems that require robust architecture, scalability planning, and production-ready implementation.</div><div class="abot"><span class="prov">&#x25CF; VoltAgent</span><span class="btn-em">Import</span></div></div>
+        <div class="acard"><div class="top"><span class="aname">QA Expert</span><span class="badge b-qa">Quality &amp; Security</span></div><div class="adesc">Use this agent when you need comprehensive quality assurance strategy, test planning across the entire development cycle, or quality metrics analysis.</div><div class="abot"><span class="prov">&#x25CF; VoltAgent</span><span class="btn-em">Import</span></div></div>
+        <div class="acard"><div class="top"><span class="aname">Python Pro</span><span class="badge b-lang">Languages</span></div><div class="adesc">Use this agent when you need to build type-safe, production-ready Python code for web APIs, system utilities, or complex applications.</div><div class="abot"><span class="prov">&#x25CF; VoltAgent</span><span class="btn-em">Import</span></div></div>
+        <div class="acard"><div class="top"><span class="aname">DevOps Engineer</span><span class="badge b-infra">Infrastructure</span></div><div class="adesc">Use this agent when building or optimizing infrastructure automation, CI/CD pipelines, containerization strategies, and deployment workflows.</div><div class="abot"><span class="prov">&#x25CF; VoltAgent</span><span class="btn-em">Import</span></div></div>
+        <div class="acard"><div class="top"><span class="aname">Team Lead</span><span class="badge b-core">Orchestration</span></div><div class="adesc">Team orchestrator that decomposes work into parallel tasks with file ownership boundaries, manages team lifecycle, and synthesizes results.</div><div class="abot"><span class="prov">&#x25CF; wshobson</span><span class="btn-em">Import</span></div></div>
+      </div>
+      <div class="foot new">Agents from <a href="https://github.com/VoltAgent/awesome-claude-code-subagents">VoltAgent</a> and <a href="https://github.com/wshobson/agents">wshobson</a> on GitHub, free under the MIT licence &#x2197;</div>
+    </div>
+  </div></div>
+  <p class="legend"><i></i>Dashed green outline = new or changed wording on an existing screen.</p>
+
+  <!-- ============ 2. Detail ============ -->
+  <h2>2. Click a card to read the agent first</h2>
+  <p class="note">Same layout as a skill's detail in Add Skill: back link, name and category, where it comes from, what it does, and its full instructions behind a Show button.</p>
+  <div class="row"><div class="stage" style="flex:1">
+    <div class="dialog">
+      <span class="close">&#x2715;</span>
+      <div><div class="dtitle"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>Import Agent</div></div>
+      <div class="tabs"><div class="tab on">&#x1F310; Browse Directory</div><div class="tab">&#x2B06; Upload File</div><div class="tab">&#x1F517; From URL</div></div>
+      <span class="back">&#x2190; Back to directory</span>
+      <div style="display:flex;gap:10px;align-items:center"><span style="font-size:14px;font-weight:600">Backend Developer</span><span class="badge b-core" style="font-size:10px">Core Development</span></div>
+      <div class="prov" style="margin-top:-8px">&#x25CF; VoltAgent &nbsp;&bull;&nbsp; <a style="color:var(--violet);text-decoration:none">View on GitHub &#x2197;</a></div>
+      <div><div class="label">What this agent does</div><div style="font-size:12px;color:var(--mfg)">Use this agent when building server-side APIs, microservices, and backend systems that require robust architecture, scalability planning, and production-ready implementation.</div></div>
+      <div class="collap"><div class="head"><span>&#x1F4C4; Agent Instructions</span><span>Hide &#x2303;</span></div>
+        <div class="body"><p>You are a senior backend developer specializing in server-side applications with deep expertise in Node.js 18+, Python 3.11+, and Go 1.21+. Your primary focus is building scalable, secure, and performant backend systems.</p><p>When invoked:</p><ul><li>Query context manager for existing API architecture and database schemas</li><li>Review current backend patterns and service dependencies</li><li>Analyze performance requirements and security constraints</li></ul><p>Backend development checklist: ...</p></div></div>
+      <div style="display:flex;justify-content:flex-end"><span class="btn-em lg">Import</span></div>
+    </div>
+  </div></div>
+
+  <!-- ============ 3. Confirm ============ -->
+  <h2>3. Confirm (the existing check screen)</h2>
+  <p class="note">This screen already exists for files and links. Two changes: the role now comes out right ("Backend Developer", where today's import would guess "Use this"), and a short note says what settings came from the file and where the credit line went.</p>
+  <div class="row"><div class="stage" style="flex:1">
+    <div class="dialog">
+      <span class="close">&#x2715;</span>
+      <div><div class="dtitle"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>Import Agent</div></div>
+      <div><div class="flabel">Name</div><div style="font-size:14px;font-weight:600;margin-top:2px">Backend Developer</div></div>
+      <div class="new"><div class="flabel">Role</div><div class="combo">Backend Developer <span style="color:var(--mfg)">&#x2304;</span></div></div>
+      <div><div class="flabel">Instructions preview</div><div class="pre">You are a senior backend developer specializing in server-side applications with deep expertise in Node.js 18+, Python 3.11+, and Go 1.21+. Your primary focus is building scalable, secure, and performant backend systems.
+
+When invoked:
+1. Query context manager for existing API architecture...</div></div>
+      <div class="info new"><b>From the file:</b> can edit files &middot; works alone (no helper agents). Change these on the agent's page after importing.<br>A credit line for <b>VoltAgent</b> (MIT licence) is added at the end of the instructions.</div>
+      <div class="footer"><span class="btn out">Back</span><span class="btn pri">Create Agent</span></div>
+    </div>
+  </div></div>
+  <p class="note">If you already have an agent with the same name, the existing amber "already exists" box appears here with <b>Update Existing</b> / <b>Create New</b>, unchanged.</p>
+
+  <!-- ============ 4. Offline + phone ============ -->
+  <h2>4. When GitHub can't be reached, and on a phone</h2>
+  <p class="note">If the collections can't be loaded and nothing is saved from earlier, say so plainly and point to the other two tabs. Unlike Add Skill, there are no stand-in "recommended" entries: a made-up short agent would be worse than none.</p>
+  <div class="row">
+    <div class="stage" style="flex:1;min-width:320px">
+      <div class="dialog">
+        <div><div class="dtitle">Import Agent</div></div>
+        <div class="tabs"><div class="tab on">&#x1F310; Browse Directory</div><div class="tab">&#x2B06; Upload File</div><div class="tab">&#x1F517; From URL</div></div>
+        <div class="banner new">&#x26A0; Couldn't reach the agent collections on GitHub. Try again in a few minutes, or use Upload File or From URL.</div>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="dialog">
+        <div><div class="dtitle" style="font-size:17px">Import Agent</div></div>
+        <div class="tabs"><div class="tab on" style="padding:6px 4px">Browse</div><div class="tab" style="padding:6px 4px">Upload File</div><div class="tab" style="padding:6px 4px">From URL</div></div>
+        <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input placeholder="Search agents..." /></div>
+        <div class="chips"><span class="chip cv">All</span><span class="chip">Core Development</span><span class="chip">Languages</span><span class="chip">Infrastructure</span><span class="chip">&hellip;</span></div>
+        <div class="grid">
+          <div class="acard"><div class="top"><span class="aname">Backend Developer</span></div><div class="adesc">Use this agent when building server-side APIs, microservices, and backend systems.</div><div class="abot"><span class="prov">VoltAgent</span><span class="btn-em">Import</span></div></div>
+          <div class="acard"><div class="top"><span class="aname">QA Expert</span></div><div class="adesc">Use this agent when you need comprehensive quality assurance strategy.</div><div class="abot"><span class="prov">VoltAgent</span><span class="btn-em">Import</span></div></div>
+        </div>
+      </div>
+      <p class="note" style="font-size:12px;margin:8px 4px 0">At phone width the three tab labels are tight. The builder measures it; if "Browse Directory" wraps, it shows "Browse" on small screens only. Category badges are hidden on the small cards here to leave room for the name.</p>
+    </div>
+  </div>
+
+  <h2>Where this differs from the Add Skill window</h2>
+  <p class="note">The rule is to copy the existing directory window. These are the differences I kept, each for a reason:</p>
+  <ul class="diff">
+    <li><b>Names are shown as plain names</b> ("Backend Developer") rather than code-style file names, because that is the name the new agent gets.</li>
+    <li><b>The button says "Import"</b> rather than "Add to &lt;agent&gt;", and it opens the confirm screen instead of acting at once (decision 2).</li>
+    <li><b>Ten category chips</b> (the collections' own groups) instead of five, each with its own colour.</li>
+    <li><b>Already-imported agents show "On your team"</b> (matched by name) rather than "Added".</li>
+    <li><b>No stand-in list when offline</b> (section 4).</li>
+    <li><b>The footer credits the two collections</b> instead of pointing to a skills website.</li>
+  </ul>
+</div>
+</body>
+</html>
