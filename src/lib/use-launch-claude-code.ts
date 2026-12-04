@@ -6,11 +6,11 @@ import { toast } from "sonner";
 import {
   type LaunchMode,
   MAX_DEEP_LINK_URL_LENGTH,
+  buildBoundedDeepLink,
   buildClaudeDeepLink,
   buildBoardBootstrapPrompt,
   buildCompactPromptEssentials,
   buildLaunchCommand,
-  fitCompactEssentials,
 } from "@/lib/launch-claude-code";
 import { logger } from "@/lib/logger";
 
@@ -101,14 +101,14 @@ export function useLaunchClaudeCode({
 
     // Deep link uses the COMPACT prompt — the claude-cli:// URL has an OS length
     // ceiling and over-long URLs silently fail to launch. (The copy-command
-    // fallback keeps the verbose prompt; a shell arg has no such limit.) Built
-    // as essentials (BUG1 fix — path-length-independent head) so
-    // fitCompactEssentials can budget it correctly — the same shared helper
-    // launch-claude-code-button's openInClaudeCode uses, rather than sending
-    // an untruncated prompt that can push the URL past the OS ceiling for a
-    // real title/path. (This claude-cli:// scheme has no `--worktree` plumbing
-    // of its own — it's an external OS-handler protocol, not our bridge — so
-    // `essentials.isolate` is not read here.)
+    // fallback keeps the verbose prompt; a shell arg has no such limit.) The
+    // link is built through the shared buildBoundedDeepLink, the same length-safe
+    // path the board button and the in-browser terminal launch use. This hook
+    // never passes a folder (cwd), only a repo slug, so the helper's ladder
+    // reduces to fitting the prompt against the cap. The claude-cli:// link keeps
+    // the default "degrade" policy (cwdPolicy "keep" is for the in-browser
+    // vibecodes:// launch only; see .claude/rules/terminal.md). This scheme has
+    // no `--worktree` plumbing of its own, so `essentials.isolate` is not read.
     const mode: LaunchMode = ideaGithubUrl ? "existing" : "new";
     const repo = ideaGithubUrl ?? undefined;
     const essentials = buildCompactPromptEssentials({
@@ -118,10 +118,27 @@ export function useLaunchClaudeCode({
       mode,
       repoUrl: ideaGithubUrl,
     });
-    const base = buildClaudeDeepLink({ prompt: "", repo });
-    const budget = MAX_DEEP_LINK_URL_LENGTH - base.length;
-    const prompt = fitCompactEssentials(essentials, budget);
-    const link = buildClaudeDeepLink({ prompt, repo });
+    const result = buildBoundedDeepLink({
+      essentials,
+      cap: MAX_DEEP_LINK_URL_LENGTH,
+      buildLink: ({ prompt, cwd }) => buildClaudeDeepLink({ prompt, cwd, repo }),
+    });
+    if (!result.ok) {
+      // The fixed part of the link alone is over the cap (practically
+      // unreachable with real GitHub names). Never fire an over-cap link:
+      // release the in-flight guard and offer the copy-command route.
+      launchingRef.current = false;
+      logger.warn("launch-claude-code link over length cap", {
+        ideaId,
+        hasRepo: !!ideaGithubUrl,
+      });
+      toast.error("Couldn't open Claude Code", {
+        description: "Copy the command and run it in your terminal instead.",
+        action: { label: "Copy command", onClick: () => void copyCommand() },
+      });
+      return;
+    }
+    const link = result.url;
 
     let handled = false;
     const markHandled = () => {

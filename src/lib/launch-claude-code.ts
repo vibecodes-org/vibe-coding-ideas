@@ -1816,9 +1816,10 @@ export type BoundedDeepLinkResult =
   | { ok: false };
 
 /**
- * FIX A (5th rework cycle, QA BUG A) — the single shared decision both
- * call-sites (`openInClaudeCode` in launch-claude-code-button.tsx,
- * `fireLaunchDeepLink` in terminal-dock.tsx) route through to build a
+ * FIX A (5th rework cycle, QA BUG A) — the single shared decision every
+ * launch link routes through: `openInClaudeCode` in launch-claude-code-button.tsx,
+ * the in-browser terminal launch in use-terminal-session.ts, and the off-board
+ * `useLaunchClaudeCode` hook (use-launch-claude-code.ts), to build a
  * deep-link URL. `cwd` rides the link's `cwd=` param, completely UNCLAMPED —
  * enforcePromptLength only ever trimmed the PROMPT. A pathological (dense,
  * deeply-nested) path can alone exceed the cap even with an EMPTY prompt:
