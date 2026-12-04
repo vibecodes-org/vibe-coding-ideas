@@ -204,21 +204,25 @@ export default function ProjectKitsPage() {
           <ul className="mb-4 list-inside list-disc space-y-2 text-muted-foreground">
             <li>It skips agents whose role you already have.</li>
             <li>It skips labels that already exist.</li>
+            <li>
+              It doesn&apos;t copy a workflow that is already on the board, or
+              add a trigger to a label that already has one.
+            </li>
                         <li>
               A partial failure on one item doesn&apos;t block the rest — the
               kit applies everything it can.
             </li>
           </ul>
           <p className="text-muted-foreground">
-            After wiring up the label rules, applying from the website also{" "}
+            After wiring up the label rules, applying a project type (from the website or
+            from Claude Code, Codex or Antigravity) also{" "}
             <strong className="text-foreground">
               retroactively applies them to your existing labelled tasks
             </strong>
             . So a task that is already labelled{" "}
             <code className="rounded bg-muted px-1.5 py-0.5 text-xs">bug</code>{" "}
             gets the Bug Fix workflow attached automatically — without you
-            having to re-label anything. (The Claude Code, Codex and Antigravity tool does
-            not do this step.)
+            having to re-label anything.
           </p>
         </section>
 

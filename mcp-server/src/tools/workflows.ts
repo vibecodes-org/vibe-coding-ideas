@@ -3458,9 +3458,10 @@ export async function applyAutoRuleRetroactively(
   const { data: labelledTasks, error: tasksError } = await fetchAllRows((from, to) =>
     ctx.supabase
       .from("board_task_labels")
-      .select("task_id, board_tasks!inner(id, is_archived)")
+      .select("task_id, board_tasks!inner(id, archived)")
       .eq("label_id", rule.label_id)
       .eq("board_tasks.idea_id", rule.idea_id)
+      .eq("board_tasks.archived", false)
       .order("task_id")
       .range(from, to)
   );
@@ -3471,7 +3472,7 @@ export async function applyAutoRuleRetroactively(
   const taskIds = (labelledTasks ?? [])
     .filter((t) => {
       const task = (t as Record<string, unknown>).board_tasks as Record<string, unknown> | null;
-      return task && !task.is_archived;
+      return task && !task.archived;
     })
     .map((t) => t.task_id);
 
