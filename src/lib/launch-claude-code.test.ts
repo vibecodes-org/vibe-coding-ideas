@@ -3200,3 +3200,39 @@ describe("chooseLaunchCwdDetailed — per-Mac rule (card 6b2cb8ac)", () => {
     expect(t.displayLabel).toBe("This machine — Nicks-Mac-mini.local");
   });
 });
+
+// ── Card 02e38b63: cuts must never split an emoji's surrogate pair ──
+describe("surrogate-safe cuts (card 02e38b63)", () => {
+  // 78 chars + emoji (2 code units at 78-79) + more: a cut at 79 code units lands mid-emoji.
+  const emojiTitle = `${"a".repeat(78)}😀${"b".repeat(20)}`;
+
+  it("compact prompt for a long title with an emoji at the cut point stays encodable", () => {
+    const { head, tail } = buildCompactBootstrapPromptParts({
+      appUrl: APP_URL,
+      ideaId: "idea-1",
+      ideaTitle: emojiTitle,
+      mode: "new",
+      repoUrl: null,
+      newProject: { newProjectPath: "~/projects/x" },
+    });
+    expect(() => encodeURIComponent(head + tail)).not.toThrow();
+    expect(head + tail).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
+
+  it("enforcePromptLength never leaves a lone surrogate when trimming the tail", () => {
+    const head = "head\n";
+    const tail = "😀".repeat(200);
+    for (let cap = 60; cap < 200; cap++) {
+      const out = enforcePromptLength(head, tail, cap);
+      expect(() => encodeURIComponent(out)).not.toThrow();
+    }
+  });
+
+  it("enforcePromptLength never leaves a lone surrogate when trimming the head", () => {
+    const head = "😀".repeat(200);
+    for (let cap = 40; cap < 120; cap++) {
+      const out = enforcePromptLength(head, "tail", cap);
+      expect(() => encodeURIComponent(out)).not.toThrow();
+    }
+  });
+});

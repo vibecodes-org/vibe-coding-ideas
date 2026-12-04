@@ -113,6 +113,19 @@ export function mcpEndpoint(appUrl: string): string {
   return `${appUrl.replace(/\/+$/, "")}/api/mcp`;
 }
 
+/**
+ * First `n` UTF-16 code units of `s`, but never ending on the first half of a
+ * surrogate pair (emoji and other non-BMP characters). A lone surrogate makes
+ * encodeURIComponent throw "URI malformed" (card 02e38b63), so when the cut
+ * would split a pair we drop that half instead.
+ */
+export function safePrefix(s: string, n: number): string {
+  if (n >= s.length) return s;
+  if (n <= 0) return "";
+  const code = s.charCodeAt(n - 1);
+  return code >= 0xd800 && code <= 0xdbff ? s.slice(0, n - 1) : s.slice(0, n);
+}
+
 /** URL-encoded length, i.e. the size of the value that lands in the `q` param. */
 function encodedLength(s: string): number {
   return encodeURIComponent(s).length;
@@ -198,14 +211,14 @@ export function enforcePromptLength(
     let hi = head.length;
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
-      const candidate = head.slice(0, mid) + ellipsis;
+      const candidate = safePrefix(head, mid) + ellipsis;
       if (measure(candidate) <= cap) {
         lo = mid;
       } else {
         hi = mid - 1;
       }
     }
-    return head.slice(0, lo) + ellipsis;
+    return safePrefix(head, lo) + ellipsis;
   }
 
   // Largest tail length whose encoded (head + tail + ellipsis) fits. Binary
@@ -216,14 +229,14 @@ export function enforcePromptLength(
   let hi = tail.length;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    const candidate = head + tail.slice(0, mid) + ellipsis;
+    const candidate = head + safePrefix(tail, mid) + ellipsis;
     if (measure(candidate) <= cap) {
       lo = mid;
     } else {
       hi = mid - 1;
     }
   }
-  return head + tail.slice(0, lo) + ellipsis;
+  return head + safePrefix(tail, lo) + ellipsis;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -1156,7 +1169,7 @@ function buildCompactStepPieces({
   agent = "claude",
   guideBootstrap,
 }: CompactBootstrapArgs): CompactStepPieces {
-  const title = ideaTitle.length > 80 ? `${ideaTitle.slice(0, 79)}…` : ideaTitle;
+  const title = ideaTitle.length > 80 ? `${safePrefix(ideaTitle, 79)}…` : ideaTitle;
   const repo = parseRepoFromGithubUrl(repoUrl);
   const leadingSteps: string[] = [];
   let directoryEcho: string | undefined;
