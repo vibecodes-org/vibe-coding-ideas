@@ -460,7 +460,7 @@ export function TaskCommentsSection({
                       </div>
                     ) : (
                       <div className="mt-0.5 text-xs prose-sm">
-                        <Markdown teamMembers={teamMembers}>{comment.content}</Markdown>
+                        <Markdown teamMembers={teamMembers} cardLinkIdeaId={ideaId}>{comment.content}</Markdown>
                       </div>
                     )}
                   </div>

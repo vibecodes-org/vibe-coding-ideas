@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Tag, Trash2, Archive, ArchiveRestore, Pencil, X, Bot, Link2, Sparkles, Loader2, Eye, MessageSquare } from "lucide-react";
+import { CardNumberButton } from "./card-number-button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -81,6 +82,7 @@ export function TaskDetailDialog({
       recordedProjectPaths={launch.recordedProjectPaths}
       taskId={task.id}
       taskTitle={task.title}
+      taskNumber={task.task_number}
       // The in-app terminal dock sits under this dialog's overlay: close the
       // dialog (flushing pending saves) once the launch is handed to the dock.
       onLaunchedInBrowser={() => handleOpenChange(false)}
@@ -571,6 +573,9 @@ export function TaskDetailDialog({
         {/* Header — always visible */}
         <DialogHeader className={`px-6 pb-0 ${coverUrl ? "pt-4" : "pt-6"}`}>
           <DialogTitle className="sr-only">Task Details</DialogTitle>
+          <div className="flex">
+            <CardNumberButton number={task.task_number} />
+          </div>
           {isReadOnly ? (
             <div className="flex items-start gap-2">
               <p className="min-w-0 flex-1 text-lg font-semibold">{task.title}</p>
@@ -826,7 +831,7 @@ export function TaskDetailDialog({
                 {isReadOnly ? (
                   description ? (
                     <div className="rounded-md px-3 py-2 text-sm">
-                      <Markdown teamMembers={teamMembers}>{description}</Markdown>
+                      <Markdown teamMembers={teamMembers} cardLinkIdeaId={ideaId}>{description}</Markdown>
                     </div>
                   ) : (
                     <p className="text-xs text-muted-foreground">No description</p>
@@ -837,7 +842,7 @@ export function TaskDetailDialog({
                       className="min-h-[156px] rounded-md border border-input px-3 py-2 text-sm"
                       onBlur={handleDescriptionBlur}
                     >
-                      <Markdown teamMembers={teamMembers}>{description}</Markdown>
+                      <Markdown teamMembers={teamMembers} cardLinkIdeaId={ideaId}>{description}</Markdown>
                     </div>
                   ) : (
                     <div className="relative">
@@ -871,7 +876,7 @@ export function TaskDetailDialog({
                       });
                     }}
                   >
-                    <Markdown teamMembers={teamMembers}>{description}</Markdown>
+                    <Markdown teamMembers={teamMembers} cardLinkIdeaId={ideaId}>{description}</Markdown>
                   </div>
                 ) : (
                   <div
@@ -890,7 +895,7 @@ export function TaskDetailDialog({
 
               <Separator />
 
-              <TaskWorkflowSection taskId={task.id} ideaId={ideaId} isReadOnly={isReadOnly} />
+              <TaskWorkflowSection taskId={task.id} taskNumber={task.task_number} ideaId={ideaId} isReadOnly={isReadOnly} />
             </div>
           </TabsContent>
 

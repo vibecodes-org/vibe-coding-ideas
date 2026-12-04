@@ -103,6 +103,8 @@ interface TaskLaunchProps extends BaseProps {
   variant: "task-icon" | "task-menu-item";
   taskId: string;
   taskTitle: string;
+  /** The card's short number (#42), named in the launch text. */
+  taskNumber?: number;
   /**
    * task-icon only: called once the default launch has been handed to the
    * in-app terminal dock, so the host (the task detail dialog) can close and
@@ -264,6 +266,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
         ideaId,
         taskId: props.taskId,
         taskTitle: props.taskTitle,
+        taskNumber: props.taskNumber,
         mode: state.mode,
         repoUrl: ideaGithubUrl,
         newProject,
@@ -328,6 +331,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
         newProject,
         existingPath,
         taskId: props.variant === "board" ? undefined : props.taskId,
+        taskNumber: props.variant === "board" ? undefined : props.taskNumber,
         includeIsolationAdvisory,
         agent,
         guideBootstrap,

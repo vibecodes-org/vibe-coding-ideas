@@ -261,6 +261,7 @@ export function TaskCardMenu({
                 recordedProjectPaths={launch.recordedProjectPaths}
                 taskId={task.id}
                 taskTitle={task.title}
+                taskNumber={task.task_number}
               />
             </>
           )}

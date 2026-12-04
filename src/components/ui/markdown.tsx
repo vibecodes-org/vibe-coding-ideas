@@ -8,6 +8,7 @@ import { Paperclip, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { openAttachment } from "@/lib/attachment-open";
+import { findCardRefs } from "@/lib/card-number";
 import type { User } from "@/types";
 
 /** The subset of a `board_task_attachments` row the attachment-link matcher and opener need. */
@@ -24,6 +25,8 @@ interface MarkdownProps {
   teamMembers?: User[];
   /** Task attachments to linkify by filename. Omit for zero behaviour change. */
   attachments?: MarkdownAttachment[];
+  /** Board the text belongs to. When set, "#42" becomes a link to that card ("PR #509" is left alone). */
+  cardLinkIdeaId?: string;
 }
 
 function renderMentions(text: string, teamMembers?: User[]): React.ReactNode[] {
@@ -207,18 +210,43 @@ function AttachmentLink({ attachment, text }: { attachment: MarkdownAttachment; 
   );
 }
 
-/** Recursively process React children: replace string nodes with mention links and/or attachment links. */
+/** Split plain text into strings and links to the cards it names (#42). */
+function renderCardLinks(text: string, ideaId: string, keyBase: string): React.ReactNode[] {
+  const refs = findCardRefs(text);
+  if (refs.length === 0) return [text];
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  refs.forEach((ref, i) => {
+    if (ref.index > last) out.push(text.slice(last, ref.index));
+    out.push(
+      <Link
+        key={`${keyBase}-card-${i}`}
+        href={`/ideas/${ideaId}/board?taskId=${ref.number}`}
+        className="font-medium text-blue-400 hover:text-blue-300 hover:underline"
+      >
+        #{ref.number}
+      </Link>
+    );
+    last = ref.index + ref.length;
+  });
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** Recursively process React children: replace string nodes with mention links, card links and/or attachment links. */
 function processInlineChildren(
   children: React.ReactNode,
   teamMembers?: User[],
-  attachments?: MarkdownAttachment[]
+  attachments?: MarkdownAttachment[],
+  cardLinkIdeaId?: string
 ): React.ReactNode {
   return React.Children.map(children, (child) => {
     if (typeof child !== "string") return child;
 
     const hasMention = child.includes("@");
     const hasAttachments = !!attachments && attachments.length > 0;
-    if (!hasMention && !hasAttachments) return child;
+    const hasCardRef = !!cardLinkIdeaId && child.includes("#");
+    if (!hasMention && !hasAttachments && !hasCardRef) return child;
 
     // Mentions run first — "@Name" is consumed before attachment matching
     // sees the remaining text, so a filename glued to "@" doesn't steal a
@@ -228,7 +256,15 @@ function processInlineChildren(
 
     const finalParts: React.ReactNode[] = [];
     let key = 0;
-    for (const part of mentionParts) {
+    const withCards: React.ReactNode[] = [];
+    mentionParts.forEach((part, idx) => {
+      if (typeof part === "string" && hasCardRef) {
+        withCards.push(...renderCardLinks(part, cardLinkIdeaId!, `m${idx}`));
+      } else {
+        withCards.push(part);
+      }
+    });
+    for (const part of withCards) {
       if (typeof part !== "string") {
         finalParts.push(part);
         continue;
@@ -249,8 +285,8 @@ function processInlineChildren(
   });
 }
 
-export function Markdown({ children, className, teamMembers, attachments }: MarkdownProps) {
-  const m = (c: React.ReactNode) => processInlineChildren(c, teamMembers, attachments);
+export function Markdown({ children, className, teamMembers, attachments, cardLinkIdeaId }: MarkdownProps) {
+  const m = (c: React.ReactNode) => processInlineChildren(c, teamMembers, attachments, cardLinkIdeaId);
 
   return (
     <div className={`min-w-0 overflow-hidden break-words ${className ?? ""}`}>

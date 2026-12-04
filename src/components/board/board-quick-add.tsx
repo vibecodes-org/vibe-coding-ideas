@@ -95,6 +95,7 @@ export function BoardQuickAdd({
       id: tempId,
       idea_id: ideaId,
       column_id: columnId,
+      task_number: 0, // 0 = no number yet; the server hands it out
       title: trimmed,
       description: null,
       assignee_id: null,

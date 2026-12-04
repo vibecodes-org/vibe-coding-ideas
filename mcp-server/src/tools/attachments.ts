@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { taskRefField } from "../lib/task-ref";
 import { randomUUID } from "crypto";
 import { logger } from "../../../src/lib/logger";
 import { logActivity } from "../activity";
@@ -30,7 +31,7 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 // --- list_attachments ---
 
 export const listAttachmentsSchema = z.object({
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
 });
 
@@ -73,7 +74,7 @@ export async function listAttachments(
 // --- upload_attachment ---
 
 export const uploadAttachmentSchema = z.object({
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
   file_name: z.string().min(1).max(255).describe("The file name including extension"),
   content_type: z.string().min(1).describe("MIME content type (e.g. image/png, application/pdf)"),
@@ -181,7 +182,7 @@ export async function uploadAttachment(
 // --- request_upload_url ---
 
 export const requestUploadUrlSchema = z.object({
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
   file_name: z.string().min(1).max(255).describe("The file name including extension"),
   content_type: z.string().min(1).describe("MIME content type (e.g. image/png, application/pdf)"),
@@ -267,7 +268,7 @@ export async function requestUploadUrl(
 
 export const confirmUploadSchema = z.object({
   upload_token: z.string().uuid().describe("The upload token from request_upload_url"),
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
 });
 
@@ -373,7 +374,7 @@ const TEXT_CONTENT_TYPES = [
 
 export const downloadAttachmentSchema = z.object({
   attachment_id: z.string().uuid().describe("The attachment ID"),
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
 });
 
@@ -436,7 +437,7 @@ export async function downloadAttachment(
 
 export const deleteAttachmentSchema = z.object({
   attachment_id: z.string().uuid().describe("The attachment ID"),
-  task_id: z.string().uuid().describe("The task ID"),
+  task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
 });
 

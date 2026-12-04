@@ -281,6 +281,15 @@ export default function McpIntegrationPage() {
             </code>{" "}
             for more context.
           </p>
+          <p className="mt-4 text-sm text-muted-foreground">
+            You can also point the agent at a card by its{" "}
+            <strong className="text-foreground">card number</strong>: say
+            &quot;start on #42&quot; and it finds card #42 on that board and
+            names it back to you. Every card has a short, permanent number on
+            its board, shown on the card and at the top of the card dialog
+            (click it to copy). The agent needs to know the board, so this
+            works best in a project folder with the config above.
+          </p>
         </section>
 
         {/* ── Agent Voice ─────────────────────────────────── */}

@@ -123,7 +123,7 @@ describe("offerNextCard", () => {
   it("stores the offer with the server-chosen next card and the session's own agent", async () => {
     const r = await offerNextCard(ctx(), { finished_task_id: TASK, still_working_on: 2, from_session: mine() });
     expect(r.shown).toBe(true);
-    expect(r.next_card).toEqual({ id: "n1", title: "The next one" });
+    expect(r.next_card).toEqual({ id: "n1", task_number: null, title: "The next one" });
     expect(upsertCalls[0]).toMatchObject({
       sid: "sid-1", user_id: ME, idea_id: "idea-1", finished_task_id: TASK, finished_task_title: "Finished card",
       next_task_id: "n1", next_task_title: "The next one", agent: "codex", still_working_on: 2, status: "offered",

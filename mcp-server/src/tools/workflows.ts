@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { taskRefField } from "../lib/task-ref";
 import { fetchAllRows } from "../../../src/lib/db-helpers";
 import { logger } from "../../../src/lib/logger";
 import { tierMismatchSentence } from "../../../src/lib/constants";
@@ -707,7 +708,8 @@ export async function deleteWorkflowTemplate(
 // --- Suggest Workflow (agent) ---
 
 export const suggestWorkflowSchema = z.object({
-  task_id: z.string().uuid().describe("The board task ID that has no workflow"),
+  task_id: taskRefField("The board task that has no workflow"),
+  idea_id: z.string().uuid().optional().describe("The idea ID (the board). Needed when task_id is a card number like #42"),
   template_id: z.string().uuid().describe("The ID of one of this idea's existing workflow templates"),
   reason: z.string().min(1).max(500).describe("One sentence: why this workflow fits the task"),
 });
@@ -774,7 +776,8 @@ export async function suggestWorkflow(
 // --- Apply Workflow Template ---
 
 export const applyWorkflowTemplateSchema = z.object({
-  task_id: z.string().uuid().describe("The board task ID to apply the template to"),
+  task_id: taskRefField("The board task to apply the template to"),
+  idea_id: z.string().uuid().optional().describe("The idea ID (the board). Needed when task_id is a card number like #42"),
   template_id: z.string().uuid().describe("The workflow template ID to apply"),
 });
 
@@ -936,7 +939,8 @@ export async function applyWorkflowTemplate(
 // --- Claim Next Step ---
 
 export const claimNextStepSchema = z.object({
-  task_id: z.string().uuid().describe("The board task ID"),
+  task_id: taskRefField("The board task"),
+  idea_id: z.string().uuid().optional().describe("The idea ID (the board). Needed when task_id is a card number like #42"),
   agent_id: z
     .string()
     .uuid()
@@ -2898,7 +2902,8 @@ export async function addStepComment(
 // --- Rematch Workflow Agents ---
 
 export const rematchWorkflowAgentsSchema = z.object({
-  task_id: z.string().uuid().describe("The board task ID"),
+  task_id: taskRefField("The board task"),
+  idea_id: z.string().uuid().optional().describe("The idea ID (the board). Needed when task_id is a card number like #42"),
 });
 
 export async function rematchWorkflowAgents(
@@ -3007,7 +3012,8 @@ export async function rematchWorkflowAgents(
 // --- Reset Workflow ---
 
 export const resetWorkflowSchema = z.object({
-  task_id: z.string().uuid().describe("The board task ID whose active workflow should be reset"),
+  task_id: taskRefField("The board task whose active workflow should be reset"),
+  idea_id: z.string().uuid().optional().describe("The idea ID (the board). Needed when task_id is a card number like #42"),
 });
 
 export async function resetWorkflow(
@@ -3094,7 +3100,8 @@ export async function resetWorkflow(
 // --- Remove Workflow ---
 
 export const removeWorkflowSchema = z.object({
-  task_id: z.string().uuid().describe("The board task ID whose active workflow should be removed"),
+  task_id: taskRefField("The board task whose active workflow should be removed"),
+  idea_id: z.string().uuid().optional().describe("The idea ID (the board). Needed when task_id is a card number like #42"),
 });
 
 export async function removeWorkflow(

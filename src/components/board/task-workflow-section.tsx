@@ -249,11 +249,13 @@ function WorkflowStepRow({
 
 interface TaskWorkflowSectionProps {
   taskId: string;
+  /** The card's short number, shown in the step pop-up. */
+  taskNumber?: number;
   ideaId: string;
   isReadOnly?: boolean;
 }
 
-export function TaskWorkflowSection({ taskId, ideaId, isReadOnly = false }: TaskWorkflowSectionProps) {
+export function TaskWorkflowSection({ taskId, taskNumber, ideaId, isReadOnly = false }: TaskWorkflowSectionProps) {
   const [steps, setSteps] = useState<TaskWorkflowStep[] | null>(null);
   const [runs, setRuns] = useState<Array<WorkflowRun & { template_name?: string }>>([]);
   const [showEarlier, setShowEarlier] = useState(false);
@@ -795,6 +797,7 @@ export function TaskWorkflowSection({ taskId, ideaId, isReadOnly = false }: Task
           step={selectedStep}
           stepNumber={stepNumberInRun}
           ideaId={ideaId}
+          cardNumber={taskNumber}
           allSteps={dialogSteps}
           isReadOnly={isReadOnly || selectedIsEarlier}
           onStepUpdated={fetchData}

@@ -34,12 +34,23 @@ export const COMPACTION_RULES =
 export const STEP_FINISH_RULES =
   "Finishing a workflow step: call complete_step (or fail_step) with the ct_ claim token; the helper saves its own write-up, so pass output only when no helper saved one. On a step that needs human approval, stop and let the user approve it. Never call approve_step for the user. Never give the claim token to a helper.";
 
+/**
+ * Card numbers (card 1f8e5e7b): every card has a short number on its board.
+ * Standing text so Claude names cards the way the user does. Each task_id
+ * field description repeats the how-to for Codex, which doesn't show these
+ * instructions.
+ */
+export const CARD_NUMBER_RULE =
+  'Cards have a number per board, like #42: pass "#42" as task_id together with idea_id, and name cards to the user as "#42: title".';
+
 /** Surface A — sent as the MCP server's `instructions` on both transports at construction. */
 export const SERVER_INSTRUCTIONS =
   "VibeCodes board data is live and shared: humans and other agents change it while your session runs. Every board tool response is a snapshot stamped with generated_at — treat it as already aging. Before acting on board state (choosing, moving, or completing anything), call the tool again for current state. Never re-read an earlier response from your transcript, never save responses to files for later, and never write scripts to parse tool output — present it directly. Tool calls are cheap; stale reads cause double-claimed tasks and lost work. " +
   COMPACTION_RULES +
   " " +
-  STEP_FINISH_RULES;
+  STEP_FINISH_RULES +
+  " " +
+  CARD_NUMBER_RULE;
 
 /** Surface B — appended to the descriptions of get_board, get_task, and get_my_tasks only. */
 export const LIVE_DATA_SENTENCE =

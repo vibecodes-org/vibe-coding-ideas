@@ -86,7 +86,7 @@ export function NotificationBell() {
     const { data } = await supabase
       .from("notifications")
       .select(
-        "*, actor:users!notifications_actor_id_fkey(id, full_name, avatar_url, email, bio, github_username, created_at, updated_at), idea:ideas!notifications_idea_id_fkey(id, title)"
+        "*, actor:users!notifications_actor_id_fkey(id, full_name, avatar_url, email, bio, github_username, created_at, updated_at), idea:ideas!notifications_idea_id_fkey(id, title), task:board_tasks!notifications_task_id_fkey(task_number)"
       )
       .order("created_at", { ascending: false })
       .limit(20);
@@ -113,7 +113,7 @@ export function NotificationBell() {
     const { data } = await supabase
       .from("notifications")
       .select(
-        "*, actor:users!notifications_actor_id_fkey(id, full_name, avatar_url, email, bio, github_username, created_at, updated_at), idea:ideas!notifications_idea_id_fkey(id, title)"
+        "*, actor:users!notifications_actor_id_fkey(id, full_name, avatar_url, email, bio, github_username, created_at, updated_at), idea:ideas!notifications_idea_id_fkey(id, title), task:board_tasks!notifications_task_id_fkey(task_number)"
       )
       .in("user_id", ids)
       .order("created_at", { ascending: false })
@@ -260,6 +260,12 @@ export function NotificationBell() {
                 <span className="font-medium truncate">{notification.idea.title}</span>
               </>
             )}
+                {notification.task && notification.task.task_number > 0 && (
+                  <>
+                    {" "}
+                    <span className="font-mono text-xs text-muted-foreground">#{notification.task.task_number}</span>
+                  </>
+                )}
           </p>
           {!isAgent && notification.type === "collaboration_request" &&
             notification.collaboration_request_id &&

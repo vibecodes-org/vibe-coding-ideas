@@ -1,6 +1,7 @@
 "use client";
 
 import { useHiddenLinkedTaskNotice } from "./use-hidden-linked-task-notice";
+import { toast } from "sonner";
 import { useState, useCallback, useMemo, useRef, useEffect, createContext, type RefObject } from "react";
 import {
   DndContext,
@@ -56,6 +57,7 @@ import { fetchBoardRefreshData } from "@/lib/board-refetch";
 import { createClient } from "@/lib/supabase/client";
 import { POSITION_GAP } from "@/lib/constants";
 import { getDueDateStatus } from "@/lib/utils";
+import { matchesBoardSearch, parseCardNumber } from "@/lib/card-number";
 import type {
   BoardColumnWithTasks,
   BoardTaskWithAssignee,
@@ -322,14 +324,41 @@ export function KanbanBoard({
     setAutoOpenStepId(undefined);
   }, []);
 
-  const autoOpenCtx = useMemo(
-    () => ({ autoOpenTaskId, autoOpenStepId, onAutoOpenConsumed: handleAutoOpenConsumed }),
-    [autoOpenTaskId, autoOpenStepId, handleAutoOpenConsumed]
-  );
-
   const [columns, setColumns] = useState(initialColumns);
   const columnsRef = useRef(columns);
   columnsRef.current = columns;
+
+  // A short card number in the link (?taskId=42) maps to that card's id.
+  // Long ids pass straight through.
+  const resolvedAutoOpenTaskId = useMemo(() => {
+    if (!autoOpenTaskId) return undefined;
+    const n = parseCardNumber(autoOpenTaskId);
+    if (n === null) return autoOpenTaskId;
+    for (const col of columns) {
+      const hit = col.tasks.find((t) => t.task_number === n);
+      if (hit) return hit.id;
+    }
+    return undefined;
+  }, [autoOpenTaskId, columns]);
+
+  // A number that matches no card: say so once, then forget it.
+  useEffect(() => {
+    if (!autoOpenTaskId) return;
+    const n = parseCardNumber(autoOpenTaskId);
+    if (n !== null && !resolvedAutoOpenTaskId) {
+      toast(`No card #${n} on this board`);
+      setAutoOpenTaskId(undefined);
+    }
+  }, [autoOpenTaskId, resolvedAutoOpenTaskId]);
+
+  const autoOpenCtx = useMemo(
+    () => ({
+      autoOpenTaskId: resolvedAutoOpenTaskId,
+      autoOpenStepId,
+      onAutoOpenConsumed: handleAutoOpenConsumed,
+    }),
+    [resolvedAutoOpenTaskId, autoOpenStepId, handleAutoOpenConsumed]
+  );
 
   // Latest known server snapshot the merge machinery below reconciles
   // against. Seeded from props (the RSC's initial render) and kept in sync
@@ -815,16 +844,14 @@ export function KanbanBoard({
   const filteredColumns = useMemo(() => {
     return columns.map((col) => {
       const filtered = col.tasks.filter((task) => {
-        // Archived filter
-        if (task.archived && !showArchived) return false;
+        // Search filter ("#42" finds that card even when archived)
+        const search = searchQuery
+          ? matchesBoardSearch(task, searchQuery)
+          : { match: true, forceShowArchived: false };
+        if (!search.match) return false;
 
-        // Search filter
-        if (searchQuery) {
-          const q = searchQuery.toLowerCase();
-          const matchesTitle = task.title.toLowerCase().includes(q);
-          const matchesDesc = task.description?.toLowerCase().includes(q);
-          if (!matchesTitle && !matchesDesc) return false;
-        }
+        // Archived filter
+        if (task.archived && !showArchived && !search.forceShowArchived) return false;
 
         // Assignee filter
         if (assigneeFilter === "unassigned" && task.assignee_id) return false;
@@ -1178,7 +1205,7 @@ export function KanbanBoard({
     setAutoOpenTaskId(taskId);
   }, []);
   useHiddenLinkedTaskNotice({
-    autoOpenTaskId,
+    autoOpenTaskId: resolvedAutoOpenTaskId,
     columns,
     filteredColumns,
     onShown: handleHiddenNoticeShown,
@@ -1284,7 +1311,7 @@ export function KanbanBoard({
                       boardLabels={boardLabels}
                       highlightQuery={searchQuery}
                       currentUserId={currentUserId}
-                      initialTaskId={autoOpenTaskId}
+                      initialTaskId={resolvedAutoOpenTaskId}
                       ideaAgents={ideaAgents}
                       coverImageUrls={coverImageUrls}
                       suggestionsByTask={suggestionsByTask}

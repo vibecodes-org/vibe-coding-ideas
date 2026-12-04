@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { TOTAL_STEPS, indicatorIndex } from "./onboarding-steps";
+import { TOTAL_STEPS, indicatorIndex, creatingElapsedText } from "./onboarding-steps";
 
 describe("onboarding step counter", () => {
   it("has 5 counted steps", () => {
@@ -33,5 +33,17 @@ describe("onboarding step counter", () => {
   it("falls back to the first slot for unexpected values", () => {
     expect(indicatorIndex(-1)).toBe(0);
     expect(indicatorIndex(99)).toBe(0);
+  });
+});
+
+describe("creating-your-project wait text", () => {
+  it("shows the elapsed time", () => {
+    expect(creatingElapsedText(12)).toContain("12s elapsed");
+  });
+
+  it("does not claim the work runs in the background", () => {
+    const text = creatingElapsedText(30).toLowerCase();
+    expect(text).not.toContain("background");
+    expect(text).not.toContain("hang tight");
   });
 });

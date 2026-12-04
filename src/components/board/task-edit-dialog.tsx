@@ -319,6 +319,7 @@ export function TaskEditDialog({
       id: tempId,
       idea_id: ideaId,
       column_id: columnId,
+      task_number: 0, // 0 = no number yet; the server hands it out
       title: title.trim(),
       description: description.trim() || null,
       assignee_id: effectiveAssigneeId || null,
@@ -514,7 +515,7 @@ export function TaskEditDialog({
             </div>
             {previewDesc ? (
               <div className="min-h-[78px] max-h-[40vh] overflow-y-auto rounded-md border border-input px-3 py-2 text-sm">
-                <Markdown>{description}</Markdown>
+                <Markdown cardLinkIdeaId={ideaId}>{description}</Markdown>
               </div>
             ) : (
               <Textarea

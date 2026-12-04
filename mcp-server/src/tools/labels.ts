@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { taskRefField } from "../lib/task-ref";
 import { VALID_LABEL_COLORS } from "../constants";
 import { logActivity } from "../activity";
 import type { McpContext } from "../context";
@@ -21,7 +22,7 @@ export const manageLabelsSchema = z.object({
     .optional()
     .describe("Label color (for create): red, orange, amber, yellow, lime, green, blue, cyan, violet, purple, pink, rose, emerald, zinc"),
   // For "add_to_task" / "remove_from_task"
-  task_id: z.string().uuid().optional().describe("Task ID (for add/remove)"),
+  task_id: taskRefField("Task (for add/remove)").optional(),
   label_id: z
     .string()
     .uuid()

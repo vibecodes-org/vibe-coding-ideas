@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { StepIndicator } from "./step-indicator";
-import { TOTAL_STEPS, indicatorIndex } from "./onboarding-steps";
+import { TOTAL_STEPS, indicatorIndex, creatingElapsedText } from "./onboarding-steps";
 import { Confetti } from "./confetti";
 import { ProjectTypeSelector } from "@/components/kits/project-type-selector";
 import { KitPreview } from "@/components/kits/kit-preview";
@@ -723,8 +723,7 @@ export function OnboardingDialog({
                 workflows.
                 {elapsedSeconds > 0 && (
                   <span className="block mt-1 text-xs tabular-nums">
-                    {elapsedSeconds}s elapsed — hang tight, this runs in the
-                    background.
+                    {creatingElapsedText(elapsedSeconds)}
                   </span>
                 )}
               </p>
