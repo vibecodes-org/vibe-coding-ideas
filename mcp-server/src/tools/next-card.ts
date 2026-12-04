@@ -180,11 +180,13 @@ export async function workflowFinishedReply(ctx: McpContext, taskId: string, fro
       },
       next_card: next,
       next_card_offer: { shown: offer.shown },
-      instruction: offer.shown
+      instruction: offer.shown && next
         ? say +
           `The board has already shown a "Start in a new tab" bar in your terminal tab, so end your words to the user with: Click "Start in a new tab" below, or say "keep going here" and I'll carry on in this session. ` +
           `${others} If the user says "keep going here", call offer_next_card with withdraw: true to remove the bar, then carry on.`
-        : say + others,
+        : // No next card: the bar only offers Dismiss / Close this session, so
+          // never tell the agent to mention a "Start in a new tab" button.
+          say + others,
     };
   } catch (err) {
     logger.warn("Next-card lookup failed", {
