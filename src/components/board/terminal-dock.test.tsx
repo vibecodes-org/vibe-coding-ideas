@@ -687,10 +687,6 @@ async function waitForSeededTab() {
   await act(async () => {});
 }
 
-beforeEach(() => {
-  vi.stubEnv("NEXT_PUBLIC_TERMINAL_ENABLED", "true");
-});
-
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();

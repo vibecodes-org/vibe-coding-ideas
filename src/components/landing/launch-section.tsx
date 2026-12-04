@@ -26,7 +26,7 @@ export function LaunchSection() {
     <section className={styles.block} id="launch">
       <div className={styles.wrap}>
         <div className={styles.eyebrow}>
-          Launch from the board<span className={styles.beta}>Beta</span>
+          Launch from the board
         </div>
         <h2 className={styles.h2}>Hit Launch. Watch the cards move themselves.</h2>
         <p className={styles.sub}>
