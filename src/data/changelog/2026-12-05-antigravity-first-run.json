@@ -1,0 +1,9 @@
+{
+  "title": "Antigravity first run: right sign-in steps, no red error",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When Antigravity starts from VibeCodes and isn't signed in to the board yet, it now tells you the real steps (type /mcp, highlight vibecodes, press Enter, choose Authenticate) instead of asking you to paste a code. VibeCodes now also sets up the board connection itself the first time you launch Antigravity, so Antigravity no longer runs its own set-up commands first (which showed a red \"operation not permitted\" error). Signing in is the only step left, and only once."
+    }
+  ]
+}
