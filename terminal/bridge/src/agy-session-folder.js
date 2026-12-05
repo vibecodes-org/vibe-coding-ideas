@@ -11,9 +11,10 @@
 // Default: <project>/.git/vibecodes-agy-<random>/ when .git is a folder (git
 // never lists anything inside .git). Otherwise (a worktree, where .git is a
 // file, or a folder that isn't a git repo): a hidden <project>/.vibecodes-agy-<random>/,
-// plus an entry in the repo's info/exclude for a worktree.
+// plus an entry in the repo's info/exclude whenever git says the project is
+// inside a work tree (top folder, subfolder or worktree). No entry, no folder.
 
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -21,7 +22,7 @@ export const AGY_GIT_PREFIX = "vibecodes-agy-";
 export const AGY_HIDDEN_PREFIX = ".vibecodes-agy-";
 export const AGY_EXCLUDE_LINE = ".vibecodes-agy-*";
 /** A leftover folder older than this is from a crashed session. */
-export const AGY_STALE_MS = 24 * 60 * 60 * 1000;
+export const AGY_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Pure: where the session folder goes for this project. The same rule serves a
@@ -70,7 +71,7 @@ export function sweepStaleAntigravityFolders(project, opts = {}) {
       if (!name.startsWith(prefix)) continue;
       const full = path.join(parent, name);
       try {
-        const st = f.statSync(full);
+        const st = f.lstatSync(full); // never follow a link
         if (!st.isDirectory() || now - st.mtimeMs < maxAge) continue;
         f.rmSync(full, { recursive: true, force: true });
         removed.push(full);
@@ -101,11 +102,10 @@ export function ensureExcludeEntry(excludePath, deps = {}) {
   }
 }
 
-/** `git rev-parse --git-path info/exclude` for the project, absolute, or null. */
+/** `git rev-parse --git-path info/exclude` for the project, absolute, or null when the project is not inside a git work tree (or git is missing). */
 function defaultGitExcludePath(/** @type {string} */ project) {
   try {
-    const r = spawnSync("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: project, timeout: 3000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const out = r.status === 0 ? String(r.stdout).trim() : "";
+    const out = execFileSync("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: project, timeout: 3000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return out ? path.resolve(project, out) : null;
   } catch {
     return null;
@@ -116,7 +116,7 @@ function defaultGitExcludePath(/** @type {string} */ project) {
  * The one launch-prep step for an Antigravity session folder, used by fresh
  * launches (after the project folder is resolved) and resumes alike: sweep
  * leftovers, pick the place, hide it from git when it is a hidden folder in a
- * worktree, and move the session's private folder there. Returns the folder,
+ * work tree (null if that fails), and move the session's private folder there. Returns the folder,
  * or null when it couldn't be made (the caller says so: the session then
  * falls back to the system temp folder and Antigravity may run commands there).
  * @param {string} project
@@ -130,10 +130,14 @@ export function placeAntigravitySessionFolder(project, privateFiles, deps = {}) 
   const swept = sweepStaleAntigravityFolders(root);
   if (swept.length) log("info", "removed leftover Antigravity session folders", { count: swept.length });
   const plan = antigravitySessionFolderPlan(root);
-  if (plan.gitIsFile) {
+  if (plan.hidden) {
+    // A hidden folder in the project is visible to git whenever the project is
+    // anywhere inside a work tree (repo top folder, subfolder, worktree), so
+    // ask git, not the folder layout. If we can't hide it, don't put it there.
     const excludePath = (deps.gitExcludePath ?? defaultGitExcludePath)(root);
-    if (!excludePath || !ensureExcludeEntry(excludePath)) {
-      log("warn", "couldn't hide the Antigravity session folder from git in this working copy", {});
+    if (excludePath && !ensureExcludeEntry(excludePath)) {
+      log("warn", "couldn't hide the Antigravity session folder from git in this working copy; using the temp folder instead", {});
+      return null;
     }
   }
   try {

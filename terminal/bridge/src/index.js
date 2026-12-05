@@ -883,8 +883,9 @@ function prepareLaunch(folder, { isolateHere, localPeers = null }) {
   }
   ({ cmd: CMD } = computeLaunch(wantWorktree && eligibility.eligible));
   [file, ...cmdArgs] = shellSplit(CMD);
-  // Antigravity: make the session folder inside the project first; the
-  // board-connector set-up (card 1109) goes right after this, before spawn.
+  // Antigravity: make the session folder inside the project first. The
+  // board-connector set-up (card 1109) runs later, in spawnPty right before
+  // pty.spawn.
   placeAntigravityFolder(folder);
   spawnArgs = buildLaunchArgs();
 }

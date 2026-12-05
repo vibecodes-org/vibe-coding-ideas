@@ -63,7 +63,7 @@ for (const git of /** @type {const} */ (["dir", "file", "none"])) {
       pf.writeNested(".agents/agents/x.md", "agent"); // written BEFORE the folder is known (fresh launch)
       const oldDir = /** @type {string} */ (pf.dir);
       assert.ok(oldDir.startsWith(os.tmpdir()));
-      const dir = placeAntigravitySessionFolder(root, pf, { gitExcludePath: () => excludePath });
+      const dir = placeAntigravitySessionFolder(root, pf, { gitExcludePath: () => (git === "none" ? null : excludePath) });
       assert.ok(dir && inside(dir, root), `${dir} must be under ${root}`);
       assert.equal(fs.existsSync(oldDir), false, "temp folder removed");
       assert.equal(fs.readFileSync(path.join(dir, ".agents/agents/x.md"), "utf8"), "agent", "agent files carried over");
@@ -72,7 +72,7 @@ for (const git of /** @type {const} */ (["dir", "file", "none"])) {
       assert.equal(fs.statSync(f).mode & 0o777, 0o600);
       assert.ok(inside(f, root));
       assert.ok(inside(antigravityLaunchFlags(pf.pathFor(""))[3], root));
-      if (git === "file") assert.ok(fs.readFileSync(excludePath, "utf8").includes(AGY_EXCLUDE_LINE));
+      if (git !== "dir") assert.ok(git === "none" ? !fs.existsSync(excludePath) : fs.readFileSync(excludePath, "utf8").includes(AGY_EXCLUDE_LINE));
       else assert.equal(fs.existsSync(excludePath), false);
       pf.remove();
       assert.equal(fs.existsSync(dir), false);
@@ -107,7 +107,7 @@ test("placing: when the project can't hold the folder it says so and keeps the o
   pf.remove();
 });
 
-test("sweep: leftovers older than a day are removed; recent ones and other folders stay", { skip: process.platform === "win32" }, () => {
+test("sweep: leftovers older than a week are removed; recent ones and other folders stay", { skip: process.platform === "win32" }, () => {
   const root = scratchProject("dir");
   try {
     const oldGit = path.join(root, ".git", "vibecodes-agy-old");
@@ -115,7 +115,7 @@ test("sweep: leftovers older than a day are removed; recent ones and other folde
     const oldHidden = path.join(root, ".vibecodes-agy-old");
     const other = path.join(root, ".git", "hooks-old");
     for (const d of [oldGit, newGit, oldHidden, other]) fs.mkdirSync(d);
-    const longAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    const longAgo = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000);
     for (const d of [oldGit, oldHidden, other]) fs.utimesSync(d, longAgo, longAgo);
     const removed = sweepStaleAntigravityFolders(root);
     assert.deepEqual(removed.sort(), [oldGit, oldHidden].sort());
@@ -134,5 +134,90 @@ test("exclude entry is added once", () => {
     assert.equal(fs.readFileSync(f, "utf8").split("\n").filter((l) => l === AGY_EXCLUDE_LINE).length, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Card 1107 round 3: the hidden folder must never show up to git, wherever the
+// project sits in a repo (real git, real filesystem, no injected helpers).
+import { execFileSync } from "node:child_process";
+const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+function realRepo() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agy-repo-")));
+  git(root, ["init", "-q"]);
+  git(root, ["config", "user.email", "t@example.com"]);
+  git(root, ["config", "user.name", "t"]);
+  fs.mkdirSync(path.join(root, "app"));
+  fs.writeFileSync(path.join(root, "app", "a.txt"), "a");
+  git(root, ["add", "-A"]);
+  git(root, ["commit", "-q", "-m", "init"]);
+  return root;
+}
+function placeAndCheck(/** @type {string} */ project) {
+  const pf = createPrivateFiles();
+  pf.writeNested(".agents/agents/x.md", "secret agent prompt");
+  const dir = placeAntigravitySessionFolder(project, pf);
+  assert.ok(dir && inside(dir, project), `${dir} must be inside ${project}`);
+  pf.write("start-prompt.md", "secret start prompt");
+  assert.equal(git(project, ["status", "--porcelain", "-uall"]), "", "git must see nothing");
+  git(project, ["add", "-A"]);
+  assert.equal(git(project, ["status", "--porcelain", "-uall"]), "", "git add -A must stage nothing");
+  pf.remove();
+}
+
+test("git never sees the session folder: project is a subfolder of a repo", { skip: process.platform === "win32" }, () => {
+  const root = realRepo();
+  try { placeAndCheck(path.join(root, "app")); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("git never sees the session folder: project is a git worktree", { skip: process.platform === "win32" }, () => {
+  const root = realRepo();
+  const wt = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agy-wt-"))), "wt");
+  try {
+    git(root, ["worktree", "add", "-q", wt, "-b", "side"]);
+    placeAndCheck(wt);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(path.dirname(wt), { recursive: true, force: true });
+  }
+});
+
+test("git never sees the session folder: project is the repo top folder", { skip: process.platform === "win32" }, () => {
+  const root = realRepo();
+  try { placeAndCheck(root); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("inside a work tree, if the exclude entry can't be written the folder is NOT made in the project", { skip: process.platform === "win32" }, () => {
+  const root = realRepo();
+  try {
+    const pf = createPrivateFiles();
+    pf.write("a.txt", "x");
+    const before = pf.dir;
+    const logs = /** @type {string[]} */ ([]);
+    const dir = placeAntigravitySessionFolder(path.join(root, "app"), pf, { gitExcludePath: () => path.join(root, "app", "a.txt", "nope", "exclude"), log: (_l, m) => logs.push(m) });
+    assert.equal(dir, null);
+    assert.equal(pf.dir, before);
+    assert.equal(fs.readdirSync(path.join(root, "app")).some((n) => n.startsWith(".vibecodes-agy-")), false);
+    assert.ok(logs.length > 0);
+    pf.remove();
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("sweep: 3-day-old leftovers stay (7-day cut-off) and links are never followed", { skip: process.platform === "win32" }, () => {
+  const root = scratchProject("none");
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "agy-outside-"));
+  try {
+    const d3 = path.join(root, ".vibecodes-agy-3d");
+    const d9 = path.join(root, ".vibecodes-agy-9d");
+    fs.mkdirSync(d3); fs.mkdirSync(d9);
+    fs.utimesSync(d3, new Date(Date.now() - 3 * 864e5), new Date(Date.now() - 3 * 864e5));
+    fs.utimesSync(d9, new Date(Date.now() - 9 * 864e5), new Date(Date.now() - 9 * 864e5));
+    const link = path.join(root, ".vibecodes-agy-link");
+    fs.symlinkSync(outside, link);
+    fs.utimesSync(outside, new Date(Date.now() - 9 * 864e5), new Date(Date.now() - 9 * 864e5));
+    assert.deepEqual(sweepStaleAntigravityFolders(root), [d9]);
+    assert.ok(fs.existsSync(d3) && fs.existsSync(outside) && fs.lstatSync(link).isSymbolicLink());
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   }
 });
