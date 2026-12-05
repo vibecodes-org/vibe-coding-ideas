@@ -45,6 +45,8 @@ import {
 import { SetupCompletenessBanner } from "@/components/board/setup-completeness-banner";
 import { useKitSummary } from "@/lib/kit-summary-store";
 import { UnmeasuredCostBanner } from "@/components/board/unmeasured-cost-banner";
+import { StarterTasksStrip } from "@/components/board/starter-tasks-strip";
+import { effectiveStarterStatus, shouldShowEmptyBoardPrompt, type StarterRun, type StarterRunStatus } from "@/lib/starter-tasks";
 import type { UnmeasuredAlert } from "@/lib/step-cost/unmeasured-alert";
 import type { IdeaHealth } from "@/lib/idea-health";
 import { BoardOpsContext, type BoardOptimisticOps } from "./board-context";
@@ -178,6 +180,8 @@ interface KanbanBoardProps {
   ideaHealth?: IdeaHealth;
   /** Card fe1896ee: finished steps with no cost recorded (team members only; null = nothing to warn about). */
   unmeasuredAlert?: UnmeasuredAlert | null;
+  /** Card 34c59f67: the background starter-tasks run for this board (team members only). */
+  starterRun?: StarterRun | null;
 }
 
 // Edge-scroll constants
@@ -297,6 +301,7 @@ export function KanbanBoard({
   appliedKitId = null,
   ideaHealth,
   unmeasuredAlert,
+  starterRun = null,
 }: KanbanBoardProps) {
   // Build botRoles map from botProfiles for @mention autocomplete
   const botRoles = useMemo(() => {
@@ -487,7 +492,12 @@ export function KanbanBoard({
     [columns]
   );
   const [emptyStateDismissed, setEmptyStateDismissed] = useState(false);
-  const showEmptyState = isBoardEmpty && !emptyStateDismissed;
+  // While the AI writes the starter tasks in the background, the empty board is not "empty":
+  // the strip says tasks are coming, so the "Get started with AI" pop-up stays closed.
+  const [starterStatus, setStarterStatus] = useState<StarterRunStatus | null>(() =>
+    effectiveStarterStatus(starterRun)
+  );
+  const showEmptyState = shouldShowEmptyBoardPrompt(isBoardEmpty, emptyStateDismissed, starterStatus);
 
   // Filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -1372,6 +1382,15 @@ export function KanbanBoard({
         aiGenerateOpen={aiGenerateOpen}
         onAiGenerateOpenChange={setAiGenerateOpen}
       />
+      {starterRun && !isReadOnly && (
+        <StarterTasksStrip
+          ideaId={ideaId}
+          initialRun={starterRun}
+          currentUserId={currentUserId}
+          onStatusChange={setStarterStatus}
+          className="mb-3"
+        />
+      )}
       {unmeasuredAlert && !isReadOnly && (
         <UnmeasuredCostBanner
           alert={unmeasuredAlert}

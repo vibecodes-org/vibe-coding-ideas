@@ -1,0 +1,13 @@
+{
+  "title": "Getting started is shorter and your first board opens straight away",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "Setting up your first board now takes three short steps: welcome, your profile and your project. Press \"Create my board\" and the board opens at once."
+    },
+    {
+      "type": "improvement",
+      "description": "Your starter tasks are written in the background and appear on the board by themselves, usually within a minute. A note above the board shows when they are being written, when they are ready, or if something went wrong, with a Try again button."
+    }
+  ]
+}

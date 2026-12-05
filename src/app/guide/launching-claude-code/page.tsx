@@ -98,9 +98,6 @@ export default function LaunchingClaudeCodePage() {
             <li>
               <strong className="text-foreground">Dashboard setup checklist</strong>
             </li>
-            <li>
-              <strong className="text-foreground">Onboarding</strong>
-            </li>
           </ul>
         </section>
 

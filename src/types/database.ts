@@ -3507,6 +3507,57 @@ export type Database = {
           },
         ];
       };
+      starter_task_runs: {
+        Row: {
+          idea_id: string;
+          user_id: string;
+          status: "generating" | "done" | "failed";
+          attempts: number;
+          task_count: number | null;
+          error: string | null;
+          started_at: string;
+          finished_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          idea_id: string;
+          user_id: string;
+          status: "generating" | "done" | "failed";
+          attempts?: number;
+          task_count?: number | null;
+          error?: string | null;
+          started_at?: string;
+          finished_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          idea_id?: string;
+          user_id?: string;
+          status?: "generating" | "done" | "failed";
+          attempts?: number;
+          task_count?: number | null;
+          error?: string | null;
+          started_at?: string;
+          finished_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "starter_task_runs_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: true;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "starter_task_runs_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: true;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       // P2c — self-reported tier-adherence reporting views (migration 00135).
@@ -3610,6 +3661,29 @@ export type Database = {
       increment_times_cloned: {
         Args: {
           p_bot_id: string;
+        };
+        Returns: undefined;
+      };
+      claim_starter_task_run: {
+        Args: {
+          p_idea_id: string;
+          p_user_id: string;
+          p_max_attempts?: number;
+        };
+        Returns: {
+          claimed: boolean;
+          status: string;
+          attempts: number;
+          reason: string;
+        }[];
+      };
+      finish_starter_task_run: {
+        Args: {
+          p_idea_id: string;
+          p_attempt: number;
+          p_status: string;
+          p_task_count: number | null;
+          p_error: string | null;
         };
         Returns: undefined;
       };
