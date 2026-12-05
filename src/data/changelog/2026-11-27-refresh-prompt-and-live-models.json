@@ -1,0 +1,17 @@
+{
+  "title": "Out-of-date tabs ask you to refresh, and model changes reach running sessions",
+  "items": [
+    {
+      "type": "fix",
+      "description": "A tab left open across several VibeCodes updates used to fail every save with messages like Failed to move task. It now shows one message, VibeCodes has been updated, with a Refresh button, and checks every few minutes so you see it before any work is lost. It never reloads by itself."
+    },
+    {
+      "type": "improvement",
+      "description": "Changing a model or effort setting now reaches sessions that are already running, with no restart."
+    },
+    {
+      "type": "improvement",
+      "description": "If a workflow step ran on a different model from the one it was told to use, the step gets a plain note saying so. Work done by cheaper helper agents is no longer wrongly flagged because the session that started them used a bigger model."
+    }
+  ]
+}

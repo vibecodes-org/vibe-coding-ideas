@@ -1,0 +1,13 @@
+{
+  "title": "The Mac helper only accepts launch links made for your account",
+  "items": [
+    {
+      "type": "fix",
+      "description": "The VibeCodes helper app on your Mac now refuses any launch link made for a different account, so nobody else's link can start an agent on your Mac. If a link carries a bad sign-in pass, the helper keeps its working connection instead of going offline."
+    },
+    {
+      "type": "feature",
+      "description": "A new Sign out this Mac item in the helper's menu lets you switch the Mac to another account on purpose."
+    }
+  ]
+}

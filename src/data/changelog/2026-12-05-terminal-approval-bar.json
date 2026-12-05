@@ -1,0 +1,21 @@
+{
+  "title": "Approve steps from the terminal, and the terminal leaves beta",
+  "items": [
+    {
+      "type": "feature",
+      "description": "When a workflow step waits for your approval, the terminal tab that ran it shows Waiting for your approval with an Open to review button. After you approve it on the website the bar offers Carry on, or Tell it to redo if you sent it back; each types one short sentence into the session for you. Tabs you aren't looking at show an amber approve label."
+    },
+    {
+      "type": "improvement",
+      "description": "The in-browser terminal is no longer marked Beta."
+    },
+    {
+      "type": "improvement",
+      "description": "The next-card bar now also appears when you approve, complete or skip a card's last step on the website, or finish the card outside the app. The page also re-checks for it regularly, so a missed live update can't hide it."
+    },
+    {
+      "type": "fix",
+      "description": "Double-clicking Bring back to dock now reconnects the terminal once, not twice, and terminal tabs no longer change width when you select them."
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "title": "See what a kit will add before you apply it, and add more kits later",
+  "items": [
+    {
+      "type": "feature",
+      "description": "The kit window now previews what a kit will add and what your board already has, before you press Apply."
+    },
+    {
+      "type": "feature",
+      "description": "After you apply a kit, a summary under the board tabs lists what was added and what was already there, with links to each. It stays until you close it."
+    },
+    {
+      "type": "feature",
+      "description": "Add a kit on the Workflows tab lets you apply another kit to a board that already has workflows. Only the missing pieces are added."
+    }
+  ]
+}

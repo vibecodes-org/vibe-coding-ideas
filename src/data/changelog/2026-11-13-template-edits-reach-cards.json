@@ -1,0 +1,13 @@
+{
+  "title": "Workflow edits reach cards already running, and agents can't skip workflows",
+  "items": [
+    {
+      "type": "feature",
+      "description": "Editing a workflow template now updates the cards already using it, even when you add or remove steps. Steps that already have work or comments are kept, and a message tells you when that happened."
+    },
+    {
+      "type": "improvement",
+      "description": "Coding agents can no longer quietly sidestep a card's workflow. An agent that moves a card to Done or Verify before its steps have run must give a reason, which is posted on the card."
+    }
+  ]
+}

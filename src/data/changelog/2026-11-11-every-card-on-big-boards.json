@@ -1,0 +1,9 @@
+{
+  "title": "Boards with more than 1,000 cards now show every card",
+  "items": [
+    {
+      "type": "fix",
+      "description": "On boards with more than 1,000 cards (archived ones included), some cards were left off the board, the column counts and the dashboard. Every card now shows, however big the board."
+    }
+  ]
+}

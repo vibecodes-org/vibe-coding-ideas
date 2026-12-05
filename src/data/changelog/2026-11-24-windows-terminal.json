@@ -1,0 +1,13 @@
+{
+  "title": "The in-browser terminal now works on Windows PCs",
+  "items": [
+    {
+      "type": "feature",
+      "description": "The in-browser terminal now works on Windows as well as Mac. Install the VibeCodes helper on your PC with a one-click installer (no administrator password needed), and the terminal screens use Windows wording. A few things are still coming to Windows, such as one-click install of your coding agent and messages between sessions."
+    },
+    {
+      "type": "improvement",
+      "description": "The next-card bar now appears however long the session has been running: the board raises it itself when a card's workflow finishes, instead of waiting for the session to ask."
+    }
+  ]
+}
