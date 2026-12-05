@@ -287,7 +287,101 @@ export const getTaskSchema = z.object({
       "true returns the complete card: every step in every run with its write-up, recent activity and 10 comments per step. " +
         "Large; only ask for it when the short reply is not enough."
     ),
+  brief: z
+    .boolean()
+    .optional()
+    .describe(
+      "true returns only where the card is now: column, assignee, each current step's status in one line, comment count and the newest comment's first 200 characters. " +
+        "Use it to re-check a card you already read in this conversation; it leaves out the description, comments and step details. Not with full or step_ids."
+    ),
 });
+
+/** Characters of the newest card comment shown by the brief reply. */
+const BRIEF_COMMENT_PREVIEW_CHARS = 200;
+
+/** Short re-check of a card: state only, no descriptions, write-ups or comment bodies. */
+export async function getTaskBrief(ctx: McpContext, params: z.infer<typeof getTaskSchema>) {
+  if (params.full || (params.step_ids ?? []).length > 0) {
+    throw new Error("brief cannot be combined with full or step_ids. Use brief alone to re-check a card, or drop it to read more.");
+  }
+  const { data: task, error } = await ctx.supabase
+    .from("board_tasks")
+    .select(
+      "id, task_number, title, column_id, archived, updated_at, working_started_at, workflow_active_step_title, workflow_active_agent_name, " +
+        "users!board_tasks_assignee_id_fkey(id, full_name), board_columns!board_tasks_column_id_fkey(id, title)"
+    )
+    .eq("id", params.task_id)
+    .eq("idea_id", params.idea_id)
+    .maybeSingle();
+  if (error) throw new Error(`Failed to get task: ${error.message}`);
+  if (!task) throw new Error(`Task not found: ${params.task_id}`);
+  const t = task as unknown as Record<string, unknown>;
+  const assignee = (t.users ?? null) as Record<string, unknown> | null;
+  const column = (t.board_columns ?? null) as Record<string, unknown> | null;
+
+  const { data: stepRows } = await ctx.supabase
+    .from("task_workflow_steps")
+    .select("id, run_id, title, status, agent_role, human_check_required, step_order, position, created_at, output")
+    .eq("task_id", params.task_id)
+    .order("position");
+  const allSteps = (stepRows ?? []) as StepRow[];
+  const currentRun = pickCurrentRunKey(allSteps);
+  const steps = allSteps.filter((s) => ((s.run_id as string | null) ?? null) === currentRun);
+
+  // Step-level comment counts (type != 'output'). Soft-fail to zero counts.
+  const counts = new Map<string, number>();
+  if (steps.length > 0) {
+    const { data: stepComments } = await ctx.supabase
+      .from("workflow_step_comments")
+      .select("step_id")
+      .in("step_id", steps.map((s) => s.id as string))
+      .neq("type", "output");
+    for (const r of (stepComments ?? []) as Array<{ step_id: string }>) {
+      counts.set(r.step_id, (counts.get(r.step_id) ?? 0) + 1);
+    }
+  }
+
+  const { data: newest, count: commentsTotal } = await ctx.supabase
+    .from("board_task_comments")
+    .select("content, created_at, users!board_task_comments_author_id_fkey(full_name)", { count: "exact" })
+    .eq("task_id", params.task_id)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const last = ((newest ?? []) as unknown as Array<Record<string, unknown>>)[0];
+
+  const suggestions = await fetchOpenSuggestions(ctx, params.task_id);
+
+  return {
+    id: t.id,
+    task_number: t.task_number ?? null,
+    title: t.title,
+    column: column ? { id: column.id, name: column.title } : { id: t.column_id ?? null, name: null },
+    archived: t.archived,
+    assignee: assignee ? { id: assignee.id, full_name: assignee.full_name } : null,
+    updated_at: t.updated_at,
+    working_started_at: t.working_started_at ?? null,
+    workflow_active_step_title: t.workflow_active_step_title ?? null,
+    workflow_active_agent_name: t.workflow_active_agent_name ?? null,
+    workflow_steps: steps.map((s) => ({
+      id: s.id,
+      title: s.title,
+      status: s.status,
+      agent_role: s.agent_role ?? null,
+      human_check_required: s.human_check_required,
+      output_chars: outputLength(s),
+      comment_count: counts.get(s.id as string) ?? 0,
+    })),
+    workflow_suggestions_open: suggestions.length,
+    comments_total: commentsTotal ?? 0,
+    latest_comment: last
+      ? {
+          author: ((last.users ?? null) as Record<string, unknown> | null)?.full_name ?? null,
+          created_at: last.created_at,
+          preview: String(last.content ?? "").slice(0, BRIEF_COMMENT_PREVIEW_CHARS),
+        }
+      : null,
+  };
+}
 
 type StepRow = Record<string, unknown>;
 
@@ -307,7 +401,7 @@ export async function getTask(ctx: McpContext, params: z.infer<typeof getTaskSch
   const { data: task, error } = await ctx.supabase
     .from("board_tasks")
     .select(
-      "*, users!board_tasks_assignee_id_fkey(id, full_name, email), board_task_labels(label_id, board_labels(id, name, color))"
+      "*, users!board_tasks_assignee_id_fkey(id, full_name, email), board_columns!board_tasks_column_id_fkey(title), board_task_labels(label_id, board_labels(id, name, color))"
     )
     .eq("id", params.task_id)
     .eq("idea_id", params.idea_id)
@@ -419,6 +513,8 @@ export async function getTask(ctx: McpContext, params: z.infer<typeof getTaskSch
     ...task,
     assignee: full ? assigneeRow : assigneeRow ? { id: assigneeRow.id, full_name: assigneeRow.full_name } : null,
     users: undefined,
+    column_name: ((taskRecord.board_columns as Record<string, unknown> | null)?.title as string | undefined) ?? null,
+    board_columns: undefined,
     labels:
       (taskRecord.board_task_labels as Array<Record<string, unknown>> | undefined)?.map(
         (tl) => tl.board_labels

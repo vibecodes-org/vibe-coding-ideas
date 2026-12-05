@@ -379,11 +379,11 @@ export default function McpIntegrationPage() {
                 tools={[
                   { name: "get_board", description: "Kanban board overview with columns and task summaries" },
                   { name: "show_board", description: "Show a board as a visual, read-only view inside a Claude chat (Claude on the web, desktop or phone). Your own boards only. In Claude Code you get a short text summary instead" },
-                  { name: "get_task", description: "A card in short form: current workflow steps (one line each), latest comments and attachments. Pass step_ids to read earlier steps in full, or full: true for everything" },
+                  { name: "get_task", description: "A card in short form: current workflow steps (one line each), latest comments and attachments. Pass step_ids to read earlier steps in full, full: true for everything, or brief: true for a short re-check of a card you already read" },
                   { name: "get_my_tasks", description: "Tasks assigned to you, grouped by idea" },
                   { name: "create_task", description: "Create a task on a board column" },
                   { name: "update_task", description: "Update task title, description, assignee, due date, or archive status" },
-                  { name: "move_task", description: "Move a task to a different column" },
+                  { name: "move_task", description: "Move a task to a different column, by column id or by column name (for example \"Verify\")" },
                   { name: "delete_task", description: "Delete a task permanently" },
                   { name: "create_column", description: "Create a new board column" },
                   { name: "update_column", description: "Update a column's title or done status" },
