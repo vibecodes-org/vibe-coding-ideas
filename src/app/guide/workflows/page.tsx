@@ -448,8 +448,11 @@ export default function WorkflowsPage() {
               When an agent re-claims a previously failed step, they
               automatically receive{" "}
               <strong className="text-foreground">rework instructions</strong>{" "}
-              — the previous failure output plus all reviewer feedback — so they
-              have full context for the retry
+              — the feedback sent back to this step in full, plus pointers to
+              any earlier feedback and the step&apos;s own last list, which the
+              helper reads in full with{" "}
+              <code className="rounded bg-muted px-1.5 py-0.5 text-xs">get_task</code>{" "}
+              — so they have full context for the retry
             </li>
           </ul>
         </section>

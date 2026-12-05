@@ -1523,7 +1523,10 @@ export async function claimNextStep(
       runRework = (runComments ?? []) as ReworkRow[];
     }
   }
-  const rework_instructions = buildReworkInstructions(ownRework, runRework, reworkTitles, step.id);
+  const rework_instructions = buildReworkInstructions(ownRework, runRework, reworkTitles, step.id,
+    // Claude claims get pointers for background feedback and the step's own last
+    // list (get_task returns those comments uncut); Codex and Antigravity are unchanged.
+    (params.agent ?? "claude") === "claude" ? { taskId: step.task_id, ideaId: step.idea_id } : undefined);
 
   const available_agents = (ideaAgents ?? []).map((row) => {
     const bot = (row as Record<string, unknown>).bot as Record<string, unknown> | null;
@@ -1650,6 +1653,14 @@ export async function claimNextStep(
       (anyFormat
         ? `\nA format in parentheses is part of the deliverable (e.g. "(HTML)" means a valid HTML file, not markdown).`
         : "");
+    // Card 1064: a Claude claim already carries the list once, as the
+    // expected_deliverables field the helper's brief names, so the text block
+    // only keeps the format rule (and only when a format is named).
+    if ((params.agent ?? "claude") === "claude") {
+      deliverablesBlock = anyFormat
+        ? `A format in parentheses in expected_deliverables is part of the deliverable (e.g. "(HTML)" means a valid HTML file, not markdown).`
+        : "";
+    }
   }
   // Detect file-based format hints from deliverables
   const fileFormats = ["HTML", "JSON", "CSS", "SVG", "XML", "YAML", "CSV", "SQL"];
@@ -1801,15 +1812,17 @@ export async function claimNextStep(
       id: updated.id,
       task_id: updated.task_id,
       idea_id: updated.idea_id,
-      run_id: updated.run_id,
+      // Nothing in a Claude hand-off reads the run id, status or start time, so
+      // a Claude claim leaves them out (Codex and Antigravity are unchanged).
+      ...(claimingAgent === "claude" ? {} : { run_id: updated.run_id }),
       title: updated.title,
       description: updated.description,
       agent_role: updated.agent_role,
       bot_id: updated.bot_id,
       human_check_required: updated.human_check_required,
-      status: updated.status,
+      ...(claimingAgent === "claude" ? {} : { status: updated.status }),
       step_order: updated.step_order,
-      started_at: updated.started_at,
+      ...(claimingAgent === "claude" ? {} : { started_at: updated.started_at }),
       model_tier: updated.model_tier,
       ...(updated.effort_override ? { effort: updated.effort_override } : {}),
     },

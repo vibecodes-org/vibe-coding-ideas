@@ -130,6 +130,45 @@ describe("groupStepComments", () => {
     const result = groupStepComments(rows, [STEP_A]);
     expect(result.get(STEP_A)!.comments[0].author_name).toBeNull();
   });
+
+  // Card 1064: claim replies point at a step's newest sent-back and failure
+  // comments, so a get_task call that names the step must return them uncut.
+  describe("whole sent-back and failure comments for requested steps", () => {
+    const long = "y".repeat(5000);
+    const rows = [
+      makeRow({ id: "c1", type: "comment", content: long }),
+      makeRow({ id: "cr-new", type: "changes_requested", content: long }),
+      makeRow({ id: "f-new", type: "failure", content: long }),
+      makeRow({ id: "cr-old", type: "changes_requested", content: long }),
+    ];
+
+    it("returns the newest changes_requested and failure comment whole, and clamps the rest", () => {
+      const out = groupStepComments(rows, [STEP_A], MAX_STEP_COMMENTS, new Set([STEP_A])).get(STEP_A)!;
+      const byId = new Map(out.comments.map((c) => [c.id, c]));
+      expect(byId.get("cr-new")!.content).toBe(long);
+      expect(byId.get("f-new")!.content).toBe(long);
+      expect(byId.get("c1")!.content.length).toBeLessThan(long.length);
+      expect(byId.get("cr-old")!.content.length).toBeLessThan(long.length);
+    });
+
+    it("still clamps everything when the step is not in the requested set", () => {
+      const out = groupStepComments(rows, [STEP_A]).get(STEP_A)!;
+      for (const c of out.comments) expect(c.content.length).toBeLessThan(long.length);
+    });
+
+    it("keeps the newest sent-back comment even when more than the limit of newer comments sit above it", () => {
+      const many = [
+        ...Array.from({ length: 12 }, (_, n) => makeRow({ id: `n${n}`, content: "x" })),
+        makeRow({ id: "old-cr", type: "changes_requested", content: long }),
+      ];
+      const out = groupStepComments(many, [STEP_A], MAX_STEP_COMMENTS, new Set([STEP_A])).get(STEP_A)!;
+      expect(out.comments.map((c) => c.id)).toContain("old-cr");
+      expect(out.comments.find((c) => c.id === "old-cr")!.content).toBe(long);
+      // Order is kept (newest first), and the notice still says some were left out.
+      expect(out.comments[out.comments.length - 1].id).toBe("old-cr");
+      expect(out.comments_truncated).toBe(true);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
