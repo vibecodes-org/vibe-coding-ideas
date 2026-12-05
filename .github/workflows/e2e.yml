@@ -10,9 +10,12 @@ on:
 permissions:
   contents: read
 
+# One E2E run at a time across the whole repo: every run signs the same test
+# users in on the shared test database, and a run that starts mid-way through
+# another logs that run's users out (its later tests land on /login).
 concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+  group: e2e-shared-test-db
+  cancel-in-progress: false
 
 jobs:
   e2e-tests:
