@@ -1,6 +1,7 @@
 // Unit tests for the bridge's handling of the board's agents (tasks 59889027,
 // e16d69e8). Run: cd terminal/bridge && node --test   (or: npm test)
 import { test } from "node:test";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { expectedOwnAgentHooks } from "../../shared/own-agent-hook.mjs";
 import {
@@ -331,7 +332,7 @@ test("antigravity agent files: inherit the session model, quoted header, under .
 test("antigravity settings: board tools allowed for this session, paid credits off, never skip-permissions", () => {
   assert.deepEqual(JSON.parse(antigravitySettingsJson()), { permissions: { allow: ["mcp(vibecodes/*)"] }, useG1Credits: false });
   const flags = antigravityLaunchFlags("/tmp/x");
-  assert.deepEqual(flags, ["--settings", antigravitySettingsJson(), "--add-dir", "/tmp/x"]);
+  assert.deepEqual(flags, ["--settings", antigravitySettingsJson(), "--add-dir", path.resolve("/tmp/x")]);
   assert.ok(!flags.join(" ").includes("dangerously"));
 });
 
