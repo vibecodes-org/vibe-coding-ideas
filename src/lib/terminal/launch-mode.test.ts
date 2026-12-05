@@ -3,47 +3,28 @@ import {
   type BrowserLaunchPayload,
   defaultLaunchTarget,
   launchModeOptions,
-  isBrowserLaunchAvailable,
   requestBrowserLaunch,
   subscribeBrowserLaunch,
 } from "./launch-mode";
 
-describe("launchModeOptions", () => {
-  it("flag OFF → only the terminal-window mode (in-browser item not rendered)", () => {
-    expect(launchModeOptions(false)).toEqual(["terminal-window"]);
-    expect(isBrowserLaunchAvailable(false)).toBe(false);
-  });
-
-  it("flag ON → terminal-window (default, first) then browser", () => {
-    const opts = launchModeOptions(true);
-    expect(opts).toEqual(["terminal-window", "browser"]);
-    // terminal-window is always present and always first — the existing default
-    // action is never moved or removed by enabling the flag.
-    expect(opts[0]).toBe("terminal-window");
-    expect(isBrowserLaunchAvailable(true)).toBe(true);
-  });
-});
-
 describe("defaultLaunchTarget", () => {
-  it.each([
-    [true, true, "browser"],
-    [true, false, "terminal-window"],
-    [false, true, "terminal-window"],
-    [false, false, "terminal-window"],
-  ] as const)("flag %s, supported Mac %s → %s", (terminalEnabled, platformSupported, expected) => {
-    expect(defaultLaunchTarget({ terminalEnabled, platformSupported })).toBe(expected);
+  it("supported machine → browser", () => {
+    expect(defaultLaunchTarget({ platformSupported: true })).toBe("browser");
+  });
+  it("unsupported machine → terminal-window", () => {
+    expect(defaultLaunchTarget({ platformSupported: false })).toBe("terminal-window");
   });
 });
 
 describe("launchModeOptions ordering by platform", () => {
-  it("flag ON on a supported Mac → browser first", () => {
-    expect(launchModeOptions(true, true)).toEqual(["browser", "terminal-window"]);
+  it("supported machine → browser first", () => {
+    expect(launchModeOptions(true)).toEqual(["browser", "terminal-window"]);
   });
-  it("flag ON, unsupported machine → terminal-window first", () => {
-    expect(launchModeOptions(true, false)).toEqual(["terminal-window", "browser"]);
+  it("unsupported machine → terminal-window first", () => {
+    expect(launchModeOptions(false)).toEqual(["terminal-window", "browser"]);
   });
-  it("flag OFF → terminal-window only, whatever the platform", () => {
-    expect(launchModeOptions(false, true)).toEqual(["terminal-window"]);
+  it("platform unknown (default) → terminal-window first, browser still offered", () => {
+    expect(launchModeOptions()).toEqual(["terminal-window", "browser"]);
   });
 });
 

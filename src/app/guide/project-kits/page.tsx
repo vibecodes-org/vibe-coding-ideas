@@ -231,15 +231,15 @@ export default function ProjectKitsPage() {
             </li>
           </ul>
           <p className="text-muted-foreground">
-            After wiring up the label rules, applying from the website also{" "}
+            After wiring up the label rules, applying a project type (from the website or
+            from Claude Code, Codex or Antigravity) also{" "}
             <strong className="text-foreground">
               retroactively applies them to your existing labelled tasks
             </strong>
             . So a task that is already labelled{" "}
             <code className="rounded bg-muted px-1.5 py-0.5 text-xs">bug</code>{" "}
             gets the Bug Fix workflow attached automatically — without you
-            having to re-label anything. (The Claude Code, Codex and Antigravity tool does
-            not do this step.)
+            having to re-label anything.
           </p>
         </section>
 

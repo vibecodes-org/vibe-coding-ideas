@@ -100,3 +100,11 @@ describe("BoardEmptyStateContent — the 'already set up' note (card #443)", () 
     expect(noteText()).toMatch(/^Your kit already set up your AI team and workflow/);
   });
 });
+
+describe("BoardEmptyStateContent — out-of-credits settings link", () => {
+  it("links to /settings (there is no /profile page)", () => {
+    setup({ canUseAi: false, starterCredits: 0 });
+    const link = screen.getByRole("link", { name: /settings/i });
+    expect(link.getAttribute("href")).toBe("/settings");
+  });
+});

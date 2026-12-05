@@ -138,7 +138,11 @@ function DescriptionField({
             <button
               type="button"
               onClick={onEnhance}
-              title="Expand your rough notes into a polished description — free!"
+              title={
+                hasByokKey
+                  ? "Expand your rough notes into a polished description (uses your own API key)"
+                  : "Expand your rough notes into a polished description (uses 1 AI credit)"
+              }
               className={`group inline-flex items-center gap-1.5 rounded-md border border-violet-500/30 bg-gradient-to-r from-violet-500/[0.12] to-purple-500/[0.06] px-2.5 py-1 text-[13px] font-semibold text-violet-400 transition-all hover:border-violet-500/50 hover:from-violet-500/[0.2] hover:to-purple-500/[0.12] ${
                 showPulse ? "animate-[enhance-pulse_0.8s_ease-in-out_4]" : ""
               }`}

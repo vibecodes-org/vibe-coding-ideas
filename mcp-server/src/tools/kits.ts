@@ -5,6 +5,7 @@ import { copyAgentSkills } from "../../../src/lib/copy-agent-skills";
 import { logger } from "../../../src/lib/logger";
 import { planKitApply, type BoardAgent, type KitSource } from "../../../src/lib/kit-plan";
 import type { Database } from "../../../src/types/database";
+import { applyAutoRuleRetroactively } from "./workflows";
 
 // --- List Kits ---
 
@@ -157,7 +158,12 @@ export async function applyKitToIdea(
     labelsCreated: 0,
     templatesImported: 0,
     triggersCreated: 0,
+    // Cards that already carried a matching label and got the new workflow.
+    workflowsAttachedToCards: 0,
+    workflowsSuggestedOnCards: 0,
+    retroactiveError: undefined as string | undefined,
   };
+  const createdRuleIds: string[] = [];
 
   // The kit's workflows and triggers.
   const libraryTemplates = new Map<string, LibTemplate>();
@@ -362,16 +368,17 @@ export async function applyKitToIdea(
     const labelId = t.labelId ?? labelIdByName.get(t.labelName.trim().toLowerCase());
     const templateId = t.boardTemplateId ?? templateIdByLibId.get(t.libraryTemplateId);
     if (!labelId || !templateId) continue;
-    const { error } = await ctx.supabase
+    const { data: newRule, error } = await ctx.supabase
       .from("workflow_auto_rules")
       .insert({ idea_id: ideaId, label_id: labelId, template_id: templateId })
       .select("id")
       .single();
-    if (error) {
-      logger.warn("applyKitToIdea: trigger not added", { ideaId, label: t.labelName, error: error.message });
+    if (error || !newRule) {
+      logger.warn("applyKitToIdea: trigger not added", { ideaId, label: t.labelName, error: error?.message });
       continue;
     }
     result.triggersCreated++;
+    createdRuleIds.push(newRule.id);
   }
 
   // 5. Set project_kit_id on the idea
@@ -381,6 +388,18 @@ export async function applyKitToIdea(
     .eq("id", ideaId);
   if (kitIdError) {
     logger.warn("applyKitToIdea: couldn't record the kit on the idea", { ideaId, kitId, error: kitIdError.message });
+  }
+
+  // 6. Attach the new workflows to cards that already carry a matching label,
+  // as the website's kit apply does. Non-fatal: the kit is already applied.
+  for (const ruleId of createdRuleIds) {
+    try {
+      const r = await applyAutoRuleRetroactively(ctx, { rule_id: ruleId });
+      result.workflowsAttachedToCards += r.applied ?? 0;
+      result.workflowsSuggestedOnCards += (r as { suggested?: number }).suggested ?? 0;
+    } catch (e) {
+      result.retroactiveError = e instanceof Error ? e.message : String(e);
+    }
   }
 
   return { success: true, ...result };

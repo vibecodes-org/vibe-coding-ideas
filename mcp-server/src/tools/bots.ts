@@ -34,27 +34,6 @@ export const getBotPromptSchema = z.object({
     ),
 });
 
-export const setBotIdentitySchema = z.object({
-  agent_id: z
-    .string()
-    .uuid()
-    .optional()
-    .describe("Agent ID to switch to. Omit both agent_id and agent_name to reset to default."),
-  agent_name: z
-    .string()
-    .optional()
-    .describe(
-      "Agent name to search for (if agent_id not provided). Resolved against the idea's team when idea_id is given, then your own agents; ambiguous names error with the candidate list — prefer agent_id."
-    ),
-  idea_id: z
-    .string()
-    .uuid()
-    .optional()
-    .describe(
-      "Scope agent_name resolution to this idea's agent team first. Ignored when agent_id is provided."
-    ),
-});
-
 export const createBotSchema = z.object({
   name: z.string().min(1).max(100).describe("Agent display name"),
   role: z.string().max(50).optional().describe("Agent role (e.g. Developer, QA Tester)"),
@@ -175,34 +154,6 @@ export async function getBotPrompt(
   }
 
   return data;
-}
-
-/**
- * Phase A deprecation stub (docs/agent-voice-comments-design.html §4.1, §4.3).
- *
- * set_agent_identity used to persist an ambient "active bot" onto the
- * connection (`mcp_agent_sessions`) that every subsequent tool call read back
- * as ctx.userId. That's the exact mechanism this feature retires: attribution
- * now comes from verifiable claim state (claim_token for completion,
- * work_token for comment voice, an explicit agent_id for discussion replies)
- * instead of session-scoped identity that could drift under concurrency.
- *
- * The tool stays REGISTERED through Phase A — a client running on stale
- * cached instructions that still calls it gets this instructive error
- * instead of a mystery "unknown tool" failure — and its args are accepted
- * but ignored: this call changes nothing. onIdentityChange is intentionally
- * never invoked. Phase B removes the registration entirely.
- */
-export async function setBotIdentity(
-  _ctx: McpContext,
-  _args: z.infer<typeof setBotIdentitySchema>,
-  _onIdentityChange: (botId: string | null) => void
-): Promise<never> {
-  throw new Error(
-    "set_agent_identity is retired. Attribution now flows from claim_next_step: completion via the " +
-    "claim_token, comment voice via the work_token, discussion replies via add_discussion_reply's " +
-    "agent_id. This call changed nothing."
-  );
 }
 
 export async function createBot(

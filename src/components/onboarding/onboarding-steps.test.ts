@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { TOTAL_STEPS, indicatorIndex, creatingElapsedText } from "./onboarding-steps";
+import { TOTAL_STEPS, indicatorIndex, creatingElapsedText, kitIdToApply } from "./onboarding-steps";
 
 describe("onboarding step counter", () => {
   it("has 5 counted steps", () => {
@@ -45,5 +45,17 @@ describe("creating-your-project wait text", () => {
     const text = creatingElapsedText(30).toLowerCase();
     expect(text).not.toContain("background");
     expect(text).not.toContain("hang tight");
+  });
+});
+
+describe("kitIdToApply", () => {
+  it("returns undefined when Custom is picked, so no Custom kit is recorded", () => {
+    expect(kitIdToApply({ id: "k1", name: "Custom" })).toBeUndefined();
+  });
+  it("returns undefined when nothing is picked", () => {
+    expect(kitIdToApply(null)).toBeUndefined();
+  });
+  it("returns the id of a real kit", () => {
+    expect(kitIdToApply({ id: "k2", name: "Web Application" })).toBe("k2");
   });
 });

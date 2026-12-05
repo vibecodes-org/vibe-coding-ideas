@@ -11,6 +11,8 @@ export type FakeCall = {
   op: "select" | "insert" | "update" | "upsert" | "delete";
   payload?: unknown;
   options?: unknown;
+  /** The column list passed to the last .select(), when one was given. */
+  columns?: string;
   filters: [string, unknown][];
 };
 
@@ -31,6 +33,7 @@ export function fakeSupabase(opts: {
     for (const op of ["select", "insert", "update", "upsert", "delete"] as const) {
       chain[op] = (payload?: unknown, options?: unknown) => {
         // `.insert(x).select()` stays an insert: only write verbs set the op.
+        if (op === "select" && typeof payload === "string") call.columns = payload;
         if (op !== "select") {
           call.op = op;
           call.payload = payload;
@@ -39,7 +42,7 @@ export function fakeSupabase(opts: {
         return chain;
       };
     }
-    for (const filter of ["eq", "neq", "in", "ilike", "is", "not", "order", "limit", "or", "lt", "gte"]) {
+    for (const filter of ["eq", "neq", "in", "ilike", "is", "not", "order", "limit", "or", "lt", "gte", "range"]) {
       chain[filter] = (...args: unknown[]) => {
         call.filters.push([filter, args.length > 1 ? args : args[0]]);
         return chain;

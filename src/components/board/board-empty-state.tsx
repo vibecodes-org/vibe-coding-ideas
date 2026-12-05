@@ -77,8 +77,8 @@ export function BoardEmptyStateContent({
         <div className="mt-6">
           <p className="text-xs text-muted-foreground">
             You&apos;ve used all 10 free AI credits. Add your API key in{" "}
-            <Link href="/profile" className="text-primary hover:underline">
-              profile settings
+            <Link href="/settings" className="text-primary hover:underline">
+              settings
             </Link>{" "}
             for unlimited use.
           </p>

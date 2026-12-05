@@ -273,7 +273,7 @@ export interface TerminalSessionDescriptor {
 }
 
 export interface UseTerminalSessionOptions {
-  /** Master feature gate — mirrors isTerminalEnabled(); effects no-op when false. */
+  /** Hook-level on/off; callers pass true. Effects no-op when false. */
   enabled: boolean;
   /**
    * Is THIS instance's terminal currently visible? P1 (one hook): the dock
@@ -512,6 +512,9 @@ export interface PairInfo {
   browserToken: string;
 }
 
+/** Pause between a typed line and its Enter (matches the bridge's paste settle time). */
+const TYPE_LINE_ENTER_DELAY_MS = 150;
+
 export interface TerminalSessionActions {
   /** Mint a session and open the browser leg; autoLaunch fires the vibecodes:// deep link. */
   connect: (options?: { autoLaunch?: boolean; agent?: "claude" | "codex" | "antigravity"; setup?: SetupAction }) => Promise<void>;
@@ -567,6 +570,14 @@ export interface TerminalSessionActions {
    * always-focus behaviour every pre-existing caller relies on.
    */
   refreshView: (opts?: { focus?: boolean }) => void;
+  /**
+   * Card 688: type one line into this session and press Enter, exactly as if
+   * the user had typed it (same gate and same encrypted path as the keys the
+   * user types). Returns false, and sends nothing, when the tab is not
+   * connected or is read-only. Callers pass ONLY fixed sentences (see
+   * approval-copy.ts): never text taken from a card or any board field.
+   */
+  typeLine: (text: string) => boolean;
   /**
    * Scrollback transfer (card 35cffc10, design §7): serialize THIS
    * session's live terminal right now, capped at 1 MiB — the dock calls this
@@ -3474,6 +3485,33 @@ export function useTerminalSession(
     [sendResize],
   );
 
+  // Card 688: the same send path as xterm's onData above, for a line typed by
+  // a button. The text goes first, Enter a moment later so the agent's prompt
+  // sees them as a paste followed by a keypress (the bridge waits the same
+  // 150ms for the same reason).
+  const typeLine = useCallback((text: string): boolean => {
+    const send = (data: string): boolean => {
+      if (statusRef.current !== "connected" || readOnlyRef.current) return false;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      const bytes = new TextEncoder().encode(data);
+      const enc = e2eeEncRef.current;
+      if (enc) {
+        void enc.encrypt(bytes).then((frame) => {
+          if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) ws.send(frame);
+        });
+        return true;
+      }
+      ws.send(bytes);
+      return true;
+    };
+    if (!send(text)) return false;
+    window.setTimeout(() => {
+      send("\r");
+    }, TYPE_LINE_ENTER_DELAY_MS);
+    return true;
+  }, []);
+
   // Scrollback transfer (card 35cffc10, design §7). See TerminalSessionActions'
   // doc on both for the full contract — these are thin, stable-identity
   // wrappers around the pure scrollback-transfer.ts functions, reading
@@ -3566,6 +3604,7 @@ export function useTerminalSession(
       setAutoAccept,
       copyBridgeCommand,
       refreshView,
+      typeLine,
       serializeNow,
       restoreBuffer,
     },
