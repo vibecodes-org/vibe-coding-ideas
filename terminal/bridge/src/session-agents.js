@@ -344,6 +344,34 @@ export function antigravityLaunchFlags(dir) {
 }
 
 /**
+ * Antigravity treats the session folder (passed with `--add-dir` so it can find
+ * the agent files and the prompt file) as a workspace, and it runs shell
+ * commands in the first workspace folder by name, not in the folder the
+ * session started in (card 1107). `--add-dir` can't be dropped (the board's
+ * agents are found only through it), so the starting message says which folder
+ * is the project.
+ * @param {string} projectDir
+ * @returns {string}
+ */
+export function antigravityProjectFolderNote(projectDir) {
+  return ` Your project folder is ${projectDir}. Run every shell command with that folder as the working folder, and use git there. The other workspace folder is only a private scratch folder holding this task file and the board's agent files.`;
+}
+
+/**
+ * Adds the project-folder note to the starting message (the last argument) of
+ * an Antigravity launch. Unchanged when there is no starting message (a resume
+ * keeps the conversation's own context) or no folder.
+ * @param {string[]} args
+ * @param {string} projectDir
+ * @param {{ hasPrompt?: boolean }} [opts]
+ * @returns {string[]}
+ */
+export function withAntigravityProjectFolder(args, projectDir, { hasPrompt = true } = {}) {
+  if (!hasPrompt || !projectDir || args.length === 0) return args;
+  return [...args.slice(0, -1), args[args.length - 1] + antigravityProjectFolderNote(projectDir)];
+}
+
+/**
  * The argv for pty.spawn: the command's own flags, then the agents flags, then
  * the prompt. The agents values and the prompt each travel as their own argv
  * elements — never through shellSplit — so their contents arrive as data.

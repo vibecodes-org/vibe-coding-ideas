@@ -339,3 +339,27 @@ test("antigravity launches get board agents (not an explicit command)", () => {
   assert.equal(wantsAgentsAg({ agent: "antigravity", explicitCmd: null }), true);
   assert.equal(wantsAgentsAg({ agent: "antigravity", explicitCmd: "bash" }), false);
 });
+
+import { antigravityProjectFolderNote, withAntigravityProjectFolder } from "./session-agents.js";
+
+// Card 1107: Antigravity ran its shell commands in the session's private folder
+// (it is a workspace folder, and the CLI picks the first one by name) instead of
+// the project. Proved with `agy --add-dir`; the fix tells it which folder is the project.
+test("antigravity: the starting message names the project folder and says commands run there (card 1107)", () => {
+  const note = antigravityProjectFolderNote("/Users/me/projects/app");
+  assert.ok(note.includes("/Users/me/projects/app"));
+  assert.match(note, /every shell command/i);
+});
+
+test("antigravity: the note rides on the starting message, the last argument, and nothing else changes (card 1107)", () => {
+  const args = ["--settings", "{}", "--add-dir", "/tmp/x", "-i", "Your starting task is in the file /tmp/x/start-prompt.md."];
+  const out = withAntigravityProjectFolder(args, "/Users/me/app");
+  assert.deepEqual(out.slice(0, -1), args.slice(0, -1));
+  assert.ok(out.at(-1).startsWith(args.at(-1)));
+  assert.ok(out.at(-1).includes("/Users/me/app"));
+});
+
+test("antigravity: no starting message (a resume) or no folder leaves the arguments alone (card 1107)", () => {
+  assert.deepEqual(withAntigravityProjectFolder(["--add-dir", "/tmp/x"], "/Users/me/app", { hasPrompt: false }), ["--add-dir", "/tmp/x"]);
+  assert.deepEqual(withAntigravityProjectFolder(["-i", "p"], ""), ["-i", "p"]);
+});

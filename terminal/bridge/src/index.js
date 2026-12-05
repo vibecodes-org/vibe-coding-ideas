@@ -52,7 +52,7 @@ import { isWake, reconnectDelay, endCourtesyMs, WAKE_TICK_MS } from "./link-poli
 import { resolveAgentLaunch } from "./resume-cmd.js";
 import { autoCompactArgs, parseAutoCompactWindow } from "./auto-compact.js";
 import { parseStepUsageScript, saveStepUsageScript, stepUsageScriptDir } from "./step-usage-script.js";
-import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents } from "./session-agents.js";
+import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents, withAntigravityProjectFolder } from "./session-agents.js";
 import { createPrivateFiles } from "./private-files.js";
 import { resolveSpawnDims } from "./spawn-dims.js";
 import { checkWorktreeEligibility, worktreeFallbackBanner } from "./worktree-eligibility.js";
@@ -834,6 +834,10 @@ function buildLaunchArgs() {
   return buildSpawnArgs(cmdArgs, [...launchFlags(), ...off.flags], off.prompt);
 }
 let spawnArgs = buildLaunchArgs();
+// Antigravity's session folder is a workspace and it may run commands there, so
+// a fresh launch's starting message also names the project folder (card 1107).
+const antigravityArgsForSpawn = (/** @type {string} */ cwd) =>
+  AGENT === "antigravity" && !explicitCmd && !SETUP ? withAntigravityProjectFolder(spawnArgs, cwd, { hasPrompt: !!PROMPT }) : spawnArgs;
 
 /**
  * Build the final launch for a FRESH session once its folder is known:
@@ -1340,7 +1344,7 @@ async function main() {
     });
     let spawned;
     try {
-      const target = ptySpawnTarget(file, spawnArgs, cachedSpawnEnv.PATH);
+      const target = ptySpawnTarget(file, antigravityArgsForSpawn(cwd), cachedSpawnEnv.PATH);
       spawned = pty.spawn(target.file, target.args, {
         name: "xterm-color",
         cols: SPAWN_COLS,
