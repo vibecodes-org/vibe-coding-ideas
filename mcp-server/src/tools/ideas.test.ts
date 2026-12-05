@@ -183,6 +183,9 @@ describe("createIdea — kit_id (atomic create + apply)", () => {
       labelsCreated: 3,
       templatesImported: 1,
       triggersCreated: 1,
+      workflowsAttachedToCards: 0,
+      workflowsSuggestedOnCards: 0,
+      retroactiveError: undefined,
     });
     const { ctx } = createIdeaContext();
 
@@ -205,6 +208,9 @@ describe("createIdea — kit_id (atomic create + apply)", () => {
         labelsCreated: 3,
         templatesImported: 1,
         triggersCreated: 1,
+        workflowsAttachedToCards: 0,
+        workflowsSuggestedOnCards: 0,
+        retroactiveError: undefined,
       },
     });
   });

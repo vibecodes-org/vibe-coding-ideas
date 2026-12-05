@@ -7,6 +7,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { WorkflowsTab } from "./workflows-tab";
 import { AgentsTab } from "./agents-tab";
 import { HelpLink } from "@/components/shared/help-link";
+import { KitSummaryStrip } from "@/components/kits/kit-summary-strip";
 import type { BoardLabel, IdeaAgentWithDetails, BotProfile } from "@/types";
 
 interface BoardPageTabsProps {
@@ -19,6 +20,8 @@ interface BoardPageTabsProps {
   isAuthor: boolean;
   isTeamMember: boolean;
   kitName?: string | null;
+  /** Card #443: the kit this board was last set up with (for "Applied here"). */
+  appliedKitId?: string | null;
   /** The kanban board content rendered as children */
   children: React.ReactNode;
 }
@@ -33,6 +36,7 @@ export function BoardPageTabs({
   isAuthor,
   isTeamMember,
   kitName,
+  appliedKitId = null,
   children,
 }: BoardPageTabsProps) {
   const searchParams = useSearchParams();
@@ -129,6 +133,8 @@ export function BoardPageTabs({
           }
         />
       </div>
+      {/* Card #443: what a kit set up, on every tab until it is closed. */}
+      {!isReadOnly && <KitSummaryStrip ideaId={ideaId} />}
 
       <TabsContent
         value="board"
@@ -150,6 +156,7 @@ export function BoardPageTabs({
             isReadOnly={isReadOnly}
             hasAgents={ideaAgentDetails.length > 0}
             kitName={kitName}
+            appliedKitId={appliedKitId}
             agentCandidates={agentCandidates}
           />
         )}

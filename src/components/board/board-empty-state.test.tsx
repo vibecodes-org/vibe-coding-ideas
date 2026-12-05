@@ -80,3 +80,31 @@ describe("BoardEmptyStateContent — agents/workflows tiles use the tab-switch h
     expect(switchBoardTab).toHaveBeenCalledWith("workflows");
   });
 });
+
+describe("BoardEmptyStateContent — the 'already set up' note (card #443)", () => {
+  const noteText = () =>
+    screen.getByText(/from the tabs above/).textContent?.replace(/\s+/g, " ").trim();
+
+  it("doesn't credit a kit when none was applied", () => {
+    setup({ hasAgents: true, hasWorkflows: true, hasKit: false });
+    expect(noteText()).toBe("Your AI team and workflows are set up. Manage them from the tabs above.");
+  });
+
+  it("reads correctly with only an AI team", () => {
+    setup({ hasAgents: true, hasWorkflows: false, hasKit: false });
+    expect(noteText()).toBe("Your AI team is set up. Manage it from the tabs above.");
+  });
+
+  it("credits the kit when one was applied", () => {
+    setup({ hasAgents: true, hasWorkflows: true, hasKit: true });
+    expect(noteText()).toMatch(/^Your kit already set up your AI team and workflow/);
+  });
+});
+
+describe("BoardEmptyStateContent — out-of-credits settings link", () => {
+  it("links to /settings (there is no /profile page)", () => {
+    setup({ canUseAi: false, starterCredits: 0 });
+    const link = screen.getByRole("link", { name: /settings/i });
+    expect(link.getAttribute("href")).toBe("/settings");
+  });
+});

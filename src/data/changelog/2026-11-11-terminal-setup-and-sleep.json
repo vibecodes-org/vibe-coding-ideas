@@ -1,0 +1,17 @@
+{
+  "title": "In-browser terminal: guided setup, and sessions that survive your Mac sleeping",
+  "items": [
+    {
+      "type": "feature",
+      "description": "If Claude Code or Codex isn't installed on your Mac yet, the terminal tab now walks you through it in three steps: install, sign in, start. The install uses the maker's own installer and runs right in the tab."
+    },
+    {
+      "type": "improvement",
+      "description": "Sessions now carry on when your Mac sleeps or locks. While the Mac is away the tab says Reconnecting, and it picks up where it left off when the Mac wakes; after three minutes it also offers End session. The helper stops the Mac dozing off while an agent is busy."
+    },
+    {
+      "type": "improvement",
+      "description": "If something on your Mac stops the agent, or the agent quits with an error, the tab now says so in plain words instead of just Session ended. Your conversation is saved and you can resume it."
+    }
+  ]
+}

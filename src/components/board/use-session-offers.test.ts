@@ -73,4 +73,33 @@ describe("useSessionOffers", () => {
     expect(result.current.offers.get("s1")).toBeTruthy();
     expect(toastError).toHaveBeenCalled();
   });
+
+  // Card 1090: the live feed can go quiet without any error (a long-open page,
+  // a sleeping laptop), and nothing used to look again. The server had stored
+  // the offer and said "shown", but the bar never came.
+  it("picks up an offer the live feed never delivered when the tab is shown again", async () => {
+    const { result } = renderHook(() => useSessionOffers());
+    await waitFor(() => expect(state.handler).not.toBeNull());
+    expect(result.current.offers.size).toBe(0);
+    state.rows = [row]; // saved by the server; no live event arrives
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(result.current.offers.get("s1")).toBeTruthy());
+  });
+
+  it("keeps checking in the background while the tab is open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { result } = renderHook(() => useSessionOffers());
+      await waitFor(() => expect(state.handler).not.toBeNull());
+      state.rows = [row];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(31_000);
+      });
+      await waitFor(() => expect(result.current.offers.get("s1")).toBeTruthy());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

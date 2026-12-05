@@ -848,7 +848,6 @@
 @media (max-width:760px){.panes{grid-template-columns:1fr}.panes .pane:nth-child(2){display:none}.toolbar .search{display:none}.toolbar .tb{margin-left:0}}
 
 /* new marketing sections: shared bits */
-.beta{display:inline-block;margin-left:10px;padding:1px 7px;border-radius:5px;font-size:10px;letter-spacing:.08em;color:#7dd3fc;background:rgba(14,165,233,.15);vertical-align:1px}
 .ticks{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:26px;font-size:14px;color:var(--ink-2)}
 .ticks span{display:inline-flex;align-items:center;gap:8px}
 .ticks span::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--lime);box-shadow:0 0 8px var(--lime);flex:none}

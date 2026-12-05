@@ -462,6 +462,14 @@ export interface DockPopoutEntry {
    * a "rename" goes out, so an unchanged label is never re-sent.
    */
   label?: string;
+  /**
+   * Card 31d1d32c: a bring-back request is in flight for this tab. A second
+   * click while it is (the in-panel button is never disabled) must be a no-op,
+   * or two requests run and the terminal reconnects twice.
+   */
+  bringingBack?: boolean;
+  /** Stops the in-flight bring-back timer (dock unmount) without settling. */
+  cancelBringBack?: () => void;
 }
 
 /**

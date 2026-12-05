@@ -1,0 +1,29 @@
+{
+  "title": "Choose a card's workflow when you create it, and spot steps with no cost",
+  "items": [
+    {
+      "type": "feature",
+      "description": "The New Task window has a new Workflow box under Labels. It shows which workflow the card will get and why, and you can pick a different one, or None, before you press Create."
+    },
+    {
+      "type": "feature",
+      "description": "An amber note at the top of the board, and in a card's Workflow section, flags workflow runs whose finished steps have no cost recorded, so gaps in your cost figures don't go unnoticed. You can dismiss it."
+    },
+    {
+      "type": "improvement",
+      "description": "The weekly cost report now includes what your main Claude Code window used itself, as well as the workflow steps it ran."
+    },
+    {
+      "type": "feature",
+      "description": "The AI Team tab now opens with a short explainer note, which you can dismiss."
+    },
+    {
+      "type": "improvement",
+      "description": "Settings has a new 150k choice for the Claude memory limit (how much conversation a session holds before it summarises the older part). It replaces 500k."
+    },
+    {
+      "type": "fix",
+      "description": "The Effort help line on a workflow step no longer gets stuck on Loading..."
+    }
+  ]
+}

@@ -57,9 +57,7 @@ function buildServer() {
     });
 });
 
-// set_agent_identity is a Phase A deprecation stub — there is no
-// identity-change state left for this callback to update.
-registerTools(instrumentedServer, getContext, () => {}, getStdioAttachmentContext);
+registerTools(instrumentedServer, getContext, getStdioAttachmentContext);
   return server;
 }
 

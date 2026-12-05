@@ -82,7 +82,8 @@ export default function KanbanBoardsPage() {
             If the board has no workflows yet, the banner offers{" "}
             <strong className="text-foreground">Apply a Kit</strong> (a project
             type). You can dismiss the banner; it stays away for that browser
-            session unless more gaps appear. Connecting Claude Code, Codex or Antigravity has
+            session unless more gaps appear. While a kit summary is showing
+            under the tabs, the banner waits until you close it. Connecting Claude Code, Codex or Antigravity has
             its own separate banner.
           </p>
         </section>
@@ -325,7 +326,7 @@ export default function KanbanBoardsPage() {
             button (and each task card and detail view has a launch option) that
             starts Claude Code, Codex or Antigravity already connected to this board, ready
             to pick up the top unstarted task — or the specific task you
-            launched from. The agent can run in the browser terminal (Beta),
+            launched from. The agent can run in the browser terminal,
             docked under your cards, or in a terminal window on your computer;
             the arrow beside the button offers every way.
           </p>

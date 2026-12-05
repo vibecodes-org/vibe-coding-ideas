@@ -1,0 +1,9 @@
+{
+  "title": "See your board inside a Claude chat",
+  "items": [
+    {
+      "type": "feature",
+      "description": "Ask Claude in its web, desktop or phone app to show your board, and it appears right in the chat: every column, the top cards in each, labels, workflow status and card numbers, with an Open in VibeCodes button. It is view-only and shows only your own boards."
+    }
+  ]
+}

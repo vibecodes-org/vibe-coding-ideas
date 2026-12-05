@@ -944,3 +944,88 @@ describe("updateTask — assignment does not fake a working spinner", () => {
     expect(anyUpdateHasWorking).toBe(false);
   });
 });
+
+describe("moveTask — column_name (card 85711fca)", () => {
+  const COLUMNS = [
+    { id: COLUMN_A_ID, title: "To Do" },
+    { id: COLUMN_B_ID, title: " Verify " },
+  ];
+
+  /** board_columns: first call is the name lookup, later calls the destination read. */
+  function mocks(dest: { title: string; is_done_column: boolean }, columns = COLUMNS, openSteps: unknown[] = []) {
+    const writeChain = createChain({ id: TASK_ID });
+    let colCalls = 0;
+    let taskCalls = 0;
+    const fromFn = vi.fn((table: string) => {
+      switch (table) {
+        case "board_tasks":
+          taskCalls += 1;
+          if (taskCalls === 1) return createChain([]);
+          if (taskCalls === 2) return createChain({ column_id: COLUMN_A_ID });
+          return writeChain;
+        case "board_columns":
+          colCalls += 1;
+          return colCalls === 1 ? createChain(columns) : createChain(dest);
+        case "task_workflow_steps":
+          return createChain(openSteps);
+        default:
+          return createChain(null);
+      }
+    });
+    return { fromFn, writeChain };
+  }
+
+  it("moves by name, ignoring case and surrounding spaces", async () => {
+    const { fromFn, writeChain } = mocks({ title: "Verify", is_done_column: false });
+    await moveTask(
+      makeContext(fromFn),
+      moveTaskSchema.parse({ task_id: TASK_ID, idea_id: IDEA_ID, column_name: "verify", position: "bottom" })
+    );
+    const payload = asMock(writeChain.update).mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.column_id).toBe(COLUMN_B_ID);
+  });
+
+  it("lists the board's column names when the name is unknown", async () => {
+    const { fromFn } = mocks({ title: "x", is_done_column: false });
+    await expect(
+      moveTask(makeContext(fromFn), moveTaskSchema.parse({ task_id: TASK_ID, idea_id: IDEA_ID, column_name: "Nope" }))
+    ).rejects.toThrow(/No column named "Nope".*Columns: To Do, {2}Verify/);
+  });
+
+  it("errors on an ambiguous name", async () => {
+    const { fromFn } = mocks({ title: "x", is_done_column: false }, [
+      { id: COLUMN_A_ID, title: "Verify" },
+      { id: COLUMN_B_ID, title: "verify" },
+    ]);
+    await expect(
+      moveTask(makeContext(fromFn), moveTaskSchema.parse({ task_id: TASK_ID, idea_id: IDEA_ID, column_name: "Verify" }))
+    ).rejects.toThrow(/More than one column/);
+  });
+
+  it("needs exactly one of column_id and column_name", async () => {
+    const { fromFn } = mocks({ title: "x", is_done_column: false });
+    await expect(
+      moveTask(makeContext(fromFn), moveTaskSchema.parse({ task_id: TASK_ID, idea_id: IDEA_ID }))
+    ).rejects.toThrow(/exactly one of column_id or column_name/);
+    await expect(
+      moveTask(
+        makeContext(fromFn),
+        moveTaskSchema.parse({ task_id: TASK_ID, idea_id: IDEA_ID, column_id: COLUMN_B_ID, column_name: "Verify" })
+      )
+    ).rejects.toThrow(/exactly one of column_id or column_name/);
+  });
+
+  it("still applies the done-column close check when moving by name", async () => {
+    const { fromFn } = mocks(
+      { title: "Done", is_done_column: true },
+      [{ id: COLUMN_B_ID, title: "Done" }],
+      [{ id: "s1", title: "Build", status: "pending", step_order: 1, position: 1 }]
+    );
+    const result = (await moveTask(
+      makeContext(fromFn),
+      moveTaskSchema.parse({ task_id: TASK_ID, idea_id: IDEA_ID, column_name: "done" })
+    )) as Record<string, unknown>;
+    expect(result.success).toBe(false);
+    expect(result.blocked).toBe("workflow_open");
+  });
+});

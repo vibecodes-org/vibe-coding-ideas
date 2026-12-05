@@ -11,7 +11,13 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function AgentsPage() {
+export default async function AgentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
+  const { tab } = await searchParams;
+  const initialTab = tab === "community" ? "community" : "my-agents";
   const { user, supabase } = await requireAuth();
 
   // Fetch user's bots
@@ -120,6 +126,7 @@ export default async function AgentsPage() {
         featuredTeams={featuredTeams}
         userIdeas={userIdeas}
         skillNamesByBot={skillNamesByBot}
+        initialTab={initialTab}
       />
 
       <div className="mt-6 flex items-start gap-2 rounded-lg border border-border bg-muted/30 p-4">

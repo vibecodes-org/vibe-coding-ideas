@@ -1056,10 +1056,13 @@ function urlFromArgv(argv) {
 // ── the standing control connection (design §2/§3) ────────────────────────────
 // One WebSocket, role=helper, on the owner's reserved session id — opened at
 // launch (from a deep link's helperToken, or a persisted one) and held for the
-// whole process lifetime. Hibernation-friendly: no client-side keepalive
-// beyond what the relay's own WebSocket handling needs (mirrors the design's
-// explicit "no client-side keepalive" note) — we only reconnect on an
-// unexpected drop, with simple capped backoff, never a ping loop.
+// whole process lifetime. Hibernation-friendly: the only keepalive is a tiny
+// {"t":"hb"} every CONTROL_KEEPALIVE_MS once the relay has accepted the
+// connection (card e5c8c123). The relay answers it from its WebSocket
+// auto-response WITHOUT waking the Durable Object, so it costs the relay
+// nothing, and an idle link is no longer cut every ~60 s by whatever sits
+// between the Mac and the relay. We reconnect on an unexpected drop, with
+// simple capped backoff.
 let controlWs = null;
 // The previous, relay-accepted connection, kept open while a NEW token is
 // being checked (card 9efc01c3, stage 2). If the relay refuses the new token,
@@ -1073,6 +1076,9 @@ const CONTROL_RECONNECT_MAX_MS = 30_000;
 /** How long a new control connection may wait for the relay's heartbeat reply. */
 const CONTROL_ACCEPT_TIMEOUT_MS = 10_000;
 let controlAcceptTimeoutMs = CONTROL_ACCEPT_TIMEOUT_MS; // tests shorten it
+/** Idle control sockets were cut about every 62 s (seen 2 Sep 2026); half that keeps the path busy. */
+const CONTROL_KEEPALIVE_MS = 30_000;
+let controlKeepaliveMs = CONTROL_KEEPALIVE_MS; // tests shorten it
 /** The relay's BAD_TOKEN close (terminal/shared/session-token.mjs RELAY_CLOSE) — auth, never transient. */
 const CONTROL_AUTH_REJECTED_CLOSE_CODE = 4006;
 
@@ -1097,6 +1103,7 @@ function closeControlConnection() {
   controlWs = null;
   if (ws) {
     ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    ws.__vcStopKeepalive?.();
     try { ws.close(); } catch { /* already closing */ }
   }
 }
@@ -1230,6 +1237,13 @@ async function connectControl(relayBase, token) {
   const ws = new WebSocket(url);
   ws.__vcToken = token;
   controlWs = ws;
+  let keepaliveTimer = null;
+  const stopKeepalive = () => {
+    if (keepaliveTimer) clearInterval(keepaliveTimer);
+    keepaliveTimer = null;
+    ws.__vcStopKeepalive = null;
+  };
+  ws.__vcStopKeepalive = stopKeepalive;
 
   // ACCEPTANCE CHECK (card 9efc01c3, stage 2). The relay accept()s a bad
   // token too and only then closes it (4006), so `open` proves nothing. A
@@ -1261,6 +1275,11 @@ async function connectControl(relayBase, token) {
         saveControlCredentials({ token, relay: relayBase });
         closeStandbyControl();
         log("info", "control connection accepted by relay");
+        keepaliveTimer = setInterval(() => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          try { ws.send(frames.encodeHeartbeatFrame()); } catch { /* closing; the close handler decides */ }
+        }, controlKeepaliveMs);
+        keepaliveTimer.unref?.();
       }
       return;
     }
@@ -1276,6 +1295,7 @@ async function connectControl(relayBase, token) {
     log("warn", "control connection error", { err: String(err?.message || err) });
   });
   ws.on("close", (code, reasonBuf) => {
+    stopKeepalive();
     // The old connection, kept while a new token was checked, has gone (the
     // relay retires it once the new one is accepted). The new one carries on.
     if (standbyControlWs === ws) {
@@ -1674,6 +1694,7 @@ module.exports = {
     closeControlConnection,
     getControlWs: () => controlWs,
     resetOpenTerminalCooldown: () => { openTerminalCooldownUntil = 0; },
+    setControlKeepaliveMs: (ms) => { controlKeepaliveMs = ms ?? CONTROL_KEEPALIVE_MS; },
     setControlAcceptTimeoutMs: (ms) => { controlAcceptTimeoutMs = ms ?? CONTROL_ACCEPT_TIMEOUT_MS; },
   },
 };

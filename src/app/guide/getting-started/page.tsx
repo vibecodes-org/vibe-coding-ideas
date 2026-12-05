@@ -64,8 +64,8 @@ export default function GettingStartedPage() {
         <section>
           <h2 className="mb-4 text-2xl font-semibold">The Welcome Steps</h2>
           <p className="mb-4 text-muted-foreground">
-            The first time you sign in, five short steps get your first project
-            running:
+            The first time you sign in, three short steps get your first project
+            started:
           </p>
           <ul className="mb-4 list-inside list-disc space-y-2 text-muted-foreground">
             <li>
@@ -87,18 +87,19 @@ export default function GettingStartedPage() {
               if you&apos;d like it written up properly. Drafting uses one AI
               credit; building your first board is free.
             </li>
-            <li>
-              <strong className="text-foreground">Connect</strong> — one{" "}
-              <strong className="text-foreground">Launch Claude Code</strong>{" "}
-              button connects Claude Code to your new board. No Claude Code
-              yet? Open Manual setup for the command to run.
-            </li>
-            <li>
-              <strong className="text-foreground">Done</strong> — you land on
-              your board, already filled with cards. Building those first cards
-              is free.
-            </li>
           </ul>
+          <p className="mt-4 text-muted-foreground">
+            Press <strong className="text-foreground">Create my board</strong>{" "}
+            and your board opens straight away. A strip at the top says the AI
+            is writing your starter tasks. They appear on the board by
+            themselves, usually within a minute, each with its workflow steps
+            and agents already attached, and you can look around or leave the
+            page while it works. If it fails, the strip says so and offers{" "}
+            <strong className="text-foreground">Try again</strong>. Building
+            those first cards is free. To connect Claude Code, use the{" "}
+            <strong className="text-foreground">Launch Claude Code</strong>{" "}
+            strip on your board.
+          </p>
           <div className="mt-4 rounded-xl border border-border bg-muted/30 p-6">
             <p className="text-sm text-muted-foreground">
               <strong className="text-foreground">Tip:</strong> You can skip the
@@ -136,8 +137,9 @@ export default function GettingStartedPage() {
             </li>
           </ul>
           <p className="text-muted-foreground">
-            You can also apply one later, for example from the board&apos;s setup
-            banner or the Workflows tab while a board has no workflows yet. No
+            You can also apply one later, from the board&apos;s setup banner or
+            the Workflows tab (&quot;Add a kit&quot; works even when the board
+            already has workflows; it only adds what&apos;s missing). No
             cards are added, but cards that already carry a matching label get
             the workflow. Claude Code, Codex or Antigravity can do it too, using the{" "}
             <code className="rounded bg-muted px-1.5 py-0.5 text-sm">
@@ -328,7 +330,7 @@ export default function GettingStartedPage() {
           <p className="mt-4 text-muted-foreground">
             <strong className="text-foreground">Create idea &amp; apply kit</strong>{" "}
             sets up the team, workflows and labels and takes you straight to
-            the new board. Press <strong className="text-foreground">AI Generate Tasks</strong>{" "}
+            the new board, where a short summary shows what it set up. Press <strong className="text-foreground">AI Generate Tasks</strong>{" "}
             there to fill it with cards.
           </p>
           <div className="mt-4 rounded-xl border border-border bg-muted/30 p-6">

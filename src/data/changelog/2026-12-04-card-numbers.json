@@ -1,0 +1,13 @@
+{
+  "title": "Every card gets a short number like #42",
+  "items": [
+    {
+      "type": "feature",
+      "description": "Each card now has a short, permanent number on its board, shown on the card. Copy it from the card window, search the board for #42, or tell your coding agent to start on #42."
+    },
+    {
+      "type": "improvement",
+      "description": "Writing #42 in a comment, description or step write-up links to that card, and the number now appears in notifications, emails, the dashboard and the terminal's next-card bar."
+    }
+  ]
+}

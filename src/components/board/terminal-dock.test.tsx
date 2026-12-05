@@ -95,6 +95,7 @@ type MockTerminalSessionActions = {
   setAutoAccept: ReturnType<typeof vi.fn>;
   copyBridgeCommand: ReturnType<typeof vi.fn>;
   refreshView: ReturnType<typeof vi.fn>;
+  typeLine: ReturnType<typeof vi.fn>;
   serializeNow: ReturnType<typeof vi.fn>;
   restoreBuffer: ReturnType<typeof vi.fn>;
 };
@@ -120,6 +121,14 @@ const { offersMock, setOfferStatusMock } = vi.hoisted(() => ({
 }));
 vi.mock("./use-session-offers", () => ({
   useSessionOffers: () => ({ offers: offersMock.current, setStatus: setOfferStatusMock }),
+}));
+// Card 688: the "waiting for your approval" notices hook, same approach.
+const { approvalsMock, setApprovalStatusMock } = vi.hoisted(() => ({
+  approvalsMock: { current: new Map<string, Record<string, unknown>[]>() },
+  setApprovalStatusMock: vi.fn(async () => {}),
+}));
+vi.mock("./use-session-approvals", () => ({
+  useSessionApprovals: () => ({ approvalsBySid: approvalsMock.current, setStatus: setApprovalStatusMock }),
 }));
 vi.mock("@/actions/launch-path", () => ({
   listRecordedProjectPaths: vi.fn(async () => []),
@@ -168,6 +177,7 @@ vi.mock("./terminal-session-view", () => ({
     onBrowseSessions,
     onReportSummary,
     onPopOut,
+    onBringBack,
     onRegisterActions,
     paneFocused,
     grabFocus,
@@ -177,6 +187,7 @@ vi.mock("./terminal-session-view", () => ({
     poppedOut,
     wakeResume,
     offerStrip,
+    approvalStrip,
   }: {
     entry: {
       key: string;
@@ -202,7 +213,9 @@ vi.mock("./terminal-session-view", () => ({
     // needing the real TerminalSessionView's placeholder markup.
     isActive?: boolean;
     poppedOut?: boolean;
+    onBringBack?: () => void;
     offerStrip?: React.ReactNode;
+    approvalStrip?: React.ReactNode;
     // Card dccd6c95 (sleep/resume routing, wake recheck): the dock's own
     // `computeWakeRecheck` derivation is exercised directly by
     // wake-recheck.test.ts; this stub only needs to prove the dock actually
@@ -245,6 +258,7 @@ vi.mock("./terminal-session-view", () => ({
         setAutoAccept: vi.fn(),
         copyBridgeCommand: vi.fn(),
         refreshView: vi.fn(),
+        typeLine: vi.fn(() => true),
         serializeNow: vi.fn(),
         restoreBuffer: vi.fn(),
       };
@@ -274,6 +288,12 @@ vi.mock("./terminal-session-view", () => ({
         }
         data-agent-prop={agent ?? ""}
       >
+        {/* Stands in for the in-panel "Bring back to dock" button. */}
+        {onBringBack && (
+          <button data-testid={`panel-bring-back-${entry.key}`} onClick={onBringBack}>
+            Bring back to dock
+          </button>
+        )}
         <button
           data-testid={`resume-ended-${entry.key}`}
           onClick={() =>
@@ -374,6 +394,7 @@ vi.mock("./terminal-session-view", () => ({
         >
           report connected
         </button>
+        {approvalStrip}
         {offerStrip}
         {onPopOut && (
           <button data-testid={`pop-out-${entry.key}`} onClick={onPopOut}>
@@ -679,10 +700,6 @@ async function waitForSeededTab() {
   await act(async () => {});
 }
 
-beforeEach(() => {
-  vi.stubEnv("NEXT_PUBLIC_TERMINAL_ENABLED", "true");
-});
-
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
@@ -696,6 +713,7 @@ afterEach(() => {
   reportEndedSidOverride.current = null;
   reportConnectedSidOverride.current = null;
   offersMock.current = new Map();
+  approvalsMock.current = new Map();
   resumeEndedConvOverride.current = undefined;
   resumeEndedOwnSidOverride.current = "sid-ended-own-tab";
 });
@@ -2532,6 +2550,36 @@ describe("TerminalDock — wrong-tab-closes-on-confirm fix (task 9f30ae15)", () 
     expect(tabContainer(activeKey).className).not.toMatch(/flex-1|max-w-\[300px\]/);
   });
 
+  it("every tab reserves the rename pencil's slot, so switching the active tab never changes any tab's content width (card 824)", async () => {
+    stubFetch(Promise.resolve([liveElsewhereRow()]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    const keys = await mintThreeSessions();
+
+    // jsdom can't measure pixels, so assert the slot at the DOM level: each
+    // tab has exactly one 18px flex-none slot between the name and the
+    // close button — the real pencil on the active tab, an invisible
+    // placeholder on the others.
+    const slotsFor = (key: string) =>
+      Array.from(tabContainer(key).querySelectorAll("button, [data-rename-slot]")).filter(
+        (el) =>
+          el.matches("[data-rename-slot]") || /^Rename session/.test(el.getAttribute("aria-label") ?? ""),
+      );
+    for (const key of keys) {
+      const slots = slotsFor(key);
+      expect(slots).toHaveLength(1);
+      expect(slots[0].className).toMatch(/h-\[18px\]/);
+      expect(slots[0].className).toMatch(/w-\[18px\]/);
+      expect(slots[0].className).toMatch(/flex-none/);
+    }
+    // Inactive tabs get a non-interactive placeholder, not a second button.
+    const inactive = keys.filter((k) => tabContainer(k).getAttribute("aria-selected") !== "true");
+    expect(inactive.length).toBe(2);
+    for (const key of inactive) {
+      expect(within(tabContainer(key)).queryByRole("button", { name: /^Rename session/ })).toBeNull();
+      expect(slotsFor(key)[0].getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("✕ cancels an armed confirm — the tab and its session both survive, untouched", async () => {
     stubFetch(Promise.resolve([liveElsewhereRow()]));
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
@@ -3487,5 +3535,155 @@ describe("TerminalDock — next-card offer strip (card 7c728159)", () => {
     fireEvent.click(screen.getByTestId(`report-connected-${key}`));
     await screen.findByTestId("offer-strip");
     expect(screen.queryByRole("button", { name: /Start in a new tab/ })).not.toBeInTheDocument();
+  });
+});
+
+// Card 31d1d32c: the in-panel "Bring back to dock" button is never disabled,
+// so a double-click used to start two bring-back requests and reconnect twice.
+describe("TerminalDock — double-clicking in-panel Bring back (card 31d1d32c)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reconnects the terminal once, not twice", async () => {
+    stubFetch(Promise.resolve([liveElsewhereRow()]));
+    vi.spyOn(window, "open").mockReturnValue({ opener: {} } as unknown as Window);
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    await waitFor(() => expect(screen.getByTestId("chooser")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("chooser-start-new"));
+    await waitForSeededTab();
+    const key = screen.getAllByTestId("session-view")[0].dataset.key as string;
+
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    fireEvent.click(screen.getByTestId(`pop-out-${key}`));
+    await waitFor(() => expect(screen.getByTestId("session-view").dataset.poppedOut).toBe("true"));
+
+    const actions = registeredActionsByKey.get(key)!;
+    fireEvent.click(screen.getByTestId(`panel-bring-back-${key}`));
+    fireEvent.click(screen.getByTestId(`panel-bring-back-${key}`));
+
+    await waitFor(() => expect(screen.getByTestId("session-view").dataset.poppedOut).toBe("false"));
+    // Let the first request's 500ms timer (and any second one) finish.
+    await new Promise((r) => setTimeout(r, 800));
+    expect(actions.reconnectNow).toHaveBeenCalledTimes(1);
+  }, 10000);
+});
+
+// Card 688: the "waiting for your approval" bar, tab label and folded chip.
+describe("TerminalDock - approval bar (card 688)", () => {
+  function approvalFor(sid: string, over: Record<string, unknown> = {}) {
+    return {
+      step_id: "step-1",
+      sid,
+      user_id: "u1",
+      idea_id: "idea-1",
+      task_id: "t-688",
+      task_number: 688,
+      card_title: "Talk back",
+      step_title: "Plan",
+      status: "waiting",
+      updated_at: "2026-12-05T08:00:00Z",
+      ...over,
+    };
+  }
+
+  async function connectedTab() {
+    stubFetch(Promise.resolve([]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    await waitFor(() => expect(screen.getByTestId("session-view")).toBeInTheDocument());
+    return screen.getByTestId("session-view").dataset.key as string;
+  }
+
+  it("shows the waiting bar and Open to review opens the step window on the card's board", async () => {
+    const key = await connectedTab();
+    approvalsMock.current = new Map([[`sid-for-${key}`, [approvalFor(`sid-for-${key}`)]]]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    expect(await screen.findByTestId("approval-strip")).toHaveTextContent("Waiting for your approval");
+    fireEvent.click(screen.getByRole("button", { name: "Open to review" }));
+    expect(mockRouterPush).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/ideas\/idea-1\/board\?taskId=t-688&stepId=step-1&open=\d+$/),
+    );
+  });
+
+  it("Carry on types the fixed line into that tab and marks the notice done", async () => {
+    const key = await connectedTab();
+    approvalsMock.current = new Map([
+      [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved" })]],
+    ]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    fireEvent.click(await screen.findByRole("button", { name: "Carry on" }));
+    expect(registeredActionsByKey.get(key)!.typeLine).toHaveBeenCalledWith(
+      "I approved the waiting step on card #688 on the board. Carry on.",
+    );
+    await waitFor(() => expect(setApprovalStatusMock).toHaveBeenCalledWith("step-1", "done"));
+  });
+
+  it("a line that could not be typed keeps the bar and does not mark it done", async () => {
+    const key = await connectedTab();
+    registeredActionsByKey.get(key)!.typeLine.mockReturnValue(false);
+    approvalsMock.current = new Map([
+      [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "sent_back" })]],
+    ]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    fireEvent.click(await screen.findByRole("button", { name: "Tell it to redo" }));
+    expect(setApprovalStatusMock).not.toHaveBeenCalled();
+  });
+
+  it("shows no bar when the waiting step belongs to another session", async () => {
+    approvalsMock.current = new Map([["sid-for-other", [approvalFor("sid-for-other")]]]);
+    await connectedTab();
+    expect(screen.queryByTestId("approval-strip")).not.toBeInTheDocument();
+  });
+
+  it("the folded bar shows the amber waiting chip", async () => {
+    const key = await connectedTab();
+    approvalsMock.current = new Map([[`sid-for-${key}`, [approvalFor(`sid-for-${key}`)]]]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    expect(await screen.findByTestId("folded-approval-chip")).toHaveTextContent("1 tab waiting for approval");
+  });
+});
+
+describe("TerminalDock - approval bar next to the next-card bar (card 688)", () => {
+  const approved = (sid: string, task_id: string) => ({
+    step_id: "step-1", sid, user_id: "u1", idea_id: "idea-1", task_id, task_number: 688,
+    card_title: "Talk back", step_title: "Plan", status: "approved", updated_at: "2026-12-05T08:00:00Z",
+  });
+  const offer = (sid: string, finished_task_id: string) => ({
+    sid, user_id: "u1", idea_id: "idea-1", finished_task_id, finished_task_title: "Done card",
+    next_task_id: "t-next", next_task_title: "Fix the footer", agent: "claude", still_working_on: 0,
+    status: "offered", created_at: "", updated_at: "",
+  });
+  async function tab() {
+    stubFetch(Promise.resolve([]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    await waitFor(() => expect(screen.getByTestId("session-view")).toBeInTheDocument());
+    return screen.getByTestId("session-view").dataset.key as string;
+  }
+
+  it("the next-card bar for the SAME card replaces Carry on", async () => {
+    const key = await tab();
+    const sid = `sid-for-${key}`;
+    approvalsMock.current = new Map([[sid, [approved(sid, "t-688")]]]);
+    offersMock.current = new Map([[sid, offer(sid, "t-688")]]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    expect(await screen.findByTestId("offer-strip")).toBeInTheDocument();
+    expect(screen.queryByTestId("approval-strip")).not.toBeInTheDocument();
+  });
+
+  it("a next-card bar left from an EARLIER card does not hide Carry on", async () => {
+    const key = await tab();
+    const sid = `sid-for-${key}`;
+    approvalsMock.current = new Map([[sid, [approved(sid, "t-688")]]]);
+    offersMock.current = new Map([[sid, offer(sid, "t-older")]]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    expect(await screen.findByTestId("approval-strip")).toBeInTheDocument();
+    expect(screen.getByTestId("offer-strip")).toBeInTheDocument();
+  });
+
+  it("the waiting bar is there before the tab is connected", async () => {
+    const key = await tab();
+    approvalsMock.current = new Map([[`sid-for-${key}`, [{ ...approved(`sid-for-${key}`, "t-688"), status: "waiting" }]]]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    expect(await screen.findByTestId("approval-strip")).toBeInTheDocument();
   });
 });

@@ -20,8 +20,8 @@ export interface EnhanceAttachmentUsageLike {
 }
 
 /**
- * Injectable attachment-context reader — mirrors the `onIdentityChange`
- * injection pattern in register-tools.ts so each transport can supply its own
+ * Injectable attachment-context reader — uses an injection
+ * pattern (see register-tools.ts) so each transport can supply its own
  * implementation without this tool (or mcp-server generally) depending on
  * app-only libraries:
  *  - Remote (src/app/api/mcp/[[...transport]]/route.ts): injects the real

@@ -1,0 +1,21 @@
+{
+  "title": "Terminal: start the next card in one click, and Reconnect when a tab drops",
+  "items": [
+    {
+      "type": "feature",
+      "description": "When a card's whole workflow finishes in the in-browser terminal, a bar appears under the session: Card finished. Next up, with the next card's name, plus Not now and Start in a new tab. Nothing starts until you click."
+    },
+    {
+      "type": "improvement",
+      "description": "If a tab loses its connection while the session is still running on your Mac, it now offers Reconnect, back into the same tab, instead of a Resume that would be refused."
+    },
+    {
+      "type": "fix",
+      "description": "A new session now tries three times to fetch what it needs at start-up. If that still fails, a yellow line says what is missing and that a new session will fix it. You are only asked to update the helper when yours really is out of date."
+    },
+    {
+      "type": "fix",
+      "description": "Switching between Claude Code and Codex just before a launch now gives the session the right starting instructions for the agent you picked."
+    }
+  ]
+}

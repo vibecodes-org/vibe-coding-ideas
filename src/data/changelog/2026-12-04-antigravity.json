@@ -1,0 +1,9 @@
+{
+  "title": "Google Antigravity joins Claude Code and Codex",
+  "items": [
+    {
+      "type": "feature",
+      "description": "You can now run Google Antigravity as a third coding agent in the in-browser terminal. Pick it in the agent chooser, or use Launch Antigravity in browser terminal in a card's menu. It gets your board's agents and tools. Its workflow steps run on its own model, so their cost shows as not measured."
+    }
+  ]
+}

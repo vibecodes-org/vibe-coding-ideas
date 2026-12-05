@@ -44,11 +44,10 @@ import {
 import { buildTaskBrowserLaunchPayload } from "@/lib/terminal/task-launch-payload";
 import { LaunchPathDialog } from "./launch-path-dialog";
 import { listRecordedProjectPaths } from "@/actions/launch-path";
-import { isTerminalEnabled, relayBaseUrl } from "@/lib/terminal/connection";
+import { relayBaseUrl } from "@/lib/terminal/connection";
 import { getMachineIdentities } from "@/lib/terminal/machine-identity";
 import {
   defaultLaunchTarget,
-  isBrowserLaunchAvailable,
   launchModeOptions,
   requestBrowserLaunch,
   type LaunchTarget,
@@ -122,16 +121,10 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   // Card c4c27987 (Option A) — the primary Launch button follows the
   // account's remembered agent. `undefined` while loading: FR-1 says show
   // the Claude label until the hook resolves rather than a spinner/skeleton
-  // (mock: "there is no unknown state"). Terminal flag OFF collapses back to
-  // Claude unconditionally — today's single-item menu, byte-identical.
+  // (mock: "there is no unknown state"). Loading reads as Claude — see the
+  // hook's own comment.
   const rememberedAgentRaw = useViewerTerminalAgent();
-  // The in-browser destination only exists behind the terminal flag. When it's
-  // OFF the menu collapses to today's single terminal-window action.
-  const browserLaunchAvailable = isBrowserLaunchAvailable(isTerminalEnabled());
-  // AC-5: terminal flag off → always Claude, regardless of what's remembered
-  // server-side (the menu below also collapses to today's single item).
-  // Loading (`undefined`) also reads as Claude — see the hook's own comment.
-  const rememberedAgent: LaunchAgent = browserLaunchAvailable ? (rememberedAgentRaw ?? "claude") : "claude";
+  const rememberedAgent: LaunchAgent = rememberedAgentRaw ?? "claude";
   const otherAgents: LaunchAgent[] = (["claude", "codex", "antigravity"] as const).filter((a) => a !== rememberedAgent);
 
   // The user's saved localStorage config — CREATE-NEW mode only now (an
@@ -425,13 +418,22 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
       // directory-less launch (or, in the extraordinarily unlikely case even
       // that can't fit, no launch at all — see the toast below) rather than
       // ever firing an over-cap URL Chromium would silently no-op.
-      const essentials = buildCompactEssentials(state, true);
-      const result = buildBoundedDeepLink({
-        essentials,
-        cwd,
-        cap: MAX_DEEP_LINK_URL_LENGTH,
-        buildLink: ({ prompt, cwd: linkCwd }) => buildClaudeDeepLink({ prompt, cwd: linkCwd, repo }),
-      });
+      // Building the link can throw (e.g. encodeURIComponent on malformed
+      // text); never let that fail silently — release the lock and tell the user.
+      let result: ReturnType<typeof buildBoundedDeepLink>;
+      try {
+        const essentials = buildCompactEssentials(state, true);
+        result = buildBoundedDeepLink({
+          essentials,
+          cwd,
+          cap: MAX_DEEP_LINK_URL_LENGTH,
+          buildLink: ({ prompt, cwd: linkCwd }) => buildClaudeDeepLink({ prompt, cwd: linkCwd, repo }),
+        });
+      } catch {
+        launchingRef.current = false;
+        toast.error("Couldn't build the launch link — try again, or copy the launch command instead");
+        return;
+      }
       if (!result.ok) {
         launchingRef.current = false;
         posthog?.capture("launch_claude_code_fallback", {
@@ -786,7 +788,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   }, [savedState, effectiveTarget]);
 
   // Default destination for a plain click (board primary + task icon): the
-  // in-app terminal on a supported Mac with the flag on, else a Terminal window.
+  // in-app terminal on a supported Mac else a Terminal window.
   // Initialised from the browser (this component loads client-only) and re-read
   // at click time in handleDefaultLaunch.
   const [platformSupported] = useState<boolean>(
@@ -798,11 +800,8 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   const [codexWindowAvailable] = useState<boolean>(
     () => resolveTerminalPlatform(readPlatformSignals()).os !== "windows"
   );
-  const launchTarget: LaunchTarget = defaultLaunchTarget({
-    terminalEnabled: browserLaunchAvailable,
-    platformSupported,
-  });
-  const orderedModes = launchModeOptions(browserLaunchAvailable, platformSupported);
+  const launchTarget: LaunchTarget = defaultLaunchTarget({ platformSupported });
+  const orderedModes = launchModeOptions(platformSupported);
   const modesFor = (agent: LaunchAgent) =>
     orderedModes.filter((mode) =>
       agent === "antigravity" ? mode === "browser" : codexWindowAvailable || agent !== "codex" || mode === "browser"
@@ -810,7 +809,6 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   const onLaunchedInBrowser = props.variant === "task-icon" ? props.onLaunchedInBrowser : undefined;
   const handleDefaultLaunch = useCallback(() => {
     const target = defaultLaunchTarget({
-      terminalEnabled: browserLaunchAvailable,
       platformSupported: resolveTerminalPlatform(readPlatformSignals()).supported,
     });
     if (target === "browser") {
@@ -822,13 +820,12 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
       return;
     }
     handleLaunch();
-  }, [browserLaunchAvailable, handleLaunchInBrowser, handleLaunch, onLaunchedInBrowser]);
+  }, [handleLaunchInBrowser, handleLaunch, onLaunchedInBrowser]);
 
   // Board primary (card c4c27987 + 5a24479e): the label names the remembered
   // agent; the destination follows the default target, re-read at click time.
   const handlePrimaryLaunch = useCallback(() => {
     const target = defaultLaunchTarget({
-      terminalEnabled: browserLaunchAvailable,
       platformSupported: resolveTerminalPlatform(readPlatformSignals()).supported,
     });
     if (target === "browser") {
@@ -846,7 +843,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
       return;
     }
     handleLaunch();
-  }, [browserLaunchAvailable, rememberedAgent, handleLaunchInBrowser, handleLaunchCodexDesktop, handleLaunch]);
+  }, [rememberedAgent, handleLaunchInBrowser, handleLaunchCodexDesktop, handleLaunch]);
 
   const dialog = (
     <LaunchPathDialog
@@ -895,25 +892,15 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
           <Terminal className="mr-2 h-4 w-4" />
           Launch in Claude Code
         </DropdownMenuItem>
-        {browserLaunchAvailable && (
-          <DropdownMenuItem onSelect={() => handleLaunchInBrowser("claude")} className="py-2.5 sm:py-1.5">
-            <Globe className="mr-2 h-4 w-4" />
-            <span className="inline-flex items-center gap-1.5">
-              Launch in browser terminal
-              <span className="rounded bg-sky-500/15 px-1 text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-400">
-                Beta
-              </span>
-            </span>
-          </DropdownMenuItem>
-        )}
+        <DropdownMenuItem onSelect={() => handleLaunchInBrowser("claude")} className="py-2.5 sm:py-1.5">
+          <Globe className="mr-2 h-4 w-4" />
+          Launch in browser terminal
+        </DropdownMenuItem>
         {/* Codex support (design §7b) — twins of the two Claude items above:
             "Launch in <agent>" = a Terminal window, "…browser terminal" = the
-            dock. Gated on the same switch as the Claude browser item (both
-            Codex paths need the helper, which ships with the terminal
-            feature). Slice 3 TODO: the desktop item can't fire a real
+            dock. Slice 3 TODO: the desktop item can't fire a real
             helper action yet — see handleLaunchCodexDesktop's doc. */}
-        {browserLaunchAvailable && (
-          <>
+        <>
             <DropdownMenuSeparator />
             {codexWindowAvailable && (
               <DropdownMenuItem onSelect={handleLaunchCodexDesktop} className="py-2.5 sm:py-1.5">
@@ -926,27 +913,16 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
             )}
             <DropdownMenuItem onSelect={() => handleLaunchInBrowser("codex")} className="py-2.5 sm:py-1.5">
               <Globe className="mr-2 h-4 w-4" />
-              <span className="inline-flex items-center gap-1.5">
-                Launch Codex in browser terminal
-                <span className="rounded bg-sky-500/15 px-1 text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-400">
-                  Beta
-                </span>
-              </span>
+              Launch Codex in browser terminal
             </DropdownMenuItem>
             {/* Antigravity (card 9aabd771): in-app terminal only, so it gets
                 the browser twin and no Terminal-window item. */}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => handleLaunchInBrowser("antigravity")} className="py-2.5 sm:py-1.5">
               <Globe className="mr-2 h-4 w-4" />
-              <span className="inline-flex items-center gap-1.5">
-                Launch Antigravity in browser terminal
-                <span className="rounded bg-sky-500/15 px-1 text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-400">
-                  Beta
-                </span>
-              </span>
+              Launch Antigravity in browser terminal
             </DropdownMenuItem>
-          </>
-        )}
+        </>
         {dialog}
       </>
     );
@@ -984,13 +960,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
           size="sm"
           className="h-8 gap-1.5 rounded-r-none border border-emerald-500/25 bg-emerald-500/10 text-xs text-emerald-400 hover:bg-emerald-500/20 hover:text-emerald-300"
           onClick={handlePrimaryLaunch}
-          title={
-            !browserLaunchAvailable
-              ? undefined
-              : launchTarget === "browser"
-                ? BOARD_PRIMARY_TITLE_BROWSER
-                : BOARD_PRIMARY_TITLE_WINDOW
-          }
+          title={launchTarget === "browser" ? BOARD_PRIMARY_TITLE_BROWSER : BOARD_PRIMARY_TITLE_WINDOW}
         >
           <Terminal className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Launch {AGENT_LABEL[rememberedAgent]}</span>
@@ -1012,14 +982,13 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-72">
-            {browserLaunchAvailable ? (
-              // Card c4c27987 (Option A) — the remembered agent's group
-              // renders FIRST, with a "Your default" chip on its heading;
-              // the other agent's group follows. Every item inside a group
-              // launches exactly that agent, unconditionally, and NEVER
-              // writes the remembered preference (precedence rule 2 — see
-              // PR #281's chooser-default tests). Headings are
-              // DropdownMenuLabel inside a DropdownMenuGroup (role="group").
+            {/* Card c4c27987 (Option A) — the remembered agent's group
+               renders FIRST, with a "Your default" chip on its heading;
+               the other agent's group follows. Every item inside a group
+               launches exactly that agent, unconditionally, and NEVER
+               writes the remembered preference (precedence rule 2 — see
+               PR #281's chooser-default tests). Headings are
+               DropdownMenuLabel inside a DropdownMenuGroup (role="group"). */}
               <>
                 {([rememberedAgent, ...otherAgents] as LaunchAgent[]).map((agent) => (
                   <DropdownMenuGroup key={agent}>
@@ -1038,9 +1007,6 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
                           <div className="flex flex-col">
                             <span className="inline-flex items-center gap-1.5">
                               <span className="sr-only">{AGENT_LABEL[agent]}, </span>In the browser
-                              <span className="rounded bg-sky-500/15 px-1 text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-400">
-                                Beta
-                              </span>
                             </span>
                             <span className="text-[11px] text-muted-foreground">
                               A live terminal docked on this board
@@ -1088,18 +1054,8 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
                 </div>
                 <DropdownMenuSeparator />
               </>
-            ) : (
-              <DropdownMenuItem onSelect={handleLaunch}>
-                <Terminal className="mr-2 h-4 w-4" />
-                Open in Claude Code
-              </DropdownMenuItem>
-            )}
             {effectiveTarget.source !== "none" && effectiveTarget.displayPath && (
               <>
-                {/* The browser-available branch above already ends with its
-                    own separator (after the footer); only the flag-off,
-                    single-item branch needs one here. */}
-                {!browserLaunchAvailable && <DropdownMenuSeparator />}
                 <div className="px-2 py-1.5 text-xs text-muted-foreground">
                   <div className="font-medium text-foreground/80">
                     {effectiveTarget.displayLabel}

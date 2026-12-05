@@ -1,0 +1,13 @@
+{
+  "title": "Boards load faster",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "Boards now load only their live cards. Archived cards load when you turn on Show archived or search for them. While a board is open, only the cards that changed are fetched, and nothing is fetched while the tab is in the background."
+    },
+    {
+      "type": "improvement",
+      "description": "The board picker opens faster."
+    }
+  ]
+}

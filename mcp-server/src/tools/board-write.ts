@@ -305,7 +305,12 @@ export async function updateTask(ctx: McpContext, params: z.infer<typeof updateT
 export const moveTaskSchema = z.object({
   task_id: taskRefField("The task ID"),
   idea_id: z.string().uuid().describe("The idea ID"),
-  column_id: z.string().uuid().describe("Target column ID"),
+  column_id: z.string().uuid().optional().describe("Target column ID. Give this or column_name, not both."),
+  column_name: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Target column by its name, e.g. "Verify" (case-insensitive). Give this or column_id, not both.'),
   position: z
     .enum(["top", "bottom"])
     .optional()
@@ -448,9 +453,11 @@ async function rebalanceColumn(
  * absolute numbers (1, 0, 100) that landed wherever they happened to fall in
  * the internal POSITION_GAP-spaced numbering, not at the top of the column.
  */
+type ResolvedMoveParams = z.infer<typeof moveTaskSchema> & { column_id: string };
+
 async function resolveMovePosition(
   ctx: McpContext,
-  params: z.infer<typeof moveTaskSchema>
+  params: ResolvedMoveParams
 ): Promise<number> {
   const placementCount = [params.position, params.before_task_id, params.after_task_id].filter(
     (v) => v !== undefined
@@ -503,7 +510,38 @@ async function resolveMovePosition(
   return params.position === "top" ? computeTopInsertPosition(existing) : computeBottomInsertPosition(existing);
 }
 
-export async function moveTask(ctx: McpContext, params: z.infer<typeof moveTaskSchema>) {
+/** Turns move_task's column_id / column_name pair into one column id. */
+async function resolveMoveColumn(
+  ctx: McpContext,
+  params: z.infer<typeof moveTaskSchema>
+): Promise<ResolvedMoveParams> {
+  const hasId = Boolean(params.column_id);
+  const hasName = Boolean(params.column_name);
+  if (hasId === hasName) {
+    throw new Error("Provide exactly one of column_id or column_name.");
+  }
+  if (params.column_id) return { ...params, column_id: params.column_id };
+
+  const { data: columns, error } = await ctx.supabase
+    .from("board_columns")
+    .select("id, title")
+    .eq("idea_id", params.idea_id);
+  if (error) throw new Error(`Failed to look up columns: ${error.message}`);
+  const rows = (columns ?? []) as Array<{ id: string; title: string }>;
+  const wanted = params.column_name!.trim().toLowerCase();
+  const matches = rows.filter((c) => c.title.trim().toLowerCase() === wanted);
+  const names = rows.map((c) => c.title).join(", ");
+  if (matches.length === 0) {
+    throw new Error(`No column named "${params.column_name}" on this board. Columns: ${names}.`);
+  }
+  if (matches.length > 1) {
+    throw new Error(`More than one column is named "${params.column_name}". Use column_id. Columns: ${names}.`);
+  }
+  return { ...params, column_id: matches[0].id };
+}
+
+export async function moveTask(ctx: McpContext, rawParams: z.infer<typeof moveTaskSchema>) {
+  const params = await resolveMoveColumn(ctx, rawParams);
   const position = await resolveMovePosition(ctx, params);
 
   // Read the task's CURRENT column (not just the target one, which is fetched

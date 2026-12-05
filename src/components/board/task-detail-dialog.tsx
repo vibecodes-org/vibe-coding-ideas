@@ -895,7 +895,7 @@ export function TaskDetailDialog({
 
               <Separator />
 
-              <TaskWorkflowSection taskId={task.id} taskNumber={task.task_number} ideaId={ideaId} isReadOnly={isReadOnly} />
+              <TaskWorkflowSection taskId={task.id} taskNumber={task.task_number} ideaId={ideaId} isReadOnly={isReadOnly} onRequestClose={() => handleOpenChange(false)} />
             </div>
           </TabsContent>
 

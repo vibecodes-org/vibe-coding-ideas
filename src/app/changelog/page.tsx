@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { ArrowLeft, Link as LinkIcon, ScrollText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { changelog } from "@/data/changelog";
-import type { ChangelogEntryType } from "@/data/changelog";
+import { groupByDay, loadChangelog } from "@/lib/changelog";
+import type { ChangelogEntryType } from "@/lib/changelog";
+
+// Entries are files read at build time; keep the page prerendered.
+export const dynamic = "force-static";
 
 const typeLabel: Record<ChangelogEntryType, string> = {
   feature: "Feature",
@@ -19,6 +22,7 @@ const typeStyles: Record<ChangelogEntryType, string> = {
 };
 
 export default function ChangelogPage() {
+  const days = groupByDay(loadChangelog());
   return (
     <>
       <Link
@@ -41,43 +45,48 @@ export default function ChangelogPage() {
         </div>
       </div>
 
-      {changelog.length === 0 ? (
+      {days.length === 0 ? (
         <p className="text-sm text-muted-foreground">No entries yet.</p>
       ) : (
       <div className="space-y-8 border-l border-border py-2 pl-10">
-        {changelog.map((entry) => (
-          <article key={entry.isoDate} id={entry.isoDate} className="relative scroll-mt-24">
+        {days.map((day) => (
+          <article key={day.isoDate} id={day.isoDate} className="relative scroll-mt-24">
             {/* Timeline dot — decorative */}
             <div aria-hidden="true" className="absolute -left-[2.9rem] top-1.5 h-3 w-3 rounded-full border-2 border-primary bg-background" />
 
-            <header className="mb-4">
+            <header>
               <a
-                href={`#${entry.isoDate}`}
+                href={`#${day.isoDate}`}
                 className="group inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
               >
-                <time dateTime={entry.isoDate}>
-                  {entry.date}
+                <time dateTime={day.isoDate}>
+                  {day.date}
                 </time>
                 <LinkIcon className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
               </a>
-              <h2 className="mt-1 text-xl font-semibold">{entry.title}</h2>
             </header>
 
-            <ul className="list-none space-y-2">
-              {entry.items.map((item, index) => (
-                <li key={index} className="flex items-start gap-3">
-                  <Badge
-                    variant="outline"
-                    className={`mt-0.5 shrink-0 text-xs ${typeStyles[item.type]}`}
-                  >
-                    {typeLabel[item.type]}
-                  </Badge>
-                  <span className="text-sm text-muted-foreground">
-                    {item.description}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {day.entries.map((entry) => (
+              <section key={entry.id} id={entry.id} className="mt-1.5 scroll-mt-24 not-first-of-type:mt-[26px]">
+                <h2 className="mb-3.5 text-xl font-semibold">{entry.title}</h2>
+
+                <ul className="list-none space-y-2">
+                  {entry.items.map((item, index) => (
+                    <li key={index} className="flex items-start gap-3">
+                      <Badge
+                        variant="outline"
+                        className={`mt-0.5 shrink-0 text-xs ${typeStyles[item.type]}`}
+                      >
+                        {typeLabel[item.type]}
+                      </Badge>
+                      <span className="text-sm text-muted-foreground">
+                        {item.description}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
           </article>
         ))}
       </div>

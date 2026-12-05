@@ -39,7 +39,7 @@ export default function LaunchingClaudeCodePage() {
             <strong className="text-foreground">&quot;Launch Claude Code&quot;</strong>{" "}
             or <strong className="text-foreground">&quot;Launch Codex&quot;</strong>,
             whichever you last picked (new accounts default to Claude Code). On
-            a Mac or Windows PC with the in-app terminal enabled it opens the{" "}
+            a Mac or Windows PC it opens the{" "}
             <strong className="text-foreground">browser terminal</strong> docked
             on the board, running that agent; anywhere else it opens a Terminal
             window on your computer (Claude Code through a{" "}
@@ -82,12 +82,10 @@ export default function LaunchingClaudeCodePage() {
               <strong className="text-foreground">&quot;Launch Codex in browser terminal&quot;</strong>{" "}
               and{" "}
               <strong className="text-foreground">&quot;Launch Antigravity in browser terminal&quot;</strong>.
-              The browser ones are marked Beta, and show only where the browser
-              terminal is available
             </li>
             <li>
               <strong className="text-foreground">Task detail header</strong> — a
-              terminal icon. On a Mac or Windows PC with the in-app terminal enabled it is labelled{" "}
+              terminal icon. On a Mac or Windows PC it is labelled{" "}
               <strong className="text-foreground">&quot;Launch in browser terminal&quot;</strong>{" "}
               and opens the browser terminal for that task (the task window
               closes so the terminal is visible); otherwise it is labelled{" "}
@@ -100,19 +98,16 @@ export default function LaunchingClaudeCodePage() {
             <li>
               <strong className="text-foreground">Dashboard setup checklist</strong>
             </li>
-            <li>
-              <strong className="text-foreground">Onboarding</strong>
-            </li>
           </ul>
         </section>
 
         <section>
           <h2 className="mb-4 text-2xl font-semibold">The Launch Options Dropdown</h2>
           <p className="mb-4 text-muted-foreground">
-            The chevron next to the launch button opens a menu with two
-            agent groups — your remembered agent&apos;s group listed first
+            The chevron next to the launch button opens a menu with three
+            agent groups (Claude Code, Codex and Antigravity) — your remembered agent&apos;s group listed first
             with a <strong className="text-foreground">&quot;Your default&quot;</strong>{" "}
-            tag on its heading, then the other agent&apos;s group. Each group
+            tag on its heading, then the other two agents&apos; groups. Each group
             has an <strong className="text-foreground">&quot;In the browser&quot;</strong>{" "}
             item and an <strong className="text-foreground">&quot;In a terminal window&quot;</strong>{" "}
             item (the one the main button uses is listed first: the browser on
@@ -120,17 +115,17 @@ export default function LaunchingClaudeCodePage() {
             Codex is offered in the browser only for now: its terminal window
             is coming next. Each item launches exactly
             the agent and destination it names and never changes your default.
-            With the in-app terminal off, only the terminal-window launch is
-            offered. The rest of the menu:
+            The rest of the menu:
           </p>
           <ul className="list-inside list-disc space-y-2 text-muted-foreground">
             <li>
               <strong className="text-foreground">
                 &quot;Default agent: X · Switch to Y&quot;
               </strong>{" "}
-              — a footer line under the two groups. &quot;Switch to Y&quot;
-              only updates which agent the button remembers; it never starts
-              a session.
+              — a footer line under the three groups, with a &quot;Switch to&quot;
+              link for each of the other two agents. A &quot;Switch to&quot;
+              link only updates which agent the button remembers; it never
+              starts a session.
             </li>
             <li>
               <strong className="text-foreground">&quot;This machine — &lt;name&gt;&quot;</strong>{" "}
@@ -271,13 +266,13 @@ export default function LaunchingClaudeCodePage() {
             Running It In The Browser — Multiple Sessions at Once
           </h2>
           <p className="mb-4 text-muted-foreground">
-            On a Mac or Windows PC with the in-app terminal enabled, the main{" "}
+            On a Mac or Windows PC, the main{" "}
             <strong className="text-foreground">&quot;Launch Claude Code&quot;</strong>{" "}
             button does this by default; you can also pick{" "}
             <strong className="text-foreground">
               &quot;In the browser&quot;
             </strong>{" "}
-            (Beta) from the launch menu. It opens a live terminal
+            from the launch menu. It opens a live terminal
             docked to the bottom of the board, mirroring Claude Code, Codex or Antigravity
             running on your own machine through the VibeCodes helper. Your code
             and files stay on your computer. When you use the browser terminal,
@@ -467,15 +462,19 @@ export default function LaunchingClaudeCodePage() {
             &quot;...&quot; menu instead of carrying on in the same growing
             conversation. It then stops and waits; say &quot;keep going
             here&quot; if you would rather stay in the same session. If you
-            approve the last step on the card&apos;s web page, the session
-            gives this offer (and, in the browser terminal, the bar) the next
-            time it checks the card.
+            approve (or finish, or skip) the last step on the card&apos;s web
+            page, the session says nothing until you talk to it, but in the
+            browser terminal the bar below appears by itself in the tab that
+            ran the card, if that tab is still open.
           </p>
           <p className="mt-4 text-muted-foreground">
             In the browser terminal the board also puts up a bar at the
             bottom of that session&apos;s tab by itself, as soon as the
-            session finishes the card&apos;s last step (the session
-            doesn&apos;t have to ask for it): &quot;Card finished. Next up:
+            card&apos;s last step is finished, by the session or by you on the
+            web page (the session doesn&apos;t have to ask for it). The board
+            remembers which tab last picked up or finished a step on each
+            card, so the bar only ever goes to a tab that ran the card, never
+            to someone else&apos;s session or another board: &quot;Card finished. Next up:
             &lt;card&gt;&quot; with{" "}
             <strong className="text-foreground">&quot;Not now&quot;</strong> and{" "}
             <strong className="text-foreground">&quot;Start in a new tab&quot;</strong>.
@@ -488,6 +487,25 @@ export default function LaunchingClaudeCodePage() {
             only tells you to start it from your Mac. When the card was the
             last one waiting, the bar says so and offers Dismiss and Close
             this session.
+          </p>
+          <p className="mt-4 text-muted-foreground">
+            When a step reaches a human approval gate, the session still
+            prints its short summary, and in the browser terminal a bar also
+            appears under that session&apos;s tab:{" "}
+            <strong className="text-foreground">&quot;Waiting for your approval&quot;</strong>{" "}
+            with <strong className="text-foreground">&quot;Open to review&quot;</strong>,
+            which opens the step window on the board. When you approve it on
+            the web page the bar changes to{" "}
+            <strong className="text-foreground">&quot;Approved&quot;</strong> with{" "}
+            <strong className="text-foreground">&quot;Carry on&quot;</strong>, and
+            if you send it back it shows{" "}
+            <strong className="text-foreground">&quot;Sent back&quot;</strong> with{" "}
+            <strong className="text-foreground">&quot;Tell it to redo&quot;</strong>.
+            Those two buttons type one fixed sentence into the session for you
+            (naming only the card number), and nothing is typed until you
+            click. A tab you are not looking at shows an amber lock{" "}
+            <strong className="text-foreground">&quot;approve&quot;</strong> label, and the
+            folded terminal bar shows how many tabs are waiting.
           </p>
         </section>
 

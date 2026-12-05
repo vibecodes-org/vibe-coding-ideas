@@ -1,0 +1,9 @@
+{
+  "title": "Cards without a workflow are marked, and agents suggest one",
+  "items": [
+    {
+      "type": "feature",
+      "description": "A card with no workflow now shows a grey dashed No workflow mark. When a coding agent picks up such a card, it suggests one of the board's existing workflows and waits while you choose Keep, Replace or Remove on the card."
+    }
+  ]
+}

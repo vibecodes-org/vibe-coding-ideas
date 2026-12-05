@@ -9,12 +9,10 @@
 // and terminal-popout-client.tsx for the hand-off protocol.
 //
 // Server-side: an ordinary authenticated-page gate (requireAuth — the same
-// helper every other protected page in the app uses) plus the feature flag,
-// so a popped-out window with the flag off (or before login) renders nothing
-// rather than a broken terminal.
+// helper every other protected page in the app uses), so a popped-out window
+// before login never renders a broken terminal.
 
 import { requireAuth } from "@/lib/auth";
-import { isTerminalEnabled } from "@/lib/terminal/connection";
 import { TerminalPopoutClient } from "./terminal-popout-client";
 
 export const metadata = {
@@ -24,8 +22,6 @@ export const metadata = {
 
 export default async function TerminalPopoutPage() {
   await requireAuth();
-
-  if (!isTerminalEnabled()) return null;
 
   return <TerminalPopoutClient />;
 }

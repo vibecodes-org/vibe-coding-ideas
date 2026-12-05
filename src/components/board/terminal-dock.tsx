@@ -47,14 +47,13 @@
 // tab-strip decisions (labels, dedupe, status→glyph, collapsed summary, a11y
 // announce gating) are pure and live in terminal-tabs.ts — all unit-tested.
 //
-// GATING: off by default. Renders nothing unless NEXT_PUBLIC_TERMINAL_ENABLED is
-// exactly "true" (checked here AND at the board page mount) — B9: flag off means
-// zero new UI anywhere, including the tab strip and "+".
+// MOUNTING: the board page mounts this for team members only (see
+// AnnounceBoardIdea); there is no feature flag any more.
 
 import { leadingCardNumber } from "@/lib/card-number";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { ChevronUp, ChevronDown, ChevronLeft, Circle, ListTree, Loader2, Pencil, Plus, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
+import { ChevronUp, ChevronDown, ChevronLeft, Circle, ListTree, Loader2, Lock, Pencil, Plus, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import { usePostHog } from "posthog-js/react";
 import { toast } from "sonner";
 import {
@@ -74,7 +73,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { logger } from "@/lib/logger";
-import { isTerminalEnabled, relayBaseUrl, type TerminalStatus } from "@/lib/terminal/connection";
+import { relayBaseUrl, type TerminalStatus } from "@/lib/terminal/connection";
 import { subscribeBrowserLaunch, type BrowserLaunchPayload } from "@/lib/terminal/launch-mode";
 import { resolveDockView } from "@/lib/terminal/first-run-flow";
 import type { RecordedProjectPath } from "@/lib/launch-claude-code";
@@ -168,6 +167,9 @@ import { listRecordedProjectPaths } from "@/actions/launch-path";
 import { buildTaskBrowserLaunchPayload, withLaunchAgent } from "@/lib/terminal/task-launch-payload";
 import { TerminalOfferStrip } from "./terminal-offer-strip";
 import { useSessionOffers, type SessionOffer } from "./use-session-offers";
+import { TerminalApprovalStrip } from "./terminal-approval-strip";
+import { useSessionApprovals, type SessionApproval } from "./use-session-approvals";
+import { carryOnLine, redoLine } from "@/lib/terminal/approval-copy";
 import { fetchHelperStatus, type HelperStatus } from "@/lib/terminal/helper-row";
 import {
   DISPLAY_NAME_COUNTER_THRESHOLD,
@@ -307,13 +309,9 @@ function DraggableTab({
 }
 
 export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProjectPaths }: TerminalDockProps) {
-  // Defence-in-depth: also gated at the page mount. When off, render nothing —
-  // no dock, no entry point, board unchanged (B9).
-  const enabled = isTerminalEnabled();
-  // Task c4ca2d95 ("Terminal starting model") — called unconditionally
-  // (before the `!enabled` early return below) per the rules of hooks; both
+  // Task c4ca2d95 ("Terminal starting model") — both
   // report `undefined` while loading, and the derived launch-surface lines
-  // (computed further down, after the early return) omit themselves until
+  // (computed further down) omit themselves until
   // both resolve rather than showing a placeholder that might be wrong for
   // a beat.
   const platformTerminalDefault = usePlatformTerminalModelDefault();
@@ -733,9 +731,8 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
     void refreshRegistry();
-  }, [enabled, refreshRegistry]);
+  }, [refreshRegistry]);
 
   // Sleep/resume routing fix (card dccd6c95, wake recheck): recompute which
   // open tabs the registry now says are `ended` any time either side
@@ -764,7 +761,6 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // `handleResume` for the human-gated action this only offers.
   const lastWakeRecheckRef = useRef(0);
   useEffect(() => {
-    if (!enabled) return;
     const WAKE_RECHECK_MIN_INTERVAL_MS = 5_000;
     const recheck = () => {
       const now = Date.now();
@@ -781,7 +777,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", recheck);
     };
-  }, [enabled, refreshRegistry]);
+  }, [refreshRegistry]);
 
   // ── rename (card 3bf262ac) — the ONE persistence function every rename
   // surface calls. Pure persistence + central-state sync: PATCHes the
@@ -818,12 +814,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   );
 
   useEffect(() => {
-    if (!enabled) return;
     void fetchHelperStatus().then((status) => {
       setHelperStatus(status);
       setHelperStatusCheckedAt(status ? Date.now() : null);
     });
-  }, [enabled]);
+  }, []);
 
   // The chooser's own "Update now" shares the My sessions panel's
   // quiesce-then-download flow (use-helper-update-flow.ts) but has no fetch
@@ -953,7 +948,10 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   useEffect(() => {
     const channels = popoutChannelsRef.current;
     return () => {
-      for (const { channel } of channels.values()) {
+      for (const { channel, cancelBringBack } of channels.values()) {
+        // Card 31d1d32c: stop an in-flight bring-back timer so it can't
+        // reattach after the dock has gone.
+        cancelBringBack?.();
         try {
           channel.close();
         } catch {
@@ -1594,7 +1592,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     (key: string) => {
       const entry = popoutChannelsRef.current.get(key);
       if (!entry) return;
-      startBringBackRequest({
+      // Card 31d1d32c: already bringing this tab back (a double-click on the
+      // never-disabled in-panel button) — the first request will settle it.
+      if (entry.bringingBack) return;
+      entry.bringingBack = true;
+      entry.cancelBringBack = startBringBackRequest({
         channel: entry.channel,
         onSettle: (buffer) => applyBufferAndReattach(key, buffer),
       });
@@ -2089,13 +2091,10 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   );
 
   // The "In the browser" menu item (board toolbar) and task-card menus fire the
-  // launch bus; forward every event to the routing decision above. Called
-  // unconditionally (Rules of Hooks) — `enabled` is checked inside, same as
-  // every effect in use-terminal-session.ts.
+  // launch bus; forward every event to the routing decision above.
   useEffect(() => {
-    if (!enabled) return;
     return subscribeBrowserLaunch((payload) => deliverLaunch(payload ?? null));
-  }, [enabled, deliverLaunch]);
+  }, [deliverLaunch]);
 
   // ── "next card" offers (card 7c728159) ─────────────────────────────────────
   const { offers: sessionOffers, setStatus: setOfferStatus } = useSessionOffers();
@@ -2136,6 +2135,47 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       }
     },
     [ideaId, ideaTitle, ideaGithubUrl, recordedProjectPaths, deliverLaunch, setOfferStatus],
+  );
+
+  // ── "waiting for your approval" notices (card 688) ─────────────────────────
+  const { approvalsBySid, setStatus: setApprovalStatus } = useSessionApprovals();
+
+  // Opens the step window on the card's own board. The changing `open` value
+  // lets a second click on the same card open it again.
+  const openApprovalForReview = useCallback(
+    (a: SessionApproval) => {
+      router.push(
+        `/ideas/${a.idea_id}/board?taskId=${encodeURIComponent(a.task_id)}&stepId=${encodeURIComponent(a.step_id)}&open=${Date.now()}`,
+      );
+    },
+    [router],
+  );
+
+  const handleApprovalAction = useCallback(
+    (entryKey: string, a: SessionApproval, action: "open" | "carryOn" | "redo") => {
+      if (action === "open") {
+        openApprovalForReview(a);
+        return;
+      }
+      const line = action === "carryOn" ? carryOnLine(a.task_number) : redoLine(a.task_number);
+      const sent = line ? actionsMapRef.current.get(entryKey)?.typeLine(line) === true : false;
+      if (!sent) {
+        toast.error("Couldn't type that into the terminal. Reconnect and try again.");
+        return;
+      }
+      void setApprovalStatus(a.step_id, "done");
+    },
+    [openApprovalForReview, setApprovalStatus],
+  );
+
+  // How many tabs have a step waiting (shown on the folded bar).
+  const waitingTabCount = useMemo(
+    () =>
+      sessions.filter((e) => {
+        const sid = summaries[e.key]?.sessionId;
+        return sid ? (approvalsBySid.get(sid) ?? []).some((a) => a.status === "waiting") : false;
+      }).length,
+    [sessions, summaries, approvalsBySid],
   );
 
   const handlePlus = useCallback(() => {
@@ -2447,7 +2487,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // once the registry confirms it, reattach immediately (no second chooser —
   // the click on the OTHER board's chooser was already the informed
   // confirmation, F3) and strip the param without a server round-trip (same
-  // recipe as kit-applied-toast.tsx — this board route is force-dynamic).
+  // recipe the old kit-applied pop-up used — this board route is force-dynamic).
   const reconnectParam = searchParams.get("reconnect");
   const reconnectHandledRef = useRef(false);
   useEffect(() => {
@@ -2743,8 +2783,6 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     ],
   );
 
-  if (!enabled) return null;
-
   const resolvedClaudeEffort = resolveTerminalClaudeEffort({
     userValue: viewerTerminalEffort,
     platformValue: platformTerminalEffort,
@@ -2835,7 +2873,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
 
   // Task c4ca2d95 ("Terminal starting model") — the per-task dialog's terser
   // variant (chooser footer's own `terminalModelLine` is computed earlier,
-  // before the `!enabled` early return, alongside the hook calls it needs).
+  // alongside the hook calls it needs).
   const terminalTaskDialogModelLine =
     platformTerminalDefault === undefined || viewerTerminalModel === undefined || effortLoading
       ? null
@@ -2951,6 +2989,15 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               row) leaves the session live with no tab at all (Nick, 6 Sep
               2026: badge said "Another tab is open here" with no other tab —
               a stale no-task session was still active on the board). */}
+          {waitingTabCount > 0 && (
+            <span
+              data-testid="folded-approval-chip"
+              className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+            >
+              <Lock aria-hidden="true" className="h-3 w-3" />
+              {waitingTabCount === 1 ? "1 tab waiting for approval" : `${waitingTabCount} tabs waiting for approval`}
+            </span>
+          )}
           {otherLiveHere.length > 0 && (
             <span
               className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
@@ -3390,6 +3437,20 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                             gets it — same-board tabs (the normal case) and
                             legacy/never-launched entries render exactly as
                             before, zero new chrome. */}
+                        {/* Card 688: amber lock label on a tab that is not on screen
+                            while one of its steps waits for approval. */}
+                        {!isActive &&
+                          summary?.sessionId &&
+                          (approvalsBySid.get(summary.sessionId) ?? []).some((a) => a.status === "waiting") && (
+                            <span
+                              data-testid="tab-approve-pill"
+                              className="inline-flex flex-none items-center gap-1 rounded-full border border-amber-500/45 bg-amber-500/[0.13] px-2 py-px text-[10px] font-bold tracking-wide text-amber-300"
+                              title="A step in this tab is waiting for your approval"
+                            >
+                              <Lock aria-hidden="true" className="h-2.5 w-2.5" />
+                              approve
+                            </span>
+                          )}
                         {boardIdentity.isOtherBoard && (
                           // The approved design (v3) — the amber "other board"
                           // text pill. A shipped attempt to shrink this to an
@@ -3407,10 +3468,19 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                             other board
                           </span>
                         )}
-                        {/* Pencil renders on the ACTIVE tab only (design §2's
-                            deliberate, human-approved trade — a permanent
-                            second icon on every background tab would crush
-                            the label below the 110px minimum width). */}
+                        {/* The pencil is clickable on the ACTIVE tab only (design
+                            §2). Background tabs reserve its exact 18px slot with
+                            an invisible placeholder so a tab's width never
+                            changes when it becomes active (card 824) — the
+                            same moving-click-target hazard as the close-confirm
+                            reflow (card 9f30ae15). */}
+                        {!isActive && (
+                          <span
+                            aria-hidden="true"
+                            data-rename-slot=""
+                            className="h-[18px] w-[18px] flex-none"
+                          />
+                        )}
                         {isActive && (
                           <button
                             type="button"
@@ -3632,6 +3702,24 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           const boardIdentity = resolveTabBoardIdentity(entry, ideaId, ideaTitle);
           const entrySid = summaries[entry.key]?.sessionId ?? null;
           const offer = entrySid ? sessionOffers.get(entrySid) : undefined;
+          const approvals = entrySid ? (approvalsBySid.get(entrySid) ?? []) : [];
+          const approval = approvals[0];
+          // When the approved step was the card's last one, the next-card bar for
+          // THAT card takes over (nothing left to carry on with). A bar left
+          // from an earlier card does not hide it.
+          const approvalStrip =
+            approval && !(offer && approval.status === "approved" && offer.finished_task_id === approval.task_id) ? (
+            <TerminalApprovalStrip
+              status={approval.status === "approved" || approval.status === "sent_back" ? approval.status : "waiting"}
+              stepTitle={approval.step_title}
+              taskNumber={approval.task_number}
+              cardTitle={approval.card_title}
+              moreCount={approvals.length - 1}
+              connected={summaries[entry.key]?.status === "connected"}
+              onAction={(action) => handleApprovalAction(entry.key, approval, action)}
+              onDismiss={() => void setApprovalStatus(approval.step_id, "dismissed")}
+            />
+          ) : null;
           const offerStrip = offer ? (
             <TerminalOfferStrip
               status={offer.status === "started" ? "started" : "offered"}
@@ -3679,6 +3767,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             onAgentChange={handleAgentPickerChange}
             liveSessionCount={liveSessionCount}
             offerStrip={offerStrip}
+            approvalStrip={approvalStrip}
             poppedOut={poppedOutKeys.has(entry.key)}
             onPopOut={() => handlePopOut(entry.key)}
             onBringBack={() => bringBackToDock(entry.key)}

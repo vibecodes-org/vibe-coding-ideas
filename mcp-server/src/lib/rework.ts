@@ -16,6 +16,8 @@
 // Only failure / changes_requested COMMENTS are a source. A step's own
 // `output` never is: a re-claimed step can now hold a helper's saved write-up.
 
+import { priorStepsLookup } from "./claim-instruction";
+
 export interface ReworkComment {
   content: string;
   created_at: string;
@@ -24,16 +26,31 @@ export interface ReworkComment {
   type: "failure" | "changes_requested";
 }
 
+/** Feedback pasted in full. */
+export interface ReworkText {
+  content: string;
+  created_at: string;
+}
+
+/** Where the helper reads a comment that is not pasted into the claim reply. */
+export interface ReworkPointer {
+  step_id: string;
+  created_at: string;
+  chars: number;
+  /** A ready-to-run get_task call; it returns the step's newest sent-back / failure comment uncut. */
+  read_with: string;
+}
+
 export interface ReworkInstructions {
   /** this_step: the feedback is for the step being claimed. earlier_step: it was
    *  raised elsewhere in the run and is background for this one. null: nothing
    *  to rework, only own_last_list. */
   scope: "this_step" | "earlier_step" | null;
-  feedback: { from_step: string | null; content: string; created_at: string } | null;
+  feedback: ({ from_step: string | null } & (ReworkText | ReworkPointer)) | null;
   /** How many older, different rounds of feedback exist (they stay on the board). */
   earlier_rounds: number;
   /** The complaint this step raised itself last time: check it was fixed. Not rework. */
-  own_last_list?: { content: string; created_at: string };
+  own_last_list?: ReworkText | ReworkPointer;
 }
 
 const newestFirst = (list: ReworkComment[]) =>
@@ -48,8 +65,21 @@ export function buildReworkInstructions(
   own: ReworkComment[],
   run: ReworkComment[],
   stepTitles: Map<string, string>,
-  stepId?: string
+  stepId?: string,
+  /** Claude claims pass the card and board ids and get pointers for background
+   *  feedback and the step's own last list. Without them (Codex, Antigravity)
+   *  everything is pasted in full, as before. */
+  ids?: { taskId: string; ideaId: string }
 ): ReworkInstructions | null {
+  const pointer = (c: ReworkComment): ReworkText | ReworkPointer =>
+    ids
+      ? {
+          step_id: c.step_id,
+          created_at: c.created_at,
+          chars: c.content.length,
+          read_with: priorStepsLookup(ids.taskId, ids.ideaId, [c.step_id]),
+        }
+      : { content: c.content, created_at: c.created_at };
   const ownLast = newestFirst(own.filter((c) => c.type === "failure"))[0];
   const ownRework = own.filter((c) => c.type === "changes_requested");
   // Everything that can count as feedback for this step: its own
@@ -65,7 +95,8 @@ export function buildReworkInstructions(
     seenRow.add(key);
     pool.push(c);
   }
-  const ownLastList = ownLast ? { content: ownLast.content, created_at: ownLast.created_at } : undefined;
+  // The step's own last list is a pointer, not pasted text.
+  const ownLastList = ownLast ? pointer(ownLast) : undefined;
 
   const sorted = newestFirst(pool);
   const seen = new Set<string>();
@@ -86,11 +117,12 @@ export function buildReworkInstructions(
   const scope = isOwn(newest) || ownRework.some((c) => c.content.trim() === newest.content.trim()) ? "this_step" : "earlier_step";
   const out: ReworkInstructions = {
     scope,
-    feedback: {
-      from_step: stepTitles.get(newest.step_id) ?? null,
-      content: newest.content,
-      created_at: newest.created_at,
-    },
+    // Sent back to this step: the feedback in full. Background from an earlier
+    // step: a pointer, so it is not pasted again into every later step.
+    feedback:
+      scope === "this_step"
+        ? { from_step: stepTitles.get(newest.step_id) ?? null, content: newest.content, created_at: newest.created_at }
+        : { from_step: stepTitles.get(newest.step_id) ?? null, ...pointer(newest) } as NonNullable<ReworkInstructions["feedback"]>,
     earlier_rounds: unique.length - 1,
   };
   if (ownLastList) out.own_last_list = ownLastList;

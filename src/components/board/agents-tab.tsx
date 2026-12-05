@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState, useEffect, useRef, useTransition } from "react";
 import { HelpLink } from "@/components/shared/help-link";
 import { ExplainerBanner } from "@/components/shared/explainer-banner";
 import Link from "next/link";
@@ -36,6 +36,8 @@ import { AgentAnimation } from "@/components/agents/agent-animation";
 import { createClient } from "@/lib/supabase/client";
 import { fetchAllRows } from "@/lib/db-helpers";
 import type { IdeaAgentWithDetails, BotProfile } from "@/types";
+import { rolePoolKey } from "@/lib/role-pool-key";
+import { cn } from "@/lib/utils";
 
 interface AgentsTabProps {
   ideaId: string;
@@ -69,6 +71,10 @@ export function AgentsTab({
   const [agentStats, setAgentStats] = useState<Record<string, AgentStats>>({});
   const [roleCoverage, setRoleCoverage] = useState<RoleCoverage[]>([]);
   const [loading, setLoading] = useState(true);
+  // True while the Workflow Roles box is recalculating after a team change
+  const [updatingCoverage, setUpdatingCoverage] = useState(false);
+  // Team key the on-screen roleCoverage was worked out for (null before first load)
+  const shownPoolKeyRef = useRef<string | null>(null);
   const [selectedBotIds, setSelectedBotIds] = useState<Set<string>>(new Set());
   const [openRolePopover, setOpenRolePopover] = useState<string | null>(null);
 
@@ -89,6 +95,12 @@ export function AgentsTab({
     let cancelled = false;
 
     async function fetchData() {
+      const key = rolePoolKey(ideaAgentDetails);
+      const isRefresh = shownPoolKeyRef.current !== null && shownPoolKeyRef.current !== key;
+      if (isRefresh) {
+        setUpdatingCoverage(true);
+        setOpenRolePopover(null);
+      }
       const supabase = createClient();
 
       const [taskResult, stepResult, templateResult] = await Promise.all([
@@ -150,9 +162,18 @@ export function AgentsTab({
 
       try {
         const coverage = await getRoleCoverage(ideaId, agentPool);
-        if (!cancelled) setRoleCoverage(coverage);
+        if (!cancelled) {
+          setRoleCoverage(coverage);
+          shownPoolKeyRef.current = key;
+          setUpdatingCoverage(false);
+        }
       } catch {
-        // Silently fall through — coverage panel just won't show
+        // First load: silently fall through — coverage panel just won't show.
+        // After a team change: keep the old matches and say so.
+        if (!cancelled) {
+          setUpdatingCoverage(false);
+          if (isRefresh) toast.error("Couldn't update the workflow roles");
+        }
       }
 
       setLoading(false);
@@ -401,10 +422,18 @@ export function AgentsTab({
             {/* Header */}
             <div className="mb-2 flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-[13px] font-semibold text-foreground">Workflow Roles</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-[13px] font-semibold text-foreground">Workflow Roles</h3>
+                  {updatingCoverage && (
+                    <span role="status" className="flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      Updating matches…
+                    </span>
+                  )}
+                </div>
                 <p className="text-[11px] text-muted-foreground">Which of your agents handle each workflow role</p>
               </div>
-              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+              <span className={cn("shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground transition-opacity", updatingCoverage && "opacity-50")}>
                 {coveredCount} / {totalCount}
               </span>
             </div>
@@ -426,7 +455,11 @@ export function AgentsTab({
             </div>
 
             {/* Badges */}
-            <div className="flex flex-wrap gap-1.5">
+            <div
+              className={cn("flex flex-wrap gap-1.5 transition-opacity", updatingCoverage && "opacity-50")}
+              inert={updatingCoverage}
+              aria-busy={updatingCoverage}
+            >
               {roleCoverage.map((rc) => {
                 const dotColor = tierDotColor(rc.matchTier, rc.covered);
 
@@ -568,6 +601,7 @@ export function AgentsTab({
                             onClick={async () => {
                               setOpenRolePopover(null);
                               const prevCoverage = roleCoverage;
+                              setUpdatingCoverage(true);
                               try {
                                 await clearManualRoleMatch(ideaId, rc.role);
                                 const pool = ideaAgentDetails.map((a) => ({ botId: a.bot_id, name: a.bot.name ?? "", role: a.bot.role ?? "" }));
@@ -577,6 +611,8 @@ export function AgentsTab({
                               } catch {
                                 setRoleCoverage(prevCoverage);
                                 toast.error("Failed to revert");
+                              } finally {
+                                setUpdatingCoverage(false);
                               }
                             }}
                           >
