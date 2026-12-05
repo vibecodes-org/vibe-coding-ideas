@@ -18,7 +18,7 @@ import {
   sweepStaleAntigravityFolders,
 } from "./agy-session-folder.js";
 
-const PROJECT = path.join(path.sep, "work", "projects", "app");
+const PROJECT = path.resolve(path.sep, "work", "projects", "app");
 const inside = (/** @type {string} */ child, /** @type {string} */ project) => path.resolve(child).startsWith(project + path.sep);
 
 for (const [label, kind] of /** @type {const} */ ([["a .git folder", "dir"], ["a .git file (worktree)", "file"], ["no git", "none"]])) {
