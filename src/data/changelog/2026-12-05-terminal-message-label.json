@@ -4,6 +4,10 @@
     {
       "type": "feature",
       "description": "When one of your sessions sends a message to another, the receiving session's tab now shows a blue \"message\" label if you weren't looking at it. Open the tab and the label clears. It needs the latest version of the Mac helper."
+    },
+    {
+      "type": "fix",
+      "description": "The blue \"message\" label on a terminal tab now appears as soon as the message arrives. Before, it only showed after you reloaded the page."
     }
   ]
 }

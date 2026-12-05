@@ -194,6 +194,7 @@ import {
   initialSeen,
   parseStoredSeen,
   hasUnseenMessage,
+  summaryUnchanged,
   tabWidthClass,
   formatMessageChip,
   freezeWhileArmed,
@@ -986,20 +987,8 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   const reportSummary = useCallback((key: string, summary: SessionSummary) => {
     setSummaries((prev) => {
       const cur = prev[key];
-      if (
-        cur &&
-        cur.status === summary.status &&
-        cur.sessionId === summary.sessionId &&
-        cur.errorKind === summary.errorKind &&
-        cur.launchPhase === summary.launchPhase &&
-        cur.platformSupported === summary.platformSupported &&
-        cur.paired === summary.paired &&
-        cur.browserToken === summary.browserToken &&
-        cur.sessionKey === summary.sessionKey &&
-        cur.readOnly === summary.readOnly
-      ) {
-        return prev;
-      }
+      // Every field counts (messagesReached, peerDegraded, autoAccept too).
+      if (summaryUnchanged(cur, summary)) return prev;
       return { ...prev, [key]: summary };
     });
     // Mark this tab's own registry row ended LOCALLY the instant its status

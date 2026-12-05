@@ -14,6 +14,7 @@ import {
   initialSeen,
   parseStoredSeen,
   hasUnseenMessage,
+  summaryUnchanged,
   tabWidthClass,
   formatMessageChip,
   freezeWhileArmed,
@@ -486,6 +487,15 @@ describe("message label helpers (card 8d85be83)", () => {
     expect(hasUnseenMessage(3, 3, false)).toBe(false);
     expect(hasUnseenMessage(0, 0, false)).toBe(false);
     expect(hasUnseenMessage(9, 2, true)).toBe(false);
+  });
+
+  it("summaryUnchanged: a new message count is a change (live label bug), identical is not", () => {
+    const base = { status: "connected", sessionId: "s1", readOnly: false, messagesReached: 0 };
+    expect(summaryUnchanged(undefined, base)).toBe(false);
+    expect(summaryUnchanged(base, { ...base })).toBe(true);
+    expect(summaryUnchanged(base, { ...base, messagesReached: 1 })).toBe(false);
+    expect(summaryUnchanged(base, { ...base, peerDegraded: true })).toBe(false);
+    expect(summaryUnchanged(base, { ...base, autoAccept: true })).toBe(false);
   });
 
   it("tabWidthClass: 0 pills unchanged, 1 pill is the other-board width, 2 pills wider", () => {
