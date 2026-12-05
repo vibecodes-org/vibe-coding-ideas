@@ -28,6 +28,7 @@ import {
   getBoard,
   getBoardSchema,
   getTask,
+  getTaskBrief,
   getTaskSchema,
   getMyTasks,
   getMyTasksSchema,
@@ -414,13 +415,14 @@ export function registerTools(
     "get_task",
     {
       description:
-        `Get a card: basics, full description, assignee name, labels, attachments, the latest 5 comments (comments_total says how many exist) and the CURRENT workflow run's steps as one short line each (status, role, model tier, output_chars, comment_count; earlier_runs says how many older runs exist). The step in progress, awaiting approval or failed also carries its description and latest 5 comments. To read earlier steps' write-ups pass step_ids (up to 10 step ids, returned in full with up to 20 comments; the reply is capped near 80,000 characters of write-ups and lists not_included_step_ids to fetch next). full: true returns every step of every run with write-ups plus recent activity (large; use sparingly). If the task has a workflow with pending steps, follow the workflow_instruction in the response — use claim_next_step to execute steps sequentially rather than implementing directly. Step comments are the step's discussion, failure reports and approval notes (newest first; type 'output' mirrors are excluded because the step's \`output\` field is canonical). If a step's \`comments_truncated\` is true, older comments exist beyond those returned. ${LIVE_DATA_SENTENCE}`,
+        `Get a card: basics, full description, assignee name, labels, attachments, the latest 5 comments (comments_total says how many exist) and the CURRENT workflow run's steps as one short line each (status, role, model tier, output_chars, comment_count; earlier_runs says how many older runs exist). The step in progress, awaiting approval or failed also carries its description and latest 5 comments. To read earlier steps' write-ups pass step_ids (up to 10 step ids, returned in full with up to 20 comments; the reply is capped near 80,000 characters of write-ups and lists not_included_step_ids to fetch next). full: true returns every step of every run with write-ups plus recent activity (large; use sparingly). brief: true is the short re-check for a card you already read: column, assignee, one line per current step, comment count and the first 200 characters of the newest comment (about a third the size). The reply also names the card's column (column_name). If the task has a workflow with pending steps, follow the workflow_instruction in the response — use claim_next_step to execute steps sequentially rather than implementing directly. Step comments are the step's discussion, failure reports and approval notes (newest first; type 'output' mirrors are excluded because the step's \`output\` field is canonical). If a step's \`comments_truncated\` is true, older comments exist beyond those returned. ${LIVE_DATA_SENTENCE}`,
       inputSchema: getTaskSchema,
     },
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await getTask(ctx, await resolveTaskRefs(ctx, getTaskSchema.parse(args))), { live: true });
+        const params = await resolveTaskRefs(ctx, getTaskSchema.parse(args));
+        return jsonResult(params.brief ? await getTaskBrief(ctx, params) : await getTask(ctx, params), { live: true });
       } catch (e) {
         return errorResult(e);
       }
@@ -501,7 +503,7 @@ export function registerTools(
     "move_task",
     {
       description:
-        "Move a task to a different column. Place it with position: \"top\"/\"bottom\", or " +
+        "Move a task to a different column, given by column_id or by column_name (e.g. \"Verify\"; case-insensitive; exactly one of the two). Place it with position: \"top\"/\"bottom\", or " +
       "before_task_id/after_task_id to sit next to a specific sibling task — never pass a raw " +
       "position number, the absolute value is computed internally. Defaults to the bottom of " +
       "the column when no placement is given. The response's `position` is the actual value " +

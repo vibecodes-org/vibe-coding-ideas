@@ -19,6 +19,14 @@ describe("steering-copy", () => {
       expect(SERVER_INSTRUCTIONS).toMatch(/never write scripts to parse/i);
     });
 
+    it("names the short re-check and no longer says tool calls are cheap or asks for a re-read before completing (card 85711fca)", () => {
+      expect(SERVER_INSTRUCTIONS).toContain("brief: true");
+      expect(SERVER_INSTRUCTIONS).not.toMatch(/tool calls are cheap/i);
+      expect(SERVER_INSTRUCTIONS).not.toMatch(/or completing/i);
+      expect(LIVE_DATA_SENTENCE).toContain("brief: true");
+      expect(RESPONSE_REMINDER).toContain("brief: true");
+    });
+
     it("frames board data as live and shared", () => {
       expect(SERVER_INSTRUCTIONS).toMatch(/live and shared/i);
     });
@@ -50,7 +58,7 @@ describe("steering-copy", () => {
     });
 
     it("re-checks the card straight after, and re-claims the same step only if the token is lost and no subagent is still working on it", () => {
-      expect(COMPACTION_RULES).toMatch(/call get_task for the card before doing anything else/i);
+      expect(COMPACTION_RULES).toMatch(/call get_task with brief: true for the card before doing anything else/i);
       expect(COMPACTION_RULES).toMatch(/if the claim token was lost, call claim_next_step to re-claim the same step only when no subagent is still working on it: a re-claim issues new tokens and the running subagent's work token stops working/i);
     });
 

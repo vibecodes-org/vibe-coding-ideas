@@ -12,6 +12,10 @@
  * Design Review approval note confined steering to the MCP server so it
  * protects any connected Claude Code session, not just VibeCodes-launched
  * ones.
+ *
+ * Card 85711fca: re-checks of an already-read card use get_task brief: true,
+ * so the wording names the short read and no longer asks for a re-read before
+ * completing (the board already refuses stale complete/fail/approve calls).
  */
 
 /**
@@ -23,7 +27,7 @@
  * instructions at 4,096 characters in total.
  */
 export const COMPACTION_RULES =
-  "When your conversation is summarised to free up memory, keep these word for word: the card id and step id you are working on, the ct_ claim token and the wt_ work token, any subagents still running, and any decisions made in chat that are not yet on the board. Straight after a summary, call get_task for the card before doing anything else. If the claim token was lost, call claim_next_step to re-claim the same step only when no subagent is still working on it: a re-claim issues new tokens and the running subagent's work token stops working.";
+  "When your conversation is summarised to free up memory, keep these word for word: the card id and step id you are working on, the ct_ claim token and the wt_ work token, any subagents still running, and any decisions made in chat that are not yet on the board. Straight after a summary, call get_task with brief: true for the card before doing anything else. If the claim token was lost, call claim_next_step to re-claim the same step only when no subagent is still working on it: a re-claim issues new tokens and the running subagent's work token stops working.";
 
 /**
  * The four safety rules for finishing a workflow step (card 5e654dd1, stage 2).
@@ -45,7 +49,7 @@ export const CARD_NUMBER_RULE =
 
 /** Surface A — sent as the MCP server's `instructions` on both transports at construction. */
 export const SERVER_INSTRUCTIONS =
-  "VibeCodes board data is live and shared: humans and other agents change it while your session runs. Every board tool response is a snapshot stamped with generated_at — treat it as already aging. Before acting on board state (choosing, moving, or completing anything), call the tool again for current state. Never re-read an earlier response from your transcript, never save responses to files for later, and never write scripts to parse tool output — present it directly. Tool calls are cheap; stale reads cause double-claimed tasks and lost work. " +
+  "VibeCodes board data is live and shared: humans and other agents change it while your session runs. Every board tool response is a snapshot stamped with generated_at — treat it as already aging. Before choosing, moving or starting a card, call the tool again for current state (get_task brief: true is enough for a card you have already read). Never re-read an earlier response from your transcript, never save responses to files for later, and never write scripts to parse tool output — present it directly. Stale reads cause double-claimed tasks and lost work. " +
   COMPACTION_RULES +
   " " +
   STEP_FINISH_RULES +
@@ -54,8 +58,8 @@ export const SERVER_INSTRUCTIONS =
 
 /** Surface B — appended to the descriptions of get_board, get_task, and get_my_tasks only. */
 export const LIVE_DATA_SENTENCE =
-  "Live shared data: call this tool again for current state before acting on it — never re-read an earlier response, save it for later, or script-parse this output; present it directly.";
+  "Live shared data: call this tool again for current state before acting on it (get_task brief: true is enough for a card you have already read) — never re-read an earlier response, save it for later, or script-parse this output; present it directly.";
 
 /** Surface C — stamped as `_reminder` (last key) by jsonResult(data, { live: true }). Must stay ≤200 chars. */
 export const RESPONSE_REMINDER =
-  "Snapshot from generated_at; the board changes live. Call the tool again for current state — never re-read this from your transcript or script-parse it.";
+  "Snapshot from generated_at; the board changes live. Before acting, call the tool again (get_task brief: true is enough for a card you have read); never re-read this or script-parse it.";
