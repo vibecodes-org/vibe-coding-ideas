@@ -1,0 +1,7 @@
+{
+  "title": "Board sessions no longer collide with a session you started by hand",
+  "items": [
+    { "type": "improvement", "description": "When you launch a session from a card, VibeCodes now checks whether another Claude or Codex session is already working in the same project folder on your Mac, even one you started yourself in Terminal. If so, the new session works in its own separate copy of the project so the two can't overwrite each other's changes." },
+    { "type": "improvement", "description": "The Launching Claude Code guide now explains this, including what to do if you start a session by hand after a board session is already running." }
+  ]
+}

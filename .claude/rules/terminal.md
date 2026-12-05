@@ -64,8 +64,11 @@ claude --[node-pty PTY]--> BRIDGE --ws--> RELAY (CF Worker + DO) --ws--> BROWSER
   (`claude --worktree`); its `pwd` must never be stored as the project folder.
   `stripClaudeWorktreeSuffix` collapses it on every write AND read path
   (self-heals poisoned rows). Only isolate when the mint route says another
-  session is already live on the board (`isolate: true`) — the first/only
-  session works in the main folder. Never tell a session to `cd` between the
+  session is already live on the board (`isolate: true`), or when the helper
+  finds another claude/codex/agy process already working in the folder on this
+  Mac (`folder-peers.js`, read-only `ps` + `lsof`; a failed scan falls back to
+  the mint rule and never isolates) — the first/only session works in the main
+  folder. Never tell a session to `cd` between the
   two. Don't add words to the compact prompt's protected head: with the agent-guide
   step (carried by Codex launches only; Claude launches no longer carry it), the tightest realistic browser launch has almost no room left under
   `MAX_LAUNCH_URL_LENGTH` (`src/lib/terminal/deep-link.ts`). The budget is
