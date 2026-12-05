@@ -43,6 +43,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SetupCompletenessBanner } from "@/components/board/setup-completeness-banner";
+import { useKitSummary } from "@/lib/kit-summary-store";
 import { UnmeasuredCostBanner } from "@/components/board/unmeasured-cost-banner";
 import type { UnmeasuredAlert } from "@/lib/step-cost/unmeasured-alert";
 import type { IdeaHealth } from "@/lib/idea-health";
@@ -172,6 +173,8 @@ interface KanbanBoardProps {
   isReadOnly?: boolean;
   hasWorkflowTemplates?: boolean;
   hasKit?: boolean;
+  /** Card #443: the kit this board was last set up with (for "Applied here"). */
+  appliedKitId?: string | null;
   ideaHealth?: IdeaHealth;
   /** Card fe1896ee: finished steps with no cost recorded (team members only; null = nothing to warn about). */
   unmeasuredAlert?: UnmeasuredAlert | null;
@@ -291,6 +294,7 @@ export function KanbanBoard({
   isReadOnly = false,
   hasWorkflowTemplates = false,
   hasKit = false,
+  appliedKitId = null,
   ideaHealth,
   unmeasuredAlert,
 }: KanbanBoardProps) {
@@ -456,6 +460,22 @@ export function KanbanBoard({
   // Apply-a-Kit dialog state (lifted so the empty-state tile and the setup
   // banner can both open it directly — no ?tab=workflows navigation).
   const [kitDialogOpen, setKitDialogOpen] = useState(false);
+  // Card #443: the kit summary strip (under the tabs) replaces the setup banner
+  // while it shows.
+  const kitSummary = useKitSummary(ideaId);
+
+  // Card #443: the New Idea form sends you here with ?apply_kit=1 when the kit
+  // didn't finish applying, to open the kit window straight away.
+  useEffect(() => {
+    if (isReadOnly) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("apply_kit") !== "1") return;
+    params.delete("apply_kit");
+    const qs = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off open from the URL
+    setKitDialogOpen(true);
+  }, [isReadOnly]);
 
   // Wiring state is no longer needed — auto-rules are awaited before
   // navigating to the board. Kept as false for prop compatibility.
@@ -1361,7 +1381,8 @@ export function KanbanBoard({
         />
       )}
       {/* Setup completeness banner — replaces individual NudgeBanners */}
-      {ideaHealth && !isBoardEmpty && (
+      {/* Hidden while the kit summary strip shows, so two banners never stack (card #443). */}
+      {ideaHealth && !isBoardEmpty && !kitSummary && (
         <SetupCompletenessBanner
           health={ideaHealth}
           ideaId={ideaId}
@@ -1491,6 +1512,7 @@ export function KanbanBoard({
           open={kitDialogOpen}
           onOpenChange={setKitDialogOpen}
           ideaId={ideaId}
+          appliedKitId={appliedKitId}
           onApplied={() => router.refresh()}
         />
       )}

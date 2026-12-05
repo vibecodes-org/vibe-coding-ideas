@@ -93,10 +93,10 @@ const VARIANT_STYLES: Record<
 // Checklist action text — tab-specific labels matching the mockup
 const CHECKLIST_ACTION_TEXT: Record<GapType, string> = {
   "no-agents": "Browse agents \u2192",
-  "agents-not-allocated": "Agents tab \u2192",
+  "agents-not-allocated": "AI Team tab \u2192",
   "no-workflows": "Workflows tab \u2192",
   "no-auto-rules": "Workflows tab \u2192",
-  "unmatched-roles": "Agents tab \u2192",
+  "unmatched-roles": "AI Team tab \u2192",
   "no-labels": "Workflows tab \u2192",
 };
 

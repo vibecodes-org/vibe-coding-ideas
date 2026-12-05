@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Kits tidy-up: summary after applying, correct counts, fixed links, adding a kit to a set-up board</title>
+<style>
+  :root {
+    /* App dark theme (src/app/globals.css .dark) */
+    --bg: #09090b; --card: #18181b; --muted: #27272a; --border: rgba(255,255,255,.10);
+    --text: #fafafa; --mfg: #a1a1aa; --faint: #71717a; --primary: #e4e4e7; --primary-fg: #18181b;
+    --violet: #a78bfa; --emerald: #34d399; --amber: #fbbf24; --rose: #fb7185;
+    --cyan: #22d3ee; --blue: #60a5fa; --red: #f87171; --pink: #f472b6; --lime: #a3e635;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; padding: 2.5rem 1.25rem 6rem; }
+  main { max-width: 1040px; margin: 0 auto; }
+  h1 { font-size: 1.85rem; margin: 0 0 .3rem; letter-spacing: -.02em; }
+  h2 { font-size: 1.35rem; margin: 3rem 0 .75rem; padding-bottom: .4rem; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 1.05rem; margin: 1.75rem 0 .5rem; color: var(--violet); }
+  h4 { font-size: .78rem; margin: 1.2rem 0 .4rem; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+  p { margin: .5rem 0; }
+  .lede { color: var(--mfg); font-size: 1.05rem; }
+  .meta { color: var(--faint); font-size: .82rem; }
+  a { color: var(--violet); }
+  ul, ol { margin: .4rem 0; padding-left: 1.3rem; } li { margin: .25rem 0; }
+  table { border-collapse: collapse; width: 100%; margin: .75rem 0; font-size: .86rem; }
+  th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--faint); font-weight: 600; text-transform: uppercase; font-size: .68rem; letter-spacing: .05em; }
+  td.old { color: #fca5a5; } td.new { color: #86efac; }
+  .note { border-left: 3px solid var(--blue); background: rgba(96,165,250,.07); padding: .7rem 1rem; margin: 1rem 0; border-radius: 0 8px 8px 0; }
+  .warn { border-left: 3px solid var(--amber); background: rgba(251,191,36,.07); padding: .7rem 1rem; margin: 1rem 0; border-radius: 0 8px 8px 0; }
+  .decide { border-left: 3px solid var(--emerald); background: rgba(52,211,153,.07); padding: .7rem 1rem; margin: 1rem 0; border-radius: 0 8px 8px 0; }
+  .rec { display: inline-block; font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--emerald); background: rgba(52,211,153,.12); border: 1px solid rgba(52,211,153,.3); padding: .05rem .5rem; border-radius: 999px; margin-left: .4rem; vertical-align: middle; }
+  .alt { display: inline-block; font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--mfg); background: var(--muted); padding: .05rem .5rem; border-radius: 999px; margin-left: .4rem; vertical-align: middle; }
+  .row { display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start; }
+  .cap { font-size: .78rem; color: var(--faint); margin: .35rem 0 0; }
+  .toc { columns: 2; font-size: .9rem; } @media (max-width: 700px) { .toc { columns: 1; } }
+
+  /* ---------- Mock building blocks (app look) ---------- */
+  .screen { background: var(--bg); border: 1px solid #3f3f46; border-radius: 12px; padding: 14px; font-size: 13px; line-height: 1.45; overflow: hidden; }
+  .screen.desk { flex: 1 1 620px; min-width: 0; }
+  .phone { width: 375px; flex: 0 0 375px; border: 1px solid #3f3f46; border-radius: 28px; padding: 16px 12px 18px; background: var(--bg); font-size: 13px; line-height: 1.45; position: relative; }
+  .phone .notch { width: 110px; height: 18px; background: #000; border-radius: 0 0 12px 12px; margin: -16px auto 10px; }
+  .w375 { font-size: .7rem; color: var(--faint); text-align: center; margin-top: .3rem; }
+  .tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--border); margin-bottom: 12px; padding: 0 2px; font-size: 13px; }
+  .tab { padding: 6px 0 8px; color: var(--mfg); display: inline-flex; align-items: center; gap: 6px; }
+  .tab.on { color: var(--text); border-bottom: 2px solid var(--text); margin-bottom: -1px; }
+  .ic { display: inline-flex; width: 14px; height: 14px; align-items: center; justify-content: center; flex: 0 0 auto; }
+  .ic svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.s svg { width: 12px; height: 12px; } .ic.l svg { width: 16px; height: 16px; }
+  .c-blue { color: var(--blue); } .c-amber { color: var(--amber); } .c-emerald { color: var(--emerald); } .c-violet { color: var(--violet); }
+  .c-rose { color: var(--rose); } .c-mfg { color: var(--mfg); } .c-red { color: var(--red); } .c-cyan { color: var(--cyan); }
+  .xs { font-size: 12px; } .sm { font-size: 14px; } .b { font-weight: 600; } .mfg { color: var(--mfg); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 500; border: 1px solid transparent; white-space: nowrap; cursor: default; }
+  .btn.primary { background: var(--primary); color: var(--primary-fg); }
+  .btn.outline { border-color: var(--border); background: rgba(255,255,255,.03); color: var(--text); }
+  .btn.ghost { color: var(--mfg); }
+  .btn.blue { background: rgba(59,130,246,.10); border-color: rgba(59,130,246,.30); color: var(--blue); }
+  .btn.tiny { height: 24px; font-size: 11px; padding: 0 8px; }
+  .btn.dis { opacity: .5; }
+  .x { color: rgba(161,161,170,.7); margin-left: auto; padding: 2px; }
+  .lnk { color: var(--violet); font-size: 12px; white-space: nowrap; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; }
+  .chip.red { background: rgba(239,68,68,.12); color: var(--red); } .chip.violet { background: rgba(139,92,246,.12); color: var(--violet); }
+  .chip.emerald { background: rgba(16,185,129,.12); color: var(--emerald); } .chip.amber { background: rgba(245,158,11,.12); color: var(--amber); }
+  .chip.cyan { background: rgba(6,182,212,.12); color: var(--cyan); } .chip.blue { background: rgba(59,130,246,.12); color: var(--blue); }
+  .badge-on { display: inline-flex; border-radius: 6px; border: 1px solid rgba(16,185,129,.25); background: rgba(16,185,129,.15); color: var(--emerald); font-size: 10px; font-weight: 600; padding: 0 6px; line-height: 18px; }
+  .badge-new { display: inline-flex; border-radius: 6px; border: 1px solid rgba(59,130,246,.30); background: rgba(59,130,246,.12); color: var(--blue); font-size: 10px; font-weight: 600; padding: 0 6px; line-height: 18px; }
+
+  /* Kit summary panel — same shape as the board's setup banner (blue variant) */
+  .kitsum { border: 1px solid rgba(59,130,246,.15); background: rgba(59,130,246,.04); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+  .kitsum .head { display: flex; align-items: flex-start; gap: 10px; }
+  .kitsum .iconbox { width: 32px; height: 32px; border-radius: 8px; background: rgba(59,130,246,.10); display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+  .kitsum .lines { margin: 10px 0 0 42px; display: flex; flex-direction: column; gap: 8px; }
+  .kitsum .line { display: flex; gap: 10px; align-items: flex-start; font-size: 12px; }
+  .kitsum .line .txt { flex: 1; color: var(--mfg); min-width: 0; }
+  .kitsum .line .txt b { color: var(--text); font-weight: 600; }
+  .kitsum .fail { border: 1px solid rgba(244,63,94,.35); background: rgba(244,63,94,.07); color: #fda4af; border-radius: 6px; padding: 8px 10px; }
+  .kitsum .kept { border-top: 1px solid var(--border); padding-top: 8px; }
+  .phone .kitsum .lines { margin-left: 0; }
+  .phone .kitsum .line { flex-wrap: wrap; }
+  .phone .kitsum .line .lnk { flex-basis: 100%; margin: -4px 0 0 24px; }
+
+  /* Faded board behind */
+  .ghostcols { display: flex; gap: 10px; opacity: .45; }
+  .ghostcol { flex: 1; background: rgba(39,39,42,.4); border: 1px solid var(--border); border-radius: 8px; padding: 8px; min-height: 90px; }
+  .ghostcol .t { font-size: 11px; color: var(--mfg); margin-bottom: 6px; font-weight: 600; }
+  .ghostcard { background: var(--card); border: 1px solid var(--border); border-radius: 6px; height: 26px; margin-bottom: 6px; }
+
+  /* Dialog / sheet */
+  .dialog { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.6); max-width: 700px; }
+  .dialog .title { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
+  .dialog .desc { color: var(--mfg); font-size: 13px; margin: 4px 0 14px; }
+  .kits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .kitc { border: 2px solid #27272a; background: #18181b; border-radius: 12px; padding: 6px 8px; text-align: center; }
+  .kitc.sel { border-color: #8b5cf6; background: rgba(139,92,246,.12); }
+  .kitc.dim { opacity: .6; }
+  .kitc .e { font-size: 16px; line-height: 1; margin-bottom: 3px; } .kitc .n { font-weight: 700; font-size: 12px; } .kitc .d { font-size: 10.5px; color: var(--mfg); }
+  .kitc .applied { margin-top: 4px; display: inline-block; border-radius: 999px; background: var(--muted); padding: 0 6px; font-size: 9.6px; font-weight: 600; color: var(--mfg); }
+  .preview { margin-top: 8px; border: 1px solid #8b5cf6; background: #18181b; border-radius: 10px; padding: 14px; box-shadow: 0 8px 32px rgba(0,0,0,.5), 0 0 20px rgba(139,92,246,.25); }
+  .preview .ph { display: flex; gap: 10px; align-items: center; border-bottom: 1px solid rgba(139,92,246,.15); padding-bottom: 10px; margin-bottom: 10px; font-weight: 700; font-size: 14px; }
+  .plabel { font-size: 8.8px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: rgba(161,161,170,.7); margin-right: 4px; }
+  .rolepill { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); background: rgba(255,255,255,.04); border-radius: 6px; padding: 1px 8px; font-size: 10.4px; color: var(--mfg); margin: 2px 2px 2px 0; }
+  .wfpill { display: inline-flex; border: 1px solid var(--border); background: rgba(255,255,255,.03); border-radius: 6px; padding: 2px 8px; font-size: 11px; margin: 2px 2px 2px 0; }
+  .changes { margin-top: 12px; border: 1px solid var(--border); border-radius: 8px; background: rgba(39,39,42,.3); padding: 12px; }
+  .changes .h { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--mfg); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+  .grp { margin-top: 8px; }
+  .grp .gh { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .grp ul { list-style: none; padding: 0; margin: 0; }
+  .grp li { font-size: 12px; color: var(--mfg); display: flex; gap: 8px; align-items: baseline; margin: 3px 0; flex-wrap: wrap; }
+  .grp li b { color: var(--text); font-weight: 500; }
+  .info { display: flex; gap: 8px; align-items: flex-start; border: 1px solid rgba(59,130,246,.25); background: rgba(59,130,246,.06); color: #bfdbfe; border-radius: 6px; padding: 9px 12px; font-size: 12px; margin-top: 12px; }
+  .info b { color: #dbeafe; }
+  .amberbox { display: flex; gap: 8px; align-items: flex-start; border: 1px solid rgba(245,158,11,.25); background: rgba(245,158,11,.06); color: #fcd34d; border-radius: 6px; padding: 9px 12px; font-size: 12px; margin-top: 8px; }
+  .rosebox { display: flex; gap: 8px; align-items: flex-start; border: 1px solid rgba(244,63,94,.35); background: rgba(244,63,94,.07); color: #fda4af; border-radius: 6px; padding: 9px 12px; font-size: 12px; margin-top: 8px; }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; align-items: center; flex-wrap: wrap; }
+  .foot .why { font-size: 12px; color: var(--mfg); margin-right: auto; }
+  .sheet { border-top-left-radius: 14px; border-top-right-radius: 14px; border: 1px solid var(--border); background: var(--bg); padding: 10px 12px 12px; }
+  .sheet .grab { width: 40px; height: 4px; border-radius: 4px; background: #3f3f46; margin: 0 auto 10px; }
+  .phone .kits { grid-template-columns: repeat(2, 1fr); }
+  .phone .foot { flex-direction: column-reverse; align-items: stretch; } .phone .foot .btn { justify-content: center; height: 36px; }
+  .phone .foot .why { margin: 0; }
+  .spinner { width: 12px; height: 12px; border: 2px solid rgba(161,161,170,.35); border-top-color: var(--mfg); border-radius: 50%; display: inline-block; }
+
+  /* Workflows tab sidebar */
+  .wf { display: flex; gap: 12px; }
+  .side { width: 240px; flex: 0 0 240px; border: 1px solid var(--border); border-radius: 8px; background: rgba(39,39,42,.2); }
+  .side .sh { border-bottom: 1px solid var(--border); padding: 8px 10px; }
+  .side .sh .top { display: flex; align-items: center; justify-content: space-between; }
+  .side .cap2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--mfg); }
+  .kittag { display: inline-flex; border-radius: 999px; background: rgba(139,92,246,.12); border: 1px solid rgba(139,92,246,.25); padding: 1px 8px; font-size: 10px; font-weight: 600; color: var(--violet); }
+  .tpl { padding: 7px 10px; border-radius: 6px; border: 1px solid transparent; margin: 4px 6px; }
+  .tpl.sel { background: rgba(139,92,246,.10); border-color: rgba(139,92,246,.25); }
+  .tpl .n { font-size: 13px; font-weight: 500; } .tpl.sel .n { color: #c4b5fd; } .tpl .m { font-size: 10px; color: var(--mfg); }
+  .detail { flex: 1; border: 1px solid var(--border); border-radius: 8px; background: rgba(39,39,42,.1); padding: 12px; min-width: 0; }
+  .hl { outline: 2px dashed var(--emerald); outline-offset: 2px; border-radius: 6px; }
+  .callout { font-size: 11px; color: var(--emerald); font-weight: 600; }
+  .amber-warn { margin: 6px; display: flex; gap: 8px; align-items: flex-start; border: 1px solid rgba(245,158,11,.2); background: rgba(245,158,11,.05); border-radius: 6px; padding: 8px 10px; font-size: 12px; color: var(--amber); }
+  .strike { text-decoration: line-through; opacity: .6; }
+</style>
+</head>
+<body>
+<main>
+
+<!-- inline icon sprites (lucide shapes) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-package" viewBox="0 0 24 24"><path d="M16.5 9.4 7.55 4.24"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05"/><path d="M12 22.08V12"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><path d="M8 16h.01M16 16h.01"/></symbol>
+    <symbol id="i-workflow" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.41 0l8.59-8.59a1 1 0 0 0 0-1.41z"/><circle cx="7" cy="7" r="1.5"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="14" rx="2"/><path d="M8 2h12a2 2 0 0 1 2 2v12"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/></symbol>
+  </defs>
+</svg>
+
+<h1>Project Kits tidy-up: what this changes</h1>
+<p class="lede">Design proposals for card #443. A kit is the one-click setup that adds agents, workflows, labels and triggers to a board. This page shows four small fixes, with mock screens, for Nick to approve before anything is built.</p>
+<p class="meta">Compass, UX Designer · 4 Dec 2026 · Builds on the audit step on the same card · All boards and cards in the mocks are made up · The kits and their contents are the real ones on the live site today.</p>
+
+<div class="note">
+  <b>What Nick decided on 4 Dec (and this page sticks to):</b>
+  <ol>
+    <li>A tidy-up, not a redesign: a summary after a kit is applied, correct agent counts, fixed links.</li>
+    <li>Allow applying a kit to a board that already has workflows, with a preview first.</li>
+    <li>Keep the "AI Team" tab name and fix the old "Agents tab" links.</li>
+    <li>The Workflows tab on phones is out of scope (it gets its own card). The phone mocks here cover only the new pieces.</li>
+  </ol>
+  The tabs stay exactly as they are. Nothing is merged, moved or renamed apart from link wording.
+</div>
+
+<h4>Contents</h4>
+<ol class="toc">
+  <li><a href="#p1">After applying a kit: a summary that stays</a></li>
+  <li><a href="#p2">Agent counts that add up</a></li>
+  <li><a href="#p3">Adding a kit to a board that is already set up</a></li>
+  <li><a href="#p4">Wording and links fixed, place by place</a></li>
+  <li><a href="#p5">Accessibility checks for the new pieces</a></li>
+  <li><a href="#p6">Notes for whoever builds it</a></li>
+  <li><a href="#p7">Decisions for Nick</a></li>
+</ol>
+
+<!-- =============================================================== -->
+<h2 id="p1">1. After applying a kit: a summary that stays</h2>
+<p><b>Today:</b> a pop-up appears for about four seconds ("Kit applied: 5 agents, 7 labels, 4 workflows, 6 triggers") and then it's gone. Nothing says where those things went. The labels have no screen of their own, and the triggers are hidden at the bottom of each workflow.</p>
+<p><b>The fix:</b> one summary that says what was added and links to where each thing lives. Three ways to show it are below.</p>
+
+<h3>Option A: a summary strip under the tabs <span class="rec">Recommended</span></h3>
+<p>A strip appears straight under the Board / Workflows / AI Team tabs and stays until you close it. It's visible on all three tabs, so you can click "Open AI Team", look, come back, and it's still there. It has the same shape, colours and close button as the setup banner already on the board (the blue "Apply a Kit" style), so it doesn't look like a new kind of thing.</p>
+<p>It appears the same way however the kit was applied: from the New Idea form, the kit window on the Board tab, or the kit window on the Workflows tab.</p>
+
+<div class="row">
+  <div class="screen desk" aria-label="Mock: Board tab with kit summary strip, desktop">
+    <div class="tabs">
+      <span class="tab on"><span class="ic c-blue"><svg><use href="#i-board"/></svg></span>Board</span>
+      <span class="tab"><span class="ic c-amber"><svg><use href="#i-workflow"/></svg></span>Workflows</span>
+      <span class="tab"><span class="ic c-emerald"><svg><use href="#i-bot"/></svg></span>AI Team</span>
+    </div>
+    <div class="kitsum" role="status">
+      <div class="head">
+        <div class="iconbox"><span class="ic l c-blue"><svg><use href="#i-package"/></svg></span></div>
+        <div style="flex:1;min-width:0">
+          <div class="sm b">🌐 Web Application kit applied</div>
+          <div class="xs mfg">Here's what it set up on this board and where to find it. No cards were added.</div>
+        </div>
+        <span class="x" title="Close summary"><span class="ic"><svg><use href="#i-x"/></svg></span></span>
+      </div>
+      <div class="lines">
+        <div class="line"><span class="ic c-emerald"><svg><use href="#i-bot"/></svg></span>
+          <span class="txt"><b>5 agents on your AI team.</b> 2 new (Code Reviewer, DevOps Engineer) and 3 of your existing agents (Planner, Full Stack Engineer, QA Engineer).</span>
+          <span class="lnk">Open AI Team →</span></div>
+        <div class="line"><span class="ic c-amber"><svg><use href="#i-workflow"/></svg></span>
+          <span class="txt"><b>4 workflows:</b> Web Application Feature, Bug Fix, Infrastructure Change, Technical Spike.</span>
+          <span class="lnk">Open Workflows →</span></div>
+        <div class="line"><span class="ic c-amber"><svg><use href="#i-zap"/></svg></span>
+          <span class="txt"><b>6 triggers.</b> For example, tag a card <span class="chip red">Bug</span> and it gets the Bug Fix workflow.</span>
+          <span class="lnk">See triggers →</span></div>
+        <div class="line"><span class="ic c-mfg"><svg><use href="#i-tag"/></svg></span>
+          <span class="txt"><b>7 labels:</b> <span class="chip red">Bug</span> <span class="chip violet">Feature</span> <span class="chip emerald">Enhancement</span> <span class="chip amber">Refactor</span> <span class="chip cyan">Documentation</span> <span class="chip blue">Infrastructure</span> <span class="chip cyan">Research</span><br>Add them to a card from its Labels menu.</span></div>
+      </div>
+    </div>
+    <div class="ghostcols">
+      <div class="ghostcol"><div class="t">To Do</div><div class="ghostcard"></div><div class="ghostcard"></div></div>
+      <div class="ghostcol"><div class="t">In Progress</div><div class="ghostcard"></div></div>
+      <div class="ghostcol"><div class="t">Verify</div></div>
+      <div class="ghostcol"><div class="t">Done</div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="phone" aria-label="Mock: kit summary strip at phone width">
+      <div class="notch"></div>
+      <div class="tabs" style="gap:14px">
+        <span class="tab on"><span class="ic c-blue"><svg><use href="#i-board"/></svg></span>Board</span>
+        <span class="tab"><span class="ic c-amber"><svg><use href="#i-workflow"/></svg></span>Workflows</span>
+        <span class="tab"><span class="ic c-emerald"><svg><use href="#i-bot"/></svg></span>AI Team</span>
+      </div>
+      <div class="kitsum">
+        <div class="head">
+          <div class="iconbox"><span class="ic l c-blue"><svg><use href="#i-package"/></svg></span></div>
+          <div style="flex:1;min-width:0">
+            <div class="sm b">🌐 Web Application kit applied</div>
+            <div class="xs mfg">What it set up and where to find it. No cards were added.</div>
+          </div>
+          <span class="x"><span class="ic"><svg><use href="#i-x"/></svg></span></span>
+        </div>
+        <div class="lines">
+          <div class="line"><span class="ic c-emerald"><svg><use href="#i-bot"/></svg></span>
+            <span class="txt"><b>5 agents on your AI team.</b> 2 new, 3 you already had.</span>
+            <span class="lnk">Open AI Team →</span></div>
+          <div class="line"><span class="ic c-amber"><svg><use href="#i-workflow"/></svg></span>
+            <span class="txt"><b>4 workflows</b> and <b>6 triggers.</b> Tag a card <span class="chip red">Bug</span> and it gets Bug Fix.</span>
+            <span class="lnk">Open Workflows →</span></div>
+          <div class="line"><span class="ic c-mfg"><svg><use href="#i-tag"/></svg></span>
+            <span class="txt"><b>7 labels.</b> Add them from a card's Labels menu.</span></div>
+        </div>
+      </div>
+      <div class="ghostcols"><div class="ghostcol"><div class="t">To Do</div><div class="ghostcard"></div></div></div>
+    </div>
+    <div class="w375">375 pixels wide. Names collapse to counts; links drop under the text.</div>
+  </div>
+</div>
+
+<h4>The other states of the same strip</h4>
+<div class="row">
+  <div class="screen desk" style="flex-basis:480px">
+    <p class="xs mfg" style="margin:0 0 8px">Part of the kit failed (one agent couldn't be made)</p>
+    <div class="kitsum">
+      <div class="head">
+        <div class="iconbox"><span class="ic l c-blue"><svg><use href="#i-package"/></svg></span></div>
+        <div style="flex:1"><div class="sm b">🌐 Web Application kit applied, with one problem</div>
+          <div class="xs mfg">Everything else below was added.</div></div>
+        <span class="x"><span class="ic"><svg><use href="#i-x"/></svg></span></span>
+      </div>
+      <div class="lines">
+        <div class="line fail"><span class="ic c-rose"><svg><use href="#i-alert"/></svg></span>
+          <span class="txt" style="color:#fda4af"><b style="color:#fecdd3">Couldn't add the QA Engineer agent.</b> The agent's skills couldn't be copied. Trying again only adds what's missing.</span>
+          <span class="btn tiny" style="background:rgba(244,63,94,.12);border-color:rgba(244,63,94,.35);color:#fda4af">Try again</span></div>
+        <div class="line"><span class="ic c-emerald"><svg><use href="#i-bot"/></svg></span>
+          <span class="txt"><b>4 agents on your AI team.</b> 1 new, 3 you already had.</span><span class="lnk">Open AI Team →</span></div>
+        <div class="line"><span class="ic c-amber"><svg><use href="#i-workflow"/></svg></span>
+          <span class="txt"><b>4 workflows</b> and <b>6 triggers.</b></span><span class="lnk">Open Workflows →</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="screen desk" style="flex-basis:480px">
+    <p class="xs mfg" style="margin:0 0 8px">Kit added to a board that was already set up (see part 3)</p>
+    <div class="kitsum">
+      <div class="head">
+        <div class="iconbox"><span class="ic l c-blue"><svg><use href="#i-package"/></svg></span></div>
+        <div style="flex:1"><div class="sm b">🤖 AI App / Agent kit applied</div>
+          <div class="xs mfg">It added only what this board didn't already have.</div></div>
+        <span class="x"><span class="ic"><svg><use href="#i-x"/></svg></span></span>
+      </div>
+      <div class="lines">
+        <div class="line"><span class="ic c-amber"><svg><use href="#i-workflow"/></svg></span>
+          <span class="txt"><b>1 workflow</b> (AI / ML Feature) and <b>4 triggers.</b></span><span class="lnk">Open Workflows →</span></div>
+        <div class="line"><span class="ic c-mfg"><svg><use href="#i-tag"/></svg></span>
+          <span class="txt"><b>3 labels:</b> <span class="chip emerald">Prompt</span> <span class="chip blue">Eval</span> <span class="chip amber">Dataset</span></span></div>
+        <div class="line"><span class="ic c-blue"><svg><use href="#i-cards"/></svg></span>
+          <span class="txt"><b>2 existing cards got a workflow</b> because they're labelled <span class="chip cyan">Integration</span>.</span></div>
+        <div class="line kept"><span class="ic c-mfg"><svg><use href="#i-check"/></svg></span>
+          <span class="txt">Already here, left as they were: 4 agents, 2 workflows, 3 labels, 2 triggers.</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h4>How it behaves</h4>
+<ul>
+  <li><b>Stays until closed.</b> It survives switching tabs and reloading the page, for the rest of that browser session (the setup banner already remembers being closed the same way). It's never shown to people who can only view the board.</li>
+  <li><b>Replaces the pop-up.</b> The four-second pop-up goes. The strip is announced to screen readers when it appears, so nothing is lost. <i>(Decision 1c)</i></li>
+  <li><b>Links switch tabs in place</b>, using the same tab-switching the rest of the board uses. "See triggers" opens the Workflows tab.</li>
+  <li><b>While the strip is showing, the setup banner on the Board tab is hidden</b>, so you never get two banners stacked. Once you close the strip, the setup banner comes back if anything still needs doing.</li>
+  <li><b>The welcome steps are unchanged.</b> They already end on their own summary screen with the right agent count.</li>
+  <li><b>Lists are kept short.</b> Over 6 names in a row, it shows the first 5 and "and 3 more". Labels always show as coloured chips with their names (never colour alone).</li>
+</ul>
+
+<h3>Option B: a "Done" screen inside the kit window <span class="alt">Not recommended</span></h3>
+<p>After you click Apply, the kit window doesn't close. It switches to a results screen with the same lines and links, and a Close button.</p>
+<div class="row">
+  <div class="screen desk" style="flex-basis:520px">
+    <div class="dialog" style="max-width:none">
+      <div class="title"><span class="ic l"><svg><use href="#i-package"/></svg></span>Web Application kit applied</div>
+      <div class="desc">Here's what was set up on this board.</div>
+      <div class="xs mfg" style="display:flex;flex-direction:column;gap:6px">
+        <div><b style="color:var(--text)">5 agents</b> on your AI team (2 new) · <span class="lnk">Open AI Team →</span></div>
+        <div><b style="color:var(--text)">4 workflows, 6 triggers</b> · <span class="lnk">Open Workflows →</span></div>
+        <div><b style="color:var(--text)">7 labels</b></div>
+      </div>
+      <div class="foot"><span class="btn primary">Done</span></div>
+    </div>
+  </div>
+  <div style="flex:1 1 300px">
+    <p class="xs"><b>Why not:</b> the New Idea form has no kit window. It applies the kit and drops you on the board, so that path would still need something like Option A. You'd end up with two different summaries for the same action. Also, once you close the window the summary is gone again.</p>
+  </div>
+</div>
+
+<h3>Option C: a longer pop-up with a "Details" button <span class="alt">Not recommended</span></h3>
+<p>Keep the pop-up, make it stay for 10 seconds, give it an accurate count and a "View details" button that opens the Workflows tab.</p>
+<div class="row">
+  <div class="screen" style="flex:0 0 360px">
+    <div style="border:1px solid var(--border);background:var(--card);border-radius:8px;padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:13px">
+      <span class="ic c-emerald"><svg><use href="#i-check"/></svg></span>
+      <span style="flex:1">Kit applied: 5 agents (2 new), 4 workflows, 6 triggers, 7 labels</span>
+      <span class="btn tiny outline">Details</span>
+    </div>
+  </div>
+  <div style="flex:1 1 300px">
+    <p class="xs"><b>Why not:</b> still disappears, so the main complaint ("where did it all go?") isn't fixed. Pop-ups that vanish on a timer are also hard for people who read slowly or use a screen reader. This is the smallest build, though.</p>
+  </div>
+</div>
+
+<!-- =============================================================== -->
+<h2 id="p2">2. Agent counts that add up</h2>
+<p><b>Why it's wrong today:</b> when a kit needs a role you already have an agent for (say, a QA Engineer from another board), it reuses your agent and puts it on this board's team. That's the right behaviour. But the pop-up only counts brand-new agents, and leaves agents out completely when none are new. So if you already have all five roles, the pop-up says "7 labels, 4 workflows, 6 triggers" and never mentions that 5 agents just joined the team.</p>
+<p>The welcome steps already count this correctly. The New Idea form and the kit window don't. The fix makes all three say the same thing.</p>
+
+<table>
+  <thead><tr><th>Situation</th><th>Today</th><th>After</th></tr></thead>
+  <tbody>
+    <tr><td>You own none of the roles</td><td class="old">5 agents, 7 labels, 4 workflows, 6 triggers</td><td class="new">5 agents on your AI team. All 5 are new.</td></tr>
+    <tr><td>You own 3 of the 5 roles</td><td class="old">2 agents, 7 labels, …</td><td class="new">5 agents on your AI team. 2 new and 3 of your existing agents.</td></tr>
+    <tr><td>You own all 5 roles (Nick's usual case)</td><td class="old">7 labels, 4 workflows, 6 triggers <i>(agents not mentioned)</i></td><td class="new">5 agents on your AI team. All 5 are agents you already had.</td></tr>
+    <tr><td>Kit added to a board whose team already has those agents</td><td class="old">(not possible on the website today)</td><td class="new">"Already here, left as they were: 4 agents" in the strip's last line.</td></tr>
+    <tr><td>One agent failed</td><td class="old">Separate red pop-up "Couldn't add QA Engineer"</td><td class="new">Red line inside the strip with the reason and "Try again" (see the failure state above).</td></tr>
+  </tbody>
+</table>
+<p class="xs mfg">The word "existing" here means agents you've already made, which can work on any of your boards. They are not copied; the same agent joins this board's team.</p>
+
+<!-- =============================================================== -->
+<h2 id="p3">3. Adding a kit to a board that is already set up</h2>
+<p><b>Today:</b> the website only offers a kit while a board has no workflows. Once anything is set up, the button disappears (only the coding tools can still apply one). Two error messages even send you to a button that's no longer there.</p>
+<p><b>The fix:</b> a way to open the kit window at any time, and a preview inside it that says exactly what will be added, what is already there and left alone, and which existing cards will be affected.</p>
+
+<h3>3a. Where you open it</h3>
+<p>On the Workflows tab, in the top of the workflow list, next to the kit tag that's already there. The button has the same size and style as the "+" (add a workflow) button beside it.</p>
+<div class="row">
+  <div class="screen desk" aria-label="Mock: Workflows tab list header with Add a kit button">
+    <div class="tabs">
+      <span class="tab"><span class="ic c-blue"><svg><use href="#i-board"/></svg></span>Board</span>
+      <span class="tab on"><span class="ic c-amber"><svg><use href="#i-workflow"/></svg></span>Workflows</span>
+      <span class="tab"><span class="ic c-emerald"><svg><use href="#i-bot"/></svg></span>AI Team</span>
+    </div>
+    <div class="wf">
+      <div class="side">
+        <div class="sh">
+          <div class="top"><span class="cap2">Templates</span><span class="btn ghost tiny" style="height:22px;padding:0 6px"><span class="ic s"><svg><use href="#i-plus"/></svg></span></span></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:6px">
+            <span class="kittag">🌐 Web Application Kit</span>
+            <span class="btn ghost tiny hl" style="height:22px;padding:0 6px;font-size:10px"><span class="ic s"><svg><use href="#i-package"/></svg></span>Add a kit</span>
+          </div>
+        </div>
+        <div class="tpl sel"><div class="n">Web Application Feature</div><div class="m">4 steps · 2 approvals</div></div>
+        <div class="tpl"><div class="n">Bug Fix</div><div class="m">3 steps · 1 approval</div></div>
+        <div class="tpl"><div class="n">Infrastructure Change</div><div class="m">2 steps · 1 approval</div></div>
+        <div class="tpl"><div class="n">Technical Spike</div><div class="m">2 steps · 1 approval</div></div>
+      </div>
+      <div class="detail"><div class="sm b">Web Application Feature</div><div class="xs mfg">4 steps · triggered by Feature, Enhancement</div>
+        <div style="height:120px"></div></div>
+    </div>
+    <p class="cap"><span class="callout">Dashed outline = the new button.</span> If the board has workflows but no kit was ever applied, the tag isn't shown and the button reads "Apply a kit".</p>
+  </div>
+</div>
+
+<h3>3b. The preview inside the kit window <span class="rec">Recommended</span></h3>
+<p>Same kit window as today. When the board already has agents, workflows or labels, a new <b>"What this changes on this board"</b> section appears under the kit's own preview, as soon as you pick a kit. The "No tasks are added" note stays, but it now also names any existing cards that will pick up a workflow.</p>
+<p>Example: a made-up board, <b>Recipe Swap</b>, already set up with the Web Application kit. Its owner also made an "Integration" label by hand, and two cards carry it. Now they add the AI App / Agent kit.</p>
+
+<div class="row">
+  <div class="screen desk" style="background:rgba(0,0,0,.55)" aria-label="Mock: kit window with what-changes preview, desktop">
+    <div class="dialog">
+      <div class="title"><span class="ic l"><svg><use href="#i-package"/></svg></span>Apply a Project Kit</div>
+      <div class="desc">Choose a project type to set up agents, workflows, labels, and workflow triggers for this idea.</div>
+      <div class="kits">
+        <div class="kitc dim"><div class="e">🌐</div><div class="n">Web Application</div><div class="d">Ship a full-stack web app, end to end</div><span class="applied">Applied here</span></div>
+        <div class="kitc dim"><div class="e">📱</div><div class="n">Mobile App</div><div class="d">Build an iOS, Android, or cross-platform app</div></div>
+        <div class="kitc dim"><div class="e">⚙️</div><div class="n">API / Backend</div><div class="d">Build a REST/GraphQL API or backend service</div></div>
+        <div class="kitc sel"><div class="e">🤖</div><div class="n">AI App / Agent</div><div class="d">Build an AI-powered app or agent</div></div>
+        <div class="kitc dim"><div class="e">🎮</div><div class="n">Game</div><div class="d">Create a playable game, one mechanic at a time</div></div>
+      </div>
+      <div class="preview">
+        <div class="ph"><span style="font-size:18px">🤖</span>AI App / Agent</div>
+        <div><span class="plabel">Team</span><span class="rolepill">Planner</span><span class="rolepill">Full Stack</span><span class="rolepill">Code Reviewer</span><span class="rolepill">QA</span></div>
+        <div style="margin-top:6px"><span class="plabel">Workflows</span><span class="wfpill">AI / ML Feature</span><span class="wfpill">Bug Fix</span><span class="wfpill">Technical Spike</span></div>
+      </div>
+
+      <div class="changes" aria-label="What this changes on this board">
+        <div class="h">What this changes on this board</div>
+        <div class="grp">
+          <div class="gh c-blue"><span class="ic"><svg><use href="#i-plus"/></svg></span>Will be added</div>
+          <ul>
+            <li><span class="badge-new">New</span><b>1 workflow:</b> AI / ML Feature</li>
+            <li><span class="badge-new">New</span><b>3 labels:</b> <span class="chip emerald">Prompt</span> <span class="chip blue">Eval</span> <span class="chip amber">Dataset</span></li>
+            <li><span class="badge-new">New</span><b>4 triggers:</b> Integration and Prompt start AI / ML Feature; Dataset and Eval start Technical Spike</li>
+          </ul>
+        </div>
+        <div class="grp">
+          <div class="gh c-emerald"><span class="ic"><svg><use href="#i-check"/></svg></span>Already on this board, left as they are</div>
+          <ul>
+            <li><span class="badge-on">Already on board</span>All 4 agents: Planner, Full Stack Engineer, Code Reviewer, QA Engineer</li>
+            <li><span class="badge-on">Already on board</span>2 workflows: Bug Fix, Technical Spike</li>
+            <li><span class="badge-on">Already on board</span>3 labels: Bug, Feature, Integration</li>
+            <li><span class="badge-on">Already on board</span>2 triggers: Bug and Feature keep the workflows they start today</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="info"><span class="ic c-blue" style="margin-top:1px"><svg><use href="#i-info"/></svg></span>
+        <span><b>No cards are added.</b> 2 existing cards labelled Integration will get the AI / ML Feature workflow, because of the new trigger. Cards that already have a workflow keep it.</span></div>
+
+      <div class="foot"><span class="btn outline">Cancel</span><span class="btn primary">Apply AI App / Agent Kit</span></div>
+    </div>
+  </div>
+</div>
+
+<h4>Other states of the preview</h4>
+<div class="row">
+  <div class="screen" style="flex:1 1 300px">
+    <p class="xs mfg" style="margin:0 0 6px">Checking the board (shows for a moment after you pick a kit)</p>
+    <div class="changes" style="margin-top:0"><div class="h">What this changes on this board</div>
+      <div class="xs mfg" style="display:flex;gap:8px;align-items:center"><span class="spinner"></span>Checking what's already on this board…</div></div>
+    <div class="foot"><span class="why">Waiting for the check to finish.</span><span class="btn primary dis">Apply AI App / Agent Kit</span></div>
+  </div>
+  <div class="screen" style="flex:1 1 300px">
+    <p class="xs mfg" style="margin:0 0 6px">The check failed</p>
+    <div class="rosebox" style="margin-top:0"><span class="ic c-rose"><svg><use href="#i-alert"/></svg></span>
+      <span>Couldn't check what's already on this board. <u>Retry</u></span></div>
+    <div class="foot"><span class="why">Apply is off until the check works, so nothing gets added twice.</span><span class="btn primary dis">Apply AI App / Agent Kit</span></div>
+  </div>
+  <div class="screen" style="flex:1 1 300px">
+    <p class="xs mfg" style="margin:0 0 6px">Picked the kit that's already applied, and nothing is missing</p>
+    <div class="changes" style="margin-top:0"><div class="h">What this changes on this board</div>
+      <div class="xs mfg" style="display:flex;gap:8px"><span class="ic c-emerald"><svg><use href="#i-check"/></svg></span>Nothing. Everything in this kit is already on this board.</div></div>
+    <div class="foot"><span class="why">Nothing to add, so there's nothing to apply.</span><span class="btn primary dis">Apply Web Application Kit</span></div>
+  </div>
+</div>
+<p class="cap">Every time the Apply button is switched off, the reason sits right beside it. On a brand-new board with nothing set up, the "What this changes" section doesn't appear at all: the window looks exactly like today.</p>
+
+<h4>At phone width (the kit window is already a bottom sheet on phones)</h4>
+<div class="row">
+  <div>
+    <div class="phone" style="background:rgba(0,0,0,.6);padding-top:140px">
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="sm b" style="display:flex;gap:6px;align-items:center"><span class="ic"><svg><use href="#i-package"/></svg></span>Apply a Project Kit</div>
+        <div class="kits" style="margin-top:8px">
+          <div class="kitc dim"><div class="e">🌐</div><div class="n">Web Application</div><span class="applied">Applied here</span></div>
+          <div class="kitc sel"><div class="e">🤖</div><div class="n">AI App / Agent</div></div>
+        </div>
+        <div class="changes">
+          <div class="h">What this changes</div>
+          <div class="grp"><div class="gh c-blue"><span class="ic"><svg><use href="#i-plus"/></svg></span>Will be added</div>
+            <ul><li><span class="badge-new">New</span>1 workflow, 3 labels, 4 triggers</li></ul></div>
+          <div class="grp"><div class="gh c-emerald"><span class="ic"><svg><use href="#i-check"/></svg></span>Already here, left alone</div>
+            <ul><li><span class="badge-on">Already on board</span>4 agents, 2 workflows, 3 labels, 2 triggers</li></ul></div>
+          <p class="xs" style="margin:6px 0 0"><span class="lnk">Show the full list</span></p>
+        </div>
+        <div class="info"><span class="ic c-blue"><svg><use href="#i-info"/></svg></span><span><b>No cards are added.</b> 2 cards labelled Integration will get a workflow.</span></div>
+        <div class="foot"><span class="btn outline">Cancel</span><span class="btn primary">Apply AI App / Agent Kit</span></div>
+      </div>
+    </div>
+    <div class="w375">375 pixels wide. Counts first, names behind "Show the full list".</div>
+  </div>
+  <div style="flex:1 1 300px">
+    <h4 style="margin-top:0">Rules the preview follows</h4>
+    <ul class="xs">
+      <li><b>Agents:</b> a kit role is "already on board" if an agent with that role is on this board's team. If you own one but it isn't on this board, it shows under "Will be added" as "1 of your agents joins this team".</li>
+      <li><b>Workflows:</b> matched by name, the same way the "Add workflow" window already marks templates as "Already on board". A workflow with the same name is never added twice.</li>
+      <li><b>Labels:</b> matched by name, ignoring capitals (this is what happens today).</li>
+      <li><b>Triggers:</b> a board can only have one trigger per label. If a label already starts one of your workflows, yours is kept and the kit's is skipped. New triggers for a workflow that's already on the board point at the board's copy.</li>
+      <li><b>Cards:</b> only open cards with a matching label and no workflow running are counted. Archived cards are never touched.</li>
+    </ul>
+  </div>
+</div>
+
+<h3>3c. Alternative: a two-step window <span class="alt">Not recommended</span></h3>
+<p>Step 1 is today's window with a "Next" button. Step 2 is a separate "Review changes" screen with the same three groups and the Apply button.</p>
+<div class="row">
+  <div class="screen" style="flex:0 0 420px">
+    <div class="dialog" style="padding:14px">
+      <div class="xs mfg">Step 2 of 2</div>
+      <div class="title" style="font-size:15px">Review changes: AI App / Agent kit</div>
+      <div class="xs mfg" style="margin-top:6px">Will be added · Already on board · Cards affected</div>
+      <div class="foot"><span class="btn outline">Back</span><span class="btn primary">Apply</span></div>
+    </div>
+  </div>
+  <div style="flex:1 1 300px"><p class="xs"><b>Why not:</b> it adds a click for everyone, including brand-new boards where there's nothing to review. One window that only grows the extra section when it matters is shorter and matches today's window. It would be worth it only if Nick wants a stronger "are you sure" moment.</p></div>
+</div>
+
+<!-- =============================================================== -->
+<h2 id="p4">4. Wording and links fixed, place by place</h2>
+<p>The tab is called "AI Team" everywhere in the new wording. "The Agents page" (in the main menu) keeps its name: that's where agents are made and edited, and the AI Team tab is who works on this board.</p>
+<table>
+  <thead><tr><th>Where</th><th>Today</th><th>After</th></tr></thead>
+  <tbody>
+    <tr><td>Workflows tab, role legend</td><td class="old">Manage in Agents tab →</td><td class="new">Manage on the AI Team tab →</td></tr>
+    <tr><td>Workflows tab, red "no matching agent" note</td><td class="old">Add one in Agents tab</td><td class="new">Add one on the AI Team tab</td></tr>
+    <tr><td>Board setup checklist (2 places)</td><td class="old">Agents tab →</td><td class="new">AI Team tab →</td></tr>
+    <tr><td>Inside a card, "steps have no matching agent" note</td><td class="old">…from the <u>Agents tab</u>. <i>(the link changes the web address but the tab doesn't switch)</i></td><td class="new">…Add agents with these roles on the <u>AI Team tab</u>. Clicking it closes the card and switches to the AI Team tab.</td></tr>
+    <tr><td>Inside a card, workflow picker on a board with no workflows</td><td class="old">A greyed-out dropdown option "No templates — <u>create one in the Workflows tab</u>" <i>(the link sits inside a switched-off option)</i></td><td class="new">No dropdown. A plain line instead: "This board has no workflows yet." with a link "Open the Workflows tab", which closes the card and switches tab.</td></tr>
+    <tr><td>Agents page, after adding a featured team</td><td class="old">Allocate them to an idea from the Agents tab.</td><td class="new">Add them to an idea from its AI Team tab.</td></tr>
+    <tr><td>Kit window, when applying fails</td><td class="old">Failed to apply kit. Try again, or set up agents &amp; workflows from the Workflows tab.</td><td class="new">Couldn't finish applying the kit. Anything already added is kept. Try again: it only adds what's missing.</td></tr>
+    <tr><td>New Idea form, kit failed (two slightly different messages today)</td><td class="old">"…apply it later from the board." and "…apply a kit from the Workflows tab."</td><td class="new">One message: "Your idea was created, but the kit didn't finish applying." with an <b>Apply kit</b> button on the message that opens the kit window on the board.</td></tr>
+    <tr><td>Workflows tab, empty: amber warning</td><td class="old">Agents needed: Workflow steps are executed by AI agents. Add agents to your team before creating workflow templates.</td><td class="new">Workflow steps are done by AI agents. <b>A Project Kit adds both</b>, or add agents yourself on the AI Team tab.</td></tr>
+    <tr><td>Board "Get started" screen, when no kit was ever applied</td><td class="old">Your kit already set up your AI team and workflow…</td><td class="new">Your AI team and workflows are set up. Manage them from the tabs above. <i>("Your kit" only when a kit really was applied.)</i></td></tr>
+    <tr><td>Workflows tab, under a step with no agent</td><td class="old">No agent on this board yet <i>(red, no way to fix it from there)</i></td><td class="new">No agent on this board yet · <u>Add one on the AI Team tab</u></td></tr>
+    <tr><td>Help guide, Project Kits page, "How to Apply a Kit"</td><td class="old">The Workflows tab: the button shows only while the board has no workflows yet.</td><td class="new">The Workflows tab: "Apply a Project Kit" on an empty board, or "Add a kit" at the top of the workflow list at any time. A preview shows what's new and what's already there.</td></tr>
+  </tbody>
+</table>
+<p class="xs mfg">Mock of the reworded empty Workflows tab warning, same box and colours as today:</p>
+<div class="screen" style="max-width:300px">
+  <div class="amber-warn"><span class="ic"><svg><use href="#i-alert"/></svg></span><span>Workflow steps are done by AI agents. <b>A Project Kit adds both</b>, or add agents yourself on the <u>AI Team tab</u>.</span></div>
+  <div style="text-align:center;padding:8px"><span class="btn primary" style="width:100%;justify-content:center"><span class="ic s"><svg><use href="#i-package"/></svg></span>Apply a Project Kit</span></div>
+</div>
+
+<!-- =============================================================== -->
+<h2 id="p5">5. Accessibility checks for the new pieces</h2>
+<ul>
+  <li><b>Never colour alone.</b> Every line in the strip and the preview has an icon and words. The preview's groups say "Will be added" and "Already on board" in text, not just blue or green.</li>
+  <li><b>Readable sizes and contrast.</b> New text is at least 12 pixels. Grey text is the app's standard muted grey on the near-black background (about 7.5 to 1, the rule is 4.5 to 1). The blue, green and violet link colours are all above 6 to 1.</li>
+  <li><b>Keyboard and screen reader.</b> The strip is announced when it appears. Its close button is labelled "Close kit summary". Every link is a real button you can reach with Tab. The new "Add a kit" button has words on it, not just an icon.</li>
+  <li><b>No hover-only actions.</b> Everything works by tap on a phone.</li>
+  <li><b>Switched-off Apply button</b> always has its reason written next to it.</li>
+</ul>
+
+<!-- =============================================================== -->
+<h2 id="p6">6. Notes for whoever builds it</h2>
+<div class="warn">
+  <p><b>Things I found in the code that the build must deal with</b> (not visible in the mocks):</p>
+  <ol>
+    <li><b>Applying a kit twice makes duplicate workflows today.</b> The apply code always adds the kit's workflows, with no check for one with the same name. On a set-up board you'd get two "Bug Fix" workflows. Part 3 needs it to skip workflows already on the board by name, and to point new triggers at the board's existing copy.</li>
+    <li><b>The trigger count can be wrong today.</b> A board allows one trigger per label. When the kit tries to add a second one for the same label, the database refuses, but the code still counts it as added. Count only triggers that were really saved.</li>
+    <li><b>The preview needs a "dry run".</b> Something that works out "will be added / already there / cards affected" for a chosen kit and board without changing anything. The Apply step should then use the same rules, so the summary matches the preview.</li>
+    <li><b>The summary needs better numbers from the apply step</b>: reused agents counted separately from new ones, agents already on the board, names of what was added and skipped, and how many existing cards got a workflow. Today the New Idea form passes the pop-up text through the web address; it will need to pass these numbers instead.</li>
+    <li><b>Only one kit name is stored per board.</b> Adding a second kit replaces the purple tag's name (see decision 4).</li>
+    <li><b>The coding-tool version of "apply kit" is a separate copy of the same code</b> with the same duplicate-workflow problem. Fix both the same way so the website and the coding tools behave alike.</li>
+    <li><b>Help guide pages</b> to update: Project Kits ("How to Apply a Kit"), Workflows and Getting Started, wherever they describe when the kit button shows or call the tab "Agents".</li>
+    <li><b>Card links that switch tab</b> must close the open card first, then switch tab with the board's own tab-switching helper. A plain link changes the address but not the tab.</li>
+  </ol>
+</div>
+<h4>Matching existing controls (the house rule)</h4>
+<table>
+  <thead><tr><th>New piece</th><th>Copied from</th><th>Differences kept</th></tr></thead>
+  <tbody>
+    <tr><td>Kit summary strip</td><td>The setup banner on the Board tab (blue style): same border, background, 32-pixel icon box, title and line sizes, close button</td><td>It lists several lines with links instead of one line and buttons, and it shows on all three tabs, not just Board. <i>Decision 5.</i></td></tr>
+    <tr><td>Links inside the strip</td><td>The violet "Agents tab →" links in the setup checklist</td><td>None.</td></tr>
+    <tr><td>"Add a kit" button</td><td>The "+" button beside it in the workflow list header (small, plain, grey)</td><td>Has a word on it as well as the icon. <i>Decision 5.</i></td></tr>
+    <tr><td>"Applied here" chip on a kit card</td><td>The "Your choice" chip on the Custom kit card in the New Idea form</td><td>None.</td></tr>
+    <tr><td>"Already on board" badge</td><td>The green "Already on board" badge in the "Add workflow" window</td><td>None.</td></tr>
+    <tr><td>"New" badge</td><td>Same shape as "Already on board"</td><td>Blue instead of green (blue is the kit colour on the board). New badge, no existing equivalent.</td></tr>
+    <tr><td>"No cards are added" note</td><td>Today's blue note in the kit window</td><td>Adds a sentence about existing cards only when some are affected.</td></tr>
+  </tbody>
+</table>
+
+<!-- =============================================================== -->
+<h2 id="p7">7. Decisions for Nick</h2>
+<div class="decide">
+  <ol>
+    <li><b>The summary after applying a kit.</b>
+      <ul>
+        <li>a. Which option: A, a strip under the tabs that stays until closed (recommended), B, a "Done" screen in the kit window, or C, a longer pop-up?</li>
+        <li>b. If A: should it come back after a reload until you close it (recommended), or show only once?</li>
+        <li>c. Drop the old pop-up once the strip exists (recommended), or show both?</li>
+      </ul></li>
+    <li><b>The preview when adding a kit to a set-up board:</b> one window that grows a "What this changes" section (recommended), or a two-step window with a separate review screen?</li>
+    <li><b>Where you can add a kit later:</b> only the Workflows tab, at the top of the workflow list (recommended), or also a button on the AI Team tab? (Today the AI Team tab never offers a kit.)</li>
+    <li><b>The purple kit tag after a second kit.</b> A board can only remember one kit name. Show the newest kit's name (recommended, no database change), or remember every kit applied (needs a database change, so bigger)?</li>
+    <li><b>Two differences from existing controls</b> (house rule): the summary strip shows on all three tabs, where the setup banner shows only on Board; and "Add a kit" has a word on it where the "+" next to it doesn't. Keep both (recommended)?</li>
+    <li><b>Small extras inside the tidy-up:</b> reword the empty Workflows tab warning that sends people away from the kit button, fix the "Your kit already set up…" sentence on boards without a kit, and add "Add one on the AI Team tab" under steps with no agent. Include them (recommended), or leave them out?</li>
+  </ol>
+</div>
+
+<div class="note">
+  <b>Where this sits against the audit:</b> nothing here contradicts the audit. It covers the audit's pain points 1 (no lasting summary), 2 (wrong agent counts), 3 (kit option vanishes, dead-end error messages), 4 (old "Agents tab" names), 5 (two broken links inside a card) and 7 (conflicting warning). It leaves out, on purpose: 6 (the two different role legends), 8 (an overview screen for triggers and labels), 9 (the checklist only on Board), 10 (phones, now its own card) and the wider accessibility list. Each of those could become its own card if Nick wants.<br>
+  <b>Still owed from the audit:</b> a live click test of the two links inside a card. The fix above replaces both links, so the outcome doesn't change the design, but the visual check step should confirm the new ones work.
+</div>
+
+</main>
+</body>
+</html>
