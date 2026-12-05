@@ -15,6 +15,16 @@ vi.mock("../../../src/lib/ai-role-matching", () => ({
   matchRolesWithAiOrFuzzy: vi.fn(async () => ({})),
 }));
 
+// Card 688: wrap the approval-bar helpers so tests can see when they run.
+vi.mock("./session-approvals", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./session-approvals")>();
+  return {
+    ...actual,
+    raiseApprovalNotice: vi.fn(actual.raiseApprovalNotice),
+    closeApprovalNotice: vi.fn(actual.closeApprovalNotice),
+  };
+});
+
 // Shared valid claim token: post-cutover, every complete/fail needs one.
 const TCT = mintClaimToken();
 import {
@@ -1887,6 +1897,38 @@ describe("completeStep", () => {
     expect((result as { message: string }).message).toContain("do NOT call approve_step");
   });
 
+  it("adds the approval-bar sentence only when the bar was shown (card 688)", async () => {
+    const stepData = { claim_token_hash: TCT.hash, id: STEP_ID, run_id: RUN_ID, idea_id: IDEA_ID, human_check_required: true, status: "in_progress" };
+    const updatedStep = { id: STEP_ID, task_id: TASK_ID, run_id: RUN_ID, title: "Test Step", agent_role: "developer", status: "awaiting_approval", output: "My output", completed_at: null };
+    const build = () =>
+      makeContext(((table: string) => {
+        if (table === "task_workflow_steps") {
+          const chain = createChain(null);
+          chain.chain.single = vi.fn(() => Promise.resolve({ data: stepData, error: null }));
+          chain.chain.maybeSingle = vi.fn(() => Promise.resolve({ data: updatedStep, error: null }));
+          chain.chain.then = (resolve: (val: unknown) => void) => Promise.resolve({ data: [], error: null }).then(resolve);
+          return chain.chain;
+        }
+        return createChain(null).chain;
+      }) as unknown as McpContext["supabase"]["from"]);
+
+    const approvals = await import("./session-approvals");
+    vi.mocked(approvals.raiseApprovalNotice).mockResolvedValueOnce({ shown: true });
+    const shown = await completeStep(build(), { claim_token: TCT.token, step_id: STEP_ID, output: "My output", from_session: "sid.proof" });
+    expect((shown as { message: string }).message).toContain("Waiting for your approval");
+    expect((shown as { message: string }).message).toContain("STOP");
+    expect(approvals.raiseApprovalNotice).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { id: STEP_ID, task_id: TASK_ID, idea_id: IDEA_ID, title: "Test Step" },
+      "sid.proof"
+    );
+
+    vi.mocked(approvals.raiseApprovalNotice).mockResolvedValueOnce({ shown: false });
+    const notShown = await completeStep(build(), { claim_token: TCT.token, step_id: STEP_ID, output: "My output" });
+    expect((notShown as { message: string }).message).not.toContain("Waiting for your approval");
+    expect((notShown as { message: string }).message).toContain("STOP");
+  });
+
   it("does not return stop message for normal completion", async () => {
     const stepData = {
       claim_token_hash: TCT.hash,
@@ -3200,6 +3242,33 @@ describe("approveStep", () => {
     // Saved replies (card 5e654dd1): the write-up is not echoed back.
     expect(result.step).not.toHaveProperty("output");
     expect(result.step).toMatchObject({ output_chars: "output".length });
+  });
+
+  it("closes the approval bar before the step changes, so it never shows Approved (card 688)", async () => {
+    const stepData = { claim_token_hash: TCT.hash, id: STEP_ID, run_id: RUN_ID, idea_id: IDEA_ID, status: "awaiting_approval" };
+    const updatedStep = { id: STEP_ID, task_id: TASK_ID, run_id: RUN_ID, title: "Test Step", agent_role: "developer", status: "completed", output: "output", completed_at: "2026-01-01T00:00:00Z" };
+    const tableCounts: Record<string, number> = {};
+    const ctx = makeContext(((table: string) => {
+      tableCounts[table] = (tableCounts[table] ?? 0) + 1;
+      if (table === "users") return createChain({ is_bot: false }).chain;
+      if (table === "task_workflow_steps") {
+        if (tableCounts[table] === 1) return createChain(stepData).chain;
+        const chain = createChain(null);
+        chain.chain.maybeSingle = vi.fn(() => Promise.resolve({ data: updatedStep, error: null }));
+        return chain.chain;
+      }
+      return createChain(null).chain;
+    }) as unknown as McpContext["supabase"]["from"]);
+
+    const approvals = await import("./session-approvals");
+    let stepTouchesWhenClosed = -1;
+    vi.mocked(approvals.closeApprovalNotice).mockImplementationOnce(async () => {
+      stepTouchesWhenClosed = tableCounts["task_workflow_steps"] ?? 0;
+    });
+    await approveStep(ctx, { step_id: STEP_ID });
+    // Only the read of the step had happened when the bar was closed.
+    expect(stepTouchesWhenClosed).toBe(1);
+    expect(approvals.closeApprovalNotice).toHaveBeenLastCalledWith(expect.anything(), STEP_ID);
   });
 
   // Design Review condition 2 (agent-voice-comments-design.html §1.2, §7):

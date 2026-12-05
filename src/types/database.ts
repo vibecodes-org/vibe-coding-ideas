@@ -3390,6 +3390,77 @@ export type Database = {
           },
         ];
       };
+      terminal_session_approvals: {
+        Row: {
+          step_id: string;
+          sid: string;
+          user_id: string;
+          idea_id: string;
+          task_id: string;
+          task_number: number | null;
+          card_title: string;
+          step_title: string;
+          status: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          step_id: string;
+          sid: string;
+          user_id: string;
+          idea_id: string;
+          task_id: string;
+          task_number?: number | null;
+          card_title: string;
+          step_title: string;
+          status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          step_id?: string;
+          sid?: string;
+          user_id?: string;
+          idea_id?: string;
+          task_id?: string;
+          task_number?: number | null;
+          card_title?: string;
+          step_title?: string;
+          status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "terminal_session_approvals_step_id_fkey";
+            columns: ["step_id"];
+            isOneToOne: false;
+            referencedRelation: "task_workflow_steps";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_approvals_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_approvals_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_approvals_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "board_tasks";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       terminal_session_cards: {
         Row: {
           task_id: string;

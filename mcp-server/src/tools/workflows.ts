@@ -40,6 +40,7 @@ import {
 import { noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } from "../lib/no-workflow";
 import { workflowFinishedReply } from "./next-card";
 import { recordCardSession } from "./session-offers";
+import { APPROVAL_SHOWN_SENTENCE, closeApprovalNotice, raiseApprovalNotice } from "./session-approvals";
 import { finishingSessionParam } from "./session-identity";
 import {
   buildApprovalNotes,
@@ -2168,6 +2169,17 @@ export async function completeStep(
     runComplete = await checkAndCompleteRun(ctx.supabase, step.run_id);
   }
 
+  // Card 688: a step waiting for the user's approval shows a bar under the tab
+  // that ran it. Needs the session proof; never throws.
+  const approvalNotice =
+    newStatus === "awaiting_approval"
+      ? await raiseApprovalNotice(
+          ctx,
+          { id: updated.id, task_id: updated.task_id, idea_id: step.idea_id, title: updated.title },
+          params.from_session
+        )
+      : { shown: false };
+
   return {
     step: savedStep(updated),
     run_complete: runComplete,
@@ -2177,7 +2189,8 @@ export async function completeStep(
     ...(modelNotice && { model_notice: modelNotice.notice }),
     ...(passedOutputIgnored && { passed_output_ignored: true }),
     ...(newStatus === "awaiting_approval" && {
-      message: "This step is now awaiting human approval. STOP here — do NOT call approve_step yourself. Show the user the helper's summary (the full write-up is on the board; fetch it with get_task step_ids only if they ask) and wait for them to explicitly instruct you to approve it.",
+      message: "This step is now awaiting human approval. STOP here — do NOT call approve_step yourself. Show the user the helper's summary (the full write-up is on the board; fetch it with get_task step_ids only if they ask) and wait for them to explicitly instruct you to approve it." +
+        (approvalNotice.shown ? ` ${APPROVAL_SHOWN_SENTENCE}` : ""),
     }),
   };
 }
@@ -2561,6 +2574,10 @@ export async function failStep(
   } else if (params.output !== undefined) {
     updateFields.output = params.output;
   }
+
+  // Card 688: answered by the session itself, so close the approval bar first
+  // (the trigger only touches waiting ones: it never flashes "Sent back").
+  if (step.status === "awaiting_approval") await closeApprovalNotice(ctx, params.step_id);
 
   const { data: updated, error: updateError } = await ctx.supabase
     .from("task_workflow_steps")
@@ -2976,6 +2993,10 @@ export async function approveStep(
   if (step.status !== "awaiting_approval") {
     throw new Error(`Step is not awaiting approval (current status: ${step.status})`);
   }
+
+  // Card 688: approved from the session, so close the approval bar first
+  // (the trigger only touches waiting ones: it never flashes "Approved").
+  await closeApprovalNotice(ctx, params.step_id);
 
   const { data: updated, error: updateError } = await ctx.supabase
     .from("task_workflow_steps")
