@@ -25,6 +25,7 @@
 export const SESSION_AGENTS_MAX_BYTES = 200_000;
 
 const AGENT_NAME = /^vc-[a-z0-9-]{1,80}$/;
+import path from "node:path";
 import { parseClaudeVersion, supportsAutocompact } from "./auto-compact.js";
 import { hooksMatchOwnAgentShape } from "../../shared/own-agent-hook.mjs";
 import { startPromptPointer } from "../../shared/start-prompt.mjs";
@@ -336,39 +337,25 @@ export function antigravitySettingsJson() {
 /**
  * Antigravity: the flags every launch carries (settings, and the session
  * folder so it can read the prompt file and the agent files).
- * @param {string} dir the session's private folder
+ * @param {string} dir the session's private folder, inside the project (agy-session-folder.js)
  * @returns {string[]}
  */
 export function antigravityLaunchFlags(dir) {
-  return ["--settings", antigravitySettingsJson(), "--add-dir", dir];
+  // Absolute on purpose: a relative `--add-dir` loses the board's agents (card 1107).
+  return ["--settings", antigravitySettingsJson(), "--add-dir", path.resolve(dir)];
 }
 
 /**
- * Antigravity treats the session folder (passed with `--add-dir` so it can find
- * the agent files and the prompt file) as a workspace, and it runs shell
- * commands in the first workspace folder by name, not in the folder the
- * session started in (card 1107). `--add-dir` can't be dropped (the board's
- * agents are found only through it), so the starting message says which folder
- * is the project.
+ * Antigravity: a line at the top of the starting-prompt FILE (never the command
+ * line) naming the project folder. The session folder sits inside the project
+ * so the project is the first workspace; this line settles the model's own
+ * choice of working folder after it has read a file from the session folder
+ * (card 1107: seen once in three live runs without it).
  * @param {string} projectDir
  * @returns {string}
  */
-export function antigravityProjectFolderNote(projectDir) {
-  return ` Your project folder is ${projectDir}. Run every shell command with that folder as the working folder, and use git there. The other workspace folder is only a private scratch folder holding this task file and the board's agent files.`;
-}
-
-/**
- * Adds the project-folder note to the starting message (the last argument) of
- * an Antigravity launch. Unchanged when there is no starting message (a resume
- * keeps the conversation's own context) or no folder.
- * @param {string[]} args
- * @param {string} projectDir
- * @param {{ hasPrompt?: boolean }} [opts]
- * @returns {string[]}
- */
-export function withAntigravityProjectFolder(args, projectDir, { hasPrompt = true } = {}) {
-  if (!hasPrompt || !projectDir || args.length === 0) return args;
-  return [...args.slice(0, -1), args[args.length - 1] + antigravityProjectFolderNote(projectDir)];
+export function antigravityProjectNote(projectDir) {
+  return `Your project folder is ${projectDir}. Run every shell command with that folder as the working folder, and use git there. The other workspace folder is only a private scratch folder holding this file and the board's agent files.`;
 }
 
 /**
