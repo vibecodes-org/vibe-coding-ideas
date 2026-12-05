@@ -1,0 +1,29 @@
+{
+  "title": "Smaller fixes and improvements",
+  "items": [
+    {
+      "type": "fix",
+      "description": "Launching a card whose title has an emoji right at the length limit no longer fails without a word. If a launch link can't be built, you now see a message with a Copy command button."
+    },
+    {
+      "type": "improvement",
+      "description": "The copied launch command on the dashboard, the welcome window and the connect banner now includes your memory limit, like the one on the board."
+    },
+    {
+      "type": "fix",
+      "description": "If two people, or a person and an agent, move or assign the same card at the same moment, one change no longer silently overwrites the other."
+    },
+    {
+      "type": "fix",
+      "description": "The out-of-credits link on an empty board goes to Settings, the Community tab link opens that tab, the Draft with AI tooltip says it uses a credit, applying a project type twice no longer copies its workflows again, and a kit applied by a coding agent now attaches its workflows to cards that already have a matching label."
+    },
+    {
+      "type": "improvement",
+      "description": "Each workflow step now gives Claude Code shorter instructions, leaving more of its memory for the work itself."
+    },
+    {
+      "type": "improvement",
+      "description": "When the board sets up a new project, it now keeps your personal preferences out of the project's shared instructions file."
+    }
+  ]
+}

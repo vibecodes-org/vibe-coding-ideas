@@ -97,6 +97,8 @@ The staging/test Supabase project is **`vibecodes-test`** (project ID: `zndmozhg
 
 ### 5. Staging environment variables on Vercel ✅
 
+**Stale:** preview builds are switched off (since mid-August 2026) and these develop-only settings point at a Supabase project that no longer exists. See `.claude/rules/release.md`.
+
 Vercel Preview environment variables point at the `vibecodes-test` Supabase project:
 
 - `NEXT_PUBLIC_SUPABASE_URL` → staging Supabase URL

@@ -251,6 +251,37 @@ describe("tool replies when the run finishes", () => {
       const r = (await completeStep(ctx, { claim_token: tok.token, step_id: stepId, output: "done", from_session: proof() })) as Record<string, unknown>;
       expect(r.next_card_offer).toEqual({ shown: true });
     });
+    // Card 5f769707: a verified call also remembers which tab runs the card.
+    const recorded = (ctx: McpContext) => {
+      const from = ctx.supabase.from.bind(ctx.supabase) as unknown as (t: string) => Record<string, unknown>;
+      const seen: string[] = [];
+      (ctx.supabase as unknown as { from: (t: string) => unknown }).from = (t: string) => {
+        const c = from(t);
+        const up = c.upsert as () => unknown;
+        c.upsert = (...args: unknown[]) => {
+          if (t === "terminal_session_cards") seen.push(String((args[0] as { sid: string }).sid));
+          return up();
+        };
+        return c;
+      };
+      return seen;
+    };
+    it("complete_step records the tab for the card, and does nothing without the proof", async () => {
+      const tok = mintClaimToken();
+      const mk = () => fakeCtx({
+        task_workflow_steps: { ...stepRow, status: "in_progress", claim_token_hash: tok.hash, idea_id: "I1", human_check_required: false },
+        ...board,
+        ...inApp,
+      });
+      const withProof = mk();
+      const seen = recorded(withProof);
+      await completeStep(withProof, { claim_token: tok.token, step_id: stepId, output: "done", from_session: proof() });
+      expect(seen).toEqual(["sid-9"]);
+      const noProof = mk();
+      const seenNone = recorded(noProof);
+      await completeStep(noProof, { claim_token: tok.token, step_id: stepId, output: "done" });
+      expect(seenNone).toEqual([]);
+    });
     it("skip_step", async () => {
       const ctx = fakeCtx({ task_workflow_steps: { ...stepRow, status: "pending" }, ...board, ...inApp });
       const r = (await skipStep(ctx, { step_id: stepId, from_session: proof() })) as Record<string, unknown>;

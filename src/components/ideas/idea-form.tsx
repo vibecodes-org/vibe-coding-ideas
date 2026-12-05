@@ -23,6 +23,7 @@ import { createIdea } from "@/actions/ideas";
 import { ProjectTypeSelector } from "@/components/kits/project-type-selector";
 import { KitPreview } from "@/components/kits/kit-preview";
 import type { KitWithSteps } from "@/actions/kits";
+import { saveKitSummary } from "@/lib/kit-summary-store";
 
 interface SimpleBotProfile {
   id: string;
@@ -137,7 +138,11 @@ function DescriptionField({
             <button
               type="button"
               onClick={onEnhance}
-              title="Expand your rough notes into a polished description — free!"
+              title={
+                hasByokKey
+                  ? "Expand your rough notes into a polished description (uses your own API key)"
+                  : "Expand your rough notes into a polished description (uses 1 AI credit)"
+              }
               className={`group inline-flex items-center gap-1.5 rounded-md border border-violet-500/30 bg-gradient-to-r from-violet-500/[0.12] to-purple-500/[0.06] px-2.5 py-1 text-[13px] font-semibold text-violet-400 transition-all hover:border-violet-500/50 hover:from-violet-500/[0.2] hover:to-purple-500/[0.12] ${
                 showPulse ? "animate-[enhance-pulse_0.8s_ease-in-out_4]" : ""
               }`}
@@ -307,24 +312,18 @@ export function IdeaForm({ githubUsername, userId, kits, canUseAi = false, hasBy
         });
 
         if (result.kitError) {
-          toast.error("Idea created but kit application failed — you can apply it later from the board.");
+          // Card #443: one message, with a way to finish the job.
+          const boardUrl = `/ideas/${result.ideaId}/board?apply_kit=1`;
+          toast.error("Your idea was created, but the kit didn't finish applying.", {
+            action: { label: "Apply kit", onClick: () => router.push(boardUrl) },
+          });
         }
 
         if (result.kitResult) {
-          if (result.kitResult.agentsFailed.length > 0) {
-            toast.error(`Couldn't add ${result.kitResult.agentsFailed.map((f) => f.role).join(", ")}`, {
-              description: result.kitResult.agentsFailed[0].reason,
-            });
-          }
-          const parts: string[] = [];
-          if (result.kitResult.agentsCreated > 0) parts.push(`${result.kitResult.agentsCreated} agent${result.kitResult.agentsCreated !== 1 ? "s" : ""}`);
-          if (result.kitResult.labelsCreated > 0) parts.push(`${result.kitResult.labelsCreated} label${result.kitResult.labelsCreated !== 1 ? "s" : ""}`);
-          const tplCount = result.kitResult.templatesImported ?? (result.kitResult.templateImported ? 1 : 0);
-          const trgCount = result.kitResult.triggersCreated ?? (result.kitResult.autoRuleCreated ? 1 : 0);
-          if (tplCount > 0) parts.push(`${tplCount} workflow${tplCount !== 1 ? "s" : ""}`);
-          if (trgCount > 0) parts.push(`${trgCount} trigger${trgCount !== 1 ? "s" : ""}`);
-          const summary = encodeURIComponent(parts.join(", ") || "applied");
-          router.push(`/ideas/${result.ideaId}/board?kit_applied=${summary}`);
+          // Card #443: the summary strip under the board tabs replaces the old
+          // pop-ups; it also lists anything that couldn't be added.
+          saveKitSummary(result.kitResult.summary);
+          router.push(`/ideas/${result.ideaId}/board`);
         } else {
           router.push(`/ideas/${result.ideaId}`);
         }

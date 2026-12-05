@@ -314,6 +314,8 @@ describe("failStep — saved write-up", () => {
 describe("buildReworkInstructions", () => {
   const titles = new Map([["build", "Build"], ["review", "Code review"], ["test", "Test"]]);
   const c = (content: string, created_at: string, step_id: string, type: "failure" | "changes_requested" = "changes_requested") => ({ content, created_at, step_id, type });
+  // Without ids (Codex, Antigravity) the feedback is pasted; this reads that text.
+  const text = (x: object | null | undefined) => (x && "content" in x ? x.content : undefined);
 
   it("returns null with no feedback", () => {
     expect(buildReworkInstructions([], [], titles)).toBeNull();
@@ -343,14 +345,14 @@ describe("buildReworkInstructions", () => {
       [c("round two", "2026-01-02T00:00:00Z", "build"), c("round two", "2026-01-02T00:00:01Z", "build"), c("round one", "2026-01-01T00:00:00Z", "build")],
       [], titles
     )!;
-    expect(r.feedback!.content).toBe("round two");
+    expect(text(r.feedback)).toBe("round two");
     expect(r.earlier_rounds).toBe(1);
     expect(JSON.stringify(r)).not.toContain("round one");
   });
 
   it("the newest wins whatever order the rows arrive in", () => {
     const r = buildReworkInstructions([c("old", "2026-01-01T00:00:00Z", "build"), c("new", "2026-01-03T00:00:00Z", "build")], [], titles)!;
-    expect(r.feedback!.content).toBe("new");
+    expect(text(r.feedback)).toBe("new");
   });
 
   // Card 5b35e0f5: a re-claimed reviewer must not see its own old complaint as rework.
@@ -360,11 +362,11 @@ describe("buildReworkInstructions", () => {
     const r = buildReworkInstructions(own, run, titles)!;
     expect(r.scope).toBe("earlier_step"); // the twin on Build is background, never "sent back"
     expect(r.feedback!.from_step).toBe("Build");
-    expect(r.own_last_list?.content).toBe("Fix the null check");
+    expect(text(r.own_last_list)).toBe("Fix the null check");
     const alone = buildReworkInstructions(own, own, titles)!;
     expect(alone.scope).toBeNull();
     expect(alone.feedback).toBeNull();
-    expect(alone.own_last_list?.content).toBe("Fix the null check");
+    expect(text(alone.own_last_list)).toBe("Fix the null check");
   });
 
   it("newer tester feedback beats the reviewer's older own complaint", () => {
@@ -376,9 +378,9 @@ describe("buildReworkInstructions", () => {
       c("tester says broken", "2026-01-02T00:00:01Z", "build"),
     ];
     const r = buildReworkInstructions(own, run, titles)!;
-    expect(r.feedback!.content).toBe("tester says broken");
+    expect(text(r.feedback)).toBe("tester says broken");
     expect(r.scope).toBe("earlier_step");
-    expect(r.own_last_list?.content).toBe("old review complaint");
+    expect(text(r.own_last_list)).toBe("old review complaint");
   });
 
   it("a step sent back to itself shows the newest changes_requested as rework, plus its own last list", () => {
@@ -388,8 +390,8 @@ describe("buildReworkInstructions", () => {
     ];
     const r = buildReworkInstructions(own, own, titles)!;
     expect(r.scope).toBe("this_step");
-    expect(r.feedback!.content).toBe("tester says broken");
-    expect(r.own_last_list?.content).toBe("review complaint");
+    expect(text(r.feedback)).toBe("tester says broken");
+    expect(text(r.own_last_list)).toBe("review complaint");
   });
 });
 

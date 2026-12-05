@@ -16,6 +16,12 @@ import { createPeerState, endTyping, joinHeld, onHook, onInput, onMessage, onTic
 // next-card bar in this tab itself (card e6a612b8).
 export const SEND_TOOL_MATCHER = "^mcp__.+__(offer_next_card|complete_step|approve_step|skip_step|claim_next_step)$";
 const OFFER_TOOL_MATCHER = "^mcp__.+__offer_next_card$";
+// Codex: only these two get the session proof filled in (card 5f769707). Claiming
+// remembers the tab for the card; offer_next_card is the session's own offer.
+// Codex only accepts a changed input together with "allow", so these two calls
+// are pre-approved in Codex tabs. approve_step is a human gate and is never
+// included; complete_step and skip_step keep Codex's own permission rules.
+export const CODEX_SEND_TOOL_MATCHER = "^mcp__.+__(offer_next_card|claim_next_step)$";
 const HOOK_TIMEOUT_SECONDS = 5;
 const SUBMIT_WAIT_MS = 3000;
 const PASTE_SETTLE_MS = 150;
@@ -74,10 +80,11 @@ const CODEX_HOOK_EVENTS = /** @type {const} */ ([
   ["PostToolUse", "post_tool_use", null],
   ["PermissionRequest", "permission_request", null],
   ["SessionStart", "session_start", null],
+  ["PreToolUse", "pre_tool_use", CODEX_SEND_TOOL_MATCHER],
 ]);
-// No PreToolUse hook for Codex: it passes its own session value to
-// offer_next_card and the workflow tools (their instructions tell it how), and PostToolUse
-// already says "busy".
+// PostToolUse already says "busy". The PreToolUse hook is only for the two
+// board tools above: it fills in the session proof so the board can remember
+// which tab runs each card.
 // Where Codex files hooks passed on the command line (its "session flags").
 const CODEX_FLAG_HOOK_SOURCE = "/<session-flags>/config.toml";
 
@@ -297,7 +304,18 @@ export function createPeerBridge(deps) {
         notifyReached(r.block.length);
         return { decision: "block", reason: joinHeld(r.block) };
       }
-      if (name === "PreToolUse" && typeof json?.tool_name === "string" && new RegExp(SEND_TOOL_MATCHER).test(json.tool_name) && envValue) {
+      if (
+        name === "PreToolUse" &&
+        agent === "codex" &&
+        typeof json?.tool_name === "string" &&
+        new RegExp(CODEX_SEND_TOOL_MATCHER).test(json.tool_name) &&
+        envValue
+      ) {
+        const updatedInput = { ...(json.tool_input && typeof json.tool_input === "object" ? json.tool_input : {}), from_session: envValue };
+        // Codex rejects a changed input unless the hook also says "allow".
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput } };
+      }
+      if (name === "PreToolUse" && agent !== "codex" && typeof json?.tool_name === "string" && new RegExp(SEND_TOOL_MATCHER).test(json.tool_name) && envValue) {
         const updatedInput = { ...(json.tool_input && typeof json.tool_input === "object" ? json.tool_input : {}), from_session: envValue };
         // Only offer_next_card is pre-approved (as before). The workflow tools
         // keep the user's own permission rules: with no decision, Claude Code

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { checkAndCompleteRun } from "@/lib/workflow-helpers";
 import { sameRole } from "@/lib/role-matching";
 import { logger } from "@/lib/logger";
+import { raiseBarAfterWebsiteFinish } from "../../mcp-server/src/tools/session-offers";
 import { rematchWorkflowAgentsWithClient } from "./workflow-templates";
 import {
   validateTitle,
@@ -289,7 +290,11 @@ export async function completeWorkflowStep(stepId: string, output?: string) {
 
   // If step belongs to a run, check if all steps in that run are completed
   if (data.run_id && newStatus === "completed") {
-    await checkAndCompleteRun(supabase, data.run_id);
+    // When that finished the whole workflow, show the next-card bar in the
+    // terminal tab that ran the card (card 5f769707). Never fails this action.
+    if (await checkAndCompleteRun(supabase, data.run_id)) {
+      await raiseBarAfterWebsiteFinish(supabase, user.id, data.task_id);
+    }
   }
 
   return data;
@@ -320,7 +325,11 @@ export async function skipWorkflowStep(stepId: string, reason?: string) {
 
   // Check if all steps in the run are now resolved
   if (data.run_id) {
-    await checkAndCompleteRun(supabase, data.run_id);
+    // When that finished the whole workflow, show the next-card bar in the
+    // terminal tab that ran the card (card 5f769707). Never fails this action.
+    if (await checkAndCompleteRun(supabase, data.run_id)) {
+      await raiseBarAfterWebsiteFinish(supabase, user.id, data.task_id);
+    }
   }
 
   return data;
@@ -473,7 +482,11 @@ export async function approveWorkflowStep(stepId: string, output?: string) {
 
   // If step belongs to a run, check if all steps are now completed
   if (data.run_id) {
-    await checkAndCompleteRun(supabase, data.run_id);
+    // When that finished the whole workflow, show the next-card bar in the
+    // terminal tab that ran the card (card 5f769707). Never fails this action.
+    if (await checkAndCompleteRun(supabase, data.run_id)) {
+      await raiseBarAfterWebsiteFinish(supabase, user.id, data.task_id);
+    }
   }
 
   return data;

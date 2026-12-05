@@ -297,3 +297,31 @@ test("an authorization ack delivered the instant the socket is available is NOT 
   // fix actually reaches the authorized branch, not just "didn't throw".
   assert.ok(execFileCalls.length >= 1, "a successful handshake should proceed to the (patched) `open -a Terminal` call");
 });
+
+// ── card e5c8c123: the standing control connection sends its own keepalive ──
+// Seen live (2 Sep 2026, relay tail): the helper's idle role=helper socket was
+// cut about every 62 s by something between the Mac and the relay. A tiny
+// {"t":"hb"} every 30 s (answered by the relay without waking the Durable
+// Object) keeps the path from looking idle. It starts only once the relay has
+// accepted the connection, and stops when the connection goes.
+test("an accepted control connection sends a heartbeat on a timer, and stops when closed", async () => {
+  const relay = "wss://relay.example.com";
+  const ws = await main.__test.connectControl(relay, await freshHelperToken());
+  const sent = [];
+  ws.send = (frame) => { sent.push(frame); };
+  main.__test.setControlKeepaliveMs(20);
+  ws.readyState = FakeWebSocket.OPEN;
+  ws.emit("open");
+  assert.equal(sent.length, 1, "the open handshake heartbeat");
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(sent.length, 1, "no keepalive before the relay accepts the connection");
+  ws.emit("message", JSON.stringify({ t: "hb-ack" }), false);
+  await new Promise((r) => setTimeout(r, 90));
+  assert.ok(sent.length >= 3, `keepalive heartbeats should be sent after acceptance (got ${sent.length - 1})`);
+  assert.ok(sent.every((f) => f === sent[0]), "only heartbeat frames are sent");
+  main.__test.closeControlConnection();
+  const after = sent.length;
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(sent.length, after, "no keepalive after the connection is closed");
+  main.__test.setControlKeepaliveMs(null);
+});

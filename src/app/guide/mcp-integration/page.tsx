@@ -349,6 +349,12 @@ export default function McpIntegrationPage() {
             <strong className="text-foreground">{MCP_TOOL_COUNT} tools</strong> across 10
             categories:
           </p>
+          <p className="mb-4 text-muted-foreground">
+            In the Claude app (web, desktop or phone) with VibeCodes connected, ask{" "}
+            <em>&ldquo;show me my board&rdquo;</em> to see it laid out inside the chat. The view is
+            read-only and shows only boards you own or were added to; Claude Code gets a short text
+            summary instead.
+          </p>
 
           <div className="space-y-2">
             <CollapsibleTools title="Ideas & Voting" toolCount={10}>
@@ -368,15 +374,16 @@ export default function McpIntegrationPage() {
               />
             </CollapsibleTools>
 
-            <CollapsibleTools title="Board & Tasks" toolCount={14}>
+            <CollapsibleTools title="Board & Tasks" toolCount={15}>
               <ToolTable
                 tools={[
                   { name: "get_board", description: "Kanban board overview with columns and task summaries" },
-                  { name: "get_task", description: "A card in short form: current workflow steps (one line each), latest comments and attachments. Pass step_ids to read earlier steps in full, or full: true for everything" },
+                  { name: "show_board", description: "Show a board as a visual, read-only view inside a Claude chat (Claude on the web, desktop or phone). Your own boards only. In Claude Code you get a short text summary instead" },
+                  { name: "get_task", description: "A card in short form: current workflow steps (one line each), latest comments and attachments. Pass step_ids to read earlier steps in full, full: true for everything, or brief: true for a short re-check of a card you already read" },
                   { name: "get_my_tasks", description: "Tasks assigned to you, grouped by idea" },
                   { name: "create_task", description: "Create a task on a board column" },
                   { name: "update_task", description: "Update task title, description, assignee, due date, or archive status" },
-                  { name: "move_task", description: "Move a task to a different column" },
+                  { name: "move_task", description: "Move a task to a different column, by column id or by column name (for example \"Verify\")" },
                   { name: "delete_task", description: "Delete a task permanently" },
                   { name: "create_column", description: "Create a new board column" },
                   { name: "update_column", description: "Update a column's title or done status" },
@@ -384,7 +391,7 @@ export default function McpIntegrationPage() {
                   { name: "reorder_columns", description: "Reorder columns by providing IDs in desired order" },
                   { name: "manage_labels", description: "Create labels, add or remove them from tasks" },
                   { name: "record_project_path", description: "Save this idea's local project folder so future Claude Code launches reopen it" },
-                  { name: "offer_next_card", description: "Remove the \"Start in a new tab\" bar from your own in-browser terminal tab when you say \"keep going here\". The board shows the bar itself when a session in that tab finishes a card's whole workflow; the server chooses the next card and nothing starts until you click" },
+                  { name: "offer_next_card", description: "Remove the \"Start in a new tab\" bar from your own in-browser terminal tab when you say \"keep going here\". The board shows the bar itself when a card's whole workflow finishes (by the session in that tab, or when you approve the last step on the website); the server chooses the next card and nothing starts until you click" },
                 ]}
               />
             </CollapsibleTools>
@@ -456,12 +463,11 @@ export default function McpIntegrationPage() {
               />
             </CollapsibleTools>
 
-            <CollapsibleTools title="Agents & Identity" toolCount={15}>
+            <CollapsibleTools title="Agents & Identity" toolCount={14}>
               <ToolTable
                 tools={[
                   { name: "list_agents", description: "List your agent personas with name, role, and active status" },
                   { name: "get_agent_prompt", description: "Get the system prompt for a specific agent (pass agent_id)" },
-                  { name: "set_agent_identity", description: "Retired: does nothing now. Agents are chosen per workflow step" },
                   { name: "create_agent", description: "Create a new agent with name, role, and system prompt" },
                   { name: "toggle_agent_vote", description: "Upvote or remove vote on a community agent" },
                   { name: "clone_agent", description: "Clone a published agent into your account" },
@@ -507,7 +513,7 @@ export default function McpIntegrationPage() {
               <ToolTable
                 tools={[
                   { name: "list_kits", description: "List available project types" },
-                  { name: "apply_kit", description: "Apply a project type to an idea (agents, workflows, labels, triggers)" },
+                  { name: "apply_kit", description: "Apply a project type to an idea (agents, workflows, labels, triggers), attaching workflows to cards that already have a matching label" },
                 ]}
               />
             </CollapsibleTools>

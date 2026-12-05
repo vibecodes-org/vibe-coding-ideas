@@ -4,6 +4,9 @@ import {
   buildCompactPromptEssentials,
   formEncodedLength,
   slugifyIdeaTitle,
+  buildTaskBootstrapPrompt,
+  buildBoardBootstrapPrompt,
+  MAX_DEEP_LINK_PROMPT_LENGTH,
   DEFAULT_NEW_PROJECT_PARENT,
 } from "./launch-claude-code";
 import { buildLaunchDeepLink, MAX_LAUNCH_URL_LENGTH } from "./terminal/deep-link";
@@ -205,5 +208,43 @@ describe("in-browser launch prompt budget — the 3 Sep 2026 task-launch shape",
     const promptParam = result.url.split("&prompt=")[1] ?? "";
     expect(promptParam).not.toContain("%20");
     expect(promptParam.split("+").length - 1).toBe(promptOf(result).split(" ").length - 1);
+  });
+});
+
+// ── Card 1092: new-project launch prompts must arrive whole ─────────────────
+// The new-project folder block was so long that the full task/board prompts
+// were cut by the 5000 cap, losing the work step. Realistic inputs below.
+describe("new-project full prompts are not truncated", () => {
+  const common = {
+    appUrl: "https://vibecodes.co.uk",
+    ideaId,
+    mode: "new" as const,
+    newProject: { newProjectPath: "/Users/someone/projects/my-new-app" },
+  };
+  const title = "Add a settings page so people can change their notification preferences";
+
+  it("task prompt keeps the whole work step with headroom", () => {
+    const p = buildTaskBootstrapPrompt({
+      ...common,
+      taskId: "e67fe26f-7be9-48b1-a4b4-8b22ed2c71c5",
+      taskTitle: title.slice(0, 60),
+      taskNumber: 1092,
+    });
+    expect(p).not.toContain("…(truncated)");
+    expect(p).toContain("use claim_next_step to claim its next step");
+    expect(p).toContain("Move the task to In Progress");
+    expect(p).toContain("Put project facts only in CLAUDE.md");
+    expect(encodeURIComponent(p).length).toBeLessThanOrEqual(MAX_DEEP_LINK_PROMPT_LENGTH - 500);
+  });
+
+  it.each([
+    ["without a repo", undefined],
+    ["with a repo to clone", "https://github.com/someone/my-new-app"],
+  ])("board prompt %s keeps the whole work step with headroom", (_label, repoUrl) => {
+    const p = buildBoardBootstrapPrompt({ ...common, repoUrl, ideaTitle: title.slice(0, 60) });
+    expect(p).not.toContain("…(truncated)");
+    expect(p).toContain("follow get_task's workflow_instruction");
+    expect(p).toContain("Move the task to In Progress and comment as you go.");
+    expect(encodeURIComponent(p).length).toBeLessThanOrEqual(MAX_DEEP_LINK_PROMPT_LENGTH - 100);
   });
 });

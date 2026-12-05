@@ -28,6 +28,7 @@ import {
   getBoard,
   getBoardSchema,
   getTask,
+  getTaskBrief,
   getTaskSchema,
   getMyTasks,
   getMyTasksSchema,
@@ -127,8 +128,6 @@ import {
   listBotsSchema,
   getBotPrompt,
   getBotPromptSchema,
-  setBotIdentity,
-  setBotIdentitySchema,
   createBot,
   createBotSchema,
   toggleAgentVote,
@@ -236,13 +235,15 @@ import {
 } from "./tools/new-idea-enhance";
 import { offerNextCard, offerNextCardSchema } from "./tools/session-offers";
 import { LIVE_DATA_SENTENCE, RESPONSE_REMINDER } from "./steering-copy";
+import { getBoardView, showBoardSchema, summariseBoardView } from "./tools/board-view";
+import { BOARD_VIEW_URI } from "./apps/board-view/resource";
 import { missingUsageError } from "./lib/step-usage";
 
 /**
  * `{ live: true }` stamps a freshness envelope (design doc §4, Surface C):
  * `generated_at` first key, payload spread, `RESPONSE_REMINDER` as `_reminder`
  * last key. Opt-in and used by exactly get_board, get_task, and get_my_tasks
- * — not applied blanket across all 85 tools (design doc §7a discrepancy 3).
+ * — not applied blanket across all 91 tools (design doc §7a discrepancy 3).
  * Only plain-object payloads are stamped; arrays/primitives pass through
  * untouched. Spread order lets a tool's own `generated_at` win.
  */
@@ -280,7 +281,6 @@ export function getRegisteredToolNames(): string[] {
 export function registerTools(
   server: AnyMcpServer,
   getContext: (extra: ServerExtra) => McpContext | Promise<McpContext>,
-  onIdentityChange?: (botId: string | null) => void,
   attachmentContextProvider?: AttachmentContextProvider
 ): void {
   // --- Read Tools ---
@@ -382,16 +382,47 @@ export function registerTools(
   );
 
   server.registerTool(
+    "show_board",
+    {
+      title: "Show board",
+      description:
+        "Show a board as a visual, read-only view inside the chat, in Claude apps that can display it (Claude on the web, desktop and phone). Use this when the user asks to see or show their board. It shows every column with its top cards, workflow status and a link to open the board; nothing in it can be edited. Only boards the user owns or was added to are shown; leave idea_id out for the board with the most recent card activity. In Claude Code or any app that can't display the view, the text result is a short board summary. To read or change cards, use get_board or get_task instead.",
+      inputSchema: showBoardSchema,
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { resourceUri: BOARD_VIEW_URI }, "ui/resourceUri": BOARD_VIEW_URI },
+    },
+    async (args: Record<string, unknown>, extra: ServerExtra) => {
+      try {
+        const ctx = await getContext(extra);
+        const view = await getBoardView(ctx, showBoardSchema.parse(args));
+        const payload = { generated_at: new Date().toISOString(), ...view };
+        return {
+          // First block: plain summary for Claude to read and for apps with no view.
+          // Second block: the same data as JSON, for apps that pass text blocks to the view.
+          content: [
+            { type: "text" as const, text: summariseBoardView(view) },
+            { type: "text" as const, text: JSON.stringify(payload) },
+          ],
+          structuredContent: payload,
+        };
+      } catch (e) {
+        return errorResult(e);
+      }
+    }
+  );
+
+  server.registerTool(
     "get_task",
     {
       description:
-        `Get a card: basics, full description, assignee name, labels, attachments, the latest 5 comments (comments_total says how many exist) and the CURRENT workflow run's steps as one short line each (status, role, model tier, output_chars, comment_count; earlier_runs says how many older runs exist). The step in progress, awaiting approval or failed also carries its description and latest 5 comments. To read earlier steps' write-ups pass step_ids (up to 10 step ids, returned in full with up to 20 comments; the reply is capped near 80,000 characters of write-ups and lists not_included_step_ids to fetch next). full: true returns every step of every run with write-ups plus recent activity (large; use sparingly). If the task has a workflow with pending steps, follow the workflow_instruction in the response — use claim_next_step to execute steps sequentially rather than implementing directly. Step comments are the step's discussion, failure reports and approval notes (newest first; type 'output' mirrors are excluded because the step's \`output\` field is canonical). If a step's \`comments_truncated\` is true, older comments exist beyond those returned. ${LIVE_DATA_SENTENCE}`,
+        `Get a card: basics, full description, assignee name, labels, attachments, the latest 5 comments (comments_total says how many exist) and the CURRENT workflow run's steps as one short line each (status, role, model tier, output_chars, comment_count; earlier_runs says how many older runs exist). The step in progress, awaiting approval or failed also carries its description and latest 5 comments. To read earlier steps' write-ups pass step_ids (up to 10 step ids, returned in full with up to 20 comments; the reply is capped near 80,000 characters of write-ups and lists not_included_step_ids to fetch next). full: true returns every step of every run with write-ups plus recent activity (large; use sparingly). brief: true is the short re-check for a card you already read: column, assignee, one line per current step, comment count and the first 200 characters of the newest comment (about a third the size). The reply also names the card's column (column_name). If the task has a workflow with pending steps, follow the workflow_instruction in the response — use claim_next_step to execute steps sequentially rather than implementing directly. Step comments are the step's discussion, failure reports and approval notes (newest first; type 'output' mirrors are excluded because the step's \`output\` field is canonical). If a step's \`comments_truncated\` is true, older comments exist beyond those returned. ${LIVE_DATA_SENTENCE}`,
       inputSchema: getTaskSchema,
     },
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
-        return jsonResult(await getTask(ctx, await resolveTaskRefs(ctx, getTaskSchema.parse(args))), { live: true });
+        const params = await resolveTaskRefs(ctx, getTaskSchema.parse(args));
+        return jsonResult(params.brief ? await getTaskBrief(ctx, params) : await getTask(ctx, params), { live: true });
       } catch (e) {
         return errorResult(e);
       }
@@ -472,7 +503,7 @@ export function registerTools(
     "move_task",
     {
       description:
-        "Move a task to a different column. Place it with position: \"top\"/\"bottom\", or " +
+        "Move a task to a different column, given by column_id or by column_name (e.g. \"Verify\"; case-insensitive; exactly one of the two). Place it with position: \"top\"/\"bottom\", or " +
       "before_task_id/after_task_id to sit next to a specific sibling task — never pass a raw " +
       "position number, the absolute value is computed internally. Defaults to the bottom of " +
       "the column when no placement is given. The response's `position` is the actual value " +
@@ -1169,26 +1200,6 @@ export function registerTools(
   );
 
   server.registerTool(
-    "set_agent_identity",
-    {
-      description:
-        "RETIRED (docs/agent-voice-comments-design.html). This call now does nothing but return an instructive error — attribution comes from claim_next_step's claim_token/work_token and add_discussion_reply's agent_id instead of session identity. Kept registered only so a stale client gets a clear error rather than an unknown-tool failure. Do not call this for new work.",
-      inputSchema: setBotIdentitySchema,
-    },
-    async (args: Record<string, unknown>, extra: ServerExtra) => {
-      try {
-        const ctx = await getContext(extra);
-        const changeHandler = onIdentityChange ?? (() => {});
-        return jsonResult(
-          await setBotIdentity(ctx, setBotIdentitySchema.parse(args), changeHandler)
-        );
-      } catch (e) {
-        return errorResult(e);
-      }
-    }
-  );
-
-  server.registerTool(
     "create_agent",
     {
       description:
@@ -1508,7 +1519,7 @@ export function registerTools(
     "claim_next_step",
     {
       description:
-        "Claim the next workflow step on a task (the next pending step, or re-claim of an in-progress step — last-claim-wins). The claim is recorded for the step's pre-assigned bot. Returns the step with bot_id, `available_agents` (only when no bot is assigned), `prior_steps` (id, title and output_chars of earlier steps in this run; their write-ups are not included - the instruction tells the session to have the helper read them with get_task step_ids), the assigned `persona_prompt` only when no native helper is named (otherwise the helper already is the persona; get_agent_prompt with as_persona true fetches it), and a one-time `claim_token` — KEEP IT and pass it to complete_step/fail_step for this step. Also returns a `work_token` — hand it to the executing subagent; comments passing it post in the assigned agent's voice, and save_step_output saves the helper's write-up. `rework_instructions` is the newest round of sent-back feedback (once) plus a count of older rounds. The response's `instruction` field is the single authority on how to execute the step: spawn a fresh subagent on the returned persona, rather than doing the work in your own context. When the instruction names a native subagent it is never optional: get_agent_prompt with as_persona true is for a client with no subagent tool, or only after the user explicitly says yes in that session once a named agent could not be loaded. If bot_id is null, pick the best match from available_agents (optionally pass agent_id to record the claim for it). Also returns `approval_notes` — every note a human left when approving earlier steps in this run (empty array if none). Treat approval notes as binding constraints: 'approved, but change X' makes X a requirement for this and all later steps. Returns { done: true } when all steps are complete. Only the card's newest workflow attempt is used; if its next step has failed, nothing is claimed and the reply says the workflow has stopped (workflow_stopped).",
+        "Claim the next workflow step on a task (the next pending step, or re-claim of an in-progress step — last-claim-wins). The claim is recorded for the step's pre-assigned bot. Returns the step with bot_id, `available_agents` (only when no bot is assigned), `prior_steps` (id, title and output_chars of earlier steps in this run; their write-ups are not included - the instruction tells the session to have the helper read them with get_task step_ids), the assigned `persona_prompt` only when no native helper is named (otherwise the helper already is the persona; get_agent_prompt with as_persona true fetches it), and a one-time `claim_token` — KEEP IT and pass it to complete_step/fail_step for this step. Also returns a `work_token` — hand it to the executing subagent; comments passing it post in the assigned agent's voice, and save_step_output saves the helper's write-up. `rework_instructions` is the newest round of sent-back feedback (once) plus a count of older rounds. Feedback for the step being redone is in full; feedback raised on an earlier step, and the step's own last list, come as a pointer (step_id, chars, read_with) that the helper reads with get_task, which returns the newest sent-back and failure comment of each requested step whole. The response's `instruction` field is the single authority on how to execute the step: spawn a fresh subagent on the returned persona, rather than doing the work in your own context. When the instruction names a native subagent it is never optional: get_agent_prompt with as_persona true is for a client with no subagent tool, or only after the user explicitly says yes in that session once a named agent could not be loaded. If bot_id is null, pick the best match from available_agents (optionally pass agent_id to record the claim for it). Also returns `approval_notes` — every note a human left when approving earlier steps in this run (empty array if none). Treat approval notes as binding constraints: 'approved, but change X' makes X a requirement for this and all later steps. Returns { done: true } when all steps are complete. Only the card's newest workflow attempt is used; if its next step has failed, nothing is claimed and the reply says the workflow has stopped (workflow_stopped).",
       inputSchema: claimNextStepSchema,
     },
     async (args: Record<string, unknown>, extra: ServerExtra) => {
@@ -1795,7 +1806,7 @@ export function registerTools(
     "apply_kit",
     {
       description:
-        "Apply a project kit to an idea — creates agents, imports workflow template, creates labels, and sets up workflow triggers. User must be a team member.",
+        "Apply a project kit to an idea — creates agents, imports workflow template, creates labels, sets up workflow triggers, and attaches the workflows to cards that already carry a matching label. Safe to apply twice: workflows already on the board are not copied again. User must be a team member.",
       inputSchema: applyKitSchema,
     },
     async (args: Record<string, unknown>, extra: ServerExtra) => {

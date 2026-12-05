@@ -1,0 +1,9 @@
+{
+  "title": "The guide is up to date",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "Every guide page has been checked against what VibeCodes does today. Wrong sentences are fixed, the main missing features are described (Codex, model and effort settings, launching from a card and more), and there is a new Settings page."
+    }
+  ]
+}

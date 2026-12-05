@@ -30,7 +30,7 @@ test.describe("Front page (Aurora look)", () => {
     ]) {
       await expect(page.getByRole("heading", { name })).toHaveCount(1);
     }
-    await expect(page.getByText("Beta", { exact: true })).toBeVisible();
+    await expect(page.getByText("Beta", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Private when you want it")).toBeVisible();
     await expect(page.getByText("Private by default")).toHaveCount(0);
     await expect(page.getByText(/Nothing gets past them without it/)).toBeVisible();

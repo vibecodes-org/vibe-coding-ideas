@@ -120,12 +120,14 @@ export default function ProjectKitsPage() {
               while the board has no workflows.
             </li>
             <li>
-              <strong className="text-foreground">The Workflows tab</strong> —
-              the{" "}
+              <strong className="text-foreground">The Workflows tab</strong> —{" "}
               <strong className="text-foreground">
                 &quot;Apply a Project Kit&quot;
               </strong>{" "}
-              button shows only while the board has no workflows yet.
+              on an empty board, or{" "}
+              <strong className="text-foreground">&quot;Add a kit&quot;</strong>{" "}
+              at the top of the workflow list at any time. A preview shows
+              what&apos;s new and what&apos;s already there.
             </li>
             <li>
               <strong className="text-foreground">Claude Code, Codex or Antigravity</strong>{" "}
@@ -181,6 +183,21 @@ export default function ProjectKitsPage() {
               to explain how the triggers connect labels to workflows.
             </li>
           </ul>
+          <p className="mb-4 text-muted-foreground">
+            On a board that already has agents, workflows or labels, the
+            preview also has a{" "}
+            <strong className="text-foreground">
+              &quot;What this changes on this board&quot;
+            </strong>{" "}
+            section. It lists what{" "}
+            <strong className="text-foreground">will be added</strong> (marked
+            New) and what is{" "}
+            <strong className="text-foreground">already on this board</strong>{" "}
+            and will be left as it is, and says which existing cards will get a
+            workflow. The apply button stays off until that check has finished,
+            so nothing gets added twice; if there&apos;s nothing new to add, it
+            says so.
+          </p>
           <div className="rounded-xl border border-border bg-muted/30 p-6">
             <p className="text-sm text-muted-foreground">
               <strong className="text-foreground">
@@ -203,22 +220,42 @@ export default function ProjectKitsPage() {
           </p>
           <ul className="mb-4 list-inside list-disc space-y-2 text-muted-foreground">
             <li>It skips agents whose role you already have.</li>
-            <li>It skips labels that already exist.</li>
+            <li>It skips workflows and labels that already exist.</li>
+            <li>
+              Label triggers you already have keep starting the workflows they
+              start today.
+            </li>
                         <li>
               A partial failure on one item doesn&apos;t block the rest — the
               kit applies everything it can.
             </li>
           </ul>
           <p className="text-muted-foreground">
-            After wiring up the label rules, applying from the website also{" "}
+            After wiring up the label rules, applying a project type (from the website or
+            from Claude Code, Codex or Antigravity) also{" "}
             <strong className="text-foreground">
               retroactively applies them to your existing labelled tasks
             </strong>
             . So a task that is already labelled{" "}
             <code className="rounded bg-muted px-1.5 py-0.5 text-xs">bug</code>{" "}
             gets the Bug Fix workflow attached automatically — without you
-            having to re-label anything. (The Claude Code, Codex and Antigravity tool does
-            not do this step.)
+            having to re-label anything.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="mb-4 text-2xl font-semibold">After Applying</h2>
+          <p className="mb-4 text-muted-foreground">
+            A short summary appears under the board tabs, on the Board,
+            Workflows and AI Team tabs alike. It lists the agents, workflows,
+            labels and triggers the kit added, which existing cards got a
+            workflow, and what was already there. Links take you straight to
+            the right tab. It stays (even after a reload) until you close it.
+          </p>
+          <p className="text-muted-foreground">
+            If anything couldn&apos;t be added, the summary says what and why,
+            with a <strong className="text-foreground">Try again</strong>{" "}
+            button. Trying again only adds what&apos;s still missing.
           </p>
         </section>
 

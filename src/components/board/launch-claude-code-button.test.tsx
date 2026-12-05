@@ -25,11 +25,9 @@ vi.mock("posthog-js/react", () => ({
   usePostHog: () => ({ capture: mockCapture }),
 }));
 
-const mockIsBrowserLaunchAvailable = vi.fn(() => true);
 const mockRequestBrowserLaunch = vi.fn();
 vi.mock("@/lib/terminal/launch-mode", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/terminal/launch-mode")>()),
-  isBrowserLaunchAvailable: () => mockIsBrowserLaunchAvailable(),
   requestBrowserLaunch: (payload: unknown) => mockRequestBrowserLaunch(payload),
 }));
 
@@ -44,7 +42,6 @@ vi.mock("@/lib/terminal/platform", () => ({
 
 const mockRelayBaseUrl = vi.fn(() => "ws://127.0.0.1:8787");
 vi.mock("@/lib/terminal/connection", () => ({
-  isTerminalEnabled: () => true,
   relayBaseUrl: () => mockRelayBaseUrl(),
 }));
 
@@ -131,7 +128,6 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   mediaMatches.mockReturnValue(true); // desktop
-  mockIsBrowserLaunchAvailable.mockReturnValue(true);
   mockPlatformSupported.mockReturnValue(false);
   mockPlatformOs.mockReturnValue("mac");
   mockRelayBaseUrl.mockReturnValue("ws://127.0.0.1:8787");
@@ -176,7 +172,7 @@ describe("LaunchClaudeCodeButton — task-menu-item variant (browser launch item
   afterEach(() => {
     window.localStorage.removeItem("vc:term:machines");
   });
-  it("renders both items, terminal first, with the Beta pill on the browser item, when the flag is on (desktop)", () => {
+  it("renders both items, terminal first, with no Beta text (desktop)", () => {
     renderMenuItem();
 
     const items = screen.getAllByRole("menuitem");
@@ -185,13 +181,11 @@ describe("LaunchClaudeCodeButton — task-menu-item variant (browser launch item
     expect(items).toHaveLength(5);
     expect(items[0]).toHaveTextContent("Launch in Claude Code");
     expect(items[1]).toHaveTextContent("Launch in browser terminal");
-    expect(items[1]).toHaveTextContent("Beta");
     expect(items[2]).toHaveTextContent("Launch in Codex");
     expect(items[3]).toHaveTextContent("Launch Codex in browser terminal");
-    expect(items[3]).toHaveTextContent("Beta");
     // Antigravity: in-app only, so just the browser item (card 9aabd771).
     expect(items[4]).toHaveTextContent("Launch Antigravity in browser terminal");
-    expect(items[4]).toHaveTextContent("Beta");
+    expect(screen.queryByText("Beta")).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /^Launch in Antigravity/i })).toBeNull();
     // Same Codex sub-line as the board menu (it used to say "Opens a Terminal window on this Mac").
     expect(items[2]).toHaveTextContent(CODEX_WINDOW_SUBLINE);
@@ -312,17 +306,6 @@ describe("LaunchClaudeCodeButton — task-menu-item variant (browser launch item
       expect(link).toContain(`cwd=${encodeURIComponent("/Users/nickball/projects/favourites")}`);
       location.restore();
     });
-  });
-
-  it("renders only the terminal item, with no Beta text, when the flag is off", () => {
-    mockIsBrowserLaunchAvailable.mockReturnValue(false);
-    renderMenuItem();
-
-    const items = screen.getAllByRole("menuitem");
-    expect(items).toHaveLength(1);
-    expect(items[0]).toHaveTextContent("Launch in Claude Code");
-    expect(screen.queryByText("Beta")).toBeNull();
-    expect(screen.queryByText(/Launch in browser terminal/i)).toBeNull();
   });
 
   it("terminal item's onSelect is unchanged: clicking it does not call requestBrowserLaunch", async () => {
@@ -676,17 +659,6 @@ describe("LaunchClaudeCodeButton — board primary label follows the remembered 
     expect(screen.getByRole("button", { name: /Launch Claude Code/i })).toBeInTheDocument();
   });
 
-  it("terminal flag off: always Claude Code regardless of the remembered agent", () => {
-    mockIsBrowserLaunchAvailable.mockReturnValue(false);
-    mockRememberedAgent.mockReturnValue("codex");
-    renderBoardButton();
-    expect(screen.getByRole("button", { name: /Launch Claude Code/i })).toBeInTheDocument();
-    openBoardMenu();
-    expect(screen.getByRole("menuitem", { name: /Open in Claude Code/i })).toBeInTheDocument();
-    expect(screen.queryByText("Your default")).toBeNull();
-    expect(screen.queryByText(/Default agent:/)).toBeNull();
-  });
-
   it("Claude primary click: launch URL is byte-identical to today (deep_link, claude-cli://)", async () => {
     mockRememberedAgent.mockReturnValue("claude");
     const location = stubLocationAssign();
@@ -1018,7 +990,7 @@ function renderTaskIcon(onLaunchedInBrowser?: () => void) {
 }
 
 describe("LaunchClaudeCodeButton — board primary defaults to the in-app terminal", () => {
-  it("supported Mac + flag on: primary click requests a browser launch (agent claude, no taskId) and does not navigate", async () => {
+  it("supported Mac: primary click requests a browser launch (agent claude, no taskId) and does not navigate", async () => {
     mockPlatformSupported.mockReturnValue(true);
     const location = stubLocationAssign();
     renderBoardButton();
@@ -1031,7 +1003,7 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     location.restore();
   });
 
-  it("Codex remembered + supported Mac + flag on: primary click requests a browser launch for codex and does not navigate", async () => {
+  it("Codex remembered + supported Mac: primary click requests a browser launch for codex and does not navigate", async () => {
     mockRememberedAgent.mockReturnValue("codex");
     mockPlatformSupported.mockReturnValue(true);
     const location = stubLocationAssign();
@@ -1046,7 +1018,7 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     location.restore();
   });
 
-  it("Claude remembered + supported Mac + flag on: primary click requests a browser launch for claude", async () => {
+  it("Claude remembered + supported Mac: primary click requests a browser launch for claude", async () => {
     mockRememberedAgent.mockReturnValue("claude");
     mockPlatformSupported.mockReturnValue(true);
     const location = stubLocationAssign();
@@ -1058,7 +1030,7 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     location.restore();
   });
 
-  it("supported Mac + flag on: title says it opens the browser terminal; label unchanged", () => {
+  it("supported Mac: title says it opens the browser terminal; label unchanged", () => {
     mockPlatformSupported.mockReturnValue(true);
     renderBoardButton();
     const primary = screen.getByRole("button", { name: /Launch Claude Code/ });
@@ -1066,7 +1038,7 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     expect(primary).toHaveTextContent("Launch Claude Code");
   });
 
-  it("unsupported machine + flag on: primary click uses the claude-cli:// link, title names the Terminal window", async () => {
+  it("unsupported machine: primary click uses the claude-cli:// link, title names the Terminal window", async () => {
     const location = stubLocationAssign();
     renderBoardButton();
     const primary = screen.getByRole("button", { name: /Launch Claude Code/ });
@@ -1074,19 +1046,6 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     fireEvent.click(primary);
     await waitFor(() => expect(location.assign).toHaveBeenCalledTimes(1));
     expect((location.assign.mock.calls[0][0] as string).startsWith("claude-cli://")).toBe(true);
-    expect(mockRequestBrowserLaunch).not.toHaveBeenCalled();
-    location.restore();
-  });
-
-  it("flag off on a supported Mac: terminal window, and no title at all", async () => {
-    mockIsBrowserLaunchAvailable.mockReturnValue(false);
-    mockPlatformSupported.mockReturnValue(true);
-    const location = stubLocationAssign();
-    renderBoardButton();
-    const primary = screen.getByRole("button", { name: /Launch Claude Code/ });
-    expect(primary).not.toHaveAttribute("title");
-    fireEvent.click(primary);
-    await waitFor(() => expect(location.assign).toHaveBeenCalledTimes(1));
     expect(mockRequestBrowserLaunch).not.toHaveBeenCalled();
     location.restore();
   });
@@ -1115,7 +1074,7 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     expect(screen.queryByText(/how it works today/)).toBeNull();
     expect(idx(/Antigravity, In the browser/)).toBeGreaterThan(idx(/Codex, In the browser/));
     expect(idx(/Antigravity, In a terminal window/)).toBe(-1);
-    expect(screen.getAllByText("Beta")).toHaveLength(3);
+    expect(screen.queryByText("Beta")).toBeNull();
   });
 
   // Card 51d424f7 (Nick, 24 Nov 2026): the Codex desktop window is the Mac's
@@ -1155,7 +1114,7 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
 });
 
 describe("LaunchClaudeCodeButton — task icon defaults to the in-app terminal", () => {
-  it("supported Mac + flag on: labelled 'Launch in browser terminal'; click requests a browser launch with the task and calls onLaunchedInBrowser once", async () => {
+  it("supported Mac: labelled 'Launch in browser terminal'; click requests a browser launch with the task and calls onLaunchedInBrowser once", async () => {
     mockPlatformSupported.mockReturnValue(true);
     const onLaunched = vi.fn();
     const location = stubLocationAssign();
@@ -1180,17 +1139,6 @@ describe("LaunchClaudeCodeButton — task icon defaults to the in-app terminal",
     await waitFor(() => expect(location.assign).toHaveBeenCalledTimes(1));
     expect(mockRequestBrowserLaunch).not.toHaveBeenCalled();
     expect(onLaunched).not.toHaveBeenCalled();
-    location.restore();
-  });
-
-  it("flag off on a supported Mac: terminal window, label unchanged", async () => {
-    mockIsBrowserLaunchAvailable.mockReturnValue(false);
-    mockPlatformSupported.mockReturnValue(true);
-    const location = stubLocationAssign();
-    renderTaskIcon();
-    fireEvent.click(screen.getByRole("button", { name: TASK_ICON_LABEL_WINDOW }));
-    await waitFor(() => expect(location.assign).toHaveBeenCalledTimes(1));
-    expect(mockRequestBrowserLaunch).not.toHaveBeenCalled();
     location.restore();
   });
 

@@ -1,0 +1,29 @@
+{
+  "title": "Agents can be set to work alone, plus board fixes",
+  "items": [
+    {
+      "type": "feature",
+      "description": "Each Claude Code agent now has a Helper agents setting: Can start helpers, or Works alone. An agent set to Works alone does its whole step itself instead of handing parts of it to helpers of its own. Choose it when you create or edit an agent."
+    },
+    {
+      "type": "fix",
+      "description": "Adding or removing an agent on a board with lots of waiting workflow steps no longer times out, and every waiting step is matched to the right agent again."
+    },
+    {
+      "type": "fix",
+      "description": "When a reviewer or tester is asked to look again, it now works from the newest feedback and is no longer told that its own earlier comments are changes it must make."
+    },
+    {
+      "type": "fix",
+      "description": "While you drag a card, the highlighted column is always the one the card will land in."
+    },
+    {
+      "type": "fix",
+      "description": "The note saying a linked card is hidden by your filters now shows once, not every time the board changes. Clearing the filters opens the card."
+    },
+    {
+      "type": "fix",
+      "description": "Small fixes in the agent editor: badges stay on one line, the import window's Tags field is labelled, and if part of a new agent fails to save you are told, instead of being left with a half-saved agent."
+    }
+  ]
+}

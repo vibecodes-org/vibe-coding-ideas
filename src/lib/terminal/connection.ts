@@ -758,11 +758,6 @@ export function decideReconnectNow(
   return withinGraceWindow ? "grace-reconnect" : "reattach-same-session";
 }
 
-/** Feature flag — OFF unless NEXT_PUBLIC_TERMINAL_ENABLED is exactly "true". */
-export function isTerminalEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_TERMINAL_ENABLED === "true";
-}
-
 /** Relay base URL (public env), defaulting to the local dev relay. */
 export function relayBaseUrl(): string {
   return process.env.NEXT_PUBLIC_TERMINAL_RELAY_URL || DEFAULT_RELAY_URL;

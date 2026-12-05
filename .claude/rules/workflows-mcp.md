@@ -42,4 +42,4 @@ Usage steering (shipped Aug 2026, task b3b9be67): `mcp-server/src/steering-copy.
 - **Local (stdio)**: `mcp-server/src/index.ts` — service-role client, bypasses RLS
 - **Remote (HTTP)**: `src/app/api/mcp/[[...transport]]/route.ts` — OAuth 2.1 + PKCE, per-user RLS
 
-Identity: completion attribution flows from the `claim_token`, comment voice from the `work_token` (both minted by `claim_next_step`); `set_agent_identity` is a deprecation-error stub (Phase B removes it — see task ec2bde45). `ctx.userId` = the authenticated human (stdio: the configured `VIBECODES_BOT_ID`), `ctx.ownerUserId` = real human. Must exclude MCP/OAuth paths from Next.js middleware.
+Identity: completion attribution flows from the `claim_token`, comment voice from the `work_token` (both minted by `claim_next_step`); `set_agent_identity` and the `mcp_agent_sessions` table are gone (card ec2bde45); calling it gives the standard unknown-tool error. `ctx.userId` = the authenticated human (stdio: the configured `VIBECODES_BOT_ID`), `ctx.ownerUserId` = real human. Must exclude MCP/OAuth paths from Next.js middleware.

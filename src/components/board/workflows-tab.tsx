@@ -810,6 +810,8 @@ interface WorkflowsTabProps {
   isReadOnly?: boolean;
   hasAgents?: boolean;
   kitName?: string | null;
+  /** Card #443: the kit this board was last set up with (for "Applied here"). */
+  appliedKitId?: string | null;
   agentCandidates?: { botId: string; name: string; role: string }[];
 }
 
@@ -819,6 +821,7 @@ export function WorkflowsTab({
   isReadOnly = false,
   hasAgents = false,
   kitName,
+  appliedKitId = null,
   agentCandidates = [],
 }: WorkflowsTabProps) {
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
@@ -828,6 +831,7 @@ export function WorkflowsTab({
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [addDialogTab, setAddDialogTab] = useState<"my" | "platform" | "create" | undefined>(undefined);
   const [kitDialogOpen, setKitDialogOpen] = useState(false);
+  const router = useRouter();
 
   // Editing state
   const [editing, setEditing] = useState(false);
@@ -1070,27 +1074,46 @@ export function WorkflowsTab({
               </Button>
             )}
           </div>
-          {kitName && (
-            <span className="mt-1.5 inline-flex rounded-full bg-violet-500/[0.12] border border-violet-500/25 px-2 py-0.5 text-[10px] font-semibold tracking-normal text-violet-400">
-              {kitName} Kit
-            </span>
+          {/* Card #443: add a kit at any time, not only on an empty board. */}
+          {(kitName || (!isReadOnly && templates.length > 0)) && (
+            <div className="mt-1.5 flex items-center justify-between gap-1.5">
+              {kitName ? (
+                <span className="inline-flex min-w-0 truncate rounded-full bg-violet-500/[0.12] border border-violet-500/25 px-2 py-0.5 text-[10px] font-semibold tracking-normal text-violet-400">
+                  {kitName} Kit
+                </span>
+              ) : (
+                <span />
+              )}
+              {!isReadOnly && templates.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-[22px] shrink-0 gap-1 px-1.5 text-[10px]"
+                  onClick={() => setKitDialogOpen(true)}
+                >
+                  <Package className="h-3 w-3" />
+                  {kitName ? "Add a kit" : "Apply a kit"}
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
         {/* Agent nudge — show when no templates AND no agents in pool */}
         {!loading && templates.length === 0 && !hasAgents && !isReadOnly && (
-          <div className="mx-1.5 mb-2 flex items-start gap-2 rounded-md border border-amber-500/20 bg-amber-500/5 px-3 py-2">
+          <div className="mx-1.5 mb-2 flex items-start gap-2 rounded-md border border-amber-500/20 bg-amber-500/5 px-2.5 py-2">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400 mt-0.5" />
             <p className="text-xs text-amber-400">
-              <strong>Agents needed:</strong> Workflow steps are executed by AI agents.{" "}
+              Workflow steps are done by AI agents. <strong>A Project Kit adds both</strong>, or add agents
+              yourself on the{" "}
               <button
                 type="button"
                 onClick={() => switchBoardTab("agents")}
                 className="underline hover:text-amber-300"
               >
-                Add agents to your team
-              </button>{" "}
-              before creating workflow templates.
+                AI Team tab
+              </button>
+              .
             </p>
           </div>
         )}
@@ -1464,7 +1487,7 @@ export function WorkflowsTab({
                   onClick={() => switchBoardTab("agents")}
                   className="ml-auto font-medium text-violet-400 hover:underline"
                 >
-                  Manage in Agents tab &rarr;
+                  Manage on the AI Team tab &rarr;
                 </button>
               </div>
             )}
@@ -1536,7 +1559,7 @@ export function WorkflowsTab({
                       onClick={() => switchBoardTab("agents")}
                       className="underline hover:text-red-300"
                     >
-                      Add one in Agents tab
+                      Add one on the AI Team tab
                     </button>
                   </p>
                 </div>
@@ -1577,8 +1600,11 @@ export function WorkflowsTab({
           open={kitDialogOpen}
           onOpenChange={setKitDialogOpen}
           ideaId={ideaId}
+          appliedKitId={appliedKitId}
           onApplied={() => {
             fetchData();
+            // The kit tag and the AI Team list come from the page, so reload it.
+            router.refresh();
           }}
         />
       )}

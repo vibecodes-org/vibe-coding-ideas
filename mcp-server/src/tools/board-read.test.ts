@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { McpContext } from "../context";
 import { cappedSupabase } from "../../../src/test/capped-supabase";
-import { getBoard, getBoardSchema, getTask, getTaskSchema } from "./board-read";
+import { getBoard, getBoardSchema, getTask, getTaskBrief, getTaskSchema } from "./board-read";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -821,5 +821,82 @@ describe("getBoard on a board with more than 1,000 cards", () => {
     const ctx = { supabase: client, userId: USER_ID } as unknown as McpContext;
     const result = await getBoard(ctx, getBoardSchema.parse({ idea_id: IDEA_ID }));
     expect(result.columns[0].tasks).toHaveLength(1045);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// getTask — brief (card 85711fca): short re-check of a card already read
+// ---------------------------------------------------------------------------
+
+describe("getTask — brief", () => {
+  const brief = getTaskSchema.parse({ task_id: TASK_ID, idea_id: IDEA_ID, brief: true });
+  const briefTask = makeTask({
+    task_number: 7,
+    updated_at: "2026-12-05T08:00:00Z",
+    working_started_at: null,
+    workflow_active_step_title: "Build",
+    workflow_active_agent_name: "Atlas",
+    board_columns: { id: "col-1", title: "In Progress" },
+  });
+
+  it("returns only the short state, with no description, write-ups or comment bodies", async () => {
+    const ctx = buildContext({
+      task: briefTask,
+      steps: [
+        makeStep({ id: "s1", run_id: "r1", status: "completed", output: "x".repeat(500), description: "secret step text" }),
+        makeStep({ id: "s2", run_id: "r1", status: "in_progress", position: 1 }),
+      ],
+      stepComments: [{ step_id: "s2" }, { step_id: "s2" }],
+      comments: [{ content: "y".repeat(450), created_at: "2026-12-05T07:00:00Z", users: { full_name: "Nick" } }],
+    });
+    const result = (await getTaskBrief(ctx, brief)) as Record<string, unknown>;
+    expect(Object.keys(result).sort()).toEqual(
+      [
+        "id", "task_number", "title", "column", "archived", "assignee", "updated_at", "working_started_at",
+        "workflow_active_step_title", "workflow_active_agent_name", "workflow_steps",
+        "workflow_suggestions_open", "comments_total", "latest_comment",
+      ].sort()
+    );
+    expect(result.column).toEqual({ id: "col-1", name: "In Progress" });
+    expect(result.assignee).toEqual({ id: USER_ID, full_name: "Test User" });
+    const steps = result.workflow_steps as Array<Record<string, unknown>>;
+    expect(steps.map((s) => s.id)).toEqual(["s1", "s2"]);
+    expect(steps[0].output_chars).toBe(500);
+    expect(steps[1].comment_count).toBe(2);
+    expect(JSON.stringify(result)).not.toContain("secret step text");
+    expect(JSON.stringify(result)).not.toContain("A test task");
+    const latest = result.latest_comment as Record<string, unknown>;
+    expect(latest.author).toBe("Nick");
+    expect((latest.preview as string).length).toBe(200);
+  });
+
+  it("shows only the current run's steps and counts open suggestions", async () => {
+    const ctx = buildContext({
+      task: briefTask,
+      steps: [
+        makeStep({ id: "old", run_id: "r1", status: "completed", created_at: "2026-11-01T00:00:00Z" }),
+        makeStep({ id: "new", run_id: "r2", status: "pending", position: 1, created_at: "2026-12-01T00:00:00Z" }),
+      ],
+      suggestions: [makeSuggestion()],
+    });
+    const result = (await getTaskBrief(ctx, brief)) as Record<string, unknown>;
+    expect((result.workflow_steps as Array<{ id: string }>).map((s) => s.id)).toEqual(["new"]);
+    expect(result.workflow_suggestions_open).toBe(1);
+    expect(result.latest_comment).toBeNull();
+  });
+
+  it("refuses to be combined with full or step_ids", async () => {
+    const ctx = buildContext({ task: briefTask });
+    await expect(getTaskBrief(ctx, { ...brief, full: true })).rejects.toThrow(/cannot be combined/);
+    await expect(
+      getTaskBrief(ctx, { ...brief, step_ids: ["00000000-0000-4000-a000-000000000099"] })
+    ).rejects.toThrow(/cannot be combined/);
+  });
+
+  it("adds column_name to the normal reply and does not leak the join", async () => {
+    const ctx = buildContext({ task: makeTask({ board_columns: { title: "Verify" } }) });
+    const result = (await getTask(ctx, getTaskSchema.parse({ task_id: TASK_ID, idea_id: IDEA_ID }))) as Record<string, unknown>;
+    expect(result.column_name).toBe("Verify");
+    expect(result.board_columns).toBeUndefined();
   });
 });

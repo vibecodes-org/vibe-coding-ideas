@@ -1,0 +1,17 @@
+{
+  "title": "Three quick questions help the AI build your first board",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "Describing a new project is now three short questions: who it's for, the main thing it must do, and anything else. Already have a write-up? Paste it instead."
+    },
+    {
+      "type": "improvement",
+      "description": "If you leave something out, the AI makes a sensible guess and says so in an amber What I assumed note on the first task, so you can correct it."
+    },
+    {
+      "type": "fix",
+      "description": "Refine in the Enhance window now improves the draft you already have using your feedback, instead of starting a fresh rewrite."
+    }
+  ]
+}

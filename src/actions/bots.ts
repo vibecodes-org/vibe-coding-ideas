@@ -18,6 +18,13 @@ import { parseSkillMd, inferRole, slugifyName } from "@/lib/skill-md";
 import type { ParsedSkill } from "@/lib/skill-md";
 import { fetchSkillsFromGitHub, withCurated } from "@/lib/skills-directory";
 import type { SkillDirectoryEntry } from "@/lib/skills-directory";
+import {
+  buildImportFromDirectory,
+  fetchAgentDirectory as loadAgentDirectory,
+  isValidDirectoryKey,
+  toIndexEntry,
+} from "@/lib/agent-directory";
+import type { AgentDirectoryIndexEntry } from "@/lib/agent-directory";
 import type { BotProfile, FeaturedTeamWithAgents, AgentSkill } from "@/types";
 
 export async function createBot(
@@ -791,3 +798,40 @@ export async function fetchSkillsDirectory(): Promise<SkillDirectoryEntry[]> {
   return withCurated(await fetchSkillsFromGitHub());
 }
 
+
+// ---------------------------------------------------------------------------
+// Community agent directory (Import Agent > Browse Directory)
+// ---------------------------------------------------------------------------
+
+/** The list shown in the browser: no instructions text, and no stand-in agents when GitHub is down. */
+export async function fetchAgentDirectory(): Promise<{
+  entries: AgentDirectoryIndexEntry[];
+  unavailable: boolean;
+}> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Not authenticated");
+
+  const { entries, unavailable } = await loadAgentDirectory();
+  return { entries: entries.map(toIndexEntry), unavailable };
+}
+
+/**
+ * One directory agent, ready for the import check screen. Takes a key only
+ * ("<collection>:<name>"), looked up in the server-side list, never a URL.
+ */
+export async function getDirectoryAgent(key: string): Promise<ParsedSkill> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Not authenticated");
+
+  if (!isValidDirectoryKey(key)) throw new Error("Agent not found in the directory");
+  const { entries } = await loadAgentDirectory();
+  const entry = entries.find((e) => e.key === key);
+  if (!entry) throw new Error("Agent not found in the directory");
+  return buildImportFromDirectory(entry);
+}

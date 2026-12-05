@@ -43,7 +43,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { SetupCompletenessBanner } from "@/components/board/setup-completeness-banner";
+import { useKitSummary } from "@/lib/kit-summary-store";
 import { UnmeasuredCostBanner } from "@/components/board/unmeasured-cost-banner";
+import { StarterTasksStrip } from "@/components/board/starter-tasks-strip";
+import { effectiveStarterStatus, shouldShowEmptyBoardPrompt, type StarterRun, type StarterRunStatus } from "@/lib/starter-tasks";
 import type { UnmeasuredAlert } from "@/lib/step-cost/unmeasured-alert";
 import type { IdeaHealth } from "@/lib/idea-health";
 import { BoardOpsContext, type BoardOptimisticOps } from "./board-context";
@@ -172,9 +175,13 @@ interface KanbanBoardProps {
   isReadOnly?: boolean;
   hasWorkflowTemplates?: boolean;
   hasKit?: boolean;
+  /** Card #443: the kit this board was last set up with (for "Applied here"). */
+  appliedKitId?: string | null;
   ideaHealth?: IdeaHealth;
   /** Card fe1896ee: finished steps with no cost recorded (team members only; null = nothing to warn about). */
   unmeasuredAlert?: UnmeasuredAlert | null;
+  /** Card 34c59f67: the background starter-tasks run for this board (team members only). */
+  starterRun?: StarterRun | null;
 }
 
 // Edge-scroll constants
@@ -291,8 +298,10 @@ export function KanbanBoard({
   isReadOnly = false,
   hasWorkflowTemplates = false,
   hasKit = false,
+  appliedKitId = null,
   ideaHealth,
   unmeasuredAlert,
+  starterRun = null,
 }: KanbanBoardProps) {
   // Build botRoles map from botProfiles for @mention autocomplete
   const botRoles = useMemo(() => {
@@ -309,6 +318,9 @@ export function KanbanBoard({
   const searchParams = useSearchParams();
   const urlTaskId = searchParams.get("taskId") ?? undefined;
   const urlStepId = searchParams.get("stepId") ?? undefined;
+  // Card 688: the terminal's "Open to review" adds a changing `open` value so a
+  // second click on the same card opens the window again.
+  const urlOpenNonce = searchParams.get("open") ?? undefined;
   const [autoOpenTaskId, setAutoOpenTaskId] = useState<string | undefined>(initialTaskId);
   const [autoOpenStepId, setAutoOpenStepId] = useState<string | undefined>(undefined);
 
@@ -324,12 +336,12 @@ export function KanbanBoard({
     if (urlTaskId) {
       setAutoOpenTaskId(urlTaskId);
     }
-  }, [urlTaskId]);
+  }, [urlTaskId, urlOpenNonce]);
 
   // Sync stepId from URL (deep links from the dashboard My Agents panel)
   useEffect(() => {
     setAutoOpenStepId(urlStepId);
-  }, [urlStepId]);
+  }, [urlStepId, urlOpenNonce]);
 
   // Clear auto-open state once the dialog has been opened and then closed
   const handleAutoOpenConsumed = useCallback(() => {
@@ -453,6 +465,22 @@ export function KanbanBoard({
   // Apply-a-Kit dialog state (lifted so the empty-state tile and the setup
   // banner can both open it directly — no ?tab=workflows navigation).
   const [kitDialogOpen, setKitDialogOpen] = useState(false);
+  // Card #443: the kit summary strip (under the tabs) replaces the setup banner
+  // while it shows.
+  const kitSummary = useKitSummary(ideaId);
+
+  // Card #443: the New Idea form sends you here with ?apply_kit=1 when the kit
+  // didn't finish applying, to open the kit window straight away.
+  useEffect(() => {
+    if (isReadOnly) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("apply_kit") !== "1") return;
+    params.delete("apply_kit");
+    const qs = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off open from the URL
+    setKitDialogOpen(true);
+  }, [isReadOnly]);
 
   // Wiring state is no longer needed — auto-rules are awaited before
   // navigating to the board. Kept as false for prop compatibility.
@@ -464,7 +492,12 @@ export function KanbanBoard({
     [columns]
   );
   const [emptyStateDismissed, setEmptyStateDismissed] = useState(false);
-  const showEmptyState = isBoardEmpty && !emptyStateDismissed;
+  // While the AI writes the starter tasks in the background, the empty board is not "empty":
+  // the strip says tasks are coming, so the "Get started with AI" pop-up stays closed.
+  const [starterStatus, setStarterStatus] = useState<StarterRunStatus | null>(() =>
+    effectiveStarterStatus(starterRun)
+  );
+  const showEmptyState = shouldShowEmptyBoardPrompt(isBoardEmpty, emptyStateDismissed, starterStatus);
 
   // Filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -520,8 +553,8 @@ export function KanbanBoard({
 
   // Update columns when server data changes (via realtime refresh).
   // workflow_active_step_title / workflow_active_agent_name are intentionally
-  // omitted: they get rewritten on every step transition AND on set_agent_identity
-  // mid-step (which doesn't change counts). The count fields above already capture
+  // omitted: they get rewritten on every step transition
+  // (which doesn't change counts). The count fields above already capture
   // every meaningful step transition, and the card reads the title/agent strings
   // off the task prop directly — so they sync on the next count change without
   // needing to drive a wholesale columns swap of their own.
@@ -1349,6 +1382,15 @@ export function KanbanBoard({
         aiGenerateOpen={aiGenerateOpen}
         onAiGenerateOpenChange={setAiGenerateOpen}
       />
+      {starterRun && !isReadOnly && (
+        <StarterTasksStrip
+          ideaId={ideaId}
+          initialRun={starterRun}
+          currentUserId={currentUserId}
+          onStatusChange={setStarterStatus}
+          className="mb-3"
+        />
+      )}
       {unmeasuredAlert && !isReadOnly && (
         <UnmeasuredCostBanner
           alert={unmeasuredAlert}
@@ -1358,7 +1400,8 @@ export function KanbanBoard({
         />
       )}
       {/* Setup completeness banner — replaces individual NudgeBanners */}
-      {ideaHealth && !isBoardEmpty && (
+      {/* Hidden while the kit summary strip shows, so two banners never stack (card #443). */}
+      {ideaHealth && !isBoardEmpty && !kitSummary && (
         <SetupCompletenessBanner
           health={ideaHealth}
           ideaId={ideaId}
@@ -1488,6 +1531,7 @@ export function KanbanBoard({
           open={kitDialogOpen}
           onOpenChange={setKitDialogOpen}
           ideaId={ideaId}
+          appliedKitId={appliedKitId}
           onApplied={() => router.refresh()}
         />
       )}

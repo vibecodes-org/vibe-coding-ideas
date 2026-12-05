@@ -1,0 +1,21 @@
+{
+  "title": "Terminal sessions are harder to stop by accident, plus layout fixes",
+  "items": [
+    {
+      "type": "fix",
+      "description": "Another program on your Mac that stops processes by matching words could accidentally end an in-app session, because the session's agent instructions and starting prompt were readable in the Mac's list of running programs. They are now kept out of it, for Claude Code and for Codex, including Codex opened in the Terminal app. Update the helper when the board asks."
+    },
+    {
+      "type": "fix",
+      "description": "When the next-card bar shows in one half of a split view, both terminals now stay the same height."
+    },
+    {
+      "type": "fix",
+      "description": "After a narrow window folds side-by-side terminals into tabs, clicking a tab switches to it again."
+    },
+    {
+      "type": "fix",
+      "description": "The terminal setup panel no longer gets cut off at the top in a short window; it scrolls instead."
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Terminal sessions on the same Mac can message each other",
+  "items": [
+    {
+      "type": "feature",
+      "description": "Sessions in the in-browser terminal can now send each other short messages. Ask one, for example, to get the other session to review your plan. It works between Claude Code and Codex in any mix, and the messages stay on your Mac. A message waits until the other session is free, and it can never approve anything on your behalf."
+    }
+  ]
+}

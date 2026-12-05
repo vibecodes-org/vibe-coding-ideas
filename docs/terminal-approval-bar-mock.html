@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock: the terminal tells VibeCodes a step needs your approval</title>
+<style>
+  :root {
+    --background:#09090b; --foreground:#fafafa; --card:#18181b; --muted:#27272a;
+    --muted-foreground:#a1a1aa; --border:rgba(255,255,255,.1);
+    --sky:#38bdf8; --amber:#fbbf24; --emerald:#10b981;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--background); color:var(--foreground); font-family:var(--sans); font-size:15px; line-height:1.55; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:1040px; margin:0 auto; padding:32px 16px 80px; }
+  .kicker { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--sky); font-weight:600; }
+  h1 { font-size:26px; margin:6px 0 8px; letter-spacing:-.01em; }
+  h2 { font-size:20px; margin:48px 0 6px; }
+  .lede, .note { color:var(--muted-foreground); }
+  .note { font-size:13.5px; margin:6px 0 0; }
+  code { font-family:var(--mono); font-size:12.5px; background:var(--muted); border-radius:4px; padding:1px 5px; color:#e4e4e7; }
+  .rec { display:inline-block; font-size:10.5px; font-weight:700; letter-spacing:.06em; color:#052e16; background:#34d399; border-radius:4px; padding:1px 6px; margin-left:8px; vertical-align:3px; }
+
+  /* ---- the terminal panel, copied from the live classes (dark always) ---- */
+  .dock { background:#0c0c0e; border:1px solid #27272a; border-radius:8px; overflow:hidden; color:#e4e4e7; margin-top:12px; }
+  .bar { display:flex; align-items:center; gap:10px; padding:6px 12px; background:#18181b; border-bottom:1px solid #27272a; font-size:12px; }
+  .bar .title { font-weight:600; }
+  .bar .right { margin-left:auto; display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .chip { display:inline-flex; align-items:center; gap:4px; border-radius:6px; border:1px solid; padding:2px 6px; font-size:10.5px; font-weight:700; }
+  .chip.ok { border-color:rgba(16,185,129,.5); background:rgba(16,185,129,.1); color:#34d399; }
+  .chip.appr { border-color:rgba(245,158,11,.5); background:rgba(245,158,11,.1); color:#fcd34d; font-size:11px; font-weight:600; padding:2px 8px; gap:6px; }
+  .ghost { color:#d4d4d8; font-size:12px; padding:2px 6px; }
+  .strip { display:flex; align-items:stretch; height:38px; background:#141417; border-bottom:1px solid #27272a; overflow-x:auto; }
+  .tab { flex:none; display:flex; align-items:center; gap:6px; min-width:110px; max-width:230px; padding:0 10px; font-size:12.5px; color:#a1a1aa; border-right:1px solid #27272a; border-top:2px solid transparent; white-space:nowrap; }
+  .tab.wide { min-width:200px; max-width:320px; }
+  .tab.active { border-top-color:#38bdf8; background:#0c0c0e; color:#f4f4f5; font-weight:600; }
+  .glyph { flex:none; font-size:11px; color:#34d399; }
+  .name { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; }
+  .btn { flex:none; width:18px; height:18px; display:flex; align-items:center; justify-content:center; border-radius:4px; color:#71717a; font-size:12px; }
+  .pill { flex:none; display:inline-flex; align-items:center; gap:4px; border-radius:999px; border:1px solid; padding:1px 8px; font-size:10px; font-weight:700; letter-spacing:.025em; }
+  .pill.appr { border-color:rgba(245,158,11,.45); background:rgba(245,158,11,.13); color:#fcd34d; }
+  .lock { width:10px; height:10px; display:inline-block; }
+  .term { font-family:var(--mono); font-size:12.5px; line-height:1.6; padding:14px 16px; white-space:pre-wrap; word-break:break-word; min-height:110px; }
+  .dim { color:#71717a; } .you { color:#e4e4e7; } .ok { color:#34d399; } .warn { color:#fbbf24; }
+  .inputline { border:1px solid #3f3f46; border-radius:6px; padding:6px 10px; margin-top:12px; color:#a1a1aa; }
+
+  /* the bar under the terminal: same shape as the existing "Card finished" bar */
+  .offer { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; border-top:1px solid #27272a; background:#141417; padding:10px 14px; font-family:var(--sans); }
+  .new { outline:2px dashed var(--sky); outline-offset:-3px; }
+  .offer .txt { flex:1 1 280px; min-width:0; font-size:12.5px; color:#d4d4d8; }
+  .offer .txt .sub { display:block; font-size:11.5px; color:#71717a; margin-top:1px; }
+  .offer .txt .t { color:#f4f4f5; font-weight:600; }
+  .offer .txt .ic { color:#fbbf24; margin-right:4px; }
+  .offer .btns { display:flex; gap:8px; flex-wrap:wrap; margin-left:auto; }
+  .b { height:28px; padding:0 10px; border-radius:6px; font-size:12px; font-weight:500; display:inline-flex; align-items:center; gap:6px; border:0; cursor:pointer; font-family:var(--sans); white-space:nowrap; }
+  .b.ghost { background:transparent; color:#a1a1aa; }
+  .b.em { background:#10b981; color:#022c22; }
+
+  /* the existing step window, sketched (unchanged by this card) */
+  .dlg { margin-top:12px; border:1px solid #27272a; border-radius:10px; background:#18181b; padding:16px 18px; max-width:620px; }
+  .dlg .hd { display:flex; align-items:center; gap:8px; font-weight:600; }
+  .badge { font-size:11px; border-radius:6px; padding:1px 8px; border:1px solid rgba(245,158,11,.2); background:rgba(245,158,11,.1); color:#fbbf24; font-weight:600; }
+  .dlg .body { margin-top:10px; font-size:13.5px; color:#d4d4d8; border-top:1px solid #27272a; padding-top:10px; }
+  .dlg .body p { margin:4px 0; }
+  .dlg .acts { display:flex; gap:8px; margin-top:14px; }
+  .b.appr { background:#059669; color:#fff; }
+  .b.rej { background:transparent; color:#f87171; border:1px solid rgba(239,68,68,.3); }
+
+  .phone { max-width:375px; }
+  .decision { border-left:3px solid var(--amber); padding:6px 12px; margin-top:12px; font-size:14px; background:rgba(251,191,36,.05); }
+  .decision b { color:#fcd34d; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-top:10px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted-foreground); font-weight:600; font-size:12.5px; }
+  @media (max-width:520px) { h1 { font-size:22px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">Mock for approval · in-app terminal · card #688</div>
+  <h1>The terminal tells VibeCodes when a step needs your approval</h1>
+  <p class="lede">Today, when a session reaches a step you must approve (a plan, a release summary), it stops and prints a summary in the terminal. To read the whole thing and approve it, you have to find the card, open it and open the step. And if you approve it on the website, the session doesn't know: it sits there until you type in it.</p>
+  <p class="lede">This adds a bar under that session's terminal, the same shape as the existing "Card finished" bar. Parts with a dashed blue outline are new; everything else is what the panel looks like today.</p>
+
+  <h2>1. A step is waiting for you</h2>
+  <p class="note">The session finishes its plan and stops. The bar appears under that session's terminal straight away.</p>
+  <div class="dock">
+    <div class="bar"><span class="title">▣ Terminals</span><span class="right"><span class="chip ok">● 2 connected</span><span class="ghost">☰ My sessions</span><span class="ghost">⌄</span></span></div>
+    <div class="strip">
+      <div class="tab wide active"><span class="glyph">●</span><span class="name">#688 Allow terminal to talk back</span><span class="btn">✎</span><span class="btn">✕</span></div>
+      <div class="tab"><span class="glyph">●</span><span class="name">#1086 Seven small bugs</span><span class="btn">✕</span></div>
+    </div>
+    <div class="term"><span class="dim">⏺ vibecodes - complete_step (MCP)</span>
+<span class="ok">  ⎿ Step "Plan" is waiting for your approval.</span>
+
+<span class="you">The plan for #688 is ready. In short: a bar under this terminal will open
+the plan on the board for you to approve. Five decisions for you, all in the plan.</span>
+<span class="you">Open it with the bar below, or say "approve" here.</span>
+<div class="inputline">&gt; </div></div>
+    <div class="offer new">
+      <div class="txt"><span class="ic">🔒</span>Waiting for your approval: <span class="t">Plan</span> on <span class="t">#688 Allow terminal to talk back to VibeCodes</span><span class="sub">Read it in full and approve it, or send it back with a note.</span></div>
+      <div class="btns"><button class="b ghost">Dismiss</button><button class="b em">Open to review</button></div>
+    </div>
+  </div>
+
+  <h2>2. "Open to review" opens the step on the board</h2>
+  <p class="note">It goes to that card's board (if you're not on it already) and opens the step window you already use, with the full plan and the Approve and Reject buttons. Nothing about this window changes.</p>
+  <div class="dlg">
+    <div class="hd">Step 1: Plan <span class="badge">Awaiting Approval</span></div>
+    <div class="body">
+      <p><b>Summary for Nick</b></p>
+      <p class="dim">What will change, each decision with a recommendation, then the plan in full…</p>
+    </div>
+    <div class="acts"><button class="b appr">✓ Approve</button><button class="b rej">✕ Reject</button></div>
+  </div>
+
+  <h2>3. You approved it on the website: one click tells the session to carry on</h2>
+  <p class="note">The bar changes. "Carry on" types one fixed line into that session for you, exactly as if you'd typed it, and the session moves on to the next step. The line only ever contains the card number, never any wording from the card, so nothing someone else wrote on the board can be typed into your session.</p>
+  <div class="dock">
+    <div class="strip">
+      <div class="tab wide active"><span class="glyph">●</span><span class="name">#688 Allow terminal to talk back</span><span class="btn">✎</span><span class="btn">✕</span></div>
+      <div class="tab"><span class="glyph">●</span><span class="name">#1086 Seven small bugs</span><span class="btn">✕</span></div>
+    </div>
+    <div class="term"><span class="you">Open it with the bar below, or say "approve" here.</span>
+<div class="inputline">&gt; </div></div>
+    <div class="offer new">
+      <div class="txt"><span class="ok">✓</span> Approved: <span class="t">Plan</span> on <span class="t">#688 Allow terminal to talk back to VibeCodes</span><span class="sub">The session is still waiting. Tell it to carry on.</span></div>
+      <div class="btns"><button class="b ghost">Dismiss</button><button class="b em">Carry on</button></div>
+    </div>
+  </div>
+  <p class="note" style="margin-top:14px">After the click, the bar goes away and the terminal shows the line as your message:</p>
+  <div class="dock">
+    <div class="term" style="min-height:70px"><span class="you">&gt; I approved the waiting step on card #688 on the board. Carry on.</span>
+
+<span class="dim">⏺ vibecodes - claim_next_step (MCP)</span>
+<span class="ok">  ⎿ Step 2 "Build" claimed.</span></div>
+  </div>
+
+  <h2>4. You sent it back on the website</h2>
+  <p class="note">Same idea. "Tell it to redo" types: <code>I sent the waiting step on card #688 back on the board with a note. Read my note there and redo it.</code></p>
+  <div class="dock">
+    <div class="offer new">
+      <div class="txt"><span class="warn">↩</span> Sent back: <span class="t">Plan</span> on <span class="t">#688 Allow terminal to talk back to VibeCodes</span><span class="sub">Your note is on the card. Tell the session to redo it.</span></div>
+      <div class="btns"><button class="b ghost">Dismiss</button><button class="b em">Tell it to redo</button></div>
+    </div>
+  </div>
+
+  <h2>5. The waiting session isn't the tab you're looking at</h2>
+  <p class="note">The bar only shows under its own terminal, so a tab that isn't on screen gets an amber "approve" label, the same shape as the existing "other board" and "message" labels. It clears when the step is answered or you dismiss the bar.</p>
+  <div class="dock">
+    <div class="bar"><span class="title">▣ Terminals</span><span class="right"><span class="chip ok">● 2 connected</span><span class="ghost">☰ My sessions</span><span class="ghost">⌄</span></span></div>
+    <div class="strip">
+      <div class="tab active"><span class="glyph">●</span><span class="name">#1086 Seven small bugs</span><span class="btn">✎</span><span class="btn">✕</span></div>
+      <div class="tab wide new"><span class="glyph">●</span><span class="name">#688 Allow terminal to talk back</span><span class="pill appr"><svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>approve</span><span class="btn">✕</span></div>
+    </div>
+    <div class="term" style="min-height:60px"><span class="dim">(the #1086 session, working)</span></div>
+  </div>
+  <p class="note" style="margin-top:14px">With the panel folded down to its bar, no tab is visible, so the bar gets a matching chip.</p>
+  <div class="dock">
+    <div class="bar"><span class="title">▣ Terminals</span><span class="right"><span class="chip appr new" style="outline-offset:2px">🔒 1 tab waiting for approval</span><span class="chip ok">● 2 connected</span><span class="ghost">☰ My sessions</span><span class="ghost">⌃</span></span></div>
+  </div>
+
+  <h2>6. On a phone (375px wide)</h2>
+  <div class="dock phone">
+    <div class="term" style="min-height:60px"><span class="you">Open it with the bar below.</span></div>
+    <div class="offer new">
+      <div class="txt"><span class="ic">🔒</span>Waiting for your approval: <span class="t">Plan</span> on <span class="t">#688 Allow terminal to talk back to VibeCodes</span><span class="sub">Read it in full and approve it, or send it back.</span></div>
+      <div class="btns"><button class="b ghost">Dismiss</button><button class="b em">Open to review</button></div>
+    </div>
+  </div>
+
+  <h2>7. What happens in the other cases</h2>
+  <table>
+    <tr><th>Situation</th><th>What you see</th></tr>
+    <tr><td>You say "approve" (or give feedback) in the terminal instead</td><td>The bar just goes away. The session is already carrying on, so there's nothing to click.</td></tr>
+    <tr><td>The step you approved was the card's last one</td><td>The existing "Card finished. Next up…" bar takes its place. No "Carry on".</td></tr>
+    <tr><td>The session's terminal is reconnecting or has ended</td><td>"Carry on" is greyed out with "Reconnect first". "Open to review" still works.</td></tr>
+    <tr><td>Someone else on the board approves it</td><td>Same as you approving it: the bar shows "Approved" and offers "Carry on".</td></tr>
+    <tr><td>You click Dismiss</td><td>The bar and the tab label go. The step still waits on the card, as it does today.</td></tr>
+    <tr><td>A session in a popped-out window</td><td>No bar there in this first version (the "Card finished" bar doesn't show there either). The tab label still shows in the panel.</td></tr>
+  </table>
+
+  <h2>Decisions for you</h2>
+  <div class="decision"><b>1. Open the plan by itself, or with a click?</b> A click on "Open to review" <span class="rec">RECOMMENDED</span>. Opening a big window by itself would land on top of whatever you're doing, often while you're typing in another session.</div>
+  <div class="decision"><b>2. After you approve on the website:</b> a "Carry on" button that types the go-ahead for you, now <span class="rec">RECOMMENDED</span>. Having the session carry on entirely by itself, with no click, needs an update to the VibeCodes Mac app, so it would be a later stage if you still want it after using the button.</div>
+  <div class="decision"><b>3. Tab label colour:</b> amber with a small lock <span class="rec">RECOMMENDED</span>, because amber and a lock already mean "needs your approval" everywhere else in VibeCodes. The catch: the "other board" label is also amber (it has a dot, not a lock).</div>
+  <div class="decision"><b>4. Folded panel:</b> show the "1 tab waiting for approval" chip <span class="rec">RECOMMENDED</span>, or nothing until you open the panel.</div>
+  <div class="decision"><b>5. The terminal keeps its short summary</b> <span class="rec">RECOMMENDED</span>. The session still prints the short version, and the full plan is a click away. The other choice is a one-line "it's ready, see the bar below" in the terminal.</div>
+</div>
+</body>
+</html>
