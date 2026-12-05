@@ -1,0 +1,17 @@
+{
+  "title": "Browse about 260 ready-made agents to import",
+  "items": [
+    {
+      "type": "feature",
+      "description": "Import Agent now opens on a Browse Directory tab with about 260 ready-made agents from two open-source community collections. Pick one to check it before you import it; its source is credited in its instructions."
+    },
+    {
+      "type": "improvement",
+      "description": "While the Workflow Roles box re-matches agents after you add or remove one, it shows Updating matches..., and tells you if the update failed."
+    },
+    {
+      "type": "fix",
+      "description": "Long agent names in step comments are now cut short neatly instead of pushing the layout out of shape, including on phones."
+    }
+  ]
+}

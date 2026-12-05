@@ -1,0 +1,13 @@
+{
+  "title": "AI-written tasks cover your whole idea, as whole pieces of work",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "When AI writes tasks for a new board or through Generate tasks, it now decides how many are needed and checks it has covered every feature and requirement in your idea. Each task is a whole piece of work with a Done when list, instead of a step-by-step checklist."
+    },
+    {
+      "type": "improvement",
+      "description": "Generate tasks in Add mode now adds only what the board is missing, instead of writing the whole plan again. Its box starts empty and takes an optional hint."
+    }
+  ]
+}

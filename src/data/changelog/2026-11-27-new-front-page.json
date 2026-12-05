@@ -1,0 +1,13 @@
+{
+  "title": "A new look for the VibeCodes front page",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "The front page has a fresh dark design: an example board with terminals docked beside it, live figures from the site, a look at agents passing a card along, and new sections on launching agents from the board, starting without a blank page and setting your own team's rules."
+    },
+    {
+      "type": "improvement",
+      "description": "On phones the front page now shows Log in, and the install command has a Copy button."
+    }
+  ]
+}

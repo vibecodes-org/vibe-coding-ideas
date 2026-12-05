@@ -1,0 +1,17 @@
+{
+  "title": "Steps switch to the backup model when the chosen one is down",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "If a session can't reach the model a workflow step asked for, it now says so instead of quietly using another. The board then re-runs the step on the backup model and keeps later steps off the unavailable one for the rest of the day."
+    },
+    {
+      "type": "improvement",
+      "description": "You can now tell your coding agent to Keep, Replace or Remove a suggested workflow, as well as using the buttons on the card."
+    },
+    {
+      "type": "fix",
+      "description": "When a card finishes and no other card is waiting, the session no longer tells you to click Start in a new tab."
+    }
+  ]
+}
