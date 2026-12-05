@@ -209,9 +209,23 @@ describe("sitemap", () => {
     const result = await sitemap();
 
     // Static pages should not have lastModified (no new Date() fallback)
-    const staticEntries = result.filter((e) => !e.url.includes("/ideas/") && !e.url.includes("/profile/"));
+    // The changelog is the one exception: it uses its newest entry's date.
+    const staticEntries = result.filter(
+      (e) => !e.url.includes("/ideas/") && !e.url.includes("/profile/") && !e.url.endsWith("/changelog"),
+    );
     for (const entry of staticEntries) {
       expect(entry.lastModified).toBeUndefined();
     }
+  });
+
+  it("dates the changelog page by its newest entry", async () => {
+    mockFrom.mockImplementation(() => mockQuery([]));
+
+    const { default: sitemap } = await import("./sitemap");
+    const result = await sitemap();
+
+    const entry = result.find((e) => e.url.endsWith("/changelog"));
+    expect(entry?.lastModified).toBeInstanceOf(Date);
+    expect(entry?.changeFrequency).toBe("weekly");
   });
 });

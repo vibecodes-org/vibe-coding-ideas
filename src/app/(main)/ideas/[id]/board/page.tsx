@@ -12,7 +12,6 @@ import { STARTER_RUN_COLUMNS, type StarterRun } from "@/lib/starter-tasks";
 import { BoardRealtime } from "@/components/board/board-realtime";
 import { GuestBoardBanner } from "@/components/board/guest-board-banner";
 import { BoardPageTabs } from "@/components/board/board-page-tabs";
-import { KitAppliedToast } from "@/components/board/kit-applied-toast";
 import { AnnounceBoardIdea } from "@/components/board/terminal-dock-shell";
 import { McpConnectionBanner } from "@/components/shared/mcp-connection-banner";
 import { computeIdeaHealth } from "@/lib/idea-health";
@@ -84,7 +83,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
   // Fetch idea (include visibility for access control)
   const { data: idea } = await supabase
     .from("ideas")
-    .select("id, title, description, github_url, author_id, visibility, project_kit:project_kits!ideas_project_kit_id_fkey(name, icon)")
+    .select("id, title, description, github_url, author_id, visibility, project_kit_id, project_kit:project_kits!ideas_project_kit_id_fkey(name, icon)")
     .eq("id", id)
     .single();
 
@@ -348,6 +347,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
         isAuthor={isAuthor}
         isTeamMember={isTeamMember}
         kitName={(idea as unknown as { project_kit: { name: string; icon: string } | null }).project_kit ? `${(idea as unknown as { project_kit: { icon: string; name: string } }).project_kit.icon} ${(idea as unknown as { project_kit: { name: string } }).project_kit.name}` : null}
+        appliedKitId={idea.project_kit_id ?? null}
       >
         <KanbanBoard
           columns={columns}
@@ -371,12 +371,12 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
           isReadOnly={isReadOnly}
           hasWorkflowTemplates={hasWorkflowTemplates}
           hasKit={!!(idea as unknown as { project_kit: { name: string } | null }).project_kit}
+          appliedKitId={idea.project_kit_id ?? null}
           ideaHealth={ideaHealth}
           unmeasuredAlert={toUnmeasuredAlert(unmeasuredData, rawTasks ?? [])}
           starterRun={(starterRun as StarterRun | null) ?? null}
         />
       </BoardPageTabs>
-      <KitAppliedToast />
 
       {/* In-app local Claude Code terminal — team-members only.
           Card b70bcbeb follow-up: the dock itself now lives in the shared

@@ -37,9 +37,17 @@ function setup(opts: {
         data: { id: KIT, agent_roles: [], label_presets: [], workflow_library_template_id: null },
       }),
       kit_workflow_mappings: () => ({
-        data: [{ label_name: "Feature", is_primary: true, workflow_library_template_id: "lib1" }],
+        data: [
+          {
+            label_name: "Feature",
+            is_primary: true,
+            workflow_library_template_id: "lib1",
+            // The kit apply reads the library workflow joined onto its mapping.
+            template: { id: "lib1", name: "Feature Workflow", description: null, steps: [], is_active: true },
+          },
+        ],
       }),
-      board_labels: () => ({ data: [{ id: LABEL, name: "Feature" }] }),
+      board_labels: () => ({ data: [{ id: LABEL, name: "Feature", color: "blue" }] }),
       workflow_library_templates: () => ({
         data: { id: "lib1", name: "Feature Workflow", description: null, steps: [] },
       }),

@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef, useCallback, useContext, useMemo } from "react";
 import { format } from "date-fns";
-import Link from "next/link";
 import { toast } from "sonner";
 import { HelpLink } from "@/components/shared/help-link";
 import {
@@ -65,6 +64,7 @@ import { applyWorkflowTemplate, listWorkflowTemplates, rematchWorkflowAgents } f
 import { StepDetailDialog } from "./step-detail-dialog";
 import { WorkflowSuggestionPanel } from "./workflow-suggestion-panel";
 import { TaskAutoOpenContext } from "./kanban-board";
+import { switchBoardTab } from "@/lib/board-tab-nav";
 import { ApprovalLockIcon } from "./approval-lock-icon";
 import { ModelTierBadge } from "@/components/shared/model-tier-select";
 import { splitRunsByRecency } from "@/lib/workflow-current-run";
@@ -253,9 +253,23 @@ interface TaskWorkflowSectionProps {
   taskNumber?: number;
   ideaId: string;
   isReadOnly?: boolean;
+  /** Closes the card, so a link to another board tab can show that tab. */
+  onRequestClose?: () => void;
 }
 
-export function TaskWorkflowSection({ taskId, taskNumber, ideaId, isReadOnly = false }: TaskWorkflowSectionProps) {
+export function TaskWorkflowSection({
+  taskId,
+  taskNumber,
+  ideaId,
+  isReadOnly = false,
+  onRequestClose,
+}: TaskWorkflowSectionProps) {
+  // Card #443: links to the AI Team / Workflows tabs close the card first,
+  // then switch tab (a ?tab= link changed the address but not the tab).
+  const goToTab = (tab: "workflows" | "agents") => {
+    onRequestClose?.();
+    switchBoardTab(tab);
+  };
   const [steps, setSteps] = useState<TaskWorkflowStep[] | null>(null);
   const [runs, setRuns] = useState<Array<WorkflowRun & { template_name?: string }>>([]);
   const [showEarlier, setShowEarlier] = useState(false);
@@ -533,7 +547,18 @@ export function TaskWorkflowSection({ taskId, taskNumber, ideaId, isReadOnly = f
             isReadOnly={isReadOnly}
             onResolved={fetchData}
           />
-          {showApply ? (
+          {showApply && templates !== null && templates.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              This board has no workflows yet.{" "}
+              <button
+                type="button"
+                onClick={() => goToTab("workflows")}
+                className="text-violet-400 underline-offset-2 hover:underline"
+              >
+                Open the Workflows tab
+              </button>
+            </p>
+          ) : showApply ? (
             <div className="space-y-2">
               <Select value={selectedTemplateId} onValueChange={setSelectedTemplateId}>
                 <SelectTrigger className="h-8 text-xs">
@@ -542,10 +567,6 @@ export function TaskWorkflowSection({ taskId, taskNumber, ideaId, isReadOnly = f
                 <SelectContent>
                   {templates === null ? (
                     <SelectItem value="__loading" disabled>Loading...</SelectItem>
-                  ) : templates.length === 0 ? (
-                    <SelectItem value="__empty" disabled>
-                      No templates — <a href="?tab=workflows" className="underline">create one in the Workflows tab</a>
-                    </SelectItem>
                   ) : (
                     templates.map((t) => (
                       <SelectItem key={t.id} value={t.id}>
@@ -672,8 +693,11 @@ export function TaskWorkflowSection({ taskId, taskNumber, ideaId, isReadOnly = f
               {unmatchedSteps.length} step{unmatchedSteps.length > 1 ? "s have" : " has"} no
               matching agent:{" "}
               {unmatchedSteps.map((s) => s.agent_role).join(", ")}.
-              Allocate agents with matching roles from the{" "}
-              <Link href="?tab=agents" className="underline hover:text-amber-300">Agents tab</Link>.
+              Add agents with these roles on the{" "}
+              <button type="button" onClick={() => goToTab("agents")} className="underline hover:text-amber-300">
+                AI Team tab
+              </button>
+              .
             </p>
           </div>
         )}

@@ -64,11 +64,11 @@ export function clampCommentContent(content: string): string {
   return content.slice(0, CONTENT_CLAMP_LENGTH) + TRUNCATION_SUFFIX;
 }
 
-function shapeStepComment(row: StepCommentRow): ShapedStepComment {
+function shapeStepComment(row: StepCommentRow, whole = false): ShapedStepComment {
   return {
     id: row.id,
     type: row.type,
-    content: clampCommentContent(row.content),
+    content: whole ? row.content : clampCommentContent(row.content),
     author_id: row.author_id,
     author_name: row.users?.full_name ?? null,
     created_at: row.created_at,
@@ -88,7 +88,8 @@ function shapeStepComment(row: StepCommentRow): ShapedStepComment {
 export function groupStepComments(
   rows: StepCommentRow[],
   stepIds: string[],
-  limit: number = MAX_STEP_COMMENTS
+  limit: number = MAX_STEP_COMMENTS,
+  wholeSentBackFor: ReadonlySet<string> = new Set()
 ): Map<string, StepCommentsForStep> {
   const byStep = new Map<string, StepCommentRow[]>();
   for (const row of rows) {
@@ -100,9 +101,23 @@ export function groupStepComments(
   const result = new Map<string, StepCommentsForStep>();
   for (const stepId of stepIds) {
     const stepRows = byStep.get(stepId) ?? [];
+    // A claim reply points the helper at a step's newest sent-back and failure
+    // comments instead of pasting them, so for the steps asked for by id those
+    // two come back whole (never clamped, never pushed out by the limit).
+    // Every other comment keeps the clamp.
+    const whole = new Set<StepCommentRow>();
+    if (wholeSentBackFor.has(stepId)) {
+      for (const type of ["changes_requested", "failure"]) {
+        const newest = stepRows.find((r) => r.type === type);
+        if (newest) whole.add(newest);
+      }
+    }
+    const shown = stepRows.slice(0, limit);
+    for (const r of whole) if (!shown.includes(r)) shown.push(r);
+    shown.sort((a, b) => stepRows.indexOf(a) - stepRows.indexOf(b));
     result.set(stepId, {
-      comments: stepRows.slice(0, limit).map(shapeStepComment),
-      comments_truncated: stepRows.length > limit,
+      comments: shown.map((r) => shapeStepComment(r, whole.has(r))),
+      comments_truncated: stepRows.length > shown.length,
     });
   }
   return result;

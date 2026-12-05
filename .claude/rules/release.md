@@ -16,6 +16,8 @@ See `docs/release-process.md` for full details.
 | Local | http://localhost:3000 | any | Docker Supabase |
 | Production | https://vibecodes.co.uk | `master` | Production Supabase project |
 
+**Vercel preview builds are switched off on purpose** (project setting, since mid-August 2026). Pull requests get no Vercel check and no preview link. The proof that a pull request still builds is the `e2e-tests` job: it runs `npm run build` with the real settings before the browser tests. A local `npm run build` in a fresh worktree without an env file stops at "supabaseUrl is required"; that is the missing env file, not your change.
+
 **Branch from `master`, PR to `master`. There is no intermediate branch.**
 
 `develop` IS DEAD — do not target it, do not merge to it, do not "promote" through

@@ -137,8 +137,9 @@ export default function GettingStartedPage() {
             </li>
           </ul>
           <p className="text-muted-foreground">
-            You can also apply one later, for example from the board&apos;s setup
-            banner or the Workflows tab while a board has no workflows yet. No
+            You can also apply one later, from the board&apos;s setup banner or
+            the Workflows tab (&quot;Add a kit&quot; works even when the board
+            already has workflows; it only adds what&apos;s missing). No
             cards are added, but cards that already carry a matching label get
             the workflow. Claude Code, Codex or Antigravity can do it too, using the{" "}
             <code className="rounded bg-muted px-1.5 py-0.5 text-sm">
@@ -329,7 +330,7 @@ export default function GettingStartedPage() {
           <p className="mt-4 text-muted-foreground">
             <strong className="text-foreground">Create idea &amp; apply kit</strong>{" "}
             sets up the team, workflows and labels and takes you straight to
-            the new board. Press <strong className="text-foreground">AI Generate Tasks</strong>{" "}
+            the new board, where a short summary shows what it set up. Press <strong className="text-foreground">AI Generate Tasks</strong>{" "}
             there to fill it with cards.
           </p>
           <div className="mt-4 rounded-xl border border-border bg-muted/30 p-6">

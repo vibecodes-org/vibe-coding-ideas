@@ -47,7 +47,7 @@ const LABEL_COLOR_MAP: Record<string, { bg: string; text: string }> = {
   zinc: { bg: "bg-zinc-500/[0.12]", text: "text-zinc-400" },
 };
 
-function getLabelClasses(color: string) {
+export function getLabelClasses(color: string) {
   return LABEL_COLOR_MAP[color] ?? LABEL_COLOR_MAP.zinc;
 }
 
