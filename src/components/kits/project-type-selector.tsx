@@ -14,6 +14,11 @@ interface ProjectTypeSelectorProps {
    *  "apply_kit_dialog"). When set, selecting a kit fires a `kit_selected`
    *  PostHog event. Omit to stay silent (the create form fires its own events). */
   surface?: string;
+  /** Card #443: the kit this board was last set up with, marked "Applied here". */
+  appliedKitId?: string | null;
+  /** Card #443: small cards in two columns on a phone and three on a computer
+   *  (the kit window), instead of as many as fit. */
+  threeColumns?: boolean;
 }
 
 export function ProjectTypeSelector({
@@ -22,6 +27,8 @@ export function ProjectTypeSelector({
   onSelect,
   compact = false,
   surface,
+  appliedKitId = null,
+  threeColumns = false,
 }: ProjectTypeSelectorProps) {
   const posthog = usePostHog();
   const groupRef = useRef<HTMLDivElement>(null);
@@ -79,7 +86,7 @@ export function ProjectTypeSelector({
         // grid-auto-rows:1fr → every row is the same height, so the Custom card's
         // "Your choice" badge can't make its row taller than the others.
         "grid gap-2 [grid-auto-rows:1fr]",
-        compact
+        compact && !threeColumns
           ? "grid-cols-[repeat(auto-fill,minmax(140px,1fr))]"
           : "grid-cols-2 sm:grid-cols-3"
       )}
@@ -139,6 +146,13 @@ export function ProjectTypeSelector({
               <div className="mt-1 flex justify-center">
                 <span className="rounded-full bg-muted px-1.5 py-0 text-[0.6rem] font-semibold text-muted-foreground">
                   Your choice
+                </span>
+              </div>
+            )}
+            {!isCustom && appliedKitId === kit.id && (
+              <div className="mt-1 flex justify-center">
+                <span className="rounded-full bg-muted px-1.5 py-0 text-[0.6rem] font-semibold text-muted-foreground">
+                  Applied here
                 </span>
               </div>
             )}

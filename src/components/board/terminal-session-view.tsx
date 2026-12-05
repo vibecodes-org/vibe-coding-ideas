@@ -342,6 +342,12 @@ interface TerminalSessionViewProps {
   paneOrder?: number;
   /** The "next card" bar (card 7c728159), drawn under the terminal while connected. Never shown in a pop-out. */
   offerStrip?: ReactNode;
+  /**
+   * The "waiting for your approval" bar (card 688). Unlike the next-card bar it
+   * stays while the tab is reconnecting or has ended (its typing buttons are
+   * greyed out then), so "Open to review" always works. Never in a pop-out.
+   */
+  approvalStrip?: ReactNode;
 }
 
 export function TerminalSessionView({
@@ -376,6 +382,7 @@ export function TerminalSessionView({
   wakeResume,
   sessionStillLive: sessionStillLiveProp,
   offerStrip,
+  approvalStrip,
   paneOrder,
 }: TerminalSessionViewProps) {
   const session = useTerminalSession(descriptor, {
@@ -1224,6 +1231,7 @@ export function TerminalSessionView({
         </div>
 
         {/* "Next card" bar (card 7c728159): under the terminal, inside its box, connected tabs only, never in a pop-out. */}
+        {!poppedOut && approvalStrip && <div className="flex-none">{approvalStrip}</div>}
         {state.status === "connected" && !poppedOut && offerStrip && <div className="flex-none">{offerStrip}</div>}
         </div>
 

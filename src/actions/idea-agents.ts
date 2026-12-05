@@ -2,8 +2,8 @@
 
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
-import { createClient as createServerClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { validateUuid } from "@/lib/validation";
 import { fetchSkillNamesByBot, normalizeBotIdList } from "@/lib/fetch-skill-names";
 import { matchRolesWithAiOrFuzzy, roleMatchSignature, type AiRoleMatchAgent, type RoleMatchWithTier } from "@/lib/ai-role-matching";
@@ -12,17 +12,6 @@ import { logger } from "@/lib/logger";
 import { fetchAllRows } from "@/lib/db-helpers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/types/database";
-
-/**
- * Create a service-role Supabase client for background tasks.
- * Unlike the cookie-based server client, this survives after the response is sent.
- */
-function createServiceRoleClient() {
-  return createServerClient<Database>(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-}
 
 const REMATCH_PAGE = 1000;
 type StepRow = {

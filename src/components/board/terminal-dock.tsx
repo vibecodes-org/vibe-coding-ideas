@@ -53,7 +53,7 @@
 import { leadingCardNumber } from "@/lib/card-number";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { ChevronUp, ChevronDown, ChevronLeft, Circle, ListTree, Loader2, Pencil, Plus, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
+import { ChevronUp, ChevronDown, ChevronLeft, Circle, ListTree, Loader2, Lock, Pencil, Plus, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import { usePostHog } from "posthog-js/react";
 import { toast } from "sonner";
 import {
@@ -167,6 +167,9 @@ import { listRecordedProjectPaths } from "@/actions/launch-path";
 import { buildTaskBrowserLaunchPayload, withLaunchAgent } from "@/lib/terminal/task-launch-payload";
 import { TerminalOfferStrip } from "./terminal-offer-strip";
 import { useSessionOffers, type SessionOffer } from "./use-session-offers";
+import { TerminalApprovalStrip } from "./terminal-approval-strip";
+import { useSessionApprovals, type SessionApproval } from "./use-session-approvals";
+import { carryOnLine, redoLine } from "@/lib/terminal/approval-copy";
 import { fetchHelperStatus, type HelperStatus } from "@/lib/terminal/helper-row";
 import {
   DISPLAY_NAME_COUNTER_THRESHOLD,
@@ -2134,6 +2137,47 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     [ideaId, ideaTitle, ideaGithubUrl, recordedProjectPaths, deliverLaunch, setOfferStatus],
   );
 
+  // ── "waiting for your approval" notices (card 688) ─────────────────────────
+  const { approvalsBySid, setStatus: setApprovalStatus } = useSessionApprovals();
+
+  // Opens the step window on the card's own board. The changing `open` value
+  // lets a second click on the same card open it again.
+  const openApprovalForReview = useCallback(
+    (a: SessionApproval) => {
+      router.push(
+        `/ideas/${a.idea_id}/board?taskId=${encodeURIComponent(a.task_id)}&stepId=${encodeURIComponent(a.step_id)}&open=${Date.now()}`,
+      );
+    },
+    [router],
+  );
+
+  const handleApprovalAction = useCallback(
+    (entryKey: string, a: SessionApproval, action: "open" | "carryOn" | "redo") => {
+      if (action === "open") {
+        openApprovalForReview(a);
+        return;
+      }
+      const line = action === "carryOn" ? carryOnLine(a.task_number) : redoLine(a.task_number);
+      const sent = line ? actionsMapRef.current.get(entryKey)?.typeLine(line) === true : false;
+      if (!sent) {
+        toast.error("Couldn't type that into the terminal. Reconnect and try again.");
+        return;
+      }
+      void setApprovalStatus(a.step_id, "done");
+    },
+    [openApprovalForReview, setApprovalStatus],
+  );
+
+  // How many tabs have a step waiting (shown on the folded bar).
+  const waitingTabCount = useMemo(
+    () =>
+      sessions.filter((e) => {
+        const sid = summaries[e.key]?.sessionId;
+        return sid ? (approvalsBySid.get(sid) ?? []).some((a) => a.status === "waiting") : false;
+      }).length,
+    [sessions, summaries, approvalsBySid],
+  );
+
   const handlePlus = useCallback(() => {
     // Card 7ee218b1: the "+" now also shows at 1 session, where the
     // pristine slot may already be consumed OR may not be — either way this
@@ -2443,7 +2487,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // once the registry confirms it, reattach immediately (no second chooser —
   // the click on the OTHER board's chooser was already the informed
   // confirmation, F3) and strip the param without a server round-trip (same
-  // recipe as kit-applied-toast.tsx — this board route is force-dynamic).
+  // recipe the old kit-applied pop-up used — this board route is force-dynamic).
   const reconnectParam = searchParams.get("reconnect");
   const reconnectHandledRef = useRef(false);
   useEffect(() => {
@@ -2945,6 +2989,15 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               row) leaves the session live with no tab at all (Nick, 6 Sep
               2026: badge said "Another tab is open here" with no other tab —
               a stale no-task session was still active on the board). */}
+          {waitingTabCount > 0 && (
+            <span
+              data-testid="folded-approval-chip"
+              className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+            >
+              <Lock aria-hidden="true" className="h-3 w-3" />
+              {waitingTabCount === 1 ? "1 tab waiting for approval" : `${waitingTabCount} tabs waiting for approval`}
+            </span>
+          )}
           {otherLiveHere.length > 0 && (
             <span
               className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
@@ -3384,6 +3437,20 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                             gets it — same-board tabs (the normal case) and
                             legacy/never-launched entries render exactly as
                             before, zero new chrome. */}
+                        {/* Card 688: amber lock label on a tab that is not on screen
+                            while one of its steps waits for approval. */}
+                        {!isActive &&
+                          summary?.sessionId &&
+                          (approvalsBySid.get(summary.sessionId) ?? []).some((a) => a.status === "waiting") && (
+                            <span
+                              data-testid="tab-approve-pill"
+                              className="inline-flex flex-none items-center gap-1 rounded-full border border-amber-500/45 bg-amber-500/[0.13] px-2 py-px text-[10px] font-bold tracking-wide text-amber-300"
+                              title="A step in this tab is waiting for your approval"
+                            >
+                              <Lock aria-hidden="true" className="h-2.5 w-2.5" />
+                              approve
+                            </span>
+                          )}
                         {boardIdentity.isOtherBoard && (
                           // The approved design (v3) — the amber "other board"
                           // text pill. A shipped attempt to shrink this to an
@@ -3635,6 +3702,24 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           const boardIdentity = resolveTabBoardIdentity(entry, ideaId, ideaTitle);
           const entrySid = summaries[entry.key]?.sessionId ?? null;
           const offer = entrySid ? sessionOffers.get(entrySid) : undefined;
+          const approvals = entrySid ? (approvalsBySid.get(entrySid) ?? []) : [];
+          const approval = approvals[0];
+          // When the approved step was the card's last one, the next-card bar for
+          // THAT card takes over (nothing left to carry on with). A bar left
+          // from an earlier card does not hide it.
+          const approvalStrip =
+            approval && !(offer && approval.status === "approved" && offer.finished_task_id === approval.task_id) ? (
+            <TerminalApprovalStrip
+              status={approval.status === "approved" || approval.status === "sent_back" ? approval.status : "waiting"}
+              stepTitle={approval.step_title}
+              taskNumber={approval.task_number}
+              cardTitle={approval.card_title}
+              moreCount={approvals.length - 1}
+              connected={summaries[entry.key]?.status === "connected"}
+              onAction={(action) => handleApprovalAction(entry.key, approval, action)}
+              onDismiss={() => void setApprovalStatus(approval.step_id, "dismissed")}
+            />
+          ) : null;
           const offerStrip = offer ? (
             <TerminalOfferStrip
               status={offer.status === "started" ? "started" : "offered"}
@@ -3682,6 +3767,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             onAgentChange={handleAgentPickerChange}
             liveSessionCount={liveSessionCount}
             offerStrip={offerStrip}
+            approvalStrip={approvalStrip}
             poppedOut={poppedOutKeys.has(entry.key)}
             onPopOut={() => handlePopOut(entry.key)}
             onBringBack={() => bringBackToDock(entry.key)}

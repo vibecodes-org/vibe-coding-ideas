@@ -14,6 +14,10 @@
 - [ ] Tested manually in browser
 - [ ] New tests added (if applicable)
 
+## Changelog
+
+<!-- Add an entry in src/data/changelog/ (see the README there), or write a line: Changelog: none - <reason> -->
+
 ## Screenshots
 
 <!-- If there are UI changes, add before/after screenshots. -->

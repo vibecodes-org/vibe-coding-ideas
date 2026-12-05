@@ -92,7 +92,7 @@ export function FeaturedTeams({ teams, userExistingRoles, userIdeas = [] }: Feat
           // Allocation failed but agents were created — still show success
           toast.success(
             `${created.length} agents added to your team`,
-            { description: "Allocate them to an idea from the Agents tab." }
+            { description: "Add them to an idea from its AI Team tab." }
           );
         }
       } else {

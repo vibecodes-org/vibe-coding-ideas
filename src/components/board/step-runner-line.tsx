@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cn, getInitials } from "@/lib/utils";
 import { getRoleColor } from "@/lib/agent-colors";
+import { switchBoardTab } from "@/lib/board-tab-nav";
 
 export interface StepRunner {
   botId: string;
@@ -22,7 +23,22 @@ export function StepRunnerLine({ runner, skillNames, coverageKnown }: StepRunner
   if (!coverageKnown) return null;
 
   if (!runner) {
-    return <div className="mt-0.5 text-[11px] text-red-400">No agent on this board yet</div>;
+    return (
+      <div className="mt-0.5 text-[11px] text-red-400">
+        No agent on this board yet <span aria-hidden>&middot;</span>{" "}
+        <button
+          type="button"
+          onClick={(e) => {
+            // The step row opens its editor on click; this link only switches tab.
+            e.stopPropagation();
+            switchBoardTab("agents");
+          }}
+          className="underline hover:text-red-300"
+        >
+          Add one on the AI Team tab
+        </button>
+      </div>
+    );
   }
 
   const colors = getRoleColor(runner.role);

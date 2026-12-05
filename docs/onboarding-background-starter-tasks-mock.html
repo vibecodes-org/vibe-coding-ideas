@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Onboarding: open the board straight away, write starter tasks behind the scenes (mock)</title>
+<style>
+  /* Colours copied from src/app/globals.css (.dark) and the earlier onboarding mock */
+  :root {
+    --background: oklch(0.141 0.005 285.823);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.21 0.006 285.885);
+    --primary: oklch(0.92 0.004 286.32);
+    --primary-foreground: oklch(0.21 0.006 285.885);
+    --muted: oklch(0.274 0.006 286.033);
+    --muted-foreground: oklch(0.705 0.015 286.067);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --violet-300: oklch(0.811 0.111 293.571);
+    --violet-400: oklch(0.702 0.183 293.541);
+    --violet-500: oklch(0.606 0.25 292.717);
+    --violet-600: oklch(0.541 0.281 293.009);
+    --purple-600: oklch(0.558 0.288 302.321);
+    --emerald-400: oklch(0.765 0.177 163.223);
+    --amber-400: oklch(0.828 0.189 84.429);
+    --blue-400: oklch(0.707 0.165 254.624);
+    --cyan-400: oklch(0.789 0.154 211.53);
+    --note-bg: oklch(0.18 0.02 264);
+    --note-line: oklch(0.55 0.18 264 / 55%);
+    --note-text: oklch(0.82 0.05 264);
+    --keep-line: oklch(0.66 0.14 163 / 60%);
+    --keep-text: oklch(0.8 0.08 163);
+    --ask-line: oklch(0.8 0.15 84 / 60%);
+    --ask-text: oklch(0.88 0.09 84);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 48px 28px 120px;
+    background: radial-gradient(900px 500px at 18% -8%, oklch(0.606 0.25 292.717 / 0.10), transparent 60%), var(--background);
+    color: var(--foreground);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.5; -webkit-font-smoothing: antialiased;
+  }
+  h1 { font-size: 26px; margin: 4px 0 8px; letter-spacing: -0.02em; }
+  .page-head { max-width: 1240px; margin: 0 auto 28px; }
+  .kicker { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--violet-300); font-weight: 700; }
+  .lede { color: var(--muted-foreground); max-width: 820px; font-size: 14.5px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--muted-foreground); margin-top: 10px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .sw-new { background: var(--note-line); } .sw-kept { background: var(--keep-line); } .sw-ask { background: var(--ask-line); }
+
+  .stage-title { max-width: 1240px; margin: 56px auto 6px; font-size: 20px; font-weight: 700; border-top: 1px solid var(--border); padding-top: 28px; }
+  .stage-title.first { border-top: 0; margin-top: 0; padding-top: 0; }
+  .stage-sub { max-width: 1240px; margin: 0 auto 22px; color: var(--muted-foreground); font-size: 13.5px; }
+  .row { max-width: 1240px; margin: 0 auto; display: flex; gap: 36px; flex-wrap: wrap; align-items: flex-start; }
+  .col { flex: 0 1 580px; min-width: 0; }
+  .col.narrow { flex: 0 0 375px; }
+  .panel-label { display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; }
+  .panel-label .n { font-size: 11px; font-weight: 800; color: #fff; background: var(--violet-600); border-radius: 5px; padding: 1px 7px; }
+  .panel-label h2 { font-size: 15px; margin: 0; }
+  .panel-label .sub { font-size: 12px; color: var(--muted-foreground); }
+
+  /* the onboarding window */
+  .modal { width: 100%; max-width: 580px; background: var(--card); border: 1px solid oklch(1 0 0 / 5%); border-radius: 16px; overflow: hidden; box-shadow: 0 30px 80px -25px oklch(0 0 0 / .75); position: relative; }
+  .glow { height: 3px; background: linear-gradient(90deg, transparent, var(--violet-500), transparent); opacity: .8; }
+  .inner { padding: 12px 40px 24px; }
+  .phone .inner { padding: 12px 20px 20px; }
+  .stepbar { display: flex; gap: 6px; justify-content: center; margin: 6px 0 10px; }
+  .stepbar i { width: 28px; height: 4px; border-radius: 99px; background: var(--muted); }
+  .stepbar i.done { background: oklch(0.606 0.25 292.717 / .5); } .stepbar i.active { background: var(--violet-500); }
+  .toprow { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .ghost-btn { width: 32px; height: 32px; border-radius: 8px; border: 0; background: transparent; color: var(--muted-foreground); display: grid; place-items: center; }
+  .step-count { font-size: 12px; color: var(--muted-foreground); }
+  .title { font-size: 20px; font-weight: 700; margin: 0 0 4px; letter-spacing: -0.02em; }
+  .subtitle { font-size: 14px; color: var(--muted-foreground); margin: 0 0 12px; }
+  .field { margin-bottom: 12px; }
+  .lbl { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; font-weight: 500; }
+  .opt-pill { border-radius: 4px; background: var(--muted); padding: 2px 6px; font-size: 10px; font-weight: 400; color: var(--muted-foreground); }
+  .input, .textarea { width: 100%; font: inherit; font-size: 14px; color: var(--foreground); background: oklch(1 0 0 / 4.5%); border: 1px solid var(--input); border-radius: 8px; padding: 8px 12px; outline: none; resize: none; }
+  .input::placeholder, .textarea::placeholder { color: var(--muted-foreground); opacity: .8; }
+  .textarea { min-height: 60px; line-height: 1.45; }
+  .hint { font-size: 11.5px; color: var(--muted-foreground); margin: -4px 0 6px; }
+  .kitrow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .kit { border: 1px solid var(--border); border-radius: 10px; padding: 7px 9px; font-size: 12px; display: flex; gap: 6px; align-items: center; background: oklch(1 0 0 / 2%); color: var(--muted-foreground); }
+  .kit.sel { border-color: oklch(0.606 0.25 292.717 / .6); background: oklch(0.606 0.25 292.717 / .08); color: var(--foreground); }
+  .unchanged { font-size: 10.5px; color: var(--keep-text); margin-top: 4px; font-style: italic; }
+  .desc-shell { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .desc-shell .textarea { border: 0; border-radius: 0; background: transparent; min-height: 78px; }
+  .desc-toolbar { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border); background: oklch(0.274 0.006 286.033 / .2); padding: 6px 12px; }
+  .desc-toolbar .md { font-size: 11px; color: oklch(0.705 0.015 286.067 / .6); }
+  .enhance-btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; border: 1px solid oklch(0.606 0.25 292.717 / .3); background: linear-gradient(90deg, oklch(0.606 0.25 292.717 / .12), oklch(0.558 0.288 302.321 / .06)); color: var(--violet-400); font-size: 13px; font-weight: 600; padding: 4px 10px; }
+  .credit { width: 17px; height: 17px; border-radius: 99px; background: var(--violet-600); color: #fff; font-size: 9.5px; font-weight: 700; display: grid; place-items: center; }
+  .switch-link { display: block; text-align: right; font-size: 12px; color: var(--violet-400); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: oklch(0.702 0.183 293.541 / .4); margin: 0 0 14px; cursor: pointer; }
+  .vis-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .vis { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 12px; color: var(--muted-foreground); }
+  .vis b { display: block; color: var(--foreground); font-size: 13px; }
+  .vis.sel { border-color: oklch(0.606 0.25 292.717 / .6); background: oklch(0.606 0.25 292.717 / .06); }
+  .cta { width: 100%; border: 0; border-radius: 8px; padding: 11px; font-size: 14px; font-weight: 600; color: #fff; background: linear-gradient(90deg, var(--violet-600), var(--purple-600)); display: flex; justify-content: center; gap: 8px; }
+  .cta.plain { background: var(--primary); color: var(--primary-foreground); }
+  .cta-helper { text-align: center; font-size: 11px; color: var(--muted-foreground); margin: 8px 0 0; }
+  .later { text-align: center; font-size: 13px; color: var(--muted-foreground); margin-top: 8px; }
+
+  /* "Your board is ready!" screen */
+  .ok-dot { width: 24px; height: 24px; border-radius: 99px; background: oklch(0.696 0.17 162.48 / .15); color: var(--emerald-400); display: grid; place-items: center; font-size: 13px; }
+  .recap-h { display: flex; gap: 8px; align-items: center; margin: 4px 0 4px; }
+  .recap-h h3 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+  .mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .mcol { border: 1px solid var(--border); border-radius: 8px; background: oklch(0.21 0.006 285.885 / .6); padding: 8px; }
+  .mcol-h { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: var(--muted-foreground); margin-bottom: 6px; }
+  .mcol-h span { background: var(--muted); border-radius: 4px; padding: 0 6px; font-size: 9px; }
+  .mcard { border: 1px solid var(--border); background: var(--background); border-radius: 5px; padding: 6px; font-size: 11px; color: var(--muted-foreground); margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mcard.hl { border-color: oklch(0.606 0.25 292.717 / .55); box-shadow: 0 0 0 1px oklch(0.606 0.25 292.717 / .25); color: var(--foreground); }
+  .mlbl { display: inline-block; border-radius: 3px; background: oklch(0.606 0.25 292.717 / .12); color: var(--violet-400); font-size: 9px; font-weight: 700; padding: 1px 4px; margin-bottom: 2px; }
+  .more { font-size: 10px; font-style: italic; color: oklch(0.705 0.015 286.067 / .6); margin: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .badge { border-radius: 6px; padding: 3px 10px; font-size: 12px; font-weight: 600; border: 1px solid; }
+  .b-em { color: var(--emerald-400); background: oklch(0.696 0.17 162.48 / .12); border-color: oklch(0.696 0.17 162.48 / .25); }
+  .b-vi { color: var(--violet-400); background: oklch(0.606 0.25 292.717 / .12); border-color: oklch(0.606 0.25 292.717 / .25); }
+  .b-am { color: var(--amber-400); background: oklch(0.769 0.188 70.08 / .12); border-color: oklch(0.769 0.188 70.08 / .25); }
+
+  /* the one task shown in full */
+  .feat { border: 1px solid oklch(0.606 0.25 292.717 / .3); border-radius: 12px; background: linear-gradient(135deg, oklch(0.606 0.25 292.717 / .06), transparent 60%); padding: 14px 16px; margin-bottom: 14px; }
+  .feat-kicker { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--violet-400); font-weight: 600; margin-bottom: 8px; }
+  .feat-title { font-size: 15px; font-weight: 600; margin: 4px 0 6px; }
+  .md p { margin: 0 0 8px; font-size: 13px; color: oklch(0.9 0 0); }
+  .md ul { margin: 0 0 6px; padding-left: 18px; font-size: 13px; color: oklch(0.9 0 0); }
+  .md li { margin-bottom: 2px; }
+  .md strong { color: var(--foreground); }
+  .wf-h { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 6px; font-size: 13px; font-weight: 600; }
+  .wf-h span { font-size: 11.5px; font-weight: 400; color: var(--muted-foreground); }
+  .step { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 6px; background: oklch(0.274 0.006 286.033 / .3); padding: 7px 10px; margin-bottom: 5px; font-size: 13px; }
+  .num { width: 22px; height: 22px; border-radius: 99px; background: var(--muted); color: var(--muted-foreground); font-size: 11px; font-weight: 600; display: grid; place-items: center; flex: none; }
+  .step .st { flex: 1; font-weight: 500; min-width: 0; }
+  .who { font-size: 12px; color: var(--muted-foreground); white-space: nowrap; }
+  .who b { color: var(--foreground); font-weight: 600; }
+  .role { font-size: 10px; border: 1px solid; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+  .r-blue { color: var(--blue-400); background: oklch(0.623 0.214 259.815 / .15); border-color: oklch(0.623 0.214 259.815 / .25); }
+  .r-vio { color: var(--violet-400); background: oklch(0.606 0.25 292.717 / .15); border-color: oklch(0.606 0.25 292.717 / .25); }
+  .r-cyan { color: var(--cyan-400); background: oklch(0.715 0.143 215.221 / .15); border-color: oklch(0.715 0.143 215.221 / .25); }
+  .lock { color: var(--amber-400); font-size: 11px; white-space: nowrap; }
+  .open-link { display: inline-block; margin-top: 6px; font-size: 13px; color: var(--violet-400); font-weight: 600; }
+
+  /* the board's task window */
+  .tdd { width: 100%; max-width: 640px; background: var(--background); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 30px 80px -25px oklch(0 0 0 / .75); overflow: hidden; }
+  .tdd-head { padding: 16px 20px 8px; }
+  .tdd-title { font-size: 18px; font-weight: 600; margin: 0 0 8px; }
+  .tabs { display: inline-flex; gap: 2px; background: var(--muted); border-radius: 8px; padding: 3px; margin: 0 20px 12px; }
+  .tabs span { font-size: 12px; padding: 3px 10px; border-radius: 6px; color: var(--muted-foreground); }
+  .tabs span.on { background: var(--background); color: var(--foreground); }
+  .tdd-body { padding: 0 20px 18px; }
+  .sec-h { font-size: 14px; font-weight: 500; margin: 10px 0 6px; }
+  .chip { display: inline-block; border-radius: 99px; font-size: 11px; padding: 1px 8px; border: 1px solid oklch(0.606 0.25 292.717 / .35); color: var(--violet-300); background: oklch(0.606 0.25 292.717 / .12); }
+  .assumed { border: 1px solid oklch(0.769 0.188 70.08 / .35); background: oklch(0.769 0.188 70.08 / .07); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .assumed p, .assumed li { color: oklch(0.93 0.03 84); }
+
+  /* board page */
+  .board { width: 100%; max-width: 760px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); overflow: hidden; }
+  .board-top { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .strip { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 14px; border: 1px solid oklch(0.696 0.17 162.48 / .3); background: oklch(0.696 0.17 162.48 / .07); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+  .strip .grow { flex: 1; min-width: 180px; }
+  .strip a { color: var(--emerald-400); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .bcols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 0 14px 14px; }
+  .bcol { background: oklch(0.21 0.006 285.885 / .6); border: 1px solid var(--border); border-radius: 8px; padding: 8px; min-height: 120px; }
+
+  /* notes around the screens (not part of the product) */
+  .callout { border: 1px dashed var(--note-line); background: var(--note-bg); color: var(--note-text); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; margin-top: 10px; }
+  .callout b { color: oklch(0.92 0.04 264); }
+  .callout .tag { display: inline-block; font-size: 9.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; border-radius: 4px; padding: 1px 6px; margin-right: 6px; background: var(--note-line); color: #fff; }
+  .callout.kept { border-color: var(--keep-line); color: var(--keep-text); background: oklch(0.18 0.02 163); }
+  .callout.kept b { color: oklch(0.9 0.06 163); }
+  .callout.kept .tag { background: var(--keep-line); }
+  .callout.ask { border-color: var(--ask-line); color: var(--ask-text); background: oklch(0.19 0.03 84); }
+  .callout.ask b { color: oklch(0.95 0.06 84); }
+  .callout.ask .tag { background: var(--ask-line); color: #111; }
+  .phone { width: 375px; border: 1px solid oklch(1 0 0 / 12%); border-radius: 30px; padding: 10px; background: oklch(0.12 0.005 285); }
+  .phone .modal { border-radius: 22px; box-shadow: none; }
+  .phone .kitrow { grid-template-columns: 1fr 1fr; }
+  .phone .vis-grid { grid-template-columns: 1fr; }
+  .phone .mini { grid-template-columns: 1fr; }
+  .phone .step { flex-wrap: wrap; row-gap: 4px; }
+  .notch { width: 120px; height: 6px; border-radius: 99px; background: oklch(1 0 0 / .14); margin: 4px auto 10px; }
+</style>
+<style>
+  /* Board strips: same shape as the board's existing strips (setup strip, missing-costs strip):
+     rounded border, 32px round icon, bold line + small grey line, small tinted button, close cross. */
+  .bstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 14px; border: 1px solid; border-radius: 8px; padding: 12px 16px; }
+  .bstrip .ic { width: 32px; height: 32px; border-radius: 99px; display: grid; place-items: center; font-size: 14px; flex: none; }
+  .bstrip .txt { flex: 1 1 240px; min-width: 0; }
+  .bstrip .t1 { font-size: 14px; font-weight: 600; }
+  .bstrip .t2 { font-size: 12px; color: var(--muted-foreground); }
+  .bstrip .acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .bstrip .sbtn { height: 28px; border-radius: 6px; border: 1px solid; font-size: 12px; font-weight: 500; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; background: transparent; }
+  .bstrip .x { color: oklch(0.705 0.015 286.067 / .6); font-size: 14px; padding: 2px; }
+  .s-vio { background: oklch(0.606 0.25 292.717 / .05); border-color: oklch(0.606 0.25 292.717 / .22); }
+  .s-vio .ic { background: oklch(0.606 0.25 292.717 / .14); color: var(--violet-400); }
+  .s-em { background: oklch(0.696 0.17 162.48 / .05); border-color: oklch(0.696 0.17 162.48 / .2); }
+  .s-em .ic { background: oklch(0.696 0.17 162.48 / .14); color: var(--emerald-400); }
+  .s-am { background: oklch(0.769 0.188 70.08 / .04); border-color: oklch(0.769 0.188 70.08 / .15); }
+  .s-am .ic { background: oklch(0.769 0.188 70.08 / .10); }
+  .s-am .sbtn { background: oklch(0.769 0.188 70.08 / .10); border-color: oklch(0.769 0.188 70.08 / .30); color: var(--amber-400); }
+  .spin { width: 14px; height: 14px; border-radius: 99px; border: 2px solid oklch(0.702 0.183 293.541 / .3); border-top-color: var(--violet-400); animation: sp 0.9s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .cyan { display: flex; align-items: center; gap: 10px; margin: 10px 14px 0; border: 1px solid oklch(0.715 0.143 215.221 / .25); background: oklch(0.715 0.143 215.221 / .06); border-radius: 8px; padding: 9px 14px; font-size: 13px; color: var(--muted-foreground); }
+  .cyan b { color: var(--foreground); font-weight: 500; } .cyan a { color: var(--emerald-400); font-weight: 500; }
+  .ghostcard { border: 1px dashed oklch(1 0 0 / 9%); border-radius: 5px; height: 30px; margin-bottom: 6px; background: linear-gradient(90deg, oklch(1 0 0 / 2%), oklch(1 0 0 / 5%), oklch(1 0 0 / 2%)); background-size: 200% 100%; animation: shimmer 1.6s ease-in-out infinite; }
+  @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+  .mcard.new { border-color: oklch(0.696 0.17 162.48 / .35); }
+  .phone .board { border-radius: 18px; }
+  .phone .bcols { grid-template-columns: 1fr; }
+  .phone .bstrip .acts { width: 100%; }
+  .phone .bstrip .acts .x { margin-left: auto; }
+  .crow { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 8px; }
+  .ck { color: var(--emerald-400); width: 14px; text-align: center; }
+  .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--primary); margin: 0 3px; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .bar { height: 4px; border-radius: 99px; background: var(--muted); overflow: hidden; margin: 0 0 18px; }
+  .bar i { display: block; height: 100%; width: 70%; background: var(--primary); border-radius: 99px; }
+  .gone { opacity: .45; position: relative; }
+  .gone::after { content: "REMOVED"; position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%) rotate(-8deg); font-weight: 800; letter-spacing: .2em; font-size: 26px; color: oklch(0.7 0.2 25); border: 3px solid oklch(0.7 0.2 25); padding: 4px 14px; border-radius: 8px; background: oklch(0.141 0.005 285.823 / .7); }
+  .flow { max-width: 1240px; margin: 0 auto 10px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--muted-foreground); }
+  .flow span { border: 1px solid var(--border); border-radius: 99px; padding: 3px 12px; }
+  .flow span.on { border-color: oklch(0.606 0.25 292.717 / .6); color: var(--foreground); background: oklch(0.606 0.25 292.717 / .08); }
+  .flow span.off { text-decoration: line-through; opacity: .6; }
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <div class="kicker">VibeCodes · Mock for approval · nothing built yet</div>
+  <h1>Your first project: open the board straight away, write the starter tasks behind the scenes</h1>
+  <p class="lede">
+    Today a new person presses the button on "What are you building?" and then stares at a "Creating your project..." screen
+    for up to a minute while the AI writes their starter tasks. After this change the project and its team are made in a
+    couple of seconds and the board opens straight away. A strip at the top of the board says the AI is writing the starter
+    tasks; when they're ready they appear on the board by themselves, no refresh needed. If the AI fails, the strip says so and offers
+    <b>Try again</b>, and trying again can never give you the same tasks twice.
+    The example project is "Plantpal". Everything not marked is today's design, unchanged.
+  </p>
+  <div class="legend">
+    <span><i class="sw-new"></i>New or changed</span>
+    <span><i class="sw-kept"></i>Kept as it is today</span>
+    <span><i class="sw-ask"></i>A decision for Nick</span>
+  </div>
+</header>
+
+<div class="stage-title first">1. The welcome window: no more waiting screen</div>
+<p class="stage-sub">The welcome steps, today and after (my recommendation, decision 1):</p>
+<div class="flow"><b style="color:var(--foreground)">Today:</b> <span>Welcome</span>&rarr;<span>Profile</span>&rarr;<span>What are you building?</span>&rarr;<span>wait up to a minute</span>&rarr;<span>Your board is ready!</span>&rarr;<span>Connect Claude Code</span>&rarr;<span>You're all set!</span>&rarr;<span>board</span></div>
+<div class="flow" style="margin-bottom:26px"><b style="color:var(--foreground)">After:</b> <span>Welcome</span>&rarr;<span>Profile</span>&rarr;<span class="on">What are you building?</span>&rarr;<span class="on">2 seconds</span>&rarr;<span class="on">board, with the strip</span> <span class="off">Your board is ready!</span> <span class="off">Connect Claude Code</span> <span class="off">You're all set!</span></div>
+
+<div class="row">
+  <div class="col">
+    <div class="panel-label"><span class="n">1A</span><h2>"What are you building?" (bottom of the window)</h2><span class="sub">the real 580px welcome window</span></div>
+    <div class="modal"><div class="glow"></div><div class="inner">
+      <div class="stepbar"><i class="done"></i><i class="done"></i><i class="active"></i></div>
+      <div class="toprow"><button class="ghost-btn">&lsaquo;</button><span class="step-count">Step 3 of 3</span></div>
+      <h2 class="title">What are you building?</h2>
+      <p class="subtitle">Name it, pick a starting point, and we'll set up your board, agents, and workflows.</p>
+      <div class="unchanged" style="margin:0 0 12px">Project name, project type, the three questions and Visibility: unchanged (left out here).</div>
+      <button class="cta">&#10024; Create my board &rarr;</button>
+      <p class="cta-helper">Sets up your agents and workflow, opens your board, and the AI writes your starter tasks while you look around.</p>
+      <p class="later">I'll do this later</p>
+    </div></div>
+    <div class="callout"><span class="tag">Changed</span><b>Button and the line under it.</b> Today: "Create &amp; generate board" and "Creates the idea, applies the kit's agents &amp; workflow, and auto-generates an AI task board." The step count drops from 5 to 3 because the last two steps go (decision 1).</div>
+    <div class="callout ask"><span class="tag">Decision 2</span><b>Button wording.</b> I suggest "Create my board". Keeping today's "Create &amp; generate board" also works; nothing else depends on it.</div>
+  </div>
+
+  <div class="col">
+    <div class="panel-label"><span class="n">1B</span><h2>What shows after pressing it (about 2 seconds)</h2><span class="sub">today's "Creating your project..." screen, cut down</span></div>
+    <div class="modal"><div class="glow"></div><div class="inner" style="text-align:center;padding-top:30px;padding-bottom:30px">
+      <div style="font-size:32px;margin-bottom:10px">&#128640;</div>
+      <h2 class="title">Creating your project...</h2>
+      <p class="subtitle" style="margin-bottom:18px">Your board opens in a moment.</p>
+      <div class="bar"><i></i></div>
+      <div style="max-width:260px;margin:0 auto;text-align:left">
+        <div class="crow"><span class="ck">&#10003;</span><span style="color:var(--muted-foreground)">Created idea</span></div>
+        <div class="crow"><span class="ck">&#10003;</span><span style="color:var(--muted-foreground)">Applied Web Application kit</span></div>
+        <div class="crow"><span class="dot"></span><span>Opening your board</span></div>
+      </div>
+    </div></div>
+    <div class="callout"><span class="tag">Changed</span><b>Gone from this screen:</b> "This can take up to a minute", the seconds counter, "please keep this window open" and the "Generating board tasks..." line. The AI writing now happens after the board opens.</div>
+    <div class="callout kept"><span class="tag">Kept</span>The rocket, the bar and the first two ticks, so the couple of seconds it takes to make the project and its team still shows progress.</div>
+  </div>
+</div>
+
+<div class="row" style="margin-top:36px">
+  <div class="col">
+    <div class="panel-label"><span class="n">1C</span><h2>"Your board is ready!", "Connect Claude Code", "You're all set!"</h2><span class="sub">today's last three screens</span></div>
+    <div class="modal gone"><div class="glow"></div><div class="inner">
+      <div class="recap-h"><span class="ok-dot">&#10003;</span><h3>Your board is ready!</h3></div>
+      <p class="subtitle">AI generated 9 tasks with the Feature Development workflow...</p>
+      <div class="mini"><div class="mcol"><div class="mcol-h">Backlog <span>3</span></div><div class="mcard">Identify a plant</div></div><div class="mcol"><div class="mcol-h">To Do <span>6</span></div><div class="mcard">Set up the project</div></div><div class="mcol"><div class="mcol-h">In Progress <span>0</span></div></div></div>
+      <button class="cta plain">Next: Connect Claude Code &rarr;</button>
+    </div></div>
+    <div class="callout ask"><span class="tag">Decision 1</span><b>Go straight to the board (recommended), or keep the "Connect Claude Code" step first?</b>
+      The card asks for straight to the board. That also drops the "Connect Claude Code" and "You're all set!" screens. Nothing is lost: until Claude Code is connected, every board already shows the
+      "Your agents need Claude Code to work on tasks. Launch Claude Code &rarr;" strip (shown in 2A), and the dashboard's setup checklist has the same step.
+      The other way: keep "Connect Claude Code" between the project screen and the board, minus "Your board is ready!". The starter tasks get written while they read it, but it's one more screen before they see their board.</div>
+  </div>
+</div>
+
+<div class="stage-title">2. The board: one strip at the top, three ways it can look</div>
+<p class="stage-sub">It sits where the board's other strips sit, above the columns, and has the same shape as them. Everyone on the project team sees it, and it is still right after a page reload, on another device, or after leaving and coming back.</p>
+
+<div class="row">
+  <div class="col" style="flex-basis:760px">
+    <div class="panel-label"><span class="n">2A</span><h2>While the AI writes</h2><span class="sub">what a new person sees the moment the board opens</span></div>
+    <div class="board">
+      <div class="board-top"><b>Plantpal</b><span style="color:var(--muted-foreground)">AI Generate Tasks &middot; Filter &middot; ...</span></div>
+      <div class="cyan">&#128268; <span style="flex:1">Your agents need <b>Claude Code</b> to work on tasks. <a>Launch Claude Code &rarr;</a> &middot; Manual setup</span> &#10005;</div>
+      <div class="bstrip s-vio">
+        <div class="ic"><span class="spin"></span></div>
+        <div class="txt"><div class="t1">Writing your starter tasks...</div><div class="t2">They'll appear on this board by themselves, usually within a minute. You can look around or leave this page; the AI keeps going.</div></div>
+      </div>
+      <div class="bcols">
+        <div class="bcol"><div class="mcol-h">Backlog <span>0</span></div><div class="ghostcard"></div><div class="ghostcard"></div></div>
+        <div class="bcol"><div class="mcol-h">To Do <span>0</span></div><div class="ghostcard"></div><div class="ghostcard"></div><div class="ghostcard"></div></div>
+        <div class="bcol"><div class="mcol-h">In Progress <span>0</span></div></div>
+        <div class="bcol"><div class="mcol-h">Done <span>0</span></div></div>
+      </div>
+    </div>
+    <div class="callout"><span class="tag">New</span><b>The strip</b> has no close cross and no button while the AI is working: there is nothing to do but wait. The faint shimmering slots in Backlog and To Do show where the tasks will land.
+      The pop-up that normally opens over an empty board ("Get started with AI": generate tasks, apply a kit, import) <b>stays shut</b> while the strip is showing, so nobody starts a second batch of tasks by accident.</div>
+    <div class="callout kept"><span class="tag">Kept</span>The "Launch Claude Code" strip above it, exactly as today. The board updates by itself as before.</div>
+    <div class="callout ask"><span class="tag">Decision 3</span><b>The wording on the strip.</b> Suggested above. Shorter option: just "Writing your starter tasks..." with "Usually under a minute." under it.</div>
+  </div>
+</div>
+
+<div class="row" style="margin-top:36px">
+  <div class="col" style="flex-basis:760px">
+    <div class="panel-label"><span class="n">2B</span><h2>When they're written</h2><span class="sub">the tasks drop in and the strip turns green</span></div>
+    <div class="board">
+      <div class="board-top"><b>Plantpal</b><span style="color:var(--muted-foreground)">AI Generate Tasks &middot; Filter &middot; ...</span></div>
+      <div class="bstrip s-em">
+        <div class="ic">&#10003;</div>
+        <div class="txt"><div class="t1">Your 9 starter tasks are ready</div><div class="t2">Each one already has its workflow steps and agents. Open any task to see them.</div></div>
+        <div class="acts"><span class="x">&#10005;</span></div>
+      </div>
+      <div class="bcols">
+        <div class="bcol"><div class="mcol-h">Backlog <span>3</span></div><div class="mcard new">Identify a plant from a photo</div><div class="mcard new">Share a plant with a friend</div></div>
+        <div class="bcol"><div class="mcol-h">To Do <span>6</span></div><div class="mcard new">Set up the project</div><div class="mcard new">Watering reminders for each plant</div><div class="mcard new">Add a plant to my collection</div></div>
+        <div class="bcol"><div class="mcol-h">In Progress <span>0</span></div></div>
+        <div class="bcol"><div class="mcol-h">Done <span>0</span></div></div>
+      </div>
+    </div>
+    <div class="callout"><span class="tag">New</span><b>All the tasks arrive together</b> when the AI finishes, without a refresh. (The AI hands back the whole set in one go today; making them drop in one at a time is a possible later stage, not part of this change.)
+      The green strip shows only to someone who was on the board when the tasks arrived, and goes when they close it or next open the board.</div>
+    <div class="callout ask"><span class="tag">Decision 4</span><b>Show the green "ready" strip, or just let the strip disappear?</b> I recommend showing it: it confirms the wait is over. It is also where the planned
+      "See what one looks like" link from the earlier "show one task in full" change will go, and it replaces that mock's provisional strip with this same shape.</div>
+  </div>
+</div>
+
+<div class="row" style="margin-top:36px">
+  <div class="col" style="flex-basis:760px">
+    <div class="panel-label"><span class="n">2C</span><h2>If it fails</h2><span class="sub">for example the AI took too long, or the daily free limit was reached</span></div>
+    <div class="board">
+      <div class="board-top"><b>Plantpal</b><span style="color:var(--muted-foreground)">AI Generate Tasks &middot; Filter &middot; ...</span></div>
+      <div class="bstrip s-am">
+        <div class="ic">&#9888;&#65039;</div>
+        <div class="txt"><div class="t1">Couldn't write your starter tasks</div><div class="t2">The AI took too long to answer. Nothing was added to your board, so trying again won't double anything up.</div></div>
+        <div class="acts"><button class="sbtn">&#8635; Try again</button></div>
+      </div>
+      <div class="bcols">
+        <div class="bcol"><div class="mcol-h">Backlog <span>0</span></div></div>
+        <div class="bcol"><div class="mcol-h">To Do <span>0</span></div></div>
+        <div class="bcol"><div class="mcol-h">In Progress <span>0</span></div></div>
+        <div class="bcol"><div class="mcol-h">Done <span>0</span></div></div>
+      </div>
+    </div>
+    <div class="callout"><span class="tag">New</span><b>Try again</b> turns the strip straight back into 2A. It's free, like the first go.
+      After the last free try fails, the button goes and the second line says: "Use <b>AI Generate Tasks</b> at the top of the board, or add your own tasks." with a close cross.</div>
+    <div class="callout"><span class="tag">New</span><b>If the job is lost silently</b> (the server stops mid-way, which can happen rarely), the strip doesn't spin forever: after 5 minutes with no answer it shows this failed version with Try again.</div>
+    <div class="callout ask"><span class="tag">Decision 5</span><b>How many free tries in total?</b> I suggest 3 (the first go plus two retries). Each try costs us about one normal task-writing run, and the existing daily cap on free AI use still applies on top.</div>
+  </div>
+</div>
+
+<div class="stage-title">3. On a phone (375px wide)</div>
+<p class="stage-sub">Same strip; the button drops under the words so nothing is squeezed or scrolls sideways.</p>
+<div class="row">
+  <div class="col narrow">
+    <div class="panel-label"><span class="n">3A</span><h2>Writing</h2></div>
+    <div class="phone"><div class="notch"></div><div class="board">
+      <div class="board-top"><b>Plantpal</b><span style="color:var(--muted-foreground)">&#8942;</span></div>
+      <div class="bstrip s-vio"><div class="ic"><span class="spin"></span></div><div class="txt"><div class="t1">Writing your starter tasks...</div><div class="t2">They'll appear on this board by themselves, usually within a minute. You can look around or leave this page; the AI keeps going.</div></div></div>
+      <div class="bcols"><div class="bcol" style="min-height:110px"><div class="mcol-h">Backlog <span>0</span></div><div class="ghostcard"></div><div class="ghostcard"></div></div></div>
+    </div></div>
+  </div>
+  <div class="col narrow">
+    <div class="panel-label"><span class="n">3B</span><h2>Failed</h2></div>
+    <div class="phone"><div class="notch"></div><div class="board">
+      <div class="board-top"><b>Plantpal</b><span style="color:var(--muted-foreground)">&#8942;</span></div>
+      <div class="bstrip s-am"><div class="ic">&#9888;&#65039;</div><div class="txt"><div class="t1">Couldn't write your starter tasks</div><div class="t2">The AI took too long to answer. Nothing was added to your board, so trying again won't double anything up.</div></div><div class="acts"><button class="sbtn">&#8635; Try again</button></div></div>
+      <div class="bcols"><div class="bcol" style="min-height:110px"><div class="mcol-h">Backlog <span>0</span></div></div></div>
+    </div></div>
+  </div>
+</div>
+
+</body>
+</html>

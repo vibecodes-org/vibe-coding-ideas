@@ -98,9 +98,6 @@ export default function LaunchingClaudeCodePage() {
             <li>
               <strong className="text-foreground">Dashboard setup checklist</strong>
             </li>
-            <li>
-              <strong className="text-foreground">Onboarding</strong>
-            </li>
           </ul>
         </section>
 
@@ -481,6 +478,25 @@ export default function LaunchingClaudeCodePage() {
             only tells you to start it from your Mac. When the card was the
             last one waiting, the bar says so and offers Dismiss and Close
             this session.
+          </p>
+          <p className="mt-4 text-muted-foreground">
+            When a step reaches a human approval gate, the session still
+            prints its short summary, and in the browser terminal a bar also
+            appears under that session&apos;s tab:{" "}
+            <strong className="text-foreground">&quot;Waiting for your approval&quot;</strong>{" "}
+            with <strong className="text-foreground">&quot;Open to review&quot;</strong>,
+            which opens the step window on the board. When you approve it on
+            the web page the bar changes to{" "}
+            <strong className="text-foreground">&quot;Approved&quot;</strong> with{" "}
+            <strong className="text-foreground">&quot;Carry on&quot;</strong>, and
+            if you send it back it shows{" "}
+            <strong className="text-foreground">&quot;Sent back&quot;</strong> with{" "}
+            <strong className="text-foreground">&quot;Tell it to redo&quot;</strong>.
+            Those two buttons type one fixed sentence into the session for you
+            (naming only the card number), and nothing is typed until you
+            click. A tab you are not looking at shows an amber lock{" "}
+            <strong className="text-foreground">&quot;approve&quot;</strong> label, and the
+            folded terminal bar shows how many tabs are waiting.
           </p>
         </section>
 

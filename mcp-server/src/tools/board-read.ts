@@ -277,7 +277,8 @@ export const getTaskSchema = z.object({
     .optional()
     .describe(
       "Up to 10 step ids from this card to return in full (write-up, description and up to 20 comments). " +
-        "Use it to read earlier steps; the default reply only carries a short line per step."
+        "Use it to read earlier steps; the default reply only carries a short line per step. " +
+        "For each id, the newest sent-back (changes_requested) and failure comments come back whole, not cut at 2,000 characters."
     ),
   full: z
     .boolean()
@@ -461,7 +462,7 @@ export async function getTask(ctx: McpContext, params: z.infer<typeof getTaskSch
   const commentTotals = new Map<string, number>();
   for (const r of commentRows) commentTotals.set(r.step_id, (commentTotals.get(r.step_id) ?? 0) + 1);
   const groupedAtFive = groupStepComments(commentRows, commentStepIds, LEAN_COMMENT_COUNT);
-  const groupedAtTwenty = groupStepComments(commentRows, commentStepIds, REQUESTED_STEP_COMMENTS);
+  const groupedAtTwenty = groupStepComments(commentRows, commentStepIds, REQUESTED_STEP_COMMENTS, new Set(requestedIds));
   const groupedAtTen = groupStepComments(commentRows, commentStepIds);
 
   // Card-level comments, newest first.

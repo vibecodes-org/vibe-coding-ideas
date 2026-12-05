@@ -3390,6 +3390,77 @@ export type Database = {
           },
         ];
       };
+      terminal_session_approvals: {
+        Row: {
+          step_id: string;
+          sid: string;
+          user_id: string;
+          idea_id: string;
+          task_id: string;
+          task_number: number | null;
+          card_title: string;
+          step_title: string;
+          status: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          step_id: string;
+          sid: string;
+          user_id: string;
+          idea_id: string;
+          task_id: string;
+          task_number?: number | null;
+          card_title: string;
+          step_title: string;
+          status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          step_id?: string;
+          sid?: string;
+          user_id?: string;
+          idea_id?: string;
+          task_id?: string;
+          task_number?: number | null;
+          card_title?: string;
+          step_title?: string;
+          status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "terminal_session_approvals_step_id_fkey";
+            columns: ["step_id"];
+            isOneToOne: false;
+            referencedRelation: "task_workflow_steps";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_approvals_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_approvals_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_approvals_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "board_tasks";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       terminal_session_cards: {
         Row: {
           task_id: string;
@@ -3432,6 +3503,57 @@ export type Database = {
             columns: ["idea_id"];
             isOneToOne: false;
             referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      starter_task_runs: {
+        Row: {
+          idea_id: string;
+          user_id: string;
+          status: "generating" | "done" | "failed";
+          attempts: number;
+          task_count: number | null;
+          error: string | null;
+          started_at: string;
+          finished_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          idea_id: string;
+          user_id: string;
+          status: "generating" | "done" | "failed";
+          attempts?: number;
+          task_count?: number | null;
+          error?: string | null;
+          started_at?: string;
+          finished_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          idea_id?: string;
+          user_id?: string;
+          status?: "generating" | "done" | "failed";
+          attempts?: number;
+          task_count?: number | null;
+          error?: string | null;
+          started_at?: string;
+          finished_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "starter_task_runs_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: true;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "starter_task_runs_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: true;
+            referencedRelation: "users";
             referencedColumns: ["id"];
           },
         ];
@@ -3539,6 +3661,29 @@ export type Database = {
       increment_times_cloned: {
         Args: {
           p_bot_id: string;
+        };
+        Returns: undefined;
+      };
+      claim_starter_task_run: {
+        Args: {
+          p_idea_id: string;
+          p_user_id: string;
+          p_max_attempts?: number;
+        };
+        Returns: {
+          claimed: boolean;
+          status: string;
+          attempts: number;
+          reason: string;
+        }[];
+      };
+      finish_starter_task_run: {
+        Args: {
+          p_idea_id: string;
+          p_attempt: number;
+          p_status: string;
+          p_task_count: number | null;
+          p_error: string | null;
         };
         Returns: undefined;
       };
