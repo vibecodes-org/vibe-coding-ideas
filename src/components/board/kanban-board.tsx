@@ -309,6 +309,9 @@ export function KanbanBoard({
   const searchParams = useSearchParams();
   const urlTaskId = searchParams.get("taskId") ?? undefined;
   const urlStepId = searchParams.get("stepId") ?? undefined;
+  // Card 688: the terminal's "Open to review" adds a changing `open` value so a
+  // second click on the same card opens the window again.
+  const urlOpenNonce = searchParams.get("open") ?? undefined;
   const [autoOpenTaskId, setAutoOpenTaskId] = useState<string | undefined>(initialTaskId);
   const [autoOpenStepId, setAutoOpenStepId] = useState<string | undefined>(undefined);
 
@@ -324,12 +327,12 @@ export function KanbanBoard({
     if (urlTaskId) {
       setAutoOpenTaskId(urlTaskId);
     }
-  }, [urlTaskId]);
+  }, [urlTaskId, urlOpenNonce]);
 
   // Sync stepId from URL (deep links from the dashboard My Agents panel)
   useEffect(() => {
     setAutoOpenStepId(urlStepId);
-  }, [urlStepId]);
+  }, [urlStepId, urlOpenNonce]);
 
   // Clear auto-open state once the dialog has been opened and then closed
   const handleAutoOpenConsumed = useCallback(() => {

@@ -1009,6 +1009,54 @@ describe("useTerminalSession", () => {
     });
   });
 
+  describe("typeLine (card 688)", () => {
+    async function connectedTab() {
+      const utils = setup();
+      const { result } = utils;
+      result.current.containerRef.current = document.createElement("div");
+      await act(async () => {
+        await result.current.actions.connect({ autoLaunch: false });
+      });
+      await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+      const ws = latestSocket();
+      act(() => ws.simulateOpen());
+      act(() => ws.simulateBinaryMessage());
+      expect(result.current.state.status).toBe("connected");
+      return { ...utils, ws };
+    }
+    const decoded = (ws: MockWebSocket) =>
+      ws.sent.filter((d): d is Uint8Array => ArrayBuffer.isView(d)).map((b) => new TextDecoder().decode(b));
+
+    it("returns false and sends nothing before the tab is connected", () => {
+      const { result } = setup();
+      expect(result.current.actions.typeLine("hello")).toBe(false);
+    });
+
+    it("sends the line, then Enter a moment later, when connected", async () => {
+      const { result, ws } = await connectedTab();
+      vi.useFakeTimers();
+      try {
+        expect(result.current.actions.typeLine("Carry on.")).toBe(true);
+        expect(decoded(ws)).toContain("Carry on.");
+        expect(decoded(ws)).not.toContain("\r");
+        act(() => {
+          vi.advanceTimersByTime(200);
+        });
+        expect(decoded(ws)).toContain("\r");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("sends nothing while the tab is read-only", async () => {
+      const { result, ws } = await connectedTab();
+      act(() => result.current.actions.setReadOnly(true));
+      const before = decoded(ws).length;
+      expect(result.current.actions.typeLine("Carry on.")).toBe(false);
+      expect(decoded(ws).length).toBe(before);
+    });
+  });
+
   describe("stale sockets can't freeze the tab (card 3746b312)", () => {
     function typedBytes(ws: MockWebSocket): string[] {
       // ArrayBuffer.isView, not instanceof: TextEncoder's bytes can come from another realm under jsdom.

@@ -58,6 +58,7 @@ function mockActions(): TerminalSessionActions {
     setAutoAccept: vi.fn(),
     copyBridgeCommand: vi.fn(),
     refreshView: vi.fn(),
+    typeLine: vi.fn(() => true),
     serializeNow: vi.fn(),
     restoreBuffer: vi.fn(),
   };

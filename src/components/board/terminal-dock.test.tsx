@@ -95,6 +95,7 @@ type MockTerminalSessionActions = {
   setAutoAccept: ReturnType<typeof vi.fn>;
   copyBridgeCommand: ReturnType<typeof vi.fn>;
   refreshView: ReturnType<typeof vi.fn>;
+  typeLine: ReturnType<typeof vi.fn>;
   serializeNow: ReturnType<typeof vi.fn>;
   restoreBuffer: ReturnType<typeof vi.fn>;
 };
@@ -120,6 +121,14 @@ const { offersMock, setOfferStatusMock } = vi.hoisted(() => ({
 }));
 vi.mock("./use-session-offers", () => ({
   useSessionOffers: () => ({ offers: offersMock.current, setStatus: setOfferStatusMock }),
+}));
+// Card 688: the "waiting for your approval" notices hook, same approach.
+const { approvalsMock, setApprovalStatusMock } = vi.hoisted(() => ({
+  approvalsMock: { current: new Map<string, Record<string, unknown>[]>() },
+  setApprovalStatusMock: vi.fn(async () => {}),
+}));
+vi.mock("./use-session-approvals", () => ({
+  useSessionApprovals: () => ({ approvalsBySid: approvalsMock.current, setStatus: setApprovalStatusMock }),
 }));
 vi.mock("@/actions/launch-path", () => ({
   listRecordedProjectPaths: vi.fn(async () => []),
@@ -247,6 +256,7 @@ vi.mock("./terminal-session-view", () => ({
         setAutoAccept: vi.fn(),
         copyBridgeCommand: vi.fn(),
         refreshView: vi.fn(),
+        typeLine: vi.fn(() => true),
         serializeNow: vi.fn(),
         restoreBuffer: vi.fn(),
       };
@@ -700,6 +710,7 @@ afterEach(() => {
   reportEndedSidOverride.current = null;
   reportConnectedSidOverride.current = null;
   offersMock.current = new Map();
+  approvalsMock.current = new Map();
   resumeEndedConvOverride.current = undefined;
   resumeEndedOwnSidOverride.current = "sid-ended-own-tab";
 });
@@ -3553,4 +3564,78 @@ describe("TerminalDock — double-clicking in-panel Bring back (card 31d1d32c)",
     await new Promise((r) => setTimeout(r, 800));
     expect(actions.reconnectNow).toHaveBeenCalledTimes(1);
   }, 10000);
+});
+
+// Card 688: the "waiting for your approval" bar, tab label and folded chip.
+describe("TerminalDock - approval bar (card 688)", () => {
+  function approvalFor(sid: string, over: Record<string, unknown> = {}) {
+    return {
+      step_id: "step-1",
+      sid,
+      user_id: "u1",
+      idea_id: "idea-1",
+      task_id: "t-688",
+      task_number: 688,
+      card_title: "Talk back",
+      step_title: "Plan",
+      status: "waiting",
+      updated_at: "2026-12-05T08:00:00Z",
+      ...over,
+    };
+  }
+
+  async function connectedTab() {
+    stubFetch(Promise.resolve([]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    await waitFor(() => expect(screen.getByTestId("session-view")).toBeInTheDocument());
+    return screen.getByTestId("session-view").dataset.key as string;
+  }
+
+  it("shows the waiting bar and Open to review opens the step window on the card's board", async () => {
+    const key = await connectedTab();
+    approvalsMock.current = new Map([[`sid-for-${key}`, [approvalFor(`sid-for-${key}`)]]]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    expect(await screen.findByTestId("approval-strip")).toHaveTextContent("Waiting for your approval");
+    fireEvent.click(screen.getByRole("button", { name: "Open to review" }));
+    expect(mockRouterPush).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/ideas\/idea-1\/board\?taskId=t-688&stepId=step-1&open=\d+$/),
+    );
+  });
+
+  it("Carry on types the fixed line into that tab and marks the notice done", async () => {
+    const key = await connectedTab();
+    approvalsMock.current = new Map([
+      [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved" })]],
+    ]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    fireEvent.click(await screen.findByRole("button", { name: "Carry on" }));
+    expect(registeredActionsByKey.get(key)!.typeLine).toHaveBeenCalledWith(
+      "I approved the waiting step on card #688 on the board. Carry on.",
+    );
+    await waitFor(() => expect(setApprovalStatusMock).toHaveBeenCalledWith("step-1", "done"));
+  });
+
+  it("a line that could not be typed keeps the bar and does not mark it done", async () => {
+    const key = await connectedTab();
+    registeredActionsByKey.get(key)!.typeLine.mockReturnValue(false);
+    approvalsMock.current = new Map([
+      [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "sent_back" })]],
+    ]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    fireEvent.click(await screen.findByRole("button", { name: "Tell it to redo" }));
+    expect(setApprovalStatusMock).not.toHaveBeenCalled();
+  });
+
+  it("shows no bar when the waiting step belongs to another session", async () => {
+    approvalsMock.current = new Map([["sid-for-other", [approvalFor("sid-for-other")]]]);
+    await connectedTab();
+    expect(screen.queryByTestId("approval-strip")).not.toBeInTheDocument();
+  });
+
+  it("the folded bar shows the amber waiting chip", async () => {
+    const key = await connectedTab();
+    approvalsMock.current = new Map([[`sid-for-${key}`, [approvalFor(`sid-for-${key}`)]]]);
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    expect(await screen.findByTestId("folded-approval-chip")).toHaveTextContent("1 tab waiting for approval");
+  });
 });
