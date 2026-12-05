@@ -21,17 +21,43 @@ export function createPrivateFiles(deps = {}) {
   const { fs: f = fs, os: o = os, path: p = path } = deps;
   /** @type {string | null} */
   let dir = null;
+  /** Where to make the folder instead of the system temp folder (Antigravity only, card 1107). */
+  /** @type {{ parent: string, prefix: string } | null} */
+  let base = null;
 
   /** The session's private folder, made on first use (mkdtemp is mode 0700). */
   function ensureDir() {
     if (!dir) {
-      dir = f.mkdtempSync(p.join(o.tmpdir(), "vibecodes-agents-"));
+      dir = base ? f.mkdtempSync(p.join(base.parent, base.prefix)) : f.mkdtempSync(p.join(o.tmpdir(), "vibecodes-agents-"));
       try { f.chmodSync(dir, 0o700); } catch { /* not supported on Windows */ }
     }
     return dir;
   }
 
   return {
+    /**
+     * Make the session folder under `parent` (named `prefix` + random) instead
+     * of the system temp folder. Anything already written is carried over and
+     * the old folder removed. Throws, leaving the old folder in place, when the
+     * new one can't be made.
+     * @param {{ parent: string, prefix: string }} where
+     */
+    relocate(where) {
+      const old = dir;
+      const oldBase = base;
+      base = where;
+      dir = null;
+      try {
+        const next = ensureDir();
+        if (old) f.cpSync(old, next, { recursive: true });
+      } catch (e) {
+        if (dir && dir !== old) { try { f.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } }
+        base = oldBase;
+        dir = old;
+        throw e;
+      }
+      if (old) { try { f.rmSync(old, { recursive: true, force: true }); } catch { /* ignore */ } }
+    },
     /**
      * Write one file (mode 0600) and return its absolute path.
      * @param {string} fileName a plain file name, no folders

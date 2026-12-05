@@ -52,8 +52,10 @@ import { isWake, reconnectDelay, endCourtesyMs, WAKE_TICK_MS } from "./link-poli
 import { resolveAgentLaunch } from "./resume-cmd.js";
 import { autoCompactArgs, parseAutoCompactWindow } from "./auto-compact.js";
 import { parseStepUsageScript, saveStepUsageScript, stepUsageScriptDir } from "./step-usage-script.js";
-import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents } from "./session-agents.js";
+import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents, antigravityProjectNote } from "./session-agents.js";
+import { antigravityConnectorArgs, antigravityConnectorDiffers, antigravityConnectorPlan, antigravityMcpUrl, ANTIGRAVITY_MCP_CONFIG_PARTS } from "./antigravity-connector.js";
 import { createPrivateFiles } from "./private-files.js";
+import { placeAntigravitySessionFolder } from "./agy-session-folder.js";
 import { resolveSpawnDims } from "./spawn-dims.js";
 import { checkWorktreeEligibility, worktreeFallbackBanner } from "./worktree-eligibility.js";
 import { countAgentSessionsInFolder, decideWorktree } from "./folder-peers.js";
@@ -833,6 +835,28 @@ function buildLaunchArgs() {
   }
   return buildSpawnArgs(cmdArgs, [...launchFlags(), ...off.flags], off.prompt);
 }
+/**
+ * Antigravity only (card 1107): it runs shell commands in the first workspace
+ * folder of its list, and the session folder is one, so it lives INSIDE the
+ * project (its path starts with the project's, so the project comes first).
+ * Fresh launches call this in prepareLaunch once the folder is resolved,
+ * resumes at startup (their folder is known). Claude and Codex stay in the
+ * system temp folder. Anything already written (the agent files) is carried
+ * over. If the folder can't be made, say so: never silent.
+ * @param {string} project
+ */
+function placeAntigravityFolder(project) {
+  if (AGENT !== "antigravity" || explicitCmd || SETUP) return;
+  const dir = placeAntigravitySessionFolder(project, privateFiles, { log });
+  if (dir) {
+    // A live session's folder must never look stale to the next launch's sweep.
+    const timer = setInterval(() => { try { const now = new Date(); fs.utimesSync(dir, now, now); } catch { /* gone */ } }, 60 * 60 * 1000);
+    timer.unref();
+  } else {
+    agentNotice += "Couldn't make this session's private folder inside the project, so Antigravity may run its commands in the wrong folder.\r\n";
+  }
+}
+if (MODE === "resume" && CWD) placeAntigravityFolder(CWD);
 let spawnArgs = buildLaunchArgs();
 
 /**
@@ -860,6 +884,10 @@ function prepareLaunch(folder, { isolateHere, localPeers = null }) {
   }
   ({ cmd: CMD } = computeLaunch(wantWorktree && eligibility.eligible));
   [file, ...cmdArgs] = shellSplit(CMD);
+  // Antigravity: make the session folder inside the project first. The
+  // board-connector set-up (card 1109) runs later, in spawnPty right before
+  // pty.spawn.
+  placeAntigravityFolder(folder);
   spawnArgs = buildLaunchArgs();
 }
 
@@ -1300,6 +1328,38 @@ async function main() {
     return false;
   }
 
+  // Antigravity: add the board connector to its config before it starts, so
+  // the agent never runs `agy mcp add` itself (red "operation not permitted"
+  // in its sandbox). Once per process, bounded, warn-and-continue (card c215bb35).
+  let connectorChecked = false;
+  function ensureAntigravityConnector(env) {
+    if (connectorChecked || AGENT !== "antigravity" || explicitCmd || SETUP) return;
+    connectorChecked = true;
+    try {
+      const mcpUrl = antigravityMcpUrl(APP_URL);
+      let text = null;
+      try {
+        text = fs.readFileSync(path.join(os.homedir(), ...ANTIGRAVITY_MCP_CONFIG_PARTS), "utf8");
+      } catch { /* missing or unreadable: the plan adds it */ }
+      if (antigravityConnectorDiffers(text, mcpUrl)) {
+        log("info", "antigravity board connector points elsewhere — left as is");
+      }
+      if (antigravityConnectorPlan(text, mcpUrl) !== "add") return;
+      const target = ptySpawnTarget(file, antigravityConnectorArgs(mcpUrl), env.PATH);
+      const verbatim = typeof target.args === "string";
+      require("node:child_process").execFileSync(target.file, verbatim ? [target.args] : target.args, {
+        env,
+        timeout: 10000,
+        stdio: "ignore",
+        windowsHide: true,
+        windowsVerbatimArguments: verbatim,
+      });
+      log("info", "antigravity board connector added");
+    } catch (e) {
+      log("warn", "couldn't add the antigravity board connector — launching anyway", { err: String(e?.message || e) });
+    }
+  }
+
   /**
    * Spawn the PTY and wire its handlers. Called immediately only for a
    * promptless launch that wants no board agents (an explicit command); a
@@ -1330,6 +1390,7 @@ async function main() {
       if (open) shutdown(1, "agent-not-installed");
       return;
     }
+    ensureAntigravityConnector(cachedSpawnEnv); // after the session folder exists, right before the spawn
     log("info", "spawning PTY", {
       file,
       args: cmdArgs,
@@ -1338,6 +1399,8 @@ async function main() {
       cols: SPAWN_COLS,
       rows: SPAWN_ROWS,
     });
+    // Never silent when the Antigravity session folder couldn't go inside the project.
+    if (AGENT === "antigravity" && agentNotice) writeLines(agentNotice);
     let spawned;
     try {
       const target = ptySpawnTarget(file, spawnArgs, cachedSpawnEnv.PATH);
@@ -1753,6 +1816,8 @@ async function main() {
     // The page's prompt may still say "cd into your clone, or git clone…";
     // tell the agent it is already in the right place (local argv only).
     if (PROMPT && res.path !== realHint()) PROMPT = `${promptFolderNote(res)}\n\n${PROMPT}`;
+    // Goes into the start-prompt file (promptOffCommandLine), not onto the command line.
+    if (PROMPT && AGENT === "antigravity" && !explicitCmd) PROMPT = `${antigravityProjectNote(res.path)}\n\n${PROMPT}`;
     prepareLaunch(res.path, {
       isolateHere: WORKSPACE ? WORKSPACE.otherLiveSessionsOnThisMac > 0 : true,
       localPeers: scanLocalPeers(res.path),

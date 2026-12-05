@@ -206,8 +206,11 @@
  *  its new sessions stay exposed to pattern kills: same firm nudge.
  *  0.4.4 (card e19e0788 stage 2, 28 Nov 2026): the desktop "open in Terminal"
  *  Codex launch also keeps its starting prompt in a private file instead of
- *  on the codex command line. Same firm nudge. */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.6";
+ *  on the codex command line. Same firm nudge.
+ *  0.4.7 (cards #1107 and #1109, 5 Dec 2026): Antigravity runs its commands in
+ *  the project folder, and the helper adds Antigravity's board connector
+ *  itself before launch. The site's Antigravity start-up text assumes both. */
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.7";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the

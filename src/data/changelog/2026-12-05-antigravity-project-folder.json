@@ -1,0 +1,6 @@
+{
+  "title": "Antigravity sessions now work in your project folder",
+  "items": [
+    { "type": "fix", "description": "An Antigravity session launched from a card used to run its commands in a private scratch folder instead of your project, so git said it was not a repository. It now runs in your project folder, for new sessions and resumed ones. While the session is open, its private working files sit in a hidden folder inside your project (inside the .git folder where there is one) and are deleted when the session ends." }
+  ]
+}
