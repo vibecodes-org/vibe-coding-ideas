@@ -25,7 +25,7 @@ src/
 │   └── ...        # admin, agents, ai, auth, board, comments, dashboard,
 │                  # discussions, guide, ideas, kits, landing, layout,
 │                  # members, onboarding, posthog, profile, pwa, shared
-├── data/          # Static data (changelog entries)
+├── data/          # Changelog entries, one JSON file per change
 ├── hooks/         # Client hooks (use-user, use-realtime, use-mentions,
 │                  # use-viewer-* / use-platform-* model + terminal defaults, …)
 ├── lib/           # Shared modules + supabase/ client setup

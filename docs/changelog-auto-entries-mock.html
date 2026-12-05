@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock: Changelog with several changes a day</title>
+<style>
+  :root {
+    --bg: #09090b; --fg: #fafafa; --muted: #a1a1aa; --border: rgba(255,255,255,0.1);
+    --primary: #e4e4e7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 0 16px; background: var(--bg); color: var(--fg); font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji"; }
+  .note { max-width: 1100px; margin: 24px auto; padding: 16px 20px; border: 1px dashed #52525b; border-radius: 12px; background: #111113; color: #d4d4d8; font-size: 14px; line-height: 1.55; }
+  .note h2 { margin: 0 0 8px; font-size: 16px; color: var(--fg); }
+  .note ul { margin: 6px 0 0 18px; padding: 0; }
+  .label { max-width: 1100px; margin: 32px auto 8px; color: #71717a; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+  .frame { border: 1px solid #27272a; border-radius: 12px; overflow: hidden; margin: 0 auto 40px; background: var(--bg); }
+  .frame.desktop { max-width: 1100px; }
+  .frame.phone { width: 375px; }
+  nav { height: 64px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 32px; }
+  .brand { font-weight: 700; font-size: 20px; display: flex; gap: 8px; align-items: center; }
+  .navr { display: flex; gap: 22px; align-items: center; font-size: 14px; }
+  .navr .guide { color: #22d3ee; }
+  .btn { background: #e4e4e7; color: #09090b; border-radius: 8px; padding: 8px 16px; font-weight: 500; }
+  main { max-width: 896px; margin: 0 auto; padding: 48px 32px; }
+  .phone main { padding: 32px 16px; }
+  .phone nav { padding: 0 16px; }
+  .back { color: var(--muted); font-size: 14px; margin-bottom: 24px; display: inline-block; }
+  .head { display: flex; gap: 12px; align-items: center; margin-bottom: 40px; }
+  .icon { width: 48px; height: 48px; border-radius: 12px; background: rgba(228,228,231,.1); display: grid; place-items: center; }
+  h1 { margin: 0; font-size: 30px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); font-size: 14px; }
+  .timeline { border-left: 1px solid var(--border); padding: 8px 0 8px 40px; }
+  .phone .timeline { padding-left: 24px; }
+  .day { position: relative; margin-bottom: 40px; }
+  .dot { position: absolute; left: -46px; top: 5px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--primary); background: var(--bg); }
+  .phone .dot { left: -30px; }
+  .date { color: var(--muted); font-size: 14px; font-weight: 500; }
+  .change { margin-top: 6px; }
+  .change + .change { margin-top: 26px; }
+  .change h2 { margin: 0 0 14px; font-size: 20px; font-weight: 600; }
+  .phone .change h2 { font-size: 18px; }
+  .new { outline: 2px dashed #f59e0b; outline-offset: 6px; border-radius: 4px; }
+  ul.items { list-style: none; margin: 0; padding: 0; }
+  ul.items li { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px; font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .badge { flex-shrink: 0; margin-top: 1px; font-size: 12px; font-weight: 500; border-radius: 999px; padding: 1px 8px; border: 1px solid; white-space: nowrap; }
+  .feature { background: rgba(16,185,129,.15); color: #34d399; border-color: rgba(16,185,129,.25); }
+  .improvement { background: rgba(59,130,246,.15); color: #60a5fa; border-color: rgba(59,130,246,.25); }
+  .fix { background: rgba(249,115,22,.15); color: #fb923c; border-color: rgba(249,115,22,.25); }
+  .callout { color: #f59e0b; font-size: 12px; margin: 4px 0 10px; }
+</style>
+</head>
+<body>
+
+<div class="note">
+  <h2>Mock: the Changelog page once every change brings its own entry</h2>
+  The page keeps today's look. One thing changes: a day can now hold several changes, because every change that goes live adds its own entry.
+  <ul>
+    <li>The date and its dot appear once per day. Under it, each change has its own heading and its own Feature / Improvement / Fix lines.</li>
+    <li>A day with a single change looks exactly like today's page.</li>
+    <li>The orange dashed outlines only mark what is new in this mock. They are not part of the page.</li>
+    <li>The wording is sample text written for this mock from real recent changes.</li>
+  </ul>
+</div>
+
+<div class="label">Desktop, 1280 wide</div>
+<div class="frame desktop">
+  <nav>
+    <div class="brand">&#10022; VibeCodes</div>
+    <div class="navr"><span class="guide">Guide</span><span>&#9790;</span><span>Log In</span><span class="btn">Sign Up</span></div>
+  </nav>
+  <main>
+    <span class="back">&larr; Back to Home</span>
+    <div class="head">
+      <div class="icon">&#9776;</div>
+      <div><h1>Changelog</h1><div class="sub">What's new in VibeCodes</div></div>
+    </div>
+
+    <div class="timeline">
+      <article class="day">
+        <div class="dot"></div>
+        <div class="date">4 December 2026</div>
+        <p class="callout">New: several changes on one day. The date shows once; each change keeps its own heading.</p>
+
+        <section class="change">
+          <h2>Every card gets a short number like #42</h2>
+          <ul class="items">
+            <li><span class="badge feature">Feature</span>Each card now shows a short number for its board. Type #42 in a comment and it links to that card, and you can search the board by number.</li>
+          </ul>
+        </section>
+
+        <section class="change new">
+          <h2>Google Antigravity joins Claude Code and Codex</h2>
+          <ul class="items">
+            <li><span class="badge feature">Feature</span>You can now pick Antigravity as the coding agent in the in-app terminal, alongside Claude Code and Codex.</li>
+          </ul>
+        </section>
+
+        <section class="change new">
+          <h2>New projects start with three quick questions</h2>
+          <ul class="items">
+            <li><span class="badge feature">Feature</span>Instead of an empty description box, a new project asks who it is for, the main thing it must do, and anything else. The board's AI builds better first cards from the answers.</li>
+            <li><span class="badge improvement">Improvement</span>Already have a write-up? Paste it in instead and skip the questions.</li>
+          </ul>
+        </section>
+
+        <section class="change new">
+          <h2>The Enhance dialog's Refine button works again</h2>
+          <ul class="items">
+            <li><span class="badge fix">Fix</span>Refine in the Enhance dialog on a new project now updates the text instead of doing nothing.</li>
+          </ul>
+        </section>
+      </article>
+
+      <article class="day">
+        <div class="dot"></div>
+        <div class="date">10 November 2026</div>
+        <section class="change">
+          <h2>Check that each step really ran in its own agent</h2>
+          <ul class="items">
+            <li><span class="badge feature">Feature</span>A finished step's window now has an Own agent line under the Persona line. Claude Code reports which agent made the step's board calls, so it reads confirmed, a different one, not confirmed, or can't confirm (Codex).</li>
+            <li><span class="badge fix">Fix</span>Resetting, retrying or sending a step back on the website now cancels the old agent's pass for it, so an old pass can no longer start working again.</li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  </main>
+</div>
+
+<div class="label">Phone, 375 wide</div>
+<div class="frame phone">
+  <nav>
+    <div class="brand">&#10022; VibeCodes</div>
+    <div class="navr"><span class="btn">Sign Up</span></div>
+  </nav>
+  <main>
+    <span class="back">&larr; Back to Home</span>
+    <div class="head">
+      <div class="icon">&#9776;</div>
+      <div><h1>Changelog</h1><div class="sub">What's new in VibeCodes</div></div>
+    </div>
+    <div class="timeline">
+      <article class="day">
+        <div class="dot"></div>
+        <div class="date">4 December 2026</div>
+        <section class="change">
+          <h2>Every card gets a short number like #42</h2>
+          <ul class="items">
+            <li><span class="badge feature">Feature</span>Each card now shows a short number for its board. Type #42 in a comment and it links to that card.</li>
+          </ul>
+        </section>
+        <section class="change">
+          <h2>Google Antigravity joins Claude Code and Codex</h2>
+          <ul class="items">
+            <li><span class="badge feature">Feature</span>Pick Antigravity as the coding agent in the in-app terminal.</li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  </main>
+</div>
+
+</body>
+</html>
