@@ -24,7 +24,20 @@ describe("migration 00221 access rules", () => {
     expect(insert).toContain("s.task_id = terminal_session_approvals.task_id");
   });
 
-  it("reads and updates stay owner-only", () => {
-    expect(sql.match(/\(select auth\.uid\(\)\) = user_id/g)!.length).toBeGreaterThanOrEqual(4);
+  it("an update must still point at a step the person can see, on that step's board and card", () => {
+    const update = sql.slice(sql.indexOf("for update"), sql.indexOf("alter table public.terminal_session_approvals replica"));
+    expect(update).toContain("using ((select auth.uid()) = user_id)");
+    const check = update.slice(update.indexOf("with check"));
+    expect(check).toContain("auth.uid()) = user_id");
+    expect(check).toContain("s.id = terminal_session_approvals.step_id");
+    expect(check).toContain("s.idea_id = terminal_session_approvals.idea_id");
+    expect(check).toContain("s.task_id = terminal_session_approvals.task_id");
+  });
+
+  it("reads stay owner-only and nobody can delete (no delete policy)", () => {
+    const select = sql.slice(sql.indexOf("for select"), sql.indexOf("create policy \"Users can insert"));
+    expect(select).toContain("(select auth.uid()) = user_id");
+    expect(sql).not.toMatch(/for delete/);
+    expect(sql).not.toMatch(/for all/);
   });
 });

@@ -54,7 +54,19 @@ create policy "Users can insert own terminal session approvals"
 create policy "Users can update own terminal session approvals"
   on public.terminal_session_approvals for update
   using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+  -- Same rule as insert: a changed row must still point at a step this person
+  -- can see, on that step's own board and card. (The board tool's upsert
+  -- rewrites the card and step fields, so a column-level grant would break it;
+  -- this check closes the same hole.) There is no delete policy: deletes are refused.
+  with check (
+    (select auth.uid()) = user_id
+    and exists (
+      select 1 from public.task_workflow_steps s
+       where s.id = terminal_session_approvals.step_id
+         and s.idea_id = terminal_session_approvals.idea_id
+         and s.task_id = terminal_session_approvals.task_id
+    )
+  );
 
 alter table public.terminal_session_approvals replica identity full;
 
