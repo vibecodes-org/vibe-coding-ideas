@@ -631,6 +631,48 @@ export function parseBridgeCwdFrame(text) {
   }
 }
 
+// MSG-COUNT FRAME `{"t":"msg-count","n":3}`, bridge → browser TEXT frame (card
+// 8d85be83): a running count of messages from other sessions that have REACHED
+// this session (pasted in, or handed over at the end of its turn). No message
+// text ever goes in it. The browser compares it with what it last saw to show
+// the "message" label on a background tab. Must not contain the substring
+// "peer-message": the relay drops frames that do.
+
+const MAX_MSG_COUNT = 1_000_000;
+
+/** @param {number} n @returns {string} */
+export function encodeMsgCountFrame(n) {
+  return JSON.stringify({ t: "msg-count", n });
+}
+
+/** @param {unknown} text @returns {boolean} */
+export function isMsgCountFrame(text) {
+  if (typeof text !== "string" || text.length === 0 || text.length > 64) return false;
+  try {
+    const msg = JSON.parse(text);
+    return !!msg && typeof msg === "object" && msg.t === "msg-count";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The count from a msg-count frame, or null when malformed: a whole number from
+ * 0 to 1,000,000.
+ * @param {unknown} text
+ * @returns {number | null}
+ */
+export function parseMsgCountFrame(text) {
+  if (!isMsgCountFrame(text)) return null;
+  try {
+    const n = JSON.parse(/** @type {string} */ (text)).n;
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > MAX_MSG_COUNT) return null;
+    return n;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A list of machine names (a comma-separated query param, or an array from a
  * JSON body) → at most 5 sanitized, lower-cased, de-duplicated labels. Used to

@@ -1,0 +1,9 @@
+{
+  "title": "See which terminal tab has a new message",
+  "items": [
+    {
+      "type": "feature",
+      "description": "When one of your sessions sends a message to another, the receiving session's tab now shows a blue \"message\" label if you weren't looking at it. Open the tab and the label clears. It needs the latest version of the Mac helper."
+    }
+  ]
+}

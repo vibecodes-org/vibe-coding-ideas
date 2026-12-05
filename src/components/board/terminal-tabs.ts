@@ -571,3 +571,61 @@ export function shouldAnnounceAttention(
 export function formatAttentionAnnouncement(label: string, status: TerminalStatus): string {
   return `Terminal "${label}": ${tabStatusMeta(status).ariaText}`;
 }
+
+// ── Card 8d85be83: the "message" label on a tab ────────────────────────────
+//
+// The bridge sends a running count of messages from other sessions that have
+// reached a session (a count only, never the text). A tab shows the label while
+// that count is higher than the count last SEEN while the tab was on screen.
+
+/** localStorage key prefix; the key is this plus the session id. */
+export const MSG_SEEN_STORAGE_PREFIX = "vc-term-msg-seen:";
+
+/**
+ * The seen count to start from: what was stored for this session, else the
+ * count on first sighting (so messages from before this page loaded, with no
+ * record, don't flag).
+ */
+export function initialSeen(stored: number | null | undefined, reached: number): number {
+  return typeof stored === "number" && Number.isFinite(stored) ? stored : reached;
+}
+
+/** Parse a stored seen count; null when missing or not a whole number >= 0. */
+export function parseStoredSeen(raw: string | null): number | null {
+  if (raw === null || !/^\d{1,7}$/.test(raw)) return null;
+  return Number(raw);
+}
+
+/** A tab shows the label when it is NOT on screen and its count is ahead of the seen count. */
+export function hasUnseenMessage(reached: number, seen: number, viewed: boolean): boolean {
+  return !viewed && reached > seen;
+}
+
+/**
+ * Width classes for a tab by how many pills it carries ("other board", "message").
+ * No pills: 110-190px. One: 190-270px (Nick's 27 Aug decision for "other board").
+ * Two: 270-350px.
+ */
+export function tabWidthClass(pillCount: number): string {
+  if (pillCount >= 2) return "min-w-[270px] max-w-[350px]";
+  if (pillCount === 1) return "min-w-[190px] max-w-[270px]";
+  return "min-w-[110px] max-w-[190px]";
+}
+
+/** The folded bar's chip text. */
+export function formatMessageChip(n: number): string {
+  return n === 1 ? "1 tab has a message" : `${n} tabs have a message`;
+}
+
+/**
+ * Hold the label state still while an "End session?" confirm or a rename is
+ * open, so the strip never shifts under a pending click (task 9f30ae15).
+ */
+export function freezeWhileArmed<T>(prevShown: T, nextShown: T, armed: boolean): T {
+  return armed ? prevShown : nextShown;
+}
+
+/** e.g. `Terminal "Fix login": new message` — the announcer string for a background tab. */
+export function formatMessageAnnouncement(label: string): string {
+  return `Terminal "${label}": new message`;
+}

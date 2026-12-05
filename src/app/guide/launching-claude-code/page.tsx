@@ -728,6 +728,17 @@ export default function LaunchingClaudeCodePage() {
               latest VibeCodes helper app, and both sessions must have been
               started from the in-browser terminal.
             </p>
+            <p className="mt-3 text-sm text-muted-foreground">
+              When a message reaches a session whose tab you are not looking at,
+              the tab shows a small blue{" "}
+              <strong className="text-foreground">message</strong> label until
+              you open it. With the terminal panel folded away, the bar shows a
+              matching blue chip (for example &quot;1 tab has a message&quot;)
+              instead. The label needs the latest VibeCodes helper app. Messages
+              passed between two Claude Code sessions through Claude Code&apos;s
+              own built-in messaging do not show the label, because they never
+              go through the helper app.
+            </p>
           </div>
         </section>
 
