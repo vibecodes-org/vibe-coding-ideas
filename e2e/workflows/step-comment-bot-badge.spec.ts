@@ -80,7 +80,13 @@ test.describe("Workflow step comment by an agent", () => {
     await main.getByText(taskTitle).click();
 
     const taskDialog = page.getByLabel("Task Details");
-    await taskDialog.getByText(stepTitle).click({ timeout: EXPECT_TIMEOUT });
+    // Click the step's row, not its title: at 375px the role and status badges
+    // can squeeze the truncated title to zero width, so the title itself isn't
+    // clickable even though the row is.
+    await taskDialog
+      .getByText(stepTitle)
+      .locator("xpath=..")
+      .click({ timeout: EXPECT_TIMEOUT });
 
     const stepDialog = page.getByRole("dialog").filter({ has: page.getByTestId("step-comment-author") });
     const author = stepDialog.getByTestId("step-comment-author");
