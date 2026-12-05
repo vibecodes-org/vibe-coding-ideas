@@ -64,3 +64,41 @@ describe("/.well-known/oauth-protected-resource", () => {
     expect(body.authorization_servers.length).toBeGreaterThan(0);
   });
 });
+
+describe("protected resource metadata names the MCP endpoint (card 1108)", () => {
+  // Antigravity's CLI requires `resource` to equal the MCP server URL it was
+  // given (https://<site>/api/mcp). With the site root there, it never offers
+  // sign-in and /mcp shows "Unauthorized".
+  it("generic document says resource is <site>/api/mcp", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://test.vibecodes.app");
+    const { GET } = await import("./oauth-protected-resource/route");
+    const response = await GET(
+      makeRequest("https://test.vibecodes.app/.well-known/oauth-protected-resource")
+    );
+    const body = await response.json();
+    expect(body.resource).toBe("https://test.vibecodes.app/api/mcp");
+    expect(body.authorization_servers).toEqual(["https://test.vibecodes.app"]);
+    expect(body.scopes_supported).toEqual(["mcp:tools"]);
+  });
+
+  it("path-specific document (RFC 9728) returns the same answer", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://test.vibecodes.app");
+    const { GET } = await import("./oauth-protected-resource/api/mcp/route");
+    const response = await GET(
+      makeRequest("https://test.vibecodes.app/.well-known/oauth-protected-resource/api/mcp")
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.resource).toBe("https://test.vibecodes.app/api/mcp");
+    expect(body.authorization_servers).toEqual(["https://test.vibecodes.app"]);
+  });
+
+  it("falls back to the request origin when the app URL is blank", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "  ");
+    const { GET } = await import("./oauth-protected-resource/route");
+    const body = await (
+      await GET(makeRequest("https://other.example.com/.well-known/oauth-protected-resource"))
+    ).json();
+    expect(body.resource).toBe("https://other.example.com/api/mcp");
+  });
+});
