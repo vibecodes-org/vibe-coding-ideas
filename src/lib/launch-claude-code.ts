@@ -778,8 +778,8 @@ function mcpSetupHead(appUrl: string, agent: "claude" | "codex" | "antigravity" 
   if (agent === "antigravity") {
     return `Make sure you can reach the VibeCodes board over MCP. If the board tools (get_my_tasks, claim_next_step, get_task, move_task) are already available, skip this section.
 
-If they aren't, don't run any agy commands (they can fail inside Antigravity's sandbox with "operation not permitted"). Stop and ask me to sign in: run \`/mcp\`, highlight "vibecodes" (it shows "Unauthorized [Auth Needed]"), press Enter, then choose Authenticate in the browser. There is no code to paste back.
-Only if I tell you /mcp doesn't list vibecodes at all, add the hosted connector with \`agy mcp add --type http vibecodes ${mcpEndpoint(appUrl)}\`, then ask me to sign in the same way.
+VibeCodes has already added the board connector for you. If they aren't available, run no commands: ask me to sign in once: run \`/mcp\`, highlight "vibecodes" (it shows "Unauthorized [Auth Needed]"), press Enter, then choose Authenticate in the browser. There is no code to paste back.
+Last resort, only if /mcp doesn't list vibecodes at all: add it with \`agy mcp add --type http vibecodes ${mcpEndpoint(appUrl)}\` (this may need my approval to run outside the sandbox), then ask me to sign in the same way.
 Once I confirm it's connected, re-check the board tools and continue.
 
 \`claude mcp add\` and \`codex mcp add\` are other agents' commands, so don't use them. Leave other MCP servers alone. Read the project's CLAUDE.md before starting work; Antigravity doesn't load it by itself.
@@ -1229,7 +1229,7 @@ function buildCompactStepPieces({
   // board).
   const connectStep =
     agent === "antigravity"
-      ? `If board tools are unavailable, don't run any agy commands: stop and ask me to sign in (\`/mcp\` → highlight vibecodes → Enter → Authenticate in the browser; no code to paste). Only if I say /mcp doesn't list vibecodes at all, run \`agy mcp add --type http vibecodes ${mcpEndpoint(appUrl)}\`, then sign in the same way. Do NOT use \`claude mcp add\` or \`codex mcp add\`. Read CLAUDE.md first. Pass agent: "antigravity" to claim_next_step/complete_step/fail_step. Hand each workflow step to a fresh subagent with claim_next_step's context; report the model used.`
+      ? `VibeCodes has already added the board connector. If board tools are unavailable, run no commands: ask me to sign in once (\`/mcp\` → highlight vibecodes → Enter → Authenticate in the browser; no code to paste), then re-check and carry on. Last resort, only if /mcp doesn't list vibecodes at all: \`agy mcp add --type http vibecodes ${mcpEndpoint(appUrl)}\` (may need my approval to run outside the sandbox). Do NOT use \`claude mcp add\` or \`codex mcp add\`. Read CLAUDE.md first. Pass agent: "antigravity" to claim_next_step/complete_step/fail_step. Hand each workflow step to a fresh subagent with claim_next_step's context; report the model used.`
       : agent === "codex"
       ? `Connect if board tools are unavailable: run \`codex mcp add vibecodes --url ${mcpEndpoint(appUrl)}\`, then \`codex mcp login vibecodes\` (ChatGPT/OpenAI sign-in). Do NOT use \`claude mcp add\` or \`/mcp\`. Pass agent: "codex" to claim_next_step/complete_step/fail_step. For each workflow step, spawn a fresh subagent with the model/effort and context returned by claim_next_step; report its launch settings.`
       : `Connect the board tools (if they're already available, skip this step): run \`claude mcp add -s local --transport http vibecodes ${mcpEndpoint(appUrl)}\`, then \`/mcp\` → vibecodes → Authenticate in the browser. Use the built-in /mcp flow; do NOT hand-build the OAuth URL.`;

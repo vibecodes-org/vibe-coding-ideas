@@ -3261,13 +3261,15 @@ describe("Antigravity board sign-in wording (card 1109)", () => {
     expect(head).not.toContain("paste the code");
   });
 
-  it("does not make Antigravity run agy commands when board tools are missing", () => {
-    expect(head).toMatch(/don't run any agy commands/i);
-    expect(head.search(/don't run any agy commands/i)).toBeLessThan(head.indexOf("agy mcp add"));
+  it("says VibeCodes already added the connector and to run no commands when tools are missing", () => {
+    expect(head).toMatch(/already added the board connector/i);
+    expect(head).toMatch(/run no commands/i);
+    expect(head.search(/run no commands/i)).toBeLessThan(head.indexOf("agy mcp add"));
   });
 
   it("only adds the connector when /mcp doesn't list vibecodes at all", () => {
     expect(head).toContain(`agy mcp add --type http vibecodes ${APP_URL}/api/mcp`);
     expect(head).toMatch(/only if .*doesn't list vibecodes/i);
+    expect(head).toMatch(/outside the sandbox/i);
   });
 });

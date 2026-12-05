@@ -53,6 +53,7 @@ import { resolveAgentLaunch } from "./resume-cmd.js";
 import { autoCompactArgs, parseAutoCompactWindow } from "./auto-compact.js";
 import { parseStepUsageScript, saveStepUsageScript, stepUsageScriptDir } from "./step-usage-script.js";
 import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents } from "./session-agents.js";
+import { antigravityConnectorArgs, antigravityConnectorDiffers, antigravityConnectorPlan, antigravityMcpUrl, ANTIGRAVITY_MCP_CONFIG_PARTS } from "./antigravity-connector.js";
 import { createPrivateFiles } from "./private-files.js";
 import { resolveSpawnDims } from "./spawn-dims.js";
 import { checkWorktreeEligibility, worktreeFallbackBanner } from "./worktree-eligibility.js";
@@ -1300,6 +1301,38 @@ async function main() {
     return false;
   }
 
+  // Antigravity: add the board connector to its config before it starts, so
+  // the agent never runs `agy mcp add` itself (red "operation not permitted"
+  // in its sandbox). Once per process, bounded, warn-and-continue (card c215bb35).
+  let connectorChecked = false;
+  function ensureAntigravityConnector(env) {
+    if (connectorChecked || AGENT !== "antigravity" || explicitCmd || SETUP) return;
+    connectorChecked = true;
+    try {
+      const mcpUrl = antigravityMcpUrl(APP_URL);
+      let text = null;
+      try {
+        text = fs.readFileSync(path.join(os.homedir(), ...ANTIGRAVITY_MCP_CONFIG_PARTS), "utf8");
+      } catch { /* missing or unreadable: the plan adds it */ }
+      if (antigravityConnectorDiffers(text, mcpUrl)) {
+        log("info", "antigravity board connector points elsewhere — left as is");
+      }
+      if (antigravityConnectorPlan(text, mcpUrl) !== "add") return;
+      const target = ptySpawnTarget(file, antigravityConnectorArgs(mcpUrl), env.PATH);
+      const verbatim = typeof target.args === "string";
+      require("node:child_process").execFileSync(target.file, verbatim ? [target.args] : target.args, {
+        env,
+        timeout: 10000,
+        stdio: "ignore",
+        windowsHide: true,
+        windowsVerbatimArguments: verbatim,
+      });
+      log("info", "antigravity board connector added");
+    } catch (e) {
+      log("warn", "couldn't add the antigravity board connector — launching anyway", { err: String(e?.message || e) });
+    }
+  }
+
   /**
    * Spawn the PTY and wire its handlers. Called immediately only for a
    * promptless launch that wants no board agents (an explicit command); a
@@ -1330,6 +1363,7 @@ async function main() {
       if (open) shutdown(1, "agent-not-installed");
       return;
     }
+    ensureAntigravityConnector(cachedSpawnEnv); // after the session folder exists, right before the spawn
     log("info", "spawning PTY", {
       file,
       args: cmdArgs,
