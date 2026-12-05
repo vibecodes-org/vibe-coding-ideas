@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>VibeCodes board</title>
+<style>
+  :root {
+    --vc-bg: #f6f6f8; --vc-col: #ffffff; --vc-card: #f3f3f6; --vc-border: #e2e2e8;
+    --vc-text: #18181b; --vc-muted: #71717a; --vc-brand: #8b5cf6;
+    --wf-active: #2563eb; --wf-approval: #b45309; --wf-failed: #dc2626; --wf-complete: #059669; --wf-stale: #b45309;
+  }
+  :root[data-theme="dark"] {
+    --vc-bg: #1c1c1f; --vc-col: #26262a; --vc-card: #2f2f34; --vc-border: #3a3a40;
+    --vc-text: #f4f4f5; --vc-muted: #a1a1aa; --vc-brand: #a78bfa;
+    --wf-active: #60a5fa; --wf-approval: #fbbf24; --wf-failed: #f87171; --wf-complete: #34d399; --wf-stale: #fbbf24;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+      --vc-bg: #1c1c1f; --vc-col: #26262a; --vc-card: #2f2f34; --vc-border: #3a3a40;
+      --vc-text: #f4f4f5; --vc-muted: #a1a1aa; --vc-brand: #a78bfa;
+      --wf-active: #60a5fa; --wf-approval: #fbbf24; --wf-failed: #f87171; --wf-complete: #34d399; --wf-stale: #fbbf24;
+    }
+  }
+  html, body { margin: 0; background: transparent; }
+  .vc {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: var(--vc-bg); color: var(--vc-text); border-radius: 12px; padding: 14px 14px 10px; box-sizing: border-box;
+  }
+  .vc-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .vc-brand { font-weight: 700; color: var(--vc-brand); font-size: 14px; }
+  .vc-board { font-weight: 650; font-size: 14px; }
+  .vc-spacer { flex: 1; }
+  .vc-asof { font-size: 12px; color: var(--vc-muted); }
+  .vc-open { font: inherit; font-size: 12px; color: var(--vc-brand); text-decoration: none; border: 1px solid color-mix(in srgb, var(--vc-brand) 40%, transparent); border-radius: 999px; padding: 2px 9px; cursor: pointer; background: none; }
+  .vc-cols { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
+  .vc-col { flex: 0 0 164px; background: var(--vc-col); border: 1px solid var(--vc-border); border-radius: 10px; padding: 10px; scroll-snap-align: start; }
+  .vc-col-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 650; letter-spacing: .02em; text-transform: uppercase; color: var(--vc-muted); margin-bottom: 8px; }
+  .vc-count { font-size: 11px; background: var(--vc-card); border-radius: 999px; padding: 1px 7px; text-transform: none; }
+  .vc-done-tick { color: #10b981; margin-right: 3px; }
+  .vc-card { background: var(--vc-card); border: 1px solid var(--vc-border); border-radius: 8px; padding: 7px 9px 8px; margin-bottom: 7px; }
+  .vc-num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: var(--vc-muted); }
+  .vc-title { font-size: 13px; line-height: 1.35; margin: 2px 0 0; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .vc-meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; align-items: center; }
+  .vc-label { font-size: 10px; font-weight: 600; color: #fff; border-radius: 3px; padding: 1px 6px; max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .l-red{background:rgb(239 68 68/.9)} .l-orange{background:rgb(249 115 22/.9)} .l-amber{background:rgb(245 158 11/.9)} .l-lime{background:rgb(132 204 22/.9)}
+  .l-emerald{background:rgb(16 185 129/.9)} .l-cyan{background:rgb(6 182 212/.9)} .l-blue{background:rgb(59 130 246/.9)} .l-violet{background:rgb(139 92 246/.9)}
+  .l-pink{background:rgb(236 72 153/.9)} .l-zinc{background:rgb(113 113 122/.9)}
+  .vc-wf { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; border-radius: 999px; padding: 1px 7px; border: 1px solid; max-width: 100%; box-sizing: border-box; }
+  .vc-wf span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wf-active { color: var(--wf-active); background: rgb(59 130 246/.12); border-color: rgb(59 130 246/.3); }
+  .wf-approval { color: var(--wf-approval); background: rgb(245 158 11/.14); border-color: rgb(245 158 11/.35); }
+  .wf-stale { color: var(--wf-stale); background: rgb(245 158 11/.10); border-color: rgb(245 158 11/.25); }
+  .wf-failed { color: var(--wf-failed); background: rgb(239 68 68/.10); border-color: rgb(239 68 68/.3); }
+  .wf-complete { color: var(--wf-complete); background: rgb(16 185 129/.10); border-color: rgb(16 185 129/.3); }
+  .wf-idle { color: var(--wf-active); background: rgb(59 130 246/.10); border-color: rgb(59 130 246/.25); }
+  .vc-frac { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--vc-muted); }
+  .vc-more { font-size: 11.5px; color: var(--vc-muted); text-align: center; padding: 4px 0 2px; }
+  .vc-empty { font-size: 11.5px; color: var(--vc-muted); text-align: center; border: 1px dashed var(--vc-border); border-radius: 8px; padding: 14px 4px; }
+  .vc-foot { font-size: 11.5px; color: var(--vc-muted); margin-top: 8px; }
+  .vc-message { background: var(--vc-col); border: 1px solid var(--vc-border); border-radius: 10px; padding: 18px; font-size: 13.5px; line-height: 1.5; }
+  .vc-message strong { display: block; margin-bottom: 4px; }
+  .vc-error { border-color: var(--wf-failed); }
+</style>
+</head>
+<body>
+<div id="app" class="vc"></div>
+<script>/*__VIEW_SCRIPT__*/</script>
+</body>
+</html>

@@ -523,15 +523,6 @@ export default function AiAgentTeamsPage() {
                 </tr>
                 <tr className="border-b border-border/50">
                   <td className="py-2 pr-4 font-mono text-xs text-foreground">
-                    set_agent_identity
-                  </td>
-                  <td className="py-2">
-                    Retired: does nothing now. Agents are chosen per workflow
-                    step.
-                  </td>
-                </tr>
-                <tr className="border-b border-border/50">
-                  <td className="py-2 pr-4 font-mono text-xs text-foreground">
                     get_agent_prompt
                   </td>
                   <td className="py-2">
@@ -655,11 +646,14 @@ export default function AiAgentTeamsPage() {
           <ul className="mb-4 list-inside list-disc space-y-2 text-muted-foreground">
             <li>
               <strong className="text-foreground">Import Agent</strong> —
+              browse ready-made agents from two community collections
+              (VoltAgent and wshobson, both free under the MIT licence), or
               create or update an agent from a{" "}
               <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                SKILL.md
+                .md
               </code>{" "}
-              file or a URL
+              agent file or a URL. You check the name and role before anything
+              is created
             </li>
             <li>
               <strong className="text-foreground">Add Skill</strong>{" "}
@@ -855,8 +849,8 @@ export default function AiAgentTeamsPage() {
           <p className="text-muted-foreground">
             On the <Link href="/agents" className="text-primary hover:underline">Agents</Link> page you can{" "}
             <strong className="text-foreground">Create Agent</strong> or{" "}
-            <strong className="text-foreground">Import Agent</strong> (from a
-            skill file or URL). For each agent you can:
+            <strong className="text-foreground">Import Agent</strong> (pick one
+            from the community directory, or use an agent file or URL). For each agent you can:
           </p>
           <ul className="mt-3 list-inside list-disc space-y-2 text-muted-foreground">
             <li>

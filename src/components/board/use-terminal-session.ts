@@ -273,7 +273,7 @@ export interface TerminalSessionDescriptor {
 }
 
 export interface UseTerminalSessionOptions {
-  /** Master feature gate — mirrors isTerminalEnabled(); effects no-op when false. */
+  /** Hook-level on/off; callers pass true. Effects no-op when false. */
   enabled: boolean;
   /**
    * Is THIS instance's terminal currently visible? P1 (one hook): the dock

@@ -18,7 +18,7 @@ Migrations live in `supabase/migrations/`, numbered `NNNNN_name.sql` — `ls` it
 - **Terminal**: idea_project_paths (recorded project folder per idea + machine), terminal_sessions (the in-app terminal's session registry)
 - **Kits**: project_kits, kit_workflow_mappings
 - **AI**: ai_usage_log, ai_prompt_templates, idea_role_match_cache, platform_settings
-- **MCP**: mcp_oauth_clients, mcp_oauth_codes, mcp_tool_log, mcp_tool_stats, mcp_agent_sessions (retired with `set_agent_identity`; dropped in the pending Phase B task ec2bde45)
+- **MCP**: mcp_oauth_clients, mcp_oauth_codes, mcp_tool_log, mcp_tool_stats (`mcp_agent_sessions` and `set_agent_identity` are gone: card ec2bde45, migration 00218)
 - **User/integration**: user_api_keys, user_github_connections, github_oauth_states, pending_uploads
 - **Collaboration**: collaboration_requests
 

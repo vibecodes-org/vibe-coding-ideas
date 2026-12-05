@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Built by scripts/build-board-view.mjs (one 500 KB line).
+    "mcp-server/src/apps/board-view/board-view-html.generated.ts",
     // Claude Code native-worktree copies of this repo (`claude --worktree`,
     // fired by the in-app terminal for a second concurrent session) — each
     // is a full checkout; linting them re-reports every finding N+1 times.

@@ -168,6 +168,7 @@ vi.mock("./terminal-session-view", () => ({
     onBrowseSessions,
     onReportSummary,
     onPopOut,
+    onBringBack,
     onRegisterActions,
     paneFocused,
     grabFocus,
@@ -202,6 +203,7 @@ vi.mock("./terminal-session-view", () => ({
     // needing the real TerminalSessionView's placeholder markup.
     isActive?: boolean;
     poppedOut?: boolean;
+    onBringBack?: () => void;
     offerStrip?: React.ReactNode;
     // Card dccd6c95 (sleep/resume routing, wake recheck): the dock's own
     // `computeWakeRecheck` derivation is exercised directly by
@@ -274,6 +276,12 @@ vi.mock("./terminal-session-view", () => ({
         }
         data-agent-prop={agent ?? ""}
       >
+        {/* Stands in for the in-panel "Bring back to dock" button. */}
+        {onBringBack && (
+          <button data-testid={`panel-bring-back-${entry.key}`} onClick={onBringBack}>
+            Bring back to dock
+          </button>
+        )}
         <button
           data-testid={`resume-ended-${entry.key}`}
           onClick={() =>
@@ -678,10 +686,6 @@ async function waitForSeededTab() {
   await waitFor(() => expect(screen.getByTestId("session-view")).toBeInTheDocument());
   await act(async () => {});
 }
-
-beforeEach(() => {
-  vi.stubEnv("NEXT_PUBLIC_TERMINAL_ENABLED", "true");
-});
 
 afterEach(() => {
   cleanup();
@@ -2532,6 +2536,36 @@ describe("TerminalDock — wrong-tab-closes-on-confirm fix (task 9f30ae15)", () 
     expect(tabContainer(activeKey).className).not.toMatch(/flex-1|max-w-\[300px\]/);
   });
 
+  it("every tab reserves the rename pencil's slot, so switching the active tab never changes any tab's content width (card 824)", async () => {
+    stubFetch(Promise.resolve([liveElsewhereRow()]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    const keys = await mintThreeSessions();
+
+    // jsdom can't measure pixels, so assert the slot at the DOM level: each
+    // tab has exactly one 18px flex-none slot between the name and the
+    // close button — the real pencil on the active tab, an invisible
+    // placeholder on the others.
+    const slotsFor = (key: string) =>
+      Array.from(tabContainer(key).querySelectorAll("button, [data-rename-slot]")).filter(
+        (el) =>
+          el.matches("[data-rename-slot]") || /^Rename session/.test(el.getAttribute("aria-label") ?? ""),
+      );
+    for (const key of keys) {
+      const slots = slotsFor(key);
+      expect(slots).toHaveLength(1);
+      expect(slots[0].className).toMatch(/h-\[18px\]/);
+      expect(slots[0].className).toMatch(/w-\[18px\]/);
+      expect(slots[0].className).toMatch(/flex-none/);
+    }
+    // Inactive tabs get a non-interactive placeholder, not a second button.
+    const inactive = keys.filter((k) => tabContainer(k).getAttribute("aria-selected") !== "true");
+    expect(inactive.length).toBe(2);
+    for (const key of inactive) {
+      expect(within(tabContainer(key)).queryByRole("button", { name: /^Rename session/ })).toBeNull();
+      expect(slotsFor(key)[0].getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("✕ cancels an armed confirm — the tab and its session both survive, untouched", async () => {
     stubFetch(Promise.resolve([liveElsewhereRow()]));
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
@@ -3488,4 +3522,35 @@ describe("TerminalDock — next-card offer strip (card 7c728159)", () => {
     await screen.findByTestId("offer-strip");
     expect(screen.queryByRole("button", { name: /Start in a new tab/ })).not.toBeInTheDocument();
   });
+});
+
+// Card 31d1d32c: the in-panel "Bring back to dock" button is never disabled,
+// so a double-click used to start two bring-back requests and reconnect twice.
+describe("TerminalDock — double-clicking in-panel Bring back (card 31d1d32c)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reconnects the terminal once, not twice", async () => {
+    stubFetch(Promise.resolve([liveElsewhereRow()]));
+    vi.spyOn(window, "open").mockReturnValue({ opener: {} } as unknown as Window);
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    await waitFor(() => expect(screen.getByTestId("chooser")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("chooser-start-new"));
+    await waitForSeededTab();
+    const key = screen.getAllByTestId("session-view")[0].dataset.key as string;
+
+    fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+    fireEvent.click(screen.getByTestId(`pop-out-${key}`));
+    await waitFor(() => expect(screen.getByTestId("session-view").dataset.poppedOut).toBe("true"));
+
+    const actions = registeredActionsByKey.get(key)!;
+    fireEvent.click(screen.getByTestId(`panel-bring-back-${key}`));
+    fireEvent.click(screen.getByTestId(`panel-bring-back-${key}`));
+
+    await waitFor(() => expect(screen.getByTestId("session-view").dataset.poppedOut).toBe("false"));
+    // Let the first request's 500ms timer (and any second one) finish.
+    await new Promise((r) => setTimeout(r, 800));
+    expect(actions.reconnectNow).toHaveBeenCalledTimes(1);
+  }, 10000);
 });

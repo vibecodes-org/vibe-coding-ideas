@@ -1186,19 +1186,27 @@ export function StepDetailDialog({
                     }`}
                   >
                     <div className="mb-1 flex items-center gap-2">
-                      <Avatar className="h-4 w-4">
+                      <Avatar className="h-4 w-4 shrink-0">
                         <AvatarImage src={comment.author?.avatar_url ?? undefined} />
                         <AvatarFallback className="text-[8px]">
                           {getInitials(displayName(comment.author))}
                         </AvatarFallback>
                       </Avatar>
-                      <span className="text-xs font-medium">
+                      <span
+                        className="min-w-0 truncate text-xs font-medium"
+                        data-testid="step-comment-author"
+                        title={displayName(comment.author)}
+                      >
                         {displayName(comment.author)}
                       </span>
                       {comment.author?.is_bot && (
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Bot className="h-2.5 w-2.5 text-primary cursor-help" />
+                            <Bot
+                              className="h-2.5 w-2.5 shrink-0 text-primary cursor-help"
+                              data-testid="step-comment-bot-badge"
+                              aria-label="Bot"
+                            />
                           </TooltipTrigger>
                           <TooltipContent>
                             {comment.author.bot_role ?? "Agent"}
@@ -1206,11 +1214,11 @@ export function StepDetailDialog({
                         </Tooltip>
                       )}
                       {comment.type !== "comment" && (
-                        <Badge variant="outline" className="text-[9px] py-0 h-4">
+                        <Badge variant="outline" className="shrink-0 text-[9px] py-0 h-4">
                           {comment.type.replace("_", " ")}
                         </Badge>
                       )}
-                      <span className="ml-auto text-[10px] text-muted-foreground">
+                      <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
                         {new Date(comment.created_at).toLocaleString()}
                       </span>
                     </div>

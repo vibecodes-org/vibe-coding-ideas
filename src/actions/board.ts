@@ -274,13 +274,46 @@ export async function updateBoardTask(
     updates.description = validateOptionalDescription(updates.description ?? null);
   }
 
-  const { error } = await supabase
+  // Assignment is racy: two people (or a person and an agent) can both read the
+  // same assignee and both write, so the last writer silently wins. Same guard
+  // as the agent-side updateTask (mcp-server/src/tools/board-write.ts): the
+  // write only applies if the assignee is still what we just read.
+  const guardingAssignee = updates.assignee_id !== undefined;
+  let currentAssignee: string | null = null;
+  if (guardingAssignee) {
+    const { data: current } = await supabase
+      .from("board_tasks")
+      .select("assignee_id")
+      .eq("id", taskId)
+      .eq("idea_id", ideaId)
+      .maybeSingle();
+    if (!current) throw new Error("Task not found");
+    currentAssignee = current.assignee_id;
+  }
+
+  let write = supabase
     .from("board_tasks")
     .update(updates)
     .eq("id", taskId)
     .eq("idea_id", ideaId);
 
-  if (error) throw new Error(error.message);
+  if (guardingAssignee) {
+    write =
+      currentAssignee === null
+        ? write.is("assignee_id", null)
+        : write.eq("assignee_id", currentAssignee);
+  }
+
+  if (guardingAssignee) {
+    const { data: written, error } = await write.select("id").maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!written) {
+      throw new Error("This task was already assigned by someone else — refresh and try again.");
+    }
+  } else {
+    const { error } = await write;
+    if (error) throw new Error(error.message);
+  }
 
   // Auto-add bot as collaborator when assigned to a task
   if (updates.assignee_id) {
@@ -414,13 +447,22 @@ export async function moveBoardTask(
       : null;
   }
 
-  const { error } = await supabase
+  // Only apply the move if the card is still in the column we read above. A
+  // concurrent move (another person, or an agent's first-claim move to In
+  // Progress) must not be overwritten using a stale working_started_at decision.
+  let write = supabase
     .from("board_tasks")
     .update(update)
     .eq("id", taskId)
     .eq("idea_id", ideaId);
+  if (currentTask) write = write.eq("column_id", currentTask.column_id);
+
+  const { data: moved, error } = await write.select("id").maybeSingle();
 
   if (error) throw new Error(error.message);
+  if (currentTask && !moved) {
+    throw new Error("This card was moved by someone else — refresh and try again.");
+  }
 
   // No revalidatePath — Realtime subscription handles sync.
   // Skipping avoids a redundant full server re-render on every drag.

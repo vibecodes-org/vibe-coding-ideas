@@ -26,6 +26,12 @@ import {
 import { RoleCombobox } from "@/components/ui/role-combobox";
 import { importAgentFromSkill, importAgentFromUrl, checkDuplicateAgent, updateBot } from "@/actions/bots";
 import { parseSkillMd, inferRole } from "@/lib/skill-md";
+import {
+  helperAgentsFromFrontmatter,
+  statesToolAccess,
+  toolAccessFromFrontmatter,
+} from "@/lib/agent-tool-access";
+import { AgentDirectoryBrowser } from "./agent-directory-browser";
 import type { ParsedSkill } from "@/lib/skill-md";
 import { cn } from "@/lib/utils";
 
@@ -35,13 +41,19 @@ type Stage = "input" | "preview";
 interface ImportSkillDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Names of agents the user already has, for the "On your team" marker. */
+  existingAgentNames?: string[];
 }
 
-export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps) {
+export function ImportSkillDialog({
+  open,
+  onOpenChange,
+  existingAgentNames = [],
+}: ImportSkillDialogProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [tab, setTab] = useState<TabKey>("upload");
+  const [tab, setTab] = useState<TabKey>("browse");
   const [stage, setStage] = useState<Stage>("input");
   const [loading, setLoading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -60,10 +72,13 @@ export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps
   } | null>(null);
   const [duplicateChoice, setDuplicateChoice] = useState<"update" | "create" | null>(null);
   const [creating, setCreating] = useState(false);
+  // Set when the agent came from the community directory (collection name).
+  const [fromDirectory, setFromDirectory] = useState<string | null>(null);
 
   function resetAll() {
-    setTab("upload");
+    setTab("browse");
     setStage("input");
+    setFromDirectory(null);
     setLoading(false);
     setUrl("");
     setParsed(null);
@@ -81,7 +96,8 @@ export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps
   }
 
   const showPreview = useCallback(
-    async (skill: ParsedSkill) => {
+    async (skill: ParsedSkill, directoryProvider?: string) => {
+      setFromDirectory(directoryProvider ?? null);
       setParsed(skill);
       setRole(skill.metadata.role ?? inferRole(skill) ?? "");
       setStage("preview");
@@ -193,7 +209,7 @@ export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps
       toast.success(
         shouldUpdate
           ? `Updated agent "${duplicate.existingName}"`
-          : "Agent created from SKILL.md"
+          : "Agent created"
       );
       handleClose(false);
       router.refresh();
@@ -207,24 +223,56 @@ export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps
 
   // --- Render ---
 
-  const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
+  const tabs: { key: TabKey; label: string; shortLabel?: string; icon: React.ReactNode }[] = [
+    { key: "browse", label: "Browse Directory", shortLabel: "Browse", icon: <Globe className="h-3.5 w-3.5" /> },
     { key: "upload", label: "Upload File", icon: <Upload className="h-3.5 w-3.5" /> },
     { key: "url", label: "From URL", icon: <Link2 className="h-3.5 w-3.5" /> },
-    { key: "browse", label: "Browse Directory", icon: <Globe className="h-3.5 w-3.5" /> },
   ];
+
+  // Settings the file itself states, shown on the check screen.
+  const fileSettings = parsed
+    ? (() => {
+        const input = {
+          tools: parsed.tools,
+          disallowedTools: parsed.disallowedTools,
+          metadataToolAccess: parsed.metadata.tool_access,
+        };
+        const helperInput = {
+          tools: parsed.tools,
+          disallowedTools: parsed.disallowedTools,
+          metadataHelperAgents: parsed.metadata.helper_agents,
+        };
+        const parts: string[] = [];
+        if (statesToolAccess(input)) {
+          parts.push(toolAccessFromFrontmatter(input) === "read_only" ? "read only" : "can edit files");
+        }
+        if (
+          parsed.metadata.helper_agents !== undefined ||
+          parsed.tools !== undefined ||
+          parsed.disallowedTools !== undefined
+        ) {
+          parts.push(
+            helperAgentsFromFrontmatter(helperInput) === "blocked"
+              ? "works alone"
+              : "can use helper agents"
+          );
+        }
+        return parts;
+      })()
+    : [];
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-lg max-h-[80vh] flex flex-col">
+      <DialogContent className="max-w-xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-violet-400" />
             Import Agent
           </DialogTitle>
           <DialogDescription>
-            Import an agent definition from a SKILL.md file — the{" "}
-            <span className="font-medium text-foreground">Agent Skills</span>{" "}
-            open standard.
+            Pick a ready-made agent from a community collection, or import a{" "}
+            <span className="font-medium text-foreground">.md</span> agent file
+            (Claude Code agent file or SKILL.md).
           </DialogDescription>
         </DialogHeader>
 
@@ -239,20 +287,27 @@ export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps
                   aria-selected={tab === t.key}
                   onClick={() => setTab(t.key)}
                   className={cn(
-                    "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors flex-1 justify-center",
+                    "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors flex-1 justify-center whitespace-nowrap",
                     tab === t.key
                       ? "bg-background shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
                   {t.icon}
-                  {t.label}
+                  {t.shortLabel ? (
+                    <>
+                      <span className="sm:hidden">{t.shortLabel}</span>
+                      <span className="hidden sm:inline">{t.label}</span>
+                    </>
+                  ) : (
+                    t.label
+                  )}
                 </button>
               ))}
             </div>
 
             {/* Tab content */}
-            <div className="flex-1 py-2">
+            <div className="flex-1 overflow-y-auto py-2">
               {tab === "upload" && (
                 <div
                   className={cn(
@@ -274,10 +329,10 @@ export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps
                       <FileText className="h-8 w-8 text-muted-foreground/60" />
                       <div className="text-center">
                         <p className="text-sm font-medium">
-                          Drop a SKILL.md file here, or click to browse
+                          Drop an agent .md file here, or click to browse
                         </p>
                         <p className="text-xs text-muted-foreground mt-1">
-                          Accepts .md files following the Agent Skills standard
+                          Accepts a Claude Code agent file or a SKILL.md
                         </p>
                       </div>
                     </>
@@ -317,25 +372,17 @@ export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps
                     </Button>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Paste a raw GitHub URL, gist link, or any direct URL to a
-                    SKILL.md file.
+                    Paste a raw GitHub URL, gist link, or any direct URL to an
+                    agent .md file.
                   </p>
                 </div>
               )}
 
               {tab === "browse" && (
-                <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border p-8">
-                  <Globe className="h-8 w-8 text-muted-foreground/40" />
-                  <div className="text-center">
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Coming soon
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Browse the Agent Skills directory to discover and import
-                      community agents.
-                    </p>
-                  </div>
-                </div>
+                <AgentDirectoryBrowser
+                  existingAgentNames={existingAgentNames}
+                  onPick={(skill, provider) => showPreview(skill, provider)}
+                />
               )}
             </div>
           </>
@@ -405,6 +452,24 @@ export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps
                 </div>
               </div>
 
+              {/* Settings taken from the file, and the credit line */}
+              {(fileSettings.length > 0 || fromDirectory) && (
+                <div className="rounded-lg border border-sky-500/25 bg-sky-500/5 p-3 text-xs text-muted-foreground space-y-1">
+                  {fileSettings.length > 0 && (
+                    <p>
+                      <span className="font-medium text-sky-400">From the file:</span>{" "}
+                      {fileSettings.join(" \u00b7 ")}. Change these on the agent&apos;s page after importing.
+                    </p>
+                  )}
+                  {fromDirectory && (
+                    <p>
+                      A credit line for <span className="font-medium text-foreground">{fromDirectory}</span>{" "}
+                      (MIT licence) is added at the end of the instructions.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Duplicate detection */}
               {duplicate?.exists && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
@@ -449,6 +514,7 @@ export function ImportSkillDialog({ open, onOpenChange }: ImportSkillDialogProps
               size="sm"
               onClick={() => {
                 setStage("input");
+                setFromDirectory(null);
                 setParsed(null);
                 setDuplicate(null);
                 setDuplicateChoice(null);

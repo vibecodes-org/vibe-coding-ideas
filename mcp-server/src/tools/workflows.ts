@@ -39,6 +39,7 @@ import {
 } from "../../../src/lib/workflow-suggestion-resolve";
 import { noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } from "../lib/no-workflow";
 import { workflowFinishedReply } from "./next-card";
+import { recordCardSession } from "./session-offers";
 import { finishingSessionParam } from "./session-identity";
 import {
   buildApprovalNotes,
@@ -1163,6 +1164,65 @@ export const claimNextStepSchema = z.object({
   from_session: finishingSessionParam,
 });
 
+/**
+ * Move a task to the board's In Progress column on the first step claim.
+ *
+ * The column read and the write are separate round trips, so a person who
+ * drags the card elsewhere (Verify, Done...) in between must win: the write is
+ * gated on the column we read, mirroring the step-claim guard in claimNextStep
+ * and the assignee guard in updateTask. When the gate fails the move is simply
+ * skipped (and not logged as an activity), never overwriting the newer move.
+ * Returns true only when this call actually moved the card.
+ */
+export async function autoMoveToInProgress(
+  ctx: McpContext,
+  taskId: string,
+  ideaId: string
+): Promise<boolean> {
+  // Get the task's current column and the board's columns in one parallel fetch
+  const [{ data: task }, { data: columns }] = await Promise.all([
+    ctx.supabase.from("board_tasks").select("column_id").eq("id", taskId).single(),
+    ctx.supabase.from("board_columns").select("id, title").eq("idea_id", ideaId),
+  ]);
+  if (!task || !columns) return false;
+
+  // Find the best "in progress" column by priority order
+  const columnsLower = columns.map((c) => ({ ...c, titleLower: c.title.trim().toLowerCase() }));
+  const inProgressCol = IN_PROGRESS_COLUMN_NAMES
+    .map((name) => columnsLower.find((c) => c.titleLower === name))
+    .find(Boolean);
+  if (!inProgressCol || task.column_id === inProgressCol.id) return false;
+
+  const fromCol = columns.find((c) => c.id === task.column_id);
+
+  // Append to end of target column
+  const { data: lastTask } = await ctx.supabase
+    .from("board_tasks")
+    .select("position")
+    .eq("column_id", inProgressCol.id)
+    .eq("idea_id", ideaId)
+    .order("position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const newPosition = (lastTask?.position ?? 0) + 1000;
+
+  const { data: moved } = await ctx.supabase
+    .from("board_tasks")
+    .update({ column_id: inProgressCol.id, position: newPosition })
+    .eq("id", taskId)
+    .eq("column_id", task.column_id)
+    .select("id")
+    .maybeSingle();
+  if (!moved) return false; // someone moved the card first — leave their move alone
+
+  await logActivity(ctx, taskId, ideaId, "moved", {
+    from_column: fromCol?.title ?? "Unknown",
+    to_column: inProgressCol.title,
+  });
+  return true;
+}
+
 export async function claimNextStep(
   ctx: McpContext,
   params: z.infer<typeof claimNextStepSchema>
@@ -1410,53 +1470,7 @@ export async function claimNextStep(
   // Auto-move task to "In Progress" column on first step claim
   if (wasRunPending && step.idea_id) {
     try {
-      // Get the task's current column and the board's columns in one parallel fetch
-      const [{ data: task }, { data: columns }] = await Promise.all([
-        ctx.supabase
-          .from("board_tasks")
-          .select("column_id")
-          .eq("id", params.task_id)
-          .single(),
-        ctx.supabase
-          .from("board_columns")
-          .select("id, title")
-          .eq("idea_id", step.idea_id),
-      ]);
-
-      if (task && columns) {
-        // Find the best "in progress" column by priority order
-        const columnsLower = columns.map((c) => ({ ...c, titleLower: c.title.trim().toLowerCase() }));
-        const inProgressCol = IN_PROGRESS_COLUMN_NAMES
-          .map((name) => columnsLower.find((c) => c.titleLower === name))
-          .find(Boolean);
-
-        if (inProgressCol && task.column_id !== inProgressCol.id) {
-          // Get the from-column name for activity log
-          const fromCol = columns.find((c) => c.id === task.column_id);
-
-          // Move the task — append to end of target column
-          const { data: lastTask } = await ctx.supabase
-            .from("board_tasks")
-            .select("position")
-            .eq("column_id", inProgressCol.id)
-            .eq("idea_id", step.idea_id)
-            .order("position", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          const newPosition = (lastTask?.position ?? 0) + 1000;
-
-          await ctx.supabase
-            .from("board_tasks")
-            .update({ column_id: inProgressCol.id, position: newPosition })
-            .eq("id", params.task_id);
-
-          await logActivity(ctx, params.task_id, step.idea_id, "moved", {
-            from_column: fromCol?.title ?? "Unknown",
-            to_column: inProgressCol.title,
-          });
-        }
-      }
+      await autoMoveToInProgress(ctx, params.task_id, step.idea_id);
     } catch {
       // Non-fatal — don't block step claim if auto-move fails
     }
@@ -1464,6 +1478,10 @@ export async function claimNextStep(
 
   // Touch board_tasks so Realtime fires before denormalized counts arrive
   await touchBoardTask(ctx, params.task_id);
+
+  // Remember which in-app tab runs this card, so a finish from the website can
+  // show the next-card bar there (card 5f769707). Never throws.
+  await recordCardSession(ctx, { id: step.task_id, idea_id: step.idea_id }, params.from_session);
 
   // Rework feedback, sent once (stage 3): the newest round in full plus a count
   // of older rounds. Sources are failure / changes_requested COMMENTS only; the
@@ -2085,6 +2103,9 @@ export async function completeStep(
 
   // Touch board_tasks so Realtime fires before denormalized counts arrive
   await touchBoardTask(ctx, updated.task_id);
+
+  // Remember which in-app tab ran this step (card 5f769707). Never throws.
+  await recordCardSession(ctx, { id: updated.task_id, idea_id: step.idea_id }, params.from_session);
 
   // P2c FR-12 (Design-Review CONDITION 4): dishonored tiers are signalled, never
   // blocked — a logger.warn for ops-side aggregation, AND an auto step comment
@@ -2931,9 +2952,8 @@ export async function approveStep(
     .single();
 
   if (caller?.is_bot) {
-    // set_agent_identity is retired — this connection's agent identity is now
-    // either a stdio install's static VIBECODES_BOT_ID or (remotely) can no
-    // longer happen at all, since ctx.userId is always the real human there.
+    // A connection's agent identity is only ever a stdio install's static
+    // VIBECODES_BOT_ID; remotely ctx.userId is always the real human.
     // The guard stays (docs/agent-voice-comments-design.html §4.1, Q7 §5):
     // it still protects a bot-configured stdio install, and it keeps
     // "approval is a human act" enforced rather than assumed.
@@ -3458,9 +3478,10 @@ export async function applyAutoRuleRetroactively(
   const { data: labelledTasks, error: tasksError } = await fetchAllRows((from, to) =>
     ctx.supabase
       .from("board_task_labels")
-      .select("task_id, board_tasks!inner(id, is_archived)")
+      .select("task_id, board_tasks!inner(id, archived)")
       .eq("label_id", rule.label_id)
       .eq("board_tasks.idea_id", rule.idea_id)
+      .eq("board_tasks.archived", false)
       .order("task_id")
       .range(from, to)
   );
@@ -3471,7 +3492,7 @@ export async function applyAutoRuleRetroactively(
   const taskIds = (labelledTasks ?? [])
     .filter((t) => {
       const task = (t as Record<string, unknown>).board_tasks as Record<string, unknown> | null;
-      return task && !task.is_archived;
+      return task && !task.archived;
     })
     .map((t) => t.task_id);
 

@@ -80,3 +80,11 @@ describe("BoardEmptyStateContent — agents/workflows tiles use the tab-switch h
     expect(switchBoardTab).toHaveBeenCalledWith("workflows");
   });
 });
+
+describe("BoardEmptyStateContent — out-of-credits settings link", () => {
+  it("links to /settings (there is no /profile page)", () => {
+    setup({ canUseAi: false, starterCredits: 0 });
+    const link = screen.getByRole("link", { name: /settings/i });
+    expect(link.getAttribute("href")).toBe("/settings");
+  });
+});
