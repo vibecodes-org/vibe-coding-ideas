@@ -596,6 +596,21 @@ export function parseStoredSeen(raw: string | null): number | null {
   return Number(raw);
 }
 
+/**
+ * True when a tab's newly reported summary changes nothing, so the dock can skip
+ * a re-render. Compares EVERY field: a hand-picked list once left out the
+ * message count, so a message reaching a background tab never showed its label
+ * until a reload (card 8d85be83, live test 5 Dec).
+ */
+export function summaryUnchanged(cur: object | undefined, next: object): boolean {
+  if (!cur) return false;
+  const a = cur as Record<string, unknown>;
+  const b = next as Record<string, unknown>;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) if (a[k] !== b[k]) return false;
+  return true;
+}
+
 /** A tab shows the label when it is NOT on screen and its count is ahead of the seen count. */
 export function hasUnseenMessage(reached: number, seen: number, viewed: boolean): boolean {
   return !viewed && reached > seen;
