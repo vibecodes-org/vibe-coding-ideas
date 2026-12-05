@@ -14,7 +14,6 @@ import { GuestBoardBanner } from "@/components/board/guest-board-banner";
 import { BoardPageTabs } from "@/components/board/board-page-tabs";
 import { KitAppliedToast } from "@/components/board/kit-applied-toast";
 import { AnnounceBoardIdea } from "@/components/board/terminal-dock-shell";
-import { isTerminalEnabled } from "@/lib/terminal/connection";
 import { McpConnectionBanner } from "@/components/shared/mcp-connection-banner";
 import { computeIdeaHealth } from "@/lib/idea-health";
 import { fetchAllRows } from "@/lib/db-helpers";
@@ -379,12 +378,11 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
       </BoardPageTabs>
       <KitAppliedToast />
 
-      {/* In-app local Claude Code terminal — OFF by default (NEXT_PUBLIC_TERMINAL_ENABLED),
-          team-members only. Renders nothing when the flag is off → board unchanged.
+      {/* In-app local Claude Code terminal — team-members only.
           Card b70bcbeb follow-up: the dock itself now lives in the shared
           (main) layout (TerminalDockShell) so it survives a board switch —
           this just announces this page as its current target. */}
-      {isTerminalEnabled() && isTeamMember && (
+      {isTeamMember && (
         <AnnounceBoardIdea
           ideaId={id}
           ideaTitle={idea.title}

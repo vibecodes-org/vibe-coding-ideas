@@ -6,10 +6,10 @@ export interface McpContext {
   userId: string;
   ownerUserId?: string;
   /**
-   * Per-connection identifier scoping agent identity (mcp_agent_sessions) so
-   * concurrent connections don't clobber each other. Remote (HTTP) MCP derives
-   * it from the caller's JWT; stdio uses a static per-install key. Set by every
-   * transport's context builder.
+   * Per-connection identifier written to mcp_tool_log.session_id so calls can
+   * be grouped by connection. Remote (HTTP) MCP derives it from the caller's
+   * JWT; stdio uses a static per-install key. Set by every transport's
+   * context builder.
    */
   sessionId?: string;
 }

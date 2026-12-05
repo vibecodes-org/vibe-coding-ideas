@@ -36,6 +36,7 @@ import { createClient } from "@/lib/supabase/client";
 import { TaskAutoOpenContext } from "./kanban-board";
 import { TaskCardMenu } from "./task-card-menu";
 import { shouldShowNoWorkflowBadge } from "@/lib/no-workflow-mark";
+import { getWorkflowStatus, STALE_THRESHOLD_MS } from "@/lib/workflow-status";
 import type { BoardTaskWithAssignee, BoardLabel, User, BoardSuggestionIndicator } from "@/types";
 
 const TaskDetailDialog = dynamic(() => import("./task-detail-dialog").then((m) => m.TaskDetailDialog), { ssr: false });
@@ -149,34 +150,6 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
       )}
     </>
   );
-}
-
-const STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000; // 2 hours
-
-function getWorkflowStatus(task: BoardTaskWithAssignee, now: number) {
-  const { workflow_step_total, workflow_step_completed, workflow_step_failed, workflow_step_awaiting_approval, workflow_step_in_progress, workflow_step_started_at, workflow_active_step_title, workflow_active_agent_name } = task;
-  if (workflow_step_total === 0) return null;
-
-  // Priority: Failed > Approval > Stale > Active > Complete > Idle
-  if (workflow_step_failed > 0) {
-    return { type: "failed" as const, title: workflow_active_step_title };
-  }
-  if (workflow_step_awaiting_approval > 0) {
-    return { type: "approval" as const, title: workflow_active_step_title };
-  }
-  if (workflow_step_in_progress > 0 && workflow_step_started_at) {
-    const elapsed = now - new Date(workflow_step_started_at).getTime();
-    if (elapsed >= STALE_THRESHOLD_MS) {
-      const hours = Math.floor(elapsed / (60 * 60 * 1000));
-      const timeLabel = hours >= 24 ? `${Math.floor(hours / 24)}d` : `${hours}h`;
-      return { type: "stale" as const, title: workflow_active_step_title, timeLabel, agent: workflow_active_agent_name };
-    }
-    return { type: "active" as const, title: workflow_active_step_title, agent: workflow_active_agent_name };
-  }
-  if (workflow_step_completed === workflow_step_total) {
-    return { type: "complete" as const, title: null };
-  }
-  return { type: "idle" as const, title: null };
 }
 
 function WiringWorkflowBadge() {

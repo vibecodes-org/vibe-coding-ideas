@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { TOTAL_STEPS, indicatorIndex } from "./onboarding-steps";
+import { TOTAL_STEPS, indicatorIndex, kitIdToApply } from "./onboarding-steps";
 
 describe("onboarding step counter", () => {
   it("has 3 counted steps", () => {
@@ -23,5 +23,17 @@ describe("onboarding step counter", () => {
   it("falls back to the first slot for unexpected values", () => {
     expect(indicatorIndex(-1)).toBe(0);
     expect(indicatorIndex(99)).toBe(0);
+  });
+});
+
+describe("kitIdToApply", () => {
+  it("returns undefined when Custom is picked, so no Custom kit is recorded", () => {
+    expect(kitIdToApply({ id: "k1", name: "Custom" })).toBeUndefined();
+  });
+  it("returns undefined when nothing is picked", () => {
+    expect(kitIdToApply(null)).toBeUndefined();
+  });
+  it("returns the id of a real kit", () => {
+    expect(kitIdToApply({ id: "k2", name: "Web Application" })).toBe("k2");
   });
 });

@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ANSWER_LIMITS, combineProjectAnswers, type ProjectAnswers } from "@/lib/onboarding-answers";
 import { StepIndicator } from "./step-indicator";
-import { TOTAL_STEPS, indicatorIndex } from "./onboarding-steps";
+import { TOTAL_STEPS, indicatorIndex, kitIdToApply } from "./onboarding-steps";
 import { ProjectTypeSelector } from "@/components/kits/project-type-selector";
 import { KitPreview } from "@/components/kits/kit-preview";
 import { CreateEnhanceDialog } from "@/components/ideas/create-enhance-dialog";
@@ -185,7 +185,7 @@ export function OnboardingDialog({
         description:
           (descriptionMode === "questions" ? combineProjectAnswers(answers) : ideaDescription) ||
           undefined,
-        kitId: selectedKitId ?? undefined,
+        kitId: kitIdToApply(selectedKit),
         visibility,
       });
 

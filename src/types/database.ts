@@ -1951,42 +1951,6 @@ export type Database = {
           },
         ];
       };
-      mcp_agent_sessions: {
-        Row: {
-          user_id: string;
-          session_id: string;
-          active_bot_id: string | null;
-          updated_at: string;
-        };
-        Insert: {
-          user_id: string;
-          session_id: string;
-          active_bot_id?: string | null;
-          updated_at?: string;
-        };
-        Update: {
-          user_id?: string;
-          session_id?: string;
-          active_bot_id?: string | null;
-          updated_at?: string;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "mcp_agent_sessions_user_id_fkey";
-            columns: ["user_id"];
-            isOneToOne: false;
-            referencedRelation: "users";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "mcp_agent_sessions_active_bot_id_fkey";
-            columns: ["active_bot_id"];
-            isOneToOne: false;
-            referencedRelation: "bot_profiles";
-            referencedColumns: ["id"];
-          }
-        ];
-      };
       mcp_oauth_clients: {
         Row: {
           client_id: string;
@@ -2076,6 +2040,9 @@ export type Database = {
           idea_id: string | null;
           bot_id: string | null;
           session_id: string | null;
+          task_id: string | null;
+          task_number: number | null;
+          step_id: string | null;
           created_at: string;
         };
         Insert: {
@@ -2089,6 +2056,9 @@ export type Database = {
           idea_id?: string | null;
           bot_id?: string | null;
           session_id?: string | null;
+          task_id?: string | null;
+          task_number?: number | null;
+          step_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -2102,6 +2072,9 @@ export type Database = {
           idea_id?: string | null;
           bot_id?: string | null;
           session_id?: string | null;
+          task_id?: string | null;
+          task_number?: number | null;
+          step_id?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -3410,6 +3383,123 @@ export type Database = {
           },
           {
             foreignKeyName: "terminal_session_offers_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      terminal_session_approvals: {
+        Row: {
+          step_id: string;
+          sid: string;
+          user_id: string;
+          idea_id: string;
+          task_id: string;
+          task_number: number | null;
+          card_title: string;
+          step_title: string;
+          status: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          step_id: string;
+          sid: string;
+          user_id: string;
+          idea_id: string;
+          task_id: string;
+          task_number?: number | null;
+          card_title: string;
+          step_title: string;
+          status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          step_id?: string;
+          sid?: string;
+          user_id?: string;
+          idea_id?: string;
+          task_id?: string;
+          task_number?: number | null;
+          card_title?: string;
+          step_title?: string;
+          status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "terminal_session_approvals_step_id_fkey";
+            columns: ["step_id"];
+            isOneToOne: false;
+            referencedRelation: "task_workflow_steps";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_approvals_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_approvals_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_approvals_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "board_tasks";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      terminal_session_cards: {
+        Row: {
+          task_id: string;
+          user_id: string;
+          sid: string;
+          idea_id: string;
+          updated_at: string;
+        };
+        Insert: {
+          task_id: string;
+          user_id: string;
+          sid: string;
+          idea_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          task_id?: string;
+          user_id?: string;
+          sid?: string;
+          idea_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "terminal_session_cards_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "board_tasks";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_cards_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "terminal_session_cards_idea_id_fkey";
             columns: ["idea_id"];
             isOneToOne: false;
             referencedRelation: "ideas";

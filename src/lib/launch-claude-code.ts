@@ -113,6 +113,19 @@ export function mcpEndpoint(appUrl: string): string {
   return `${appUrl.replace(/\/+$/, "")}/api/mcp`;
 }
 
+/**
+ * First `n` UTF-16 code units of `s`, but never ending on the first half of a
+ * surrogate pair (emoji and other non-BMP characters). A lone surrogate makes
+ * encodeURIComponent throw "URI malformed" (card 02e38b63), so when the cut
+ * would split a pair we drop that half instead.
+ */
+export function safePrefix(s: string, n: number): string {
+  if (n >= s.length) return s;
+  if (n <= 0) return "";
+  const code = s.charCodeAt(n - 1);
+  return code >= 0xd800 && code <= 0xdbff ? s.slice(0, n - 1) : s.slice(0, n);
+}
+
 /** URL-encoded length, i.e. the size of the value that lands in the `q` param. */
 function encodedLength(s: string): number {
   return encodeURIComponent(s).length;
@@ -198,14 +211,14 @@ export function enforcePromptLength(
     let hi = head.length;
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
-      const candidate = head.slice(0, mid) + ellipsis;
+      const candidate = safePrefix(head, mid) + ellipsis;
       if (measure(candidate) <= cap) {
         lo = mid;
       } else {
         hi = mid - 1;
       }
     }
-    return head.slice(0, lo) + ellipsis;
+    return safePrefix(head, lo) + ellipsis;
   }
 
   // Largest tail length whose encoded (head + tail + ellipsis) fits. Binary
@@ -216,14 +229,14 @@ export function enforcePromptLength(
   let hi = tail.length;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
-    const candidate = head + tail.slice(0, mid) + ellipsis;
+    const candidate = head + safePrefix(tail, mid) + ellipsis;
     if (measure(candidate) <= cap) {
       lo = mid;
     } else {
       hi = mid - 1;
     }
   }
-  return head + tail.slice(0, lo) + ellipsis;
+  return head + safePrefix(tail, lo) + ellipsis;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -814,25 +827,15 @@ function newProjectSteps(
 ): string {
   const repo = parseRepoFromGithubUrl(repoUrl);
   const setupStep = repo
-    ? `Then set up its contents based on what you find, without overwriting existing work:
-     • Empty / just-created → clone the repo: git clone https://github.com/${repo}.git .
-     • Already a git checkout → leave it; optionally fast-forward: git pull --ff-only || true
-     • Has files but no git → use them as-is; don't clone over them.`
-    : `Then set up git based on what you find, without overwriting existing work:
-     • Empty / just-created → initialise: git init
-     • Already a git repo, or already has files → leave it as-is.`;
+    ? `Then, without overwriting existing work: if empty, git clone https://github.com/${repo}.git . ; if already a git checkout, leave it; if it has files but no git, use them as-is.`
+    : `Then, without overwriting existing work: if empty, git init; if already a git repo or has files, leave it.`;
 
-  return `First, get into this idea's project folder, before anything else (including reading the board). This session started in your home directory, and work done from there gets filed under home instead of under this idea.
-  • If ${newProjectPath} already exists, cd into it and reuse it as it is — don't re-clone, re-init or overwrite existing files.
-  • If it doesn't exist, create it: mkdir -p ${newProjectPath} && cd ${newProjectPath}
-  • This holds even if the first task is planning, research, design or board-only work with no files yet. Staying in home because "no files are needed yet" or "the repo will be created later" still mis-files this idea's history and config under home, so every session for this idea runs from its project folder.
-Then confirm and record where you are, so future launches open straight in this folder:
-  • Run \`pwd\` and keep the absolute path it prints — that's the real location on this machine, not a guess.
-  • If \`pwd\` shows \`/\` (the filesystem root) or your home directory, stop: you're not in the project folder. cd into it first, and never record that path.
-  • Get the machine name: run \`hostname\` (or \`uname -n\`).
-  • As soon as the vibecodes board tools are available (you connect them in the MCP step below), call record_project_path with idea_id "${ideaId}", that hostname and the \`pwd\` output, before picking up any task. Do this on every launch so a moved folder heals itself — but only from inside the project folder, because recording \`/\` or home would send every future launch to the wrong place.
+  return `First, before anything else (including reading the board), get into this idea's project folder, not home, even for planning, research or board-only work.
+  • Run: mkdir -p ${newProjectPath} && cd ${newProjectPath}
+  • If it already exists, reuse it as it is; don't re-clone, re-init or overwrite.
+Then run \`pwd\` and \`hostname\`. If \`pwd\` shows \`/\` or your home directory, STOP: cd into the project folder first and never record that path. As soon as the vibecodes board tools are available, call record_project_path with idea_id "${ideaId}", that hostname and the \`pwd\` output, before picking up any task, on every launch.
 ${setupStep}
-Only after you are confirmed inside the project folder (pwd isn't home), write files — CLAUDE.md, .vibecodes/, scaffolding — so everything lands in the project rather than your home directory.`;
+Only after you are confirmed inside the project folder, write files (CLAUDE.md, .vibecodes/, scaffolding). Put project facts only in CLAUDE.md; personal preferences stay in the person's own personal file.`;
 }
 
 /** Default parent for a brand-new project — home-relative so it needs no absolute path. */
@@ -916,12 +919,12 @@ export function buildBoardBootstrapPrompt({
   const mcp = mcpSetupHead(appUrl);
   const work = `Then, pick up my work on the VibeCodes board for this idea, but ask me first rather than just starting:
   • Idea: "${ideaTitle}"  (idea_id: ${ideaId})
-  • Call get_board with idea_id ${ideaId} and up_next 5 to see the top of the queue (To Do first; Backlog only fills what To Do leaves). Use it rather than get_my_tasks here: get_my_tasks only returns tasks already assigned to you, and a fresh board has none, so it would wrongly look like there's no work.
-  • Identify the top unstarted task (e.g. the first item in To Do, then Backlog). Only ever pick a task from To Do or Backlog — never touch a task already in In Progress, Blocked, or Verify, even if it looks interrupted or interesting. Another live session may be actively working it right now.
-  • Then stop and ask me: tell me which task is next up and ask whether you should pick it up, or whether I want something else (report a new bug, continue work in flight, a question, …). Wait for my reply. Don't call get_task, assign, move or start anything before I answer.
-  • If I say yes: read it with get_task and move it to In Progress. If it has a workflow, use claim_next_step and follow the orchestration loop; don't assign it to yourself (the step records who). If not, follow get_task's workflow_instruction.
+  • Call get_board with idea_id ${ideaId} and up_next 5 (To Do first, then Backlog), rather than get_my_tasks (a fresh board has no assigned tasks).
+  • Identify the top unstarted task. Only ever pick a task from To Do or Backlog — never touch a task already in In Progress, Blocked, or Verify, even if it looks interrupted or interesting. Another live session may be actively working it right now.
+  • Then stop and ask me which task is next up and whether to pick it up, or whether I want something else. Wait for my reply. Don't call get_task, assign, move or start anything before I answer.
+  • If I say yes: read it with get_task and move it to In Progress. If it has a workflow, use claim_next_step and follow the orchestration loop; don't assign it to yourself. If not, follow get_task's workflow_instruction.
 
-Use the MCP tools (get_board / get_task / claim_next_step / move_task / add_task_comment / …) to do the work. Move the task to In Progress and comment as you go.`;
+Use the MCP tools to do the work. Move the task to In Progress and comment as you go.`;
 
   // Directory step FIRST so the session is in the right folder before anything
   // else, then MCP setup — both protected from truncation; work is the trimmable tail.
@@ -1156,7 +1159,7 @@ function buildCompactStepPieces({
   agent = "claude",
   guideBootstrap,
 }: CompactBootstrapArgs): CompactStepPieces {
-  const title = ideaTitle.length > 80 ? `${ideaTitle.slice(0, 79)}…` : ideaTitle;
+  const title = ideaTitle.length > 80 ? `${safePrefix(ideaTitle, 79)}…` : ideaTitle;
   const repo = parseRepoFromGithubUrl(repoUrl);
   const leadingSteps: string[] = [];
   let directoryEcho: string | undefined;
@@ -1816,9 +1819,10 @@ export type BoundedDeepLinkResult =
   | { ok: false };
 
 /**
- * FIX A (5th rework cycle, QA BUG A) — the single shared decision both
- * call-sites (`openInClaudeCode` in launch-claude-code-button.tsx,
- * `fireLaunchDeepLink` in terminal-dock.tsx) route through to build a
+ * FIX A (5th rework cycle, QA BUG A) — the single shared decision every
+ * launch link routes through: `openInClaudeCode` in launch-claude-code-button.tsx,
+ * the in-browser terminal launch in use-terminal-session.ts, and the off-board
+ * `useLaunchClaudeCode` hook (use-launch-claude-code.ts), to build a
  * deep-link URL. `cwd` rides the link's `cwd=` param, completely UNCLAMPED —
  * enforcePromptLength only ever trimmed the PROMPT. A pathological (dense,
  * deeply-nested) path can alone exceed the cap even with an EMPTY prompt:

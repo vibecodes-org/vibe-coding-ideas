@@ -23,3 +23,15 @@ export function indicatorIndex(step: number): number {
       return 0;
   }
 }
+
+/**
+ * The kit id to apply when creating the first project. "Custom" means "no kit":
+ * applying it would record a Custom kit on the idea, which hides the board's
+ * "Apply a Kit" shortcut later. Matches the New Idea form.
+ */
+export function kitIdToApply(
+  kit: { id: string; name: string } | null | undefined
+): string | undefined {
+  if (!kit || kit.name === "Custom") return undefined;
+  return kit.id;
+}
