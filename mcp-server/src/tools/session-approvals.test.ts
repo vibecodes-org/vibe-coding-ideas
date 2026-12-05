@@ -70,7 +70,7 @@ describe("raiseApprovalNotice", () => {
     expect(upserts[0]).toMatchObject({
       step_id: "step-1", sid: "sid-1", user_id: ME, task_number: 688, card_title: "Talk back", step_title: "Plan", status: "waiting",
     });
-    expect(upsertOpts).toEqual({ onConflict: "step_id" });
+    expect(upsertOpts).toEqual({ onConflict: "step_id,user_id" });
   });
 
   it("shows nothing without a session value", async () => {

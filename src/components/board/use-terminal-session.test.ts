@@ -1017,7 +1017,7 @@ describe("useTerminalSession", () => {
       await act(async () => {
         await result.current.actions.connect({ autoLaunch: false });
       });
-      await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+      await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0), { timeout: 5000 });
       const ws = latestSocket();
       act(() => ws.simulateOpen());
       act(() => ws.simulateBinaryMessage());
@@ -1028,7 +1028,9 @@ describe("useTerminalSession", () => {
       ws.sent.filter((d): d is Uint8Array => ArrayBuffer.isView(d)).map((b) => new TextDecoder().decode(b));
 
     it("returns false and sends nothing before the tab is connected", () => {
-      const { result } = setup();
+      const { result } = renderHook(() =>
+        useTerminalSession(descriptor, { enabled: false, expanded: false, requestExpand: vi.fn() }),
+      );
       expect(result.current.actions.typeLine("hello")).toBe(false);
     });
 

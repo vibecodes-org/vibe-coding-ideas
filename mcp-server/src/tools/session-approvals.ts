@@ -50,7 +50,7 @@ export async function raiseApprovalNotice(
         status: "waiting",
         updated_at: now,
       },
-      { onConflict: "step_id" }
+      { onConflict: "step_id,user_id" }
     );
     if (error) throw new Error(error.message);
     logger.info("Approval notice raised", { userId: owner });

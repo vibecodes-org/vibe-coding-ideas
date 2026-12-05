@@ -24,6 +24,21 @@ describe("TerminalApprovalStrip", () => {
     expect(onAction).toHaveBeenCalledWith("carryOn");
   });
 
+  it("a click that did not send leaves the button working again shortly after", () => {
+    vi.useFakeTimers();
+    try {
+      const onAction = vi.fn();
+      render(<TerminalApprovalStrip {...base} status="approved" onAction={onAction} onDismiss={() => {}} />);
+      const b = screen.getByRole("button", { name: "Carry on" });
+      fireEvent.click(b);
+      vi.advanceTimersByTime(700);
+      fireEvent.click(b);
+      expect(onAction).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sent back: Tell it to redo", () => {
     const onAction = vi.fn();
     render(<TerminalApprovalStrip {...base} status="sent_back" onAction={onAction} onDismiss={() => {}} />);

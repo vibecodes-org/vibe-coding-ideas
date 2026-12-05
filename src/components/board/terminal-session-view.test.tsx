@@ -1720,3 +1720,47 @@ describe("TerminalSessionView — setup screen on Mac, Windows and other systems
     expect(screen.queryByText(/Windows support is coming/i)).not.toBeInTheDocument();
   });
 });
+
+describe("TerminalSessionView - approval bar placement (card 688)", () => {
+  function renderWith(poppedOut: boolean) {
+    return render(
+      <TerminalSessionView
+        entry={baseEntry()}
+        descriptor={{ ideaId: "idea-1", ideaTitle: "My Idea", ideaGithubUrl: null }}
+        label="Session 1"
+        isActive
+        expanded
+        onRequestExpand={vi.fn()}
+        autoConnectWhenExpanded={false}
+        onReportSummary={vi.fn()}
+        onRegisterActions={vi.fn()}
+        onAnnounce={vi.fn()}
+        poppedOut={poppedOut}
+        onBringBack={vi.fn()}
+        offerStrip={<div data-testid="offer-x" />}
+        approvalStrip={<div data-testid="approval-x" />}
+      />,
+    );
+  }
+
+  it("keeps the approval bar while the tab is reconnecting, but not the next-card bar", () => {
+    installMockWaitingSession(false);
+    renderWith(false);
+    expect(screen.getByTestId("approval-x")).toBeInTheDocument();
+    expect(screen.queryByTestId("offer-x")).not.toBeInTheDocument();
+  });
+
+  it("shows both while connected", () => {
+    installMockSessionWithStatus("connected", false);
+    renderWith(false);
+    expect(screen.getByTestId("approval-x")).toBeInTheDocument();
+    expect(screen.getByTestId("offer-x")).toBeInTheDocument();
+  });
+
+  it("shows neither in a pop-out", () => {
+    installMockSessionWithStatus("connected", false);
+    renderWith(true);
+    expect(screen.queryByTestId("approval-x")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("offer-x")).not.toBeInTheDocument();
+  });
+});

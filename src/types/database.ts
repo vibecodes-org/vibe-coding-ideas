@@ -3434,7 +3434,7 @@ export type Database = {
           {
             foreignKeyName: "terminal_session_approvals_step_id_fkey";
             columns: ["step_id"];
-            isOneToOne: true;
+            isOneToOne: false;
             referencedRelation: "task_workflow_steps";
             referencedColumns: ["id"];
           },

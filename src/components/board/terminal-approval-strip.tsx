@@ -24,8 +24,9 @@ export function TerminalApprovalStrip({ onAction, onDismiss, ...input }: Termina
     if (firedRef.current) return;
     firedRef.current = true;
     onAction(action);
-    // "Open to review" leaves the bar in place, so allow it again shortly.
-    if (action === "open") setTimeout(() => (firedRef.current = false), 600);
+    // Allow another click shortly: "Open to review" leaves the bar in place, and
+    // a line that could not be typed leaves it too (it must not go dead).
+    setTimeout(() => (firedRef.current = false), 600);
   };
 
   return (

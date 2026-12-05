@@ -12,7 +12,7 @@
 -- feed). Owner-only RLS, as terminal_session_offers.
 
 create table public.terminal_session_approvals (
-  step_id uuid primary key references public.task_workflow_steps(id) on delete cascade,
+  step_id uuid not null references public.task_workflow_steps(id) on delete cascade,
   sid text not null,
   user_id uuid not null references public.users(id) on delete cascade,
   idea_id uuid not null references public.ideas(id) on delete cascade,
@@ -23,7 +23,9 @@ create table public.terminal_session_approvals (
   status text not null default 'waiting'
     check (status in ('waiting', 'approved', 'sent_back', 'done', 'dismissed', 'gone')),
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  -- One row per step AND person, so nobody can take another person's row for a step.
+  primary key (step_id, user_id)
 );
 
 create index terminal_session_approvals_user_updated_idx
@@ -37,7 +39,17 @@ create policy "Users can read own terminal session approvals"
 
 create policy "Users can insert own terminal session approvals"
   on public.terminal_session_approvals for insert
-  with check ((select auth.uid()) = user_id);
+  with check (
+    (select auth.uid()) = user_id
+    -- Only for a step this person can see (the step table's own read rules
+    -- apply inside this check), and the board and card must match that step.
+    and exists (
+      select 1 from public.task_workflow_steps s
+       where s.id = terminal_session_approvals.step_id
+         and s.idea_id = terminal_session_approvals.idea_id
+         and s.task_id = terminal_session_approvals.task_id
+    )
+  );
 
 create policy "Users can update own terminal session approvals"
   on public.terminal_session_approvals for update

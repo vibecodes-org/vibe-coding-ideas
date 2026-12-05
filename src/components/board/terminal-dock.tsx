@@ -3704,9 +3704,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           const offer = entrySid ? sessionOffers.get(entrySid) : undefined;
           const approvals = entrySid ? (approvalsBySid.get(entrySid) ?? []) : [];
           const approval = approvals[0];
-          // When the approved step was the card's last one, the next-card bar
-          // takes over (nothing left to carry on with).
-          const approvalStrip = approval && !(offer && approval.status === "approved") ? (
+          // When the approved step was the card's last one, the next-card bar for
+          // THAT card takes over (nothing left to carry on with). A bar left
+          // from an earlier card does not hide it.
+          const approvalStrip =
+            approval && !(offer && approval.status === "approved" && offer.finished_task_id === approval.task_id) ? (
             <TerminalApprovalStrip
               status={approval.status === "approved" || approval.status === "sent_back" ? approval.status : "waiting"}
               stepTitle={approval.step_title}
@@ -3718,7 +3720,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               onDismiss={() => void setApprovalStatus(approval.step_id, "dismissed")}
             />
           ) : null;
-          const offerStrip = approvalStrip ? approvalStrip : offer ? (
+          const offerStrip = offer ? (
             <TerminalOfferStrip
               status={offer.status === "started" ? "started" : "offered"}
               nextTitle={offer.next_task_title}
@@ -3765,6 +3767,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             onAgentChange={handleAgentPickerChange}
             liveSessionCount={liveSessionCount}
             offerStrip={offerStrip}
+            approvalStrip={approvalStrip}
             poppedOut={poppedOutKeys.has(entry.key)}
             onPopOut={() => handlePopOut(entry.key)}
             onBringBack={() => bringBackToDock(entry.key)}
