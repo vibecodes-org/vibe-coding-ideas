@@ -1,0 +1,9 @@
+{
+  "title": "Antigravity signs in to your board by itself",
+  "items": [
+    {
+      "type": "fix",
+      "description": "Antigravity can now sign in to your board from its /mcp screen, with no API key needed. Open the screen, choose to sign in, and approve it in your browser."
+    }
+  ]
+}
