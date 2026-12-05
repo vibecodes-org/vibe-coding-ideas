@@ -12,7 +12,11 @@
 // rule. It never isolates "to be safe" (isolating every lone session was the
 // bug fixed after #219). READ-ONLY: this only lists processes.
 
-import path from "node:path";
+import nodePath from "node:path";
+
+// Only ever runs on macOS/Linux (the scan is skipped elsewhere), so always use
+// Mac/Linux-style paths, even when the tests run on Windows.
+const path = nodePath.posix;
 
 const AGENT_NAMES = new Set(["claude", "codex", "agy"]);
 
@@ -47,10 +51,10 @@ export function parseLsofCwds(stdout) {
 /** Equal to the folder or inside it, but not inside `<folder>/.claude/worktrees/`. */
 export function isInsideFolder(cwd, folder) {
   if (!cwd || !folder) return false;
-  const base = folder.endsWith(path.sep) ? folder.slice(0, -1) : folder;
+  const base = folder.endsWith("/") ? folder.slice(0, -1) : folder;
   if (cwd === base) return true;
-  if (!cwd.startsWith(base + path.sep)) return false;
-  return !(cwd + path.sep).startsWith(path.join(base, ".claude", "worktrees") + path.sep);
+  if (!cwd.startsWith(base + "/")) return false;
+  return !(cwd + "/").startsWith(base + "/.claude/worktrees/");
 }
 
 /**
