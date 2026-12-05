@@ -128,17 +128,17 @@
 <p class="caption">Like Codex, Antigravity can't work in a separate copy of the project. A second Antigravity session on the same board gets the same warning in the chooser that Codex gets today.</p>
 
 <h2>3. First launch: connecting to the board <span class="stage s1">Stage 1</span></h2>
-<p>The first time Antigravity runs on a Mac, it has no link to the board yet. Its starting instructions tell it to add the board, the same way Codex is told today. You then sign in once, in the browser, and paste the code back. After that, every session is connected.</p>
+<p>The first time Antigravity runs on a Mac, it has no link to the board yet. Its starting instructions tell it to stop and ask you to sign in; it runs no commands of its own. You sign in once, in the browser (no code to paste back). After that, every session is connected.</p>
 <div class="mock"><div class="mock-title"><b>In-app terminal</b> · Antigravity, first run on this Mac (approximate wording)</div>
 <div class="term">Do you trust the contents of this project?
 <span class="c">&gt; Yes, I trust this folder</span>
   No, exit
 <span class="g">(asked once per project folder: Antigravity's own question)</span>
 
-I can't see the VibeCodes board tools yet, so I've added the board connection.
-<span class="y">Type /mcp, choose "vibecodes", then sign in. Finish in the browser and paste the code here.</span>
+I can't see the VibeCodes board tools yet. Please sign in:
+<span class="y">Type /mcp, highlight "vibecodes", press Enter, then choose Authenticate and finish in the browser.</span>
 Then I'll carry on with the card.</div></div>
-<p class="caption">This sign-in is the one step not yet tried for real (decision 1). If Antigravity isn't installed, the terminal shows the same "isn't installed on this Mac" message as Codex, with Google's install line: <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>.</p>
+<p class="caption">This sign-in was tried for real on 5 Dec 2026 (card #1108, #1109): the steps above are the ones that worked. If Antigravity isn't installed, the terminal shows the same "isn't installed on this Mac" message as Codex, with Google's install line: <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>.</p>
 
 <h2>4. Settings → Model tiers → Terminal sessions <span class="stage">Stage 2</span></h2>
 <p>This is a new "Antigravity" group under the Codex group. It uses the same labels, the same Default button and the same kind of help line. There is no "Memory limit" row, because Antigravity has no such setting (decision 8). Antigravity's top effort level is X-High; it has no Max.</p>

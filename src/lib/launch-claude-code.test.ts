@@ -3242,3 +3242,32 @@ describe("surrogate-safe cuts (card 02e38b63)", () => {
     }
   });
 });
+
+// ── Card 1109: Antigravity first run — right sign-in steps, no agy commands up front ──
+describe("Antigravity board sign-in wording (card 1109)", () => {
+  const head = (buildCompactPromptEssentials({
+    appUrl: APP_URL,
+    ideaId: "idea-1",
+    ideaTitle: "My Idea",
+    mode: "existing",
+    repoUrl: null,
+    agent: "antigravity",
+  }).headSteps ?? []).join("\n");
+
+  it("tells the user the real sign-in steps (Authenticate, no code to paste)", () => {
+    expect(head).toContain("/mcp");
+    expect(head).toContain("Enter");
+    expect(head).toContain("Authenticate");
+    expect(head).not.toContain("paste the code");
+  });
+
+  it("does not make Antigravity run agy commands when board tools are missing", () => {
+    expect(head).toMatch(/don't run any agy commands/i);
+    expect(head.search(/don't run any agy commands/i)).toBeLessThan(head.indexOf("agy mcp add"));
+  });
+
+  it("only adds the connector when /mcp doesn't list vibecodes at all", () => {
+    expect(head).toContain(`agy mcp add --type http vibecodes ${APP_URL}/api/mcp`);
+    expect(head).toMatch(/only if .*doesn't list vibecodes/i);
+  });
+});
