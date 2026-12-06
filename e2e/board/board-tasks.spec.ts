@@ -1,5 +1,6 @@
 import { test, expect } from "../fixtures/auth";
 import { EXPECT_TIMEOUT } from "../fixtures/constants";
+import { supabaseAdmin } from "../fixtures/supabase-admin";
 import { getTestUserId, createTestIdea, createTestBoardWithTasks, cleanupIdeas, scopedTitle } from "../fixtures/test-data";
 
 let ideaId: string;
@@ -70,11 +71,29 @@ test.describe("Board Tasks", () => {
     await expect(page.getByRole("button", { name: "Archive" })).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await page.getByRole("button", { name: "Archive" }).click();
 
-    // Wait for the dialog to close before checking the board
-    await expect(page.getByLabel("Task Details")).not.toBeVisible({ timeout: EXPECT_TIMEOUT });
+    // The dialog does not close by itself on archive: it flips to "Unarchive"
+    // (optimistic), and the board drops the card only when the realtime event
+    // arrives, which is not dependable on the throwaway local stack. So prove the
+    // archive was saved in the database, then reload and check the board.
+    await expect(page.getByRole("button", { name: "Unarchive" })).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect
+      .poll(
+        async () => {
+          const { data } = await supabaseAdmin
+            .from("board_tasks")
+            .select("archived")
+            .eq("idea_id", ideaId)
+            .eq("title", "[E2E] Task 2")
+            .maybeSingle();
+          return data?.archived;
+        },
+        { timeout: EXPECT_TIMEOUT }
+      )
+      .toBe(true);
 
-    // Task should no longer be visible on the board
-    await expect(page.locator("main").getByText("[E2E] Task 2")).not.toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await page.goto(boardUrl);
+    await expect(page.locator("main").getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("[E2E] Task 2")).not.toBeVisible();
   });
 
   // TODO: delete task test needs investigation — the "Are you sure?" confirmation

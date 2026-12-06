@@ -15,8 +15,8 @@ test.describe("Create Idea", () => {
   test("should display create idea form", async ({ userAPage: page }) => {
     await page.goto("/ideas/new");
     await expect(page.locator("main").getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(page.locator("#title")).toBeVisible();
-    await expect(page.locator("#description")).toBeVisible();
+    await expect(page.locator("main").locator("#title")).toBeVisible();
+    await expect(page.locator("main").locator("#description")).toBeVisible();
   });
 
   test("should have visibility toggle", async ({ userAPage: page }) => {
@@ -40,8 +40,8 @@ test.describe("Create Idea", () => {
     await page.goto("/ideas/new");
     await expect(page.locator("main").getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
-    await page.locator("#title").fill(createdTitle);
-    await page.locator("#description").fill("[E2E] This is a test idea created by E2E tests.");
+    await page.locator("main").locator("#title").fill(createdTitle);
+    await page.locator("main").locator("#description").fill("[E2E] This is a test idea created by E2E tests.");
 
     // Submit — button text varies based on kit selection
     await page.getByRole("button", { name: /Create idea/i }).click();
