@@ -65,6 +65,7 @@ import { resolveResumeFolder, resolveWorkspaceFolder, sanitizeWorkspace } from "
 import { cloneRepo } from "./git-clone.js";
 import { progressLine, failureLines, earlyExitLine, agentEndLine, promptFolderNote, freshInsteadOfResumeLine } from "./bridge-copy.js";
 import { findConversationFolder } from "./transcript-folder.js";
+import { agyConversationsDir, createAgyConversationFinder } from "./agy-conversation.js";
 import { withoutFolderRecordStep } from "../../shared/launch-prompt.mjs";
 import { resolveMachineNames } from "../../shared/machine-name.mjs";
 import { stripClaudeWorktreeSuffix } from "../../shared/project-path.mjs";
@@ -88,6 +89,7 @@ import {
   isPeerDegradedFrame,
   isPeerReattachedFrame,
   encodeBridgeCwdFrame,
+  encodeBridgeVersionFrame,
   encodeMsgCountFrame,
 } from "../../shared/control-frames.mjs";
 import { reapProcessEscalated } from "../../shared/reap.mjs";
@@ -367,6 +369,10 @@ function computeLaunch(worktree) {
 const INITIAL_LAUNCH = computeLaunch(false);
 let CMD = INITIAL_LAUNCH.cmd;
 const CONV = INITIAL_LAUNCH.conv;
+// Antigravity (card 377f98b6): a fresh session has no id up front (agy picks
+// it), so the bridge finds it once agy has written the conversation (see
+// agy-conversation.js) and announces it then. A resume by id already has CONV.
+let discoveredConv = null;
 // The URL-carried bootstrap prompt (deep-link launches only). INERT DATA with two
 // hard rules (see docs/terminal-bootstrap-prompt-ux.html + the shared deep-link
 // module):
@@ -1139,6 +1145,45 @@ async function main() {
     },
   });
 
+  // Antigravity conversation id (card 377f98b6). Polls for the conversation
+  // file that names this session's own private folder; once found, tells the
+  // page with the same bridge-version frame Claude's id travels in (the page
+  // records it on the session row), and every later reconnect carries it in the
+  // relay URL. A resume by id (CONV set) already announced it, so it never polls.
+  let agyWatchTimer = null;
+  let agyFinder = null;
+  function agyConversationFound(id) {
+    discoveredConv = id;
+    log("info", "antigravity conversation id found", { conv: id });
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try { outputBatcher.sendControl(encodeBridgeVersionFrame(HELPER_VERSION, HOST, id)); } catch { /* the next reconnect carries it in the URL */ }
+    }
+  }
+  function agyWatchTick() {
+    if (!agyFinder || discoveredConv) return stopAgyConversationWatch(false);
+    let id = null;
+    try { id = agyFinder.find(); } catch (e) { log("warn", "antigravity conversation lookup failed", { err: String(e?.message || e) }); }
+    if (id) { stopAgyConversationWatch(false); agyConversationFound(id); }
+  }
+  function startAgyConversationWatch(spawnedAt) {
+    if (AGENT !== "antigravity" || explicitCmd || SETUP || CONV || agyFinder || !privateFiles.dir) return;
+    agyFinder = createAgyConversationFinder({
+      dir: agyConversationsDir(os.homedir()),
+      marker: path.basename(privateFiles.dir),
+      sinceMs: spawnedAt,
+    });
+    agyWatchTimer = setInterval(agyWatchTick, 3000);
+    agyWatchTimer.unref();
+  }
+  /** @param {boolean} lastLook one more look first (agy may write its file as it quits) */
+  function stopAgyConversationWatch(lastLook) {
+    if (agyWatchTimer) { clearInterval(agyWatchTimer); agyWatchTimer = null; }
+    if (lastLook && agyFinder && !discoveredConv) {
+      try { const id = agyFinder.find(); if (id) discoveredConv = id; } catch { /* best effort */ }
+      if (discoveredConv) log("info", "antigravity conversation id found at exit", { conv: discoveredConv });
+    }
+  }
+
   /** Write lines into the terminal stream (buffered until the link is open). */
   function writeLines(text) {
     if (!text) return;
@@ -1419,6 +1464,7 @@ async function main() {
     }
     term = spawned;
     const spawnedAt = Date.now();
+    startAgyConversationWatch(spawnedAt);
     if (USAGE_CONVERSATION_ID && !usageTimer) {
       usageTimer = setInterval(() => void usageReporter.send(), USAGE_SEND_INTERVAL_MS);
       usageTimer.unref();
@@ -1459,6 +1505,7 @@ async function main() {
     term.onExit(({ exitCode, signal }) => {
       ptyExited = true; // lets an in-flight kill escalation confirm instantly
       log("info", "PTY exited", { exitCode, signal });
+      stopAgyConversationWatch(true);
       if (usageTimer) clearInterval(usageTimer);
       usageFinal = usageReporter.send({ final: true });
       // Card 6b2cb8ac: an agent that quits within seconds, without saying why
@@ -1934,7 +1981,7 @@ async function main() {
     // terminal/shared/control-frames.mjs's EXACT-CONVERSATION RESUME header
     // comment). Absent for an explicit --cmd override or a legacy --continue
     // launch (CONV is null there — nothing honest to announce).
-    (CONV ? `&conv=${encodeURIComponent(CONV)}` : "") +
+    ((CONV || discoveredConv) ? `&conv=${encodeURIComponent(CONV || discoveredConv)}` : "") +
     // Terminal P2 (E2EE, FR-3/FR-5): announce capability alongside the other
     // metadata, reusing this exact mechanism — see control-frames.mjs.
     (E2EE_KEY ? `&e2ee=1` : "") +

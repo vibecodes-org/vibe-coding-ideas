@@ -1096,3 +1096,20 @@ describe("filterRecentByAgent", () => {
     expect(filterRecentByAgent(rows, undefined)).toEqual(rows);
   });
 });
+
+describe("deriveChooserSections — Antigravity conversation ids (card 377f98b6)", () => {
+  const agoIso = (min: number) => new Date(NOW - min * 60_000).toISOString();
+  it("keeps every Antigravity row that has a conversation id, and one id-less row per folder", () => {
+    const sections = deriveChooserSections(
+      [
+        row({ sid: "a1", status: "ended", endedAt: agoIso(1), cwd: "/p/a", agent: "antigravity", claudeSessionId: "11111111-1111-4111-8111-111111111111" }),
+        row({ sid: "a2", status: "ended", endedAt: agoIso(2), cwd: "/p/a", agent: "antigravity", claudeSessionId: "22222222-2222-4222-8222-222222222222" }),
+        row({ sid: "a3", status: "ended", endedAt: agoIso(3), cwd: "/p/a", agent: "antigravity", claudeSessionId: null }),
+        row({ sid: "a4", status: "ended", endedAt: agoIso(4), cwd: "/p/a", agent: "antigravity", claudeSessionId: null }),
+      ],
+      IDEA_A,
+      NOW,
+    );
+    expect(sections.recent.map((r) => r.sid)).toEqual(["a1", "a2", "a3"]);
+  });
+});
