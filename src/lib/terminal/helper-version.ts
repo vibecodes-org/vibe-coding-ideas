@@ -209,8 +209,11 @@
  *  on the codex command line. Same firm nudge.
  *  0.4.7 (cards #1107 and #1109, 5 Dec 2026): Antigravity runs its commands in
  *  the project folder, and the helper adds Antigravity's board connector
- *  itself before launch. The site's Antigravity start-up text assumes both. */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.7";
+ *  itself before launch. The site's Antigravity start-up text assumes both.
+ *  0.4.8 (card #1114, 6 Dec 2026): Antigravity's private session folder moves
+ *  out of the protected .git folder, so it no longer asks "Allow access to
+ *  this file?" before reading its start instructions. */
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.8";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the
