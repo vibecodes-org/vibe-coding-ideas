@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Session list: "Running now" follows the Claude Code / Codex / Antigravity switch (mock)</title>
+<style>
+  :root {
+    --bg: #0c0c0e; --panel: #141417; --panel-2: #111114; --line: #27272a; --line-2: #3f3f46;
+    --z100: #f4f4f5; --z200: #e4e4e7; --z300: #d4d4d8; --z400: #a1a1aa; --z500: #71717a; --z600: #52525b;
+    --emerald: #10b981; --emerald-950: #022c22; --sky: #0ea5e9; --sky-300: #7dd3fc; --sky-950: #082f49;
+    --amber-300: #fcd34d; --amber-500: #f59e0b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--z300); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { color: var(--z100); font-size: 24px; margin: 0 0 6px; }
+  h2 { color: var(--z100); font-size: 18px; margin: 40px 0 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+  p, li { max-width: 80ch; }
+  .meta { color: var(--z500); font-size: 13px; margin-bottom: 18px; }
+  .callout { border-left: 3px solid var(--sky); background: rgba(14,165,233,.06); padding: 10px 14px; margin: 14px 0; border-radius: 0 6px 6px 0; }
+  .callout.amber { border-color: var(--amber-500); background: rgba(245,158,11,.06); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: start; }
+  @media (max-width: 900px) { .pair { grid-template-columns: 1fr; } }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; margin-bottom: 6px; }
+  .tag.before { background: rgba(251,113,133,.12); color: #fb7185; }
+  .tag.after { background: rgba(16,185,129,.12); color: #34d399; }
+  .tag.alt { background: rgba(161,161,170,.12); color: var(--z400); }
+
+  /* mock frame */
+  .mock { border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; background: var(--panel); font-size: 12.5px; }
+  .mock-title { background: #1c1c21; color: var(--z500); font-size: 11px; padding: 5px 12px; border-bottom: 1px solid var(--line); letter-spacing: .03em; display: flex; gap: 8px; align-items: center; }
+  .mock-title b { color: var(--z300); font-weight: 600; }
+  .hpill { margin-left: auto; display: inline-flex; gap: 6px; }
+  .hpill span { border: 1px solid var(--line-2); background: rgba(39,39,42,.6); color: var(--z300); border-radius: 6px; padding: 0 7px; font-size: 10.5px; }
+  .caption { color: var(--z500); font-size: 12.5px; margin: 6px 0 18px; }
+
+  /* real-UI look-alikes (values copied from the shipped Tailwind classes) */
+  .startblock { border-bottom: 1px solid var(--line); padding: 12px 14px; }
+  .startrow { display: flex; align-items: center; gap: 10px; }
+  .startrow .hint { font-size: 11.5px; color: var(--z500); }
+  .help { margin-top: 6px; font-size: 11px; color: var(--z500); }
+  .help a { color: var(--z500); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .help a:hover { color: var(--z300); }
+  .new { outline: 1px dashed rgba(16,185,129,.7); outline-offset: 3px; border-radius: 2px; }
+  .row { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; gap: 10px; align-items: flex-start; }
+  .row .name { color: var(--z100); font-weight: 600; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .row .idea { font-size: 11px; font-weight: 400; color: var(--z500); }
+  .row .ident { font-family: var(--mono); font-size: 11px; color: var(--z500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .sub { font-size: 11px; color: var(--z500); margin-top: 4px; }
+  .row .grow { min-width: 0; flex: 1; }
+  .section-h { border-top: 1px solid var(--line); background: var(--panel-2); padding: 6px 14px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--z500); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; padding: 4px 9px; font-size: 12px; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+  .btn.emerald { background: var(--emerald); color: var(--emerald-950); }
+  .btn.sky { background: var(--sky); color: var(--sky-950); }
+  .btn.ghost { background: transparent; color: var(--z400); }
+  .btn.lg { padding: 7px 14px; font-size: 13px; }
+  .agent { border: 1px solid var(--line-2); background: rgba(39,39,42,.6); color: var(--z300); border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 400; }
+  .picker { margin-top: 8px; }
+  .picker .lbl { font-size: 11px; color: var(--z500); margin-bottom: 4px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; background: var(--panel-2); }
+  .seg > span { padding: 6px 12px; font-size: 12px; color: var(--z400); border-right: 1px solid var(--line-2); min-width: 104px; text-align: center; }
+  .seg > span:last-child { border-right: 0; }
+  .seg > span.on { background: rgba(14,165,233,.14); color: var(--z100); font-weight: 600; box-shadow: inset 0 -2px 0 var(--sky); }
+  .taskbar { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgba(14,165,233,.25); background: rgba(14,165,233,.05); padding: 10px 14px; }
+  .taskbar .h { font-size: 12.5px; font-weight: 600; color: var(--sky-300); display: flex; gap: 6px; align-items: center; }
+  .taskbar .t { font-size: 11.5px; color: var(--z500); }
+  .foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); background: var(--panel-2); padding: 7px 14px; }
+  .ann { display: inline-block; width: 18px; height: 18px; border-radius: 9px; background: var(--emerald); color: var(--emerald-950); font-size: 11px; font-weight: 700; text-align: center; line-height: 18px; margin-right: 4px; vertical-align: middle; }
+  ol.ann-list li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Session list: "Running now" follows the Claude Code / Codex / Antigravity switch</h1>
+  <div class="meta">Mock for approval, 6 Dec 2026. Everything here copies the real session list's colours, sizes and wording; the only new things are outlined with a green dashed line.</div>
+
+  <div class="callout">
+    <b>What changes:</b> when you pick Codex (or Antigravity) under "Run it with", the two "Running now" lists show only that agent's running sessions, the same way the "Recent" lists already do. Sessions of the other agents don't disappear without trace: a short grey line under the switch says how many are running and lets you switch to see them.<br>
+    <b>What stays the same:</b> the counts in the panel's header, the "My sessions" list, the per-card launch dialog, and picking up where you left off after a reload all still see every session.
+  </div>
+
+  <h2>1. Codex picked, three Claude Code sessions running (your screenshot)</h2>
+  <div class="pair">
+    <div>
+      <span class="tag before">Today</span>
+      <div class="mock">
+        <div class="mock-title"><b>Terminal</b> · session list <span class="hpill"><span>3 on another board</span><span>6 recent</span></span></div>
+        <div class="startblock">
+          <div class="startrow"><span class="btn emerald lg">&#9002;_ Start new session</span><span class="hint">runs on your computer. Each session uses real resources. Up to 10 at once.</span></div>
+          <div class="picker"><div class="lbl">Run it with</div><div class="seg"><span>Claude Code</span><span class="on">&#10003; Codex</span><span>Antigravity</span></div></div>
+          <div class="help">Codex signs in with your own ChatGPT account on this Mac — nothing to set up here.</div>
+          <div class="help">Codex uses its own model and permission settings.</div>
+        </div>
+        <div class="section-h">Running now — other boards</div>
+        <div class="row"><div class="grow"><div class="name">Plan step <span class="idea">Client site</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/client-site · started 12m ago</div><div class="sub">If this session is open somewhere else, reconnecting here takes it over.</div></div><span class="btn sky">&#8635; Open board &amp; reconnect</span></div>
+        <div class="row"><div class="grow"><div class="name">Build step <span class="idea">Game</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/game · started 40m ago</div><div class="sub">If this session is open somewhere else, reconnecting here takes it over.</div></div><span class="btn sky">&#8635; Open board &amp; reconnect</span></div>
+        <div class="row"><div class="grow"><div class="name">Assistant <span class="idea">Notes</span><span class="agent">Claude Code</span></div><div class="ident">Mac-mini · ~/notes · started 3h ago</div><div class="sub">If this session is open somewhere else, reconnecting here takes it over.</div></div><span class="btn sky">&#8635; Open board &amp; reconnect</span></div>
+        <div class="section-h">Recent — this board (ended in the last 48h)</div>
+        <div class="row"><div class="grow"><div class="name">Review fix <span class="agent">Codex</span></div><div class="ident">~/projects/vibe-coding-ideas · ended 2h ago</div></div><span class="btn emerald">Resume</span></div>
+        <div class="foot"><span class="btn ghost">&#10005; Close</span></div>
+      </div>
+      <div class="caption">Codex is picked, but three Claude Code sessions still fill "Running now".</div>
+    </div>
+    <div>
+      <span class="tag after">After (recommended)</span>
+      <div class="mock">
+        <div class="mock-title"><b>Terminal</b> · session list <span class="hpill"><span>3 on another board</span><span>6 recent</span></span></div>
+        <div class="startblock">
+          <div class="startrow"><span class="btn emerald lg">&#9002;_ Start new session</span><span class="hint">runs on your computer. Each session uses real resources. Up to 10 at once.</span></div>
+          <div class="picker"><div class="lbl">Run it with</div><div class="seg"><span>Claude Code</span><span class="on">&#10003; Codex</span><span>Antigravity</span></div></div>
+          <div class="help new"><span class="ann">1</span>3 Claude Code sessions running — <a>switch to Claude Code</a> to see them.</div>
+          <div class="help">Codex signs in with your own ChatGPT account on this Mac — nothing to set up here.</div>
+          <div class="help">Codex uses its own model and permission settings.</div>
+        </div>
+        <div class="section-h">Recent — this board (ended in the last 48h)</div>
+        <div class="row"><div class="grow"><div class="name">Review fix <span class="agent">Codex</span></div><div class="ident">~/projects/vibe-coding-ideas · ended 2h ago</div></div><span class="btn emerald">Resume</span></div>
+        <div class="foot"><span class="btn ghost">&#10005; Close</span></div>
+      </div>
+      <div class="caption">No Codex session is running, so there is no "Running now" heading at all (the list never shows an empty heading). The header counts are unchanged.</div>
+    </div>
+  </div>
+
+  <ol class="ann-list">
+    <li><span class="ann">1</span><b>The new line.</b> Same small grey help-line style as the Codex sign-in line beneath it. It sits straight under the switch because the switch is what hides the sessions and what brings them back. "switch to Claude Code" is a small underlined link (the same style as the other small links in the terminal panel); clicking it does exactly what clicking "Claude Code" in the switch does, including remembering the pick for next time. It counts running sessions on this board and other boards together, and only appears when at least one is hidden.</li>
+  </ol>
+
+  <h2>2. Two other agents have sessions running</h2>
+  <div class="pair">
+    <div>
+      <span class="tag after">After (recommended): one line per agent</span>
+      <div class="mock">
+        <div class="mock-title"><b>Terminal</b> · session list</div>
+        <div class="startblock">
+          <div class="startrow"><span class="btn emerald lg">&#9002;_ Start new session</span><span class="hint">runs on your computer. Each session uses real resources. Up to 10 at once.</span></div>
+          <div class="picker"><div class="lbl">Run it with</div><div class="seg"><span>Claude Code</span><span>Codex</span><span class="on">&#10003; Antigravity</span></div></div>
+          <div class="help new">2 Claude Code sessions running — <a>switch to Claude Code</a> to see them.</div>
+          <div class="help new">1 Codex session running — <a>switch to Codex</a> to see it.</div>
+          <div class="help">Antigravity uses its own model and permission settings.</div>
+        </div>
+        <div class="section-h">Running now — this board</div>
+        <div class="row"><div class="grow"><div class="name">Spike <span class="agent">Antigravity</span></div><div class="ident">MacBook-Pro · ~/projects/vibe-coding-ideas · started 5m ago</div><div class="sub">If this session is open somewhere else, reconnecting here takes it over.</div></div><span class="btn sky">&#8635; Reconnect</span></div>
+        <div class="foot"><span class="btn ghost">&#10005; Close</span></div>
+      </div>
+      <div class="caption">Lines follow the switch's order (Claude Code, Codex, Antigravity). "session"/"sessions" and "them"/"it" follow the count.</div>
+    </div>
+    <div>
+      <span class="tag alt">Alternative: one combined line</span>
+      <div class="mock">
+        <div class="mock-title"><b>Terminal</b> · session list</div>
+        <div class="startblock">
+          <div class="startrow"><span class="btn emerald lg">&#9002;_ Start new session</span><span class="hint">runs on your computer. Each session uses real resources. Up to 10 at once.</span></div>
+          <div class="picker"><div class="lbl">Run it with</div><div class="seg"><span>Claude Code</span><span>Codex</span><span class="on">&#10003; Antigravity</span></div></div>
+          <div class="help new">3 sessions of other agents running (2 Claude Code, 1 Codex) — switch above to see them.</div>
+          <div class="help">Antigravity uses its own model and permission settings.</div>
+        </div>
+        <div class="section-h">Running now — this board</div>
+        <div class="row"><div class="grow"><div class="name">Spike <span class="agent">Antigravity</span></div><div class="ident">MacBook-Pro · ~/projects/vibe-coding-ideas · started 5m ago</div><div class="sub">If this session is open somewhere else, reconnecting here takes it over.</div></div><span class="btn sky">&#8635; Reconnect</span></div>
+        <div class="foot"><span class="btn ghost">&#10005; Close</span></div>
+      </div>
+      <div class="caption">Shorter when two agents are hidden, but there is no single agent to link to, so no one-click switch.</div>
+    </div>
+  </div>
+
+  <h2>3. Claude Code picked: nothing hidden, no new line</h2>
+  <div class="pair">
+    <div>
+      <span class="tag after">After</span>
+      <div class="mock">
+        <div class="mock-title"><b>Terminal</b> · session list <span class="hpill"><span>3 on another board</span><span>6 recent</span></span></div>
+        <div class="startblock">
+          <div class="startrow"><span class="btn emerald lg">&#9002;_ Start new session</span><span class="hint">runs on your computer. Each session uses real resources. Up to 10 at once.</span></div>
+          <div class="picker"><div class="lbl">Run it with</div><div class="seg"><span class="on">&#10003; Claude Code</span><span>Codex</span><span>Antigravity</span></div></div>
+          <div class="help">New sessions start on Opus · platform default.</div>
+        </div>
+        <div class="section-h">Running now — other boards</div>
+        <div class="row"><div class="grow"><div class="name">Plan step <span class="idea">Client site</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/client-site · started 12m ago</div><div class="sub">If this session is open somewhere else, reconnecting here takes it over.</div></div><span class="btn sky">&#8635; Open board &amp; reconnect</span></div>
+        <div class="row"><div class="grow"><div class="name">Build step <span class="idea">Game</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/game · started 40m ago</div><div class="sub">If this session is open somewhere else, reconnecting here takes it over.</div></div><span class="btn sky">&#8635; Open board &amp; reconnect</span></div>
+        <div class="row"><div class="grow"><div class="name">Assistant <span class="idea">Notes</span><span class="agent">Claude Code</span></div><div class="ident">Mac-mini · ~/notes · started 3h ago</div><div class="sub">If this session is open somewhere else, reconnecting here takes it over.</div></div><span class="btn sky">&#8635; Open board &amp; reconnect</span></div>
+        <div class="foot"><span class="btn ghost">&#10005; Close</span></div>
+      </div>
+      <div class="caption">Exactly today's Claude Code view (Recent rows of Claude Code below, not drawn).</div>
+    </div>
+    <div>
+      <span class="tag after">After: launching from a card that already has a session</span>
+      <div class="mock">
+        <div class="mock-title"><b>Terminal</b> · session list (from a card's menu)</div>
+        <div class="taskbar"><div class="grow" style="flex:1;min-width:0"><div class="h">already running for this task <span class="agent new">Claude Code</span></div><div class="t">Session list follows the agent switch</div></div><span class="btn sky">&#8635; Reconnect</span></div>
+        <div class="startblock">
+          <div class="startrow"><span class="btn emerald lg">&#9002;_ Start new session for this task — Session list follows…</span></div>
+          <div class="picker"><div class="lbl">Run it with</div><div class="seg"><span>Claude Code</span><span class="on">&#10003; Codex</span><span>Antigravity</span></div></div>
+          <div class="help">1 Claude Code session running — <a>switch to Claude Code</a> to see it.</div>
+        </div>
+        <div class="foot"><span class="btn ghost">&#10005; Close</span></div>
+      </div>
+      <div class="caption">The blue "already running for this task" strip at the top always shows, whatever is picked. Today it doesn't say which agent it is; the recommended small "Claude Code" label (outlined) makes it clear why it's shown while Codex is picked.</div>
+    </div>
+  </div>
+
+  <h2>Decisions for you</h2>
+  <ol>
+    <li><b>Where the line goes:</b> straight under the switch (recommended, drawn above), or at the bottom of the list above "Close".</li>
+    <li><b>One line per hidden agent</b> (recommended, section 2 left) or one combined line (section 2 right).</li>
+    <li><b>"switch to Claude Code" is a link</b> that flips the switch for you (recommended), or plain text only.</li>
+    <li><b>Add the agent's name to the "already running for this task" strip</b> (recommended, section 3 right), or leave that strip as it is today.</li>
+  </ol>
+  <div class="callout amber">Not changing: the header counts, the "My sessions" list, the per-card launch dialog, and which session is reopened after a reload. A session that was open in this browser tab but is now hidden by the switch is never the one the keyboard focus jumps to; focus goes to "Start new session" instead.</div>
+</main>
+</body>
+</html>
