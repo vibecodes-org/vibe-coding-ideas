@@ -24,10 +24,10 @@ const PROJECT_REF = new URL(SUPABASE_URL).hostname.split(".")[0];
 const COOKIE_NAME = `sb-${PROJECT_REF}-auth-token`;
 
 const userConfigs = [
-  { key: "userA", file: "user-a.json", envEmail: "TEST_USER_A_EMAIL", envPassword: "TEST_USER_A_PASSWORD" },
-  { key: "userB", file: "user-b.json", envEmail: "TEST_USER_B_EMAIL", envPassword: "TEST_USER_B_PASSWORD" },
-  { key: "admin", file: "admin.json", envEmail: "TEST_ADMIN_EMAIL", envPassword: "TEST_ADMIN_PASSWORD" },
-  { key: "fresh", file: "fresh.json", envEmail: "TEST_FRESH_EMAIL", envPassword: "TEST_FRESH_PASSWORD" },
+  { key: "userA", file: "user-a.json" },
+  { key: "userB", file: "user-b.json" },
+  { key: "admin", file: "admin.json" },
+  { key: "fresh", file: "fresh.json" },
 ];
 
 /** Max cookie size before Supabase SSR chunks the value */
