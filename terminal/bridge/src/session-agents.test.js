@@ -345,7 +345,7 @@ import { antigravityProjectNote, promptOffCommandLine as offCmdAg } from "./sess
 
 test("antigravity: the project-folder note goes in the start-prompt file, never on the command line (card 1107)", () => {
   const prompt = `${antigravityProjectNote("/Users/me/app")}\n\nDo the card.`;
-  const off = offCmdAg({ agent: "antigravity", platform: "darwin", explicitCmd: null, prompt, filePath: "/Users/me/app/.git/vibecodes-agy-x/start-prompt.md" });
+  const off = offCmdAg({ agent: "antigravity", platform: "darwin", explicitCmd: null, prompt, filePath: "/Users/me/app/.vibecodes-agy-x/start-prompt.md" });
   assert.ok(off.fileText.includes("Your project folder is /Users/me/app"));
   assert.ok(!off.prompt.includes("Your project folder"));
   assert.ok(!off.flags.join(" ").includes("Run every shell command"));
