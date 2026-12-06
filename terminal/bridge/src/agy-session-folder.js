@@ -8,16 +8,20 @@
 // first, for every project location on Mac and Windows. Claude and Codex keep
 // the system temp folder (privateFiles default); this applies to Antigravity only.
 //
-// Default: <project>/.git/vibecodes-agy-<random>/ when .git is a folder (git
-// never lists anything inside .git). Otherwise (a worktree, where .git is a
-// file, or a folder that isn't a git repo): a hidden <project>/.vibecodes-agy-<random>/,
-// plus an entry in the repo's info/exclude whenever git says the project is
-// inside a work tree (top folder, subfolder or worktree). No entry, no folder.
+// Always a hidden <project>/.vibecodes-agy-<random>/ folder, plus an entry in
+// the repo's info/exclude whenever git says the project is inside a work tree
+// (top folder, subfolder or worktree). No entry, no folder.
+//
+// Card 1114: it used to go inside <project>/.git/ (git never lists anything
+// there), but Antigravity treats .git as protected and, in its strict mode,
+// asked "Allow access to this file?" before reading the start prompt.
+// A hidden folder outside .git is read without asking (checked live, agy 1.5.25).
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+// Only for sweeping folders older versions made inside .git (card 1107).
 export const AGY_GIT_PREFIX = "vibecodes-agy-";
 export const AGY_HIDDEN_PREFIX = ".vibecodes-agy-";
 export const AGY_EXCLUDE_LINE = ".vibecodes-agy-*";
@@ -28,27 +32,12 @@ export const AGY_STALE_MS = 7 * 24 * 60 * 60 * 1000;
  * Pure: where the session folder goes for this project. The same rule serves a
  * fresh launch and a resume.
  * @param {string} project the folder the agent is started in
- * @param {{ kindOfGit?: (gitPath: string) => "dir" | "file" | "none", path?: typeof path }} [deps]
- * @returns {{ parent: string, prefix: string, hidden: boolean, gitIsFile: boolean }}
+ * @param {{ path?: typeof path }} [deps]
+ * @returns {{ parent: string, prefix: string, hidden: boolean }}
  */
 export function antigravitySessionFolderPlan(project, deps = {}) {
   const p = deps.path ?? path;
-  const kindOfGit = deps.kindOfGit ?? defaultKindOfGit;
-  const root = p.resolve(project);
-  const gitPath = p.join(root, ".git");
-  const kind = kindOfGit(gitPath);
-  if (kind === "dir") return { parent: gitPath, prefix: AGY_GIT_PREFIX, hidden: false, gitIsFile: false };
-  return { parent: root, prefix: AGY_HIDDEN_PREFIX, hidden: true, gitIsFile: kind === "file" };
-}
-
-/** @param {string} gitPath @returns {"dir" | "file" | "none"} */
-function defaultKindOfGit(gitPath) {
-  try {
-    const st = fs.statSync(gitPath);
-    return st.isDirectory() ? "dir" : st.isFile() ? "file" : "none";
-  } catch {
-    return "none";
-  }
+  return { parent: p.resolve(project), prefix: AGY_HIDDEN_PREFIX, hidden: true };
 }
 
 /**

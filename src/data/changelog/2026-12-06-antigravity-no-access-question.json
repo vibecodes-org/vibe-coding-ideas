@@ -1,0 +1,9 @@
+{
+  "title": "Antigravity no longer asks for permission to read its start instructions",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When you launch Antigravity from a card, it no longer stops to ask \"Allow access to this file?\" before reading its start instructions. It still runs its commands in your project folder. This needs the latest Mac helper."
+    }
+  ]
+}
