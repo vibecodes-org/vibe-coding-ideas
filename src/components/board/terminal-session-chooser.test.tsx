@@ -964,7 +964,7 @@ describe("TerminalSessionChooser — Recent rows follow the agent picker (card 6
     onStartNew: vi.fn(),
   };
 
-  it("shows only the picked agent's Recent rows in both sections, never filters Running now", () => {
+  it("shows only the picked agent's Recent AND Running now rows in both sections", () => {
     const { rerender } = render(
       <TerminalSessionChooser sections={mixed} {...props} agent="codex" onAgentChange={vi.fn()} />,
     );
@@ -972,15 +972,100 @@ describe("TerminalSessionChooser — Recent rows follow the agent picker (card 6
     expect(screen.getByText("Recent codex away")).toBeInTheDocument();
     expect(screen.queryByText("Recent claude here")).not.toBeInTheDocument();
     expect(screen.queryByText("Recent claude away")).not.toBeInTheDocument();
-    expect(screen.getByText("Live claude job")).toBeInTheDocument();
+    expect(screen.queryByText("Live claude job")).not.toBeInTheDocument();
     expect(screen.getByText("Live codex job")).toBeInTheDocument();
 
     rerender(<TerminalSessionChooser sections={mixed} {...props} agent="claude" onAgentChange={vi.fn()} />);
     expect(screen.getByText("Recent claude here")).toBeInTheDocument();
-    expect(screen.getByText("Recent claude away")).toBeInTheDocument();
     expect(screen.queryByText("Recent codex here")).not.toBeInTheDocument();
-    expect(screen.queryByText("Recent codex away")).not.toBeInTheDocument();
-    expect(screen.getByText("Live codex job")).toBeInTheDocument();
+    expect(screen.getByText("Live claude job")).toBeInTheDocument();
+    expect(screen.queryByText("Live codex job")).not.toBeInTheDocument();
+  });
+
+  describe("hidden running sessions (card ff010f12)", () => {
+    const live = (sid: string, title: string, agent?: "claude" | "codex" | "antigravity", extra = {}) => ({
+      ...liveRow(sid, title, "claude"),
+      agent,
+      ...extra,
+    });
+    const elsewhere = (sid: string, title: string, agent?: "claude" | "codex" | "antigravity") => ({
+      ...live(sid, title, agent),
+      ideaId: "idea-2",
+    });
+    const three = sections({
+      liveHere: [live("h1", "Claude here")],
+      liveElsewhere: [elsewhere("e1", "Claude away 1"), elsewhere("e2", "Claude away 2", undefined)],
+    });
+
+    it("A1/A2/A4: hides Claude rows under Codex, shows one note, link switches back", () => {
+      const onAgentChange = vi.fn();
+      const { rerender } = render(
+        <TerminalSessionChooser sections={three} {...props} agent="codex" onAgentChange={onAgentChange} />,
+      );
+      expect(screen.queryByText(/^Running now/)).not.toBeInTheDocument();
+      const note = screen.getByTestId("hidden-running-note");
+      expect(note.textContent).toBe("3 Claude Code sessions running — switch to Claude Code to see them.");
+      fireEvent.click(within(note).getByRole("button", { name: "switch to Claude Code" }));
+      expect(onAgentChange).toHaveBeenCalledTimes(1);
+      expect(onAgentChange).toHaveBeenCalledWith("claude");
+      rerender(<TerminalSessionChooser sections={three} {...props} agent="claude" onAgentChange={onAgentChange} />);
+      expect(screen.getByText("Claude here")).toBeInTheDocument();
+      expect(screen.getByText("Claude away 1")).toBeInTheDocument();
+      expect(screen.queryByTestId("hidden-running-note")).not.toBeInTheDocument();
+    });
+
+    it("A3: one line per hidden agent in picker order, singular for one", () => {
+      const s = sections({
+        liveHere: [live("a", "C1", "claude"), live("b", "X1", "codex"), live("c", "AG", "antigravity")],
+        liveElsewhere: [elsewhere("d", "C2", "claude")],
+      });
+      render(<TerminalSessionChooser sections={s} {...props} agent="antigravity" onAgentChange={vi.fn()} />);
+      const notes = screen.getAllByTestId("hidden-running-note").map((n) => n.textContent);
+      expect(notes).toEqual([
+        "2 Claude Code sessions running — switch to Claude Code to see them.",
+        "1 Codex session running — switch to Codex to see it.",
+      ]);
+      expect(screen.getByText("AG")).toBeInTheDocument();
+      expect(screen.queryByText("C1")).not.toBeInTheDocument();
+    });
+
+    it("A5: no picker wired shows every live row and no note", () => {
+      render(<TerminalSessionChooser sections={three} {...props} />);
+      expect(screen.getByText("Claude here")).toBeInTheDocument();
+      expect(screen.getByText("Claude away 2")).toBeInTheDocument();
+      expect(screen.queryByTestId("hidden-running-note")).not.toBeInTheDocument();
+    });
+
+    it("A6: a hidden was-open row does not take focus; Start does", () => {
+      const s = sections({ liveHere: [live("h1", "Claude here", "claude", { wasOpenInThisTab: true })] });
+      render(<TerminalSessionChooser sections={s} {...props} agent="codex" onAgentChange={vi.fn()} />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: /Start new session/ }));
+    });
+
+    it("A7: a hidden here-row does not block focus on a visible was-open row elsewhere", () => {
+      const s = sections({
+        liveHere: [live("h1", "Claude here", "claude", { wasOpenInThisTab: true })],
+        liveElsewhere: [elsewhere("e1", "Codex away", "codex")].map((r) => ({ ...r, wasOpenInThisTab: true })),
+      });
+      render(<TerminalSessionChooser sections={s} {...props} agent="codex" onAgentChange={vi.fn()} />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open board & reconnect" }));
+    });
+
+    it("A8: the task strip still shows a hidden agent's session, with its agent chip", () => {
+      const s = sections({ liveHere: [live("h1", "Fix login bug", "claude", { taskId: "t1" })] });
+      render(
+        <TerminalSessionChooser
+          sections={s}
+          {...props}
+          pendingTask={{ taskId: "t1", taskTitle: "Fix login bug" }}
+          agent="codex"
+          onAgentChange={vi.fn()}
+        />,
+      );
+      const strip = screen.getByText("already running for this task").parentElement as HTMLElement;
+      expect(within(strip).getByText("Claude Code")).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Reconnect" }).length).toBeGreaterThan(0);
+    });
   });
 
   it("shows every Recent row when no agent picker is wired", () => {

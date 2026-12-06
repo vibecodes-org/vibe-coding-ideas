@@ -12,6 +12,9 @@ import {
   partitionRecentByBoard,
   rowAgent,
   filterRecentByAgent,
+  filterRowsByAgent,
+  type ChooserSections,
+  hiddenLiveCountsByAgent,
   type ChooserRegistryRow,
   type ChooserRecentRow,
 } from "./chooser-data";
@@ -1111,5 +1114,37 @@ describe("deriveChooserSections — Antigravity conversation ids (card 377f98b6)
       NOW,
     );
     expect(sections.recent.map((r) => r.sid)).toEqual(["a1", "a2", "a3"]);
+  });
+});
+
+describe("filterRowsByAgent / hiddenLiveCountsByAgent (card ff010f12)", () => {
+  const live = (sid: string, agent?: "claude" | "codex" | "antigravity") => ({ sid, agent });
+  const rows = [live("a", "claude"), live("b", "codex"), live("c"), live("d", "antigravity")];
+
+  it("filters any rows by agent; missing agent counts as Claude Code", () => {
+    expect(filterRowsByAgent(rows, "claude").map((r) => r.sid)).toEqual(["a", "c"]);
+    expect(filterRowsByAgent(rows, "codex").map((r) => r.sid)).toEqual(["b"]);
+  });
+  it("returns the same array when no agent is given", () => {
+    expect(filterRowsByAgent(rows, undefined)).toBe(rows);
+  });
+  it("counts hidden running sessions per other agent, here + elsewhere, in picker order", () => {
+    const sec = {
+      liveHere: [live("1", "antigravity"), live("2"), live("3", "codex")],
+      liveElsewhere: [live("4", "claude"), live("5", "codex")],
+    } as unknown as Pick<ChooserSections, "liveHere" | "liveElsewhere">;
+    expect(hiddenLiveCountsByAgent(sec, "antigravity")).toEqual([
+      { agent: "claude", count: 2 },
+      { agent: "codex", count: 2 },
+    ]);
+    expect(hiddenLiveCountsByAgent(sec, "claude")).toEqual([
+      { agent: "codex", count: 2 },
+      { agent: "antigravity", count: 1 },
+    ]);
+  });
+  it("returns nothing when no agent is given or nothing is hidden", () => {
+    const sec = { liveHere: [live("1", "codex")], liveElsewhere: [] } as unknown as Pick<ChooserSections, "liveHere" | "liveElsewhere">;
+    expect(hiddenLiveCountsByAgent(sec, undefined)).toEqual([]);
+    expect(hiddenLiveCountsByAgent(sec, "codex")).toEqual([]);
   });
 });

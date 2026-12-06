@@ -30,12 +30,14 @@ import {
   findLiveSessionForTask,
   visibleRecentRows,
   filterRecentByAgent,
+  filterRowsByAgent,
+  hiddenLiveCountsByAgent,
   rowAgent,
   type ChooserSections,
   type ChooserLiveRow,
   type ChooserRecentRow,
 } from "@/lib/terminal/chooser-data";
-import { AGENT_LABEL, CODEX_SIGNIN_HINT, resumeConfirmLine } from "@/lib/terminal/agent-copy";
+import { AGENT_LABEL, CODEX_SIGNIN_HINT, hiddenRunningLine, resumeConfirmLine } from "@/lib/terminal/agent-copy";
 import type { LaunchAgent } from "@/lib/terminal/agent-launch";
 import { TerminalAgentPicker } from "./terminal-agent-picker";
 import { updateNudgeCopy, type HelperStatus } from "@/lib/terminal/helper-row";
@@ -288,16 +290,21 @@ export function TerminalSessionChooser({
   // and `entry-decision.ts`'s registry read both still need the full set.
   // Board-affiliation split (this card): applied to the already-derived
   // `recentHere`/`recentElsewhere` halves, same as the old single list.
-  // Card 69f2535f: Recent follows the "Run it with" picker (Running now never
-  // does). A chooser without the picker wired keeps the unfiltered list.
-  const recentAgent = agent && onAgentChange ? agent : undefined;
+  // Cards 69f2535f + ff010f12: Recent AND Running now follow the "Run it with"
+  // picker, at display only (counts, task match and liveCount read `sections`).
+  // A chooser without the picker wired keeps the unfiltered list.
+  const listAgent = agent && onAgentChange ? agent : undefined;
+  const recentAgent = listAgent;
+  const visibleLiveHere = filterRowsByAgent(sections.liveHere, listAgent);
+  const visibleLiveElsewhere = filterRowsByAgent(sections.liveElsewhere, listAgent);
+  const hiddenLive = hiddenLiveCountsByAgent(sections, listAgent);
   const visibleRecentHere = filterRecentByAgent(visibleRecentRows(sections.recentHere), recentAgent);
   const visibleRecentElsewhere = filterRecentByAgent(visibleRecentRows(sections.recentElsewhere), recentAgent);
 
   const taskMatch = pendingTask ? findLiveSessionForTask(sections, pendingTask.taskId) : null;
   const wasOpenSid =
-    sections.liveHere.find((r) => r.wasOpenInThisTab)?.sid ??
-    sections.liveElsewhere.find((r) => r.wasOpenInThisTab)?.sid ??
+    visibleLiveHere.find((r) => r.wasOpenInThisTab)?.sid ??
+    visibleLiveElsewhere.find((r) => r.wasOpenInThisTab)?.sid ??
     null;
 
   // Resume confirm's honesty limit line (Nick's sign-off change 1): shown only
@@ -372,7 +379,10 @@ export function TerminalSessionChooser({
       {taskMatch && (
         <div className="flex items-center gap-2.5 border-b border-sky-500/25 bg-sky-500/5 px-3.5 py-2.5">
           <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-semibold text-sky-300">already running for this task</div>
+            <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-sky-300">
+              already running for this task
+              <AgentChip agent={rowAgent(taskMatch.agent)} />
+            </div>
             <div className="truncate text-[11.5px] text-zinc-500">{taskMatch.taskTitle}</div>
           </div>
           <Button
@@ -410,6 +420,24 @@ export function TerminalSessionChooser({
         {agent && onAgentChange && (
           <TerminalAgentPicker value={agent} onChange={onAgentChange} label="Run it with" />
         )}
+        {agent && onAgentChange &&
+          hiddenLive.map((h) => {
+            const line = hiddenRunningLine(h.agent, h.count);
+            return (
+              <p key={h.agent} className="mt-1.5 text-[11px] text-zinc-500" data-testid="hidden-running-note">
+                {line.before}
+                <button
+                  type="button"
+                  className="underline underline-offset-2 hover:text-zinc-300"
+                  disabled={busy}
+                  onClick={() => onAgentChange(h.agent)}
+                >
+                  {line.link}
+                </button>
+                {line.after}
+              </p>
+            );
+          })}
         {agent === "codex" && (
           <p className="mt-1.5 text-[11px] text-zinc-500">{forMachine(CODEX_SIGNIN_HINT, os)}</p>
         )}
@@ -453,9 +481,9 @@ export function TerminalSessionChooser({
         {remoteControlReminder && <p className="mt-1 text-[11px] text-zinc-500">{remoteControlReminder}</p>}
       </div>
 
-      {sections.liveHere.length > 0 && (
+      {visibleLiveHere.length > 0 && (
         <ChooserSection label="Running now — this board">
-          {sections.liveHere.map((row) => (
+          {visibleLiveHere.map((row) => (
             <LiveRow
               key={row.sid}
               row={row}
@@ -497,16 +525,16 @@ export function TerminalSessionChooser({
         </ChooserSection>
       )}
 
-      {sections.liveElsewhere.length > 0 && (
+      {visibleLiveElsewhere.length > 0 && (
         <ChooserSection label="Running now — other boards">
-          {sections.liveElsewhere.map((row) => (
+          {visibleLiveElsewhere.map((row) => (
             <LiveRow
               key={row.sid}
               row={row}
               busy={busy}
               badge={row.wasOpenInThisTab ? "was open in this tab" : null}
               buttonLabel="Open board & reconnect"
-              autoFocusRef={!taskMatch && sections.liveHere.length === 0 && row.sid === wasOpenSid ? firstFocusRef : undefined}
+              autoFocusRef={!taskMatch && visibleLiveHere.length === 0 && row.sid === wasOpenSid ? firstFocusRef : undefined}
               onClick={() => onOpenBoardAndReconnect(row)}
               renameOverride={renameOverrides[row.sid]}
               renaming={renamingSid === row.sid}

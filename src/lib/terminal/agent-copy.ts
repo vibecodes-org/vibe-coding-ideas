@@ -38,3 +38,19 @@ export function resumeConfirmLine(agent: LaunchAgent, folder: string): string {
 export function agentDedupeToast(agent: LaunchAgent): string {
   return `This task already has a ${AGENT_LABEL[agent]} terminal — switched to it.`;
 }
+
+/**
+ * Card ff010f12: the note under the "Run it with" switch for running sessions
+ * the picked agent hides. Returned in parts so the middle can be a button.
+ */
+export function hiddenRunningLine(
+  agent: LaunchAgent,
+  count: number,
+): { before: string; link: string; after: string } {
+  const one = count === 1;
+  return {
+    before: `${count} ${AGENT_LABEL[agent]} ${one ? "session" : "sessions"} running — `,
+    link: `switch to ${AGENT_LABEL[agent]}`,
+    after: one ? " to see it." : " to see them.",
+  };
+}
