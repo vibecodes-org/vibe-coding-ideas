@@ -134,6 +134,11 @@
 -- all need to read the new table instead) — too large to bundle into this
 -- hotfix, and it should not block closing the anon hole.
 
+-- CI replay fix (card 1112): prod has users.default_board_columns (jsonb, nullable) but no
+-- earlier migration creates it, so a fresh database failed at the grant below. No-op on
+-- prod (column exists; prod never re-runs this file).
+alter table public.users add column if not exists default_board_columns jsonb;
+
 revoke select on table public.users from anon;
 
 grant select (id, updated_at, is_bot, full_name) on public.users to anon;
