@@ -7,7 +7,7 @@ import { afterEach, beforeEach } from "vitest";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, act, within } from "@testing-library/react";
 import { TerminalSessionChooser } from "./terminal-session-chooser";
-import type { ChooserSections } from "@/lib/terminal/chooser-data";
+import { deriveChooserSections, type ChooserSections } from "@/lib/terminal/chooser-data";
 import { MINIMUM_RECOMMENDED_HELPER_VERSION } from "@/lib/terminal/helper-version";
 import type { HelperStatus } from "@/lib/terminal/helper-row";
 import { TERMINAL_HELPER_DOWNLOAD_URL } from "@/lib/terminal/platform";
@@ -995,5 +995,21 @@ describe("TerminalSessionChooser — Recent rows follow the agent picker (card 6
     const rowOf = (title: string) => screen.getByText(title).closest("div.border-t") as HTMLElement;
     expect(within(rowOf("Recent claude away")).getByText("Claude Code")).toBeInTheDocument();
     expect(within(rowOf("Recent codex here")).getByText("Codex")).toBeInTheDocument();
+  });
+});
+
+describe("TerminalSessionChooser — Antigravity past sessions (card 377f98b6)", () => {
+  it("lists ended Antigravity rows from the registry when the picker is on Antigravity", () => {
+    const row = (sid: string, ended: string) => ({
+      sid, ideaId: "idea-1", ideaTitle: "VibeCodes", taskId: null, taskTitle: null,
+      machineLabel: "Mac", cwd: "/Users/x/p", claudeSessionId: null,
+      createdAt: new Date(Date.now() - 3600_000).toISOString(), status: "ended" as const,
+      endedAt: ended, displayName: null, agent: "antigravity" as const,
+    });
+    const derived = deriveChooserSections([row("aaaa1111", new Date(Date.now() - 600_000).toISOString())], "idea-1", Date.now(), null, ["Mac"]);
+    render(
+      <TerminalSessionChooser sections={derived} onReconnectHere={vi.fn()} onOpenBoardAndReconnect={vi.fn()} onResume={vi.fn()} onStartNew={vi.fn()} agent="antigravity" onAgentChange={vi.fn()} />,
+    );
+    expect(screen.getByText(/Recent — this board/)).toBeInTheDocument();
   });
 });
