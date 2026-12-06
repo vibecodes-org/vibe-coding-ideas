@@ -1,31 +1,36 @@
 import { test, expect } from "../fixtures/auth";
 import { EXPECT_TIMEOUT } from "../fixtures/constants";
-import { cleanupTestData } from "../fixtures/test-data";
+import { cleanupIdeasByTitle, scopedTitle } from "../fixtures/test-data";
+
+// Unique per worker, so the clean-up below removes only what this file created.
+// Never call cleanupTestData() here: it deletes every "[E2E]" idea, including the
+// ones other spec files are still using in parallel (card #1123).
+const createdTitle = `${scopedTitle("Test Idea Creation")}-${Math.random().toString(36).slice(2, 8)}`;
 
 test.afterAll(async () => {
-  await cleanupTestData();
+  await cleanupIdeasByTitle(createdTitle);
 });
 
 test.describe("Create Idea", () => {
   test("should display create idea form", async ({ userAPage: page }) => {
     await page.goto("/ideas/new");
-    await expect(page.getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(page.locator("#title")).toBeVisible();
-    await expect(page.locator("#description")).toBeVisible();
+    await expect(page.locator("main").getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").locator("#title")).toBeVisible();
+    await expect(page.locator("main").locator("#description")).toBeVisible();
   });
 
   test("should have visibility toggle", async ({ userAPage: page }) => {
     await page.goto("/ideas/new");
-    await expect(page.getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
     // Visibility is a segmented Public/Private radiogroup (VisibilitySelector)
     await expect(page.getByRole("radio", { name: /Private/i })).toBeVisible();
   });
 
   test("should show project type selector when kits exist", async ({ userAPage: page }) => {
     await page.goto("/ideas/new");
-    await expect(page.getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
     // Kit selector should be visible
-    await expect(page.getByText(/What kind of project/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText(/What kind of project/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("should create an idea with title and description", async ({ userAPage: page }) => {
@@ -33,10 +38,10 @@ test.describe("Create Idea", () => {
     // it can take a moment server-side before redirecting — allow headroom.
     test.setTimeout(60_000);
     await page.goto("/ideas/new");
-    await expect(page.getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("Share Your Idea")).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
-    await page.locator("#title").fill("[E2E] Test Idea Creation");
-    await page.locator("#description").fill("[E2E] This is a test idea created by E2E tests.");
+    await page.locator("main").locator("#title").fill(createdTitle);
+    await page.locator("main").locator("#description").fill("[E2E] This is a test idea created by E2E tests.");
 
     // Submit — button text varies based on kit selection
     await page.getByRole("button", { name: /Create idea/i }).click();
