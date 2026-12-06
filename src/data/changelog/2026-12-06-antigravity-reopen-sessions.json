@@ -1,0 +1,6 @@
+{
+  "title": "Reopen any past Antigravity session, not just the latest one",
+  "items": [
+    { "type": "improvement", "description": "Antigravity sessions started from now on remember which conversation they were, so each one shows up separately in your recent sessions and reopens exactly where you left off, instead of picking up whichever conversation was most recent in that folder." }
+  ]
+}

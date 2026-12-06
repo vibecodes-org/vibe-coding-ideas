@@ -9,9 +9,9 @@ import os from "node:os";
 import path from "node:path";
 import { agyConversationsDir, createAgyConversationFinder } from "./agy-conversation.js";
 
-const ID_A = "e4c9db98-3163-4a42-b183-fdf318baa749";
-const ID_B = "f952673d-ba51-488f-bfff-7017a772aeb1";
-const ID_OLD = "338aa2a9-07ea-46d2-a68c-fbb2b5746a24";
+const ID_A = "11111111-aaaa-4bbb-8ccc-000000000001";
+const ID_B = "11111111-aaaa-4bbb-8ccc-000000000002";
+const ID_OLD = "11111111-aaaa-4bbb-8ccc-000000000003";
 
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agy-conv-"));
@@ -84,11 +84,57 @@ test("ignores files that are not conversation ids, and an empty marker finds not
   } finally { done(); }
 });
 
+const ID_C = "11111111-aaaa-4bbb-8ccc-000000000004";
+
+test("another session's conversation that lists our folder too is not ours: nothing recorded", () => {
+  const { dir, done } = setup();
+  try {
+    // B (another session in the same project) lists the project's hidden folders, ours among them.
+    put(dir, ID_B, "ls /p: .vibecodes-agy-aaaaaa .vibecodes-agy-bbbbbb");
+    const mine = createAgyConversationFinder({ dir, marker: ".vibecodes-agy-aaaaaa", sinceMs: Date.now() - 60_000 });
+    assert.equal(mine.find(), null);
+    // Our own file turns up later, but it is itself clean only if it names no other folder.
+    put(dir, ID_A, "workspace /p/.vibecodes-agy-aaaaaa");
+    assert.equal(mine.find(), null, "two files name our folder: ambiguous");
+  } finally { done(); }
+});
+
+test("two files naming our folder (and no other) give nothing", () => {
+  const { dir, done } = setup();
+  try {
+    put(dir, ID_A, "x .vibecodes-agy-hhhhhh x");
+    put(dir, ID_B, "y .vibecodes-agy-hhhhhh y");
+    assert.equal(createAgyConversationFinder({ dir, marker: ".vibecodes-agy-hhhhhh", sinceMs: Date.now() - 60_000 }).find(), null);
+  } finally { done(); }
+});
+
+test("our file that also names another session's folder gives nothing", () => {
+  const { dir, done } = setup();
+  try {
+    put(dir, ID_C, "x .vibecodes-agy-iiiiii and .vibecodes-agy-jjjjjj");
+    assert.equal(createAgyConversationFinder({ dir, marker: ".vibecodes-agy-iiiiii", sinceMs: Date.now() - 60_000 }).find(), null);
+    // The other name may sit in the write-ahead file.
+    put(dir, ID_A, "x .vibecodes-agy-kkkkkk");
+    fs.writeFileSync(path.join(dir, `${ID_A}.db-wal`), "z vibecodes-agy-llllll");
+    assert.equal(createAgyConversationFinder({ dir, marker: ".vibecodes-agy-kkkkkk", sinceMs: Date.now() - 60_000 }).find(), null);
+  } finally { done(); }
+});
+
+test("one clean file naming only our folder (even twice) is found", () => {
+  const { dir, done } = setup();
+  try {
+    put(dir, ID_A, "a .vibecodes-agy-mmmmmm b vibecodes-agy-mmmmmm c");
+    put(dir, ID_B, "unrelated");
+    assert.equal(createAgyConversationFinder({ dir, marker: ".vibecodes-agy-mmmmmm", sinceMs: Date.now() - 60_000 }).find(), ID_A);
+  } finally { done(); }
+});
+
 test("the bridge starts the watch for a fresh Antigravity session and carries the id in the relay URL", () => {
   const src = fs.readFileSync(new URL("./index.js", import.meta.url), "utf8");
   assert.match(src, /createAgyConversationFinder\(/);
   assert.match(src, /startAgyConversationWatch\(spawnedAt\)/);
   assert.match(src, /stopAgyConversationWatch\(true\)/);
+  assert.match(src, /AGY_WATCH_LIMIT_MS/);
   assert.match(src, /\(CONV \|\| discoveredConv\)/);
   // Never for a resume that already has its id, an explicit command or a setup run.
   assert.match(src, /AGENT !== "antigravity" \|\| explicitCmd \|\| SETUP \|\| CONV/);

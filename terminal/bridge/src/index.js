@@ -1151,6 +1151,8 @@ async function main() {
   // records it on the session row), and every later reconnect carries it in the
   // relay URL. A resume by id (CONV set) already announced it, so it never polls.
   let agyWatchTimer = null;
+  let agyWatchStartedAt = 0;
+  const AGY_WATCH_LIMIT_MS = 20 * 60 * 1000;
   let agyFinder = null;
   function agyConversationFound(id) {
     discoveredConv = id;
@@ -1161,6 +1163,9 @@ async function main() {
   }
   function agyWatchTick() {
     if (!agyFinder || discoveredConv) return stopAgyConversationWatch(false);
+    // Don't keep re-reading conversation files for the whole session: give up
+    // the polling after a while (the look at exit still happens).
+    if (Date.now() - agyWatchStartedAt > AGY_WATCH_LIMIT_MS) return stopAgyConversationWatch(false);
     let id = null;
     try { id = agyFinder.find(); } catch (e) { log("warn", "antigravity conversation lookup failed", { err: String(e?.message || e) }); }
     if (id) { stopAgyConversationWatch(false); agyConversationFound(id); }
@@ -1172,6 +1177,7 @@ async function main() {
       marker: path.basename(privateFiles.dir),
       sinceMs: spawnedAt,
     });
+    agyWatchStartedAt = Date.now();
     agyWatchTimer = setInterval(agyWatchTick, 3000);
     agyWatchTimer.unref();
   }
