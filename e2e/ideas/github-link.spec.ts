@@ -130,8 +130,10 @@ test.describe("GitHub link dialog — disconnected state", () => {
     await page.getByRole("button", { name: /Add GitHub URL/i }).click();
 
     const dialog = page.getByRole("dialog");
-    // Disconnected → smart default lands on the Paste URL tab (no dead-end gate)
-    await expect(dialog.getByPlaceholder(/https:\/\/github\.com/i)).toBeVisible();
+    // Disconnected → smart default lands on the Paste URL tab (no dead-end gate).
+    // The dialog starts on "My repos" and only switches once its connection lookup
+    // returns, so wait for that rather than the 5s default.
+    await expect(dialog.getByPlaceholder(/https:\/\/github\.com/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     // Own-repo tabs stay visible; selecting one shows the inline Connect prompt
     await dialog.getByRole("tab", { name: /My repos/i }).click();
