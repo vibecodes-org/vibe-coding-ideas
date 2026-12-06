@@ -53,7 +53,7 @@ test.describe("Idea Detail", () => {
     await expect(page.locator("main").getByPlaceholder(/Add a comment/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     await page.locator("main").getByPlaceholder(/Add a comment/i).fill("[E2E] Test comment from E2E tests");
-    await page.getByRole("button", { name: /Post/i }).click();
+    await page.locator("main").getByRole("button", { name: /Post/i }).click();
 
     await expect(page.locator("main").getByText("[E2E] Test comment from E2E tests")).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
