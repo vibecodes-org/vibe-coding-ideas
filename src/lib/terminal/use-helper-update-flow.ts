@@ -33,6 +33,11 @@ import { helperDownloadUrlFor, readArchitectureHint, readPlatformSignals, resolv
 import type { HelperStatus } from "./helper-row";
 import { thisMacMachineNames, thisMacStatusQuery } from "./machine-identity";
 
+/** How long to wait for a helper to quit after a close order that went out
+ *  only through the sessions (its own control link being down), before the
+ *  "taking a moment to close" notice. */
+const LINK_DOWN_CLOSE_WAIT_MS = 3000;
+
 export interface UseHelperUpdateFlowOptions {
   /** The caller's current live-session count (across all of the user's
    *  ideas) — read whenever "Update now" is clicked, to decide confirm-first
@@ -166,6 +171,18 @@ export function useHelperUpdateFlow({
       if (cancelled) return;
       if (delivered === false && !closeOrderedViaSessions) {
         setState((s) => updateFlowReducer(s, { type: "quiesce-undelivered" }));
+        return;
+      }
+      // Card 943aeb0f (rework): the control link is down AND the close order
+      // went out through the sessions. Status reads that same down link, so
+      // "not connected" proves nothing (an installed helper that ignores the
+      // new order keeps running — the card 3280f13c false "closed"). Give the
+      // helper a moment to quit, then show the existing "taking a moment to
+      // close" notice; never "ready" from this poll.
+      if (delivered !== true && closeOrderedViaSessions) {
+        await new Promise((r) => setTimeout(r, LINK_DOWN_CLOSE_WAIT_MS));
+        if (cancelled) return;
+        setState((s) => updateFlowReducer(s, { type: "quiesce-timed-out" }));
         return;
       }
 

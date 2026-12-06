@@ -185,19 +185,26 @@ describe("useHelperUpdateFlow", () => {
     expect(result.current.phase).toBe("idle");
   });
 
-  // 6 Dec 2026 (card 943aeb0f): the control-link quiesce came back
-  // delivered:false, yet every session's own link worked. The end call carries
-  // the close order; when it says a session took it, the flow polls status
-  // like a normal delivery instead of showing the helper-unreachable notice.
-  it("the end call says a session carried the close order -> delivered:false from the command is ignored and the poll runs", async () => {
+  // 6 Dec 2026 (card 943aeb0f), rework: the control-link quiesce came back
+  // delivered:false (the helper's own link is down) while a session carried
+  // the close order. Status reads that same down link, so the very first poll
+  // says connected:false. That is NOT proof the helper quit (an installed
+  // helper that ignores the new order stays running), so the page must not
+  // reach "ready" ("the helper has closed"). It ends on the existing
+  // "taking a moment to close" notice, after a short wait.
+  it("delivered:false + close order sent via sessions + status says not connected -> never 'ready', ends on 'quiesce-timeout'", async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url === "/api/terminal/session/end") return jsonResponse({ results: [], helperCloseOrdered: true });
       if (url === "/api/terminal/helper/command") return jsonResponse({ delivered: false });
-      if (url.startsWith("/api/terminal/helper/status")) return jsonResponse(statusQueue.shift() ?? { connected: true });
+      if (url.startsWith("/api/terminal/helper/status")) return jsonResponse({ connected: false });
       return Promise.reject(new Error(`unexpected fetch: ${url}`));
     });
-    statusQueue = [{ connected: true }, { connected: false }];
-    const { result } = renderHook(() => useHelperUpdateFlow({ sessionCount: 1 }));
+    const seen: string[] = [];
+    const { result } = renderHook(() => {
+      const r = useHelperUpdateFlow({ sessionCount: 1 });
+      seen.push(r.phase);
+      return r;
+    });
     act(() => result.current.start());
     await act(async () => {
       result.current.confirm();
@@ -205,10 +212,12 @@ describe("useHelperUpdateFlow", () => {
     });
     expect(result.current.phase).toBe("quiescing");
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
+      await vi.advanceTimersByTimeAsync(10_000);
     });
-    expect(result.current.phase).toBe("ready");
-    expect(fetchMock).toHaveBeenCalledWith("/api/terminal/helper/status?machines=mac-a");
+    expect(result.current.phase).toBe("quiesce-timeout");
+    expect(seen).not.toContain("ready");
+    expect(seen).not.toContain("helper-unreachable");
+    expect(location.assign).toHaveBeenCalledWith(TERMINAL_HELPER_DOWNLOAD_URL);
   });
 
   it("the end call carried no close order (old relay / no helper-side take) -> delivered:false still means helper-unreachable", async () => {
