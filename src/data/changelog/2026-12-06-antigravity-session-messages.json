@@ -1,0 +1,7 @@
+{
+  "title": "Antigravity sessions can message your other sessions",
+  "items": [
+    { "type": "feature", "description": "Antigravity sessions started from a card can now send and receive messages with your other sessions on the same Mac, just like Claude Code and Codex. A message waits until Antigravity has finished its reply, so it never lands in a question it is asking you. Needs the latest helper app." },
+    { "type": "fix", "description": "Sending a message to a session that can't take messages now says so, instead of wrongly saying the session has stopped." }
+  ]
+}

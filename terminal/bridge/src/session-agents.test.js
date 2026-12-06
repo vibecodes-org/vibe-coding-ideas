@@ -350,3 +350,14 @@ test("antigravity: the project-folder note goes in the start-prompt file, never 
   assert.ok(!off.prompt.includes("Your project folder"));
   assert.ok(!off.flags.join(" ").includes("Run every shell command"));
 });
+
+import { antigravityMailboxAllowRule } from "./session-agents.js";
+
+test("antigravity settings: the mailbox command rule is added only when given, and refused for odd paths", () => {
+  const rule = antigravityMailboxAllowRule("/tmp/vibecodes-mail-ab/bin/vibecodes-msg");
+  assert.equal(rule, "command(/tmp/vibecodes-mail-ab/bin/vibecodes-msg)");
+  assert.deepEqual(JSON.parse(antigravitySettingsJson([rule])).permissions.allow, ["mcp(vibecodes/*)", rule]);
+  assert.deepEqual(antigravityLaunchFlags("/tmp/x", [rule])[1], antigravitySettingsJson([rule]));
+  assert.equal(antigravityMailboxAllowRule("/tmp/a(b)/x"), null);
+  assert.equal(antigravityMailboxAllowRule(""), null);
+});

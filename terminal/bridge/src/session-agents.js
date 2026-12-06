@@ -328,21 +328,34 @@ export function antigravityAgentFiles(body) {
  * Antigravity: the per-session settings that let the board's tools run without
  * a prompt for this one session only, and keep paid credits off. Built as one
  * argv element in code; never `--dangerously-skip-permissions`.
+ * @param {string[]} [extraAllow] more allow rules, e.g. the session's mailbox command
  * @returns {string}
  */
-export function antigravitySettingsJson() {
-  return JSON.stringify({ permissions: { allow: ["mcp(vibecodes/*)"] }, useG1Credits: false });
+export function antigravitySettingsJson(extraAllow = []) {
+  return JSON.stringify({ permissions: { allow: ["mcp(vibecodes/*)", ...extraAllow] }, useG1Credits: false });
+}
+
+/**
+ * Antigravity: the allow rule for the session's mailbox command (a safeguard;
+ * auto mode already ran it unasked). Null when the path holds a bracket that
+ * would break the rule.
+ * @param {string} scriptPath
+ * @returns {string | null}
+ */
+export function antigravityMailboxAllowRule(scriptPath) {
+  return typeof scriptPath === "string" && scriptPath && !/[()\n]/.test(scriptPath) ? `command(${scriptPath})` : null;
 }
 
 /**
  * Antigravity: the flags every launch carries (settings, and the session
  * folder so it can read the prompt file and the agent files).
  * @param {string} dir the session's private folder, inside the project (agy-session-folder.js)
+ * @param {string[]} [extraAllow] more allow rules (see antigravitySettingsJson)
  * @returns {string[]}
  */
-export function antigravityLaunchFlags(dir) {
+export function antigravityLaunchFlags(dir, extraAllow = []) {
   // Absolute on purpose: a relative `--add-dir` loses the board's agents (card 1107).
-  return ["--settings", antigravitySettingsJson(), "--add-dir", path.resolve(dir)];
+  return ["--settings", antigravitySettingsJson(extraAllow), "--add-dir", path.resolve(dir)];
 }
 
 /**

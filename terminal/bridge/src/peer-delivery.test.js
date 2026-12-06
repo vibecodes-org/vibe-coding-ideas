@@ -129,3 +129,56 @@ test("safeToSubmit refuses while asking or when a draft appeared", () => {
   assert.equal(safeToSubmit(onInput(typing, "x")), false);
   assert.equal(safeToSubmit(onHook(idle(), { name: "PermissionRequest" }, T).state), false);
 });
+
+// Antigravity (card 1117)
+import { antigravityHookEvent, takeHeld } from "./peer-delivery.js";
+
+test("antigravityHookEvent maps its events; SessionStart never means ready", () => {
+  const ev = (hookEventName, extra = {}) => antigravityHookEvent({ hookEventName, ...extra });
+  assert.equal(ev("SessionStart"), "");
+  assert.equal(ev("PreInvocation", { invocationNum: 0 }), "UserPromptSubmit");
+  assert.equal(ev("PreInvocation", { invocationNum: 1 }), "PostToolUse");
+  assert.equal(ev("PostToolUse"), "PostToolUse");
+  assert.equal(ev("PostInvocation"), "PostToolUse");
+  assert.equal(ev("Stop", { fullyIdle: true }), "StopHeld");
+  assert.equal(ev("Stop"), "StopHeld");
+  assert.equal(ev("Stop", { terminationReason: "USER_CANCELED", fullyIdle: true }), "StopHeld");
+  assert.equal(ev("Stop", { fullyIdle: false }), "PostToolUse");
+  assert.equal(ev("Whatever"), "");
+  assert.equal(antigravityHookEvent(null), "");
+  assert.equal(antigravityHookEvent({ hook_event_name: "Stop" }), "");
+});
+
+test("StopHeld goes idle and keeps the held messages; takeHeld hands them over only when idle, no draft, non-empty", () => {
+  let s = onMessage(createPeerState(), { id: "a", text: "one" }, T).state;
+  s = onMessage(s, { id: "b", text: "two" }, T).state;
+  assert.equal(takeHeld(s, T), null); // unknown phase
+  const busy = onHook(s, { name: "UserPromptSubmit" }, T).state;
+  assert.equal(takeHeld(busy, T), null);
+  const stopped = onHook(busy, { name: "StopHeld" }, T);
+  assert.equal(stopped.block, null);
+  assert.equal(stopped.state.phase, "idle");
+  assert.equal(stopped.state.inbox.length, 2);
+  const withDraft = onInput(stopped.state, "hi");
+  assert.equal(takeHeld(withDraft, T), null);
+  const r = takeHeld(stopped.state, T);
+  assert.deepEqual(r.texts, ["one", "two"]);
+  assert.equal(r.state.phase, "typing");
+  assert.equal(r.state.inbox.length, 0);
+  assert.equal(takeHeld(onHook(createPeerState(), { name: "StopHeld" }, T).state, T), null); // nothing waiting
+});
+
+test("a held message that has waited too long is not typed", () => {
+  const s = onHook(onMessage(createPeerState(), { id: "a", text: "x" }, T).state, { name: "StopHeld" }, T).state;
+  assert.equal(takeHeld(s, T + PEER_HOLD_MAX_MS + 1), null);
+});
+
+test("a new message while older ones are still held: type-now returns the older ones first", () => {
+  let s = onMessage(createPeerState(), { id: "a", text: "old" }, T).state;
+  s = onInput(onHook(s, { name: "StopHeld" }, T).state, "x"); // draft blocks typing
+  s = onInput(s, "\x15"); // person clears the box
+  const r = onMessage(s, { id: "b", text: "new" }, T);
+  assert.equal(r.decision, "type-now");
+  assert.deepEqual(r.held, ["old"]);
+  assert.equal(r.state.inbox.length, 0);
+});
