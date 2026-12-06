@@ -50,6 +50,7 @@ import {
   isAlwaysOnFrame,
   parseAlwaysOnValue,
   encodeOpenTerminalAuthorizedFrame,
+  encodeQuitHelperFrame,
   sanitizeBridgeEndReason,
   bridgeEndDetail,
   sanitizeMachineList,
@@ -186,10 +187,15 @@ export function startStandinRelay(opts = {}) {
       res.end(JSON.stringify({ ended: false, reason: "no-session" }));
       return;
     }
+    // Card 943aeb0f: twin of the DO's `closeHelper=1` handling.
+    let helperCloseSent = false;
+    if (url.searchParams.get("closeHelper") === "1" && legs.bridge && legs.bridge.readyState === legs.bridge.OPEN) {
+      try { legs.bridge.send(encodeQuitHelperFrame()); helperCloseSent = true; } catch { /* closing */ }
+    }
     endSession(session, "ended-by-user");
-    log("end: session ended", { session });
+    log("end: session ended", { session, helperCloseSent });
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ended: true }));
+    res.end(JSON.stringify(helperCloseSent ? { ended: true, helperCloseSent: true } : { ended: true }));
   }
 
   /** Faithful twin of the Cloudflare DO's handleHelperStatus. */

@@ -102,7 +102,7 @@ describe("useHelperUpdateFlow", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledWith("/api/terminal/session/end", expect.objectContaining({
-      body: JSON.stringify({ all: true, machines: ["mac-a"] }),
+      body: JSON.stringify({ all: true, machines: ["mac-a"], closeHelper: true }),
     }));
     expect(result.current.phase).toBe("ready");
     expect(location.assign).toHaveBeenCalledWith(TERMINAL_HELPER_DOWNLOAD_URL);
@@ -185,6 +185,47 @@ describe("useHelperUpdateFlow", () => {
     expect(result.current.phase).toBe("idle");
   });
 
+  // 6 Dec 2026 (card 943aeb0f): the control-link quiesce came back
+  // delivered:false, yet every session's own link worked. The end call carries
+  // the close order; when it says a session took it, the flow polls status
+  // like a normal delivery instead of showing the helper-unreachable notice.
+  it("the end call says a session carried the close order -> delivered:false from the command is ignored and the poll runs", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/terminal/session/end") return jsonResponse({ results: [], helperCloseOrdered: true });
+      if (url === "/api/terminal/helper/command") return jsonResponse({ delivered: false });
+      if (url.startsWith("/api/terminal/helper/status")) return jsonResponse(statusQueue.shift() ?? { connected: true });
+      return Promise.reject(new Error(`unexpected fetch: ${url}`));
+    });
+    statusQueue = [{ connected: true }, { connected: false }];
+    const { result } = renderHook(() => useHelperUpdateFlow({ sessionCount: 1 }));
+    act(() => result.current.start());
+    await act(async () => {
+      result.current.confirm();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.phase).toBe("quiescing");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(result.current.phase).toBe("ready");
+    expect(fetchMock).toHaveBeenCalledWith("/api/terminal/helper/status?machines=mac-a");
+  });
+
+  it("the end call carried no close order (old relay / no helper-side take) -> delivered:false still means helper-unreachable", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/terminal/session/end") return jsonResponse({ results: [{ sid: "s", ended: true, relayConfirmed: true }] });
+      if (url === "/api/terminal/helper/command") return jsonResponse({ delivered: false });
+      return Promise.reject(new Error(`unexpected fetch: ${url}`));
+    });
+    const { result } = renderHook(() => useHelperUpdateFlow({ sessionCount: 1 }));
+    act(() => result.current.start());
+    await act(async () => {
+      result.current.confirm();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.phase).toBe("helper-unreachable");
+  });
+
   it("delivered:true from the command route -> polls status and settles to 'ready' once disconnected", async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url === "/api/terminal/helper/command") return jsonResponse({ delivered: true });
@@ -253,7 +294,7 @@ describe("useHelperUpdateFlow — only this Mac (card 6b2cb8ac)", () => {
     const machines = ["Nicks-Mac-mini.local", "nicks-mac-mini.home"];
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/terminal/session/end",
-      expect.objectContaining({ body: JSON.stringify({ all: true, machines }) }),
+      expect.objectContaining({ body: JSON.stringify({ all: true, machines, closeHelper: true }) }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/terminal/helper/command",

@@ -123,13 +123,20 @@ export function useHelperUpdateFlow({
         if (!cancelled) setState((s) => updateFlowReducer(s, { type: "quiesce-undelivered" }));
         return;
       }
+      // Card 943aeb0f: the end call also carries "close the helper after this"
+      // (the relay hands it to each session's bridge, which tells its helper).
+      // That route works when the helper's own control link is down, so a
+      // session taking the order counts as delivered below.
+      let closeOrderedViaSessions = false;
       if (hadSessions) {
         try {
-          await fetch("/api/terminal/session/end", {
+          const endRes = await fetch("/api/terminal/session/end", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ all: true, machines }),
+            body: JSON.stringify({ all: true, machines, closeHelper: true }),
           });
+          const endBody = (await endRes.json().catch(() => null)) as { helperCloseOrdered?: unknown } | null;
+          closeOrderedViaSessions = endBody?.helperCloseOrdered === true;
         } catch {
           /* best effort — the quiesce command below still proceeds */
         }
@@ -157,7 +164,7 @@ export function useHelperUpdateFlow({
         /* best effort — the poll below still resolves via timeout */
       }
       if (cancelled) return;
-      if (delivered === false) {
+      if (delivered === false && !closeOrderedViaSessions) {
         setState((s) => updateFlowReducer(s, { type: "quiesce-undelivered" }));
         return;
       }

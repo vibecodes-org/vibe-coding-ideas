@@ -85,6 +85,7 @@ import {
   isAlwaysOnFrame,
   parseAlwaysOnValue,
   encodeOpenTerminalAuthorizedFrame,
+  encodeQuitHelperFrame,
   sanitizeBridgeEndReason,
   bridgeEndDetail,
   sanitizeMachineList,
@@ -469,9 +470,25 @@ export class TerminalRelay {
       return jsonResponse({ ended: false, reason: "no-session" }, 200);
     }
 
+    // Card 943aeb0f: the helper update flow asks for "end, then close the
+    // helper" (`closeHelper=1`). The close order goes to the BRIDGE leg(s)
+    // only, before they are closed; the bridge hands it to its helper. An
+    // ordinary end never sends it. `helperCloseSent` is how the app learns the
+    // order was handed to a bridge (an old relay simply omits the field).
+    let helperCloseSent = false;
+    if (url.searchParams.get("closeHelper") === "1") {
+      for (const ws of this.liveSockets("role:bridge")) {
+        try {
+          ws.send(encodeQuitHelperFrame());
+          helperCloseSent = true;
+        } catch (e) {
+          this.log("quit-helper send failed", { session, err: String(e) });
+        }
+      }
+    }
     await this.endSession("ended-by-user");
-    this.log("end: session ended", { session });
-    return jsonResponse({ ended: true }, 200);
+    this.log("end: session ended", { session, helperCloseSent });
+    return jsonResponse(helperCloseSent ? { ended: true, helperCloseSent: true } : { ended: true }, 200);
   }
 
   // ── Helper lifecycle (card cc74a067) ──────────────────────────────────────

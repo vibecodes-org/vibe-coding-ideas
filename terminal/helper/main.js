@@ -668,6 +668,12 @@ async function handleLaunchUrl(rawUrl) {
       ptyPids.set(child, m.pid);
       log("debug", "recorded bridge's pty pid", { pid: m.pid });
     }
+    // Card 943aeb0f: a session the update flow ended carries "close the
+    // helper". Same clean quit as the control-link `quiesce` command.
+    if (lifecycle.isQuitHelperMessage(m)) {
+      log("info", "a bridge relayed the close order for an update");
+      beginCleanQuit("quiesce");
+    }
     if (m && m.type === "busy" && typeof m.busy === "boolean") {
       if (m.busy) busyChildren.add(child);
       else busyChildren.delete(child);
