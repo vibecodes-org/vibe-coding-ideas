@@ -10,12 +10,12 @@ on:
 permissions:
   contents: read
 
-# One E2E run at a time across the whole repo: every run signs the same test
-# users in on the shared test database, and a run that starts mid-way through
-# another logs that run's users out (its later tests land on /login).
+# Each run builds its own throwaway Supabase stack on the runner (see the
+# "Start local Supabase" step), so runs no longer share a database. One run per
+# branch at a time; a newer push to a pull request cancels that PR's older run.
 concurrency:
-  group: e2e-shared-test-db
-  cancel-in-progress: false
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   e2e-tests:
@@ -24,24 +24,16 @@ jobs:
 
     env:
       CI: true
-      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      # Required by src/lib/encryption.ts (GitHub connection token storage). Without it,
-      # rendering connected-state in github-link.spec.ts throws and the suite goes red.
-      API_KEY_ENCRYPTION_KEY: ${{ secrets.API_KEY_ENCRYPTION_KEY }}
+      # NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY /
+      # SUPABASE_SERVICE_ROLE_KEY come from the local stack (written to
+      # $GITHUB_ENV by the "Start local Supabase" step). No production secrets here.
+      # Required by src/lib/encryption.ts. Fixed dummy (64 hex chars), not a secret:
+      # the test database is thrown away at the end of the run.
+      API_KEY_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
       # Dummy value, not a secret: without it /api/terminal/session short-circuits
       # 503 "not configured" BEFORE its auth check, and the middleware-exclusion
       # smoke in e2e/auth/middleware.spec.ts needs the route's real 401.
       TERMINAL_SESSION_SECRET: e2e-dummy-terminal-session-secret
-      TEST_USER_A_EMAIL: ${{ secrets.TEST_USER_A_EMAIL }}
-      TEST_USER_A_PASSWORD: ${{ secrets.TEST_USER_A_PASSWORD }}
-      TEST_USER_B_EMAIL: ${{ secrets.TEST_USER_B_EMAIL }}
-      TEST_USER_B_PASSWORD: ${{ secrets.TEST_USER_B_PASSWORD }}
-      TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
-      TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
-      TEST_FRESH_EMAIL: ${{ secrets.TEST_FRESH_EMAIL }}
-      TEST_FRESH_PASSWORD: ${{ secrets.TEST_FRESH_PASSWORD }}
 
     steps:
       - name: Checkout repository
@@ -58,6 +50,41 @@ jobs:
 
       - name: Install Playwright browsers
         run: npx playwright install chromium --with-deps
+
+      - name: Set aside held migrations
+        # Migrations listed in supabase/migrations/.held are deliberately not on
+        # production; the throwaway database must match production, so leave them out.
+        run: |
+          node --input-type=module -e '
+            import { readFileSync, existsSync, mkdirSync, renameSync } from "node:fs";
+            import { parseHeldList } from "./scripts/lib/migration-drift.mjs";
+            const { stems } = parseHeldList(readFileSync("supabase/migrations/.held", "utf8"));
+            mkdirSync("/tmp/held-migrations", { recursive: true });
+            for (const s of stems) {
+              const f = `supabase/migrations/${s}.sql`;
+              if (existsSync(f)) { renameSync(f, `/tmp/held-migrations/${s}.sql`); console.log("set aside", s); }
+            }
+            console.log(`${stems.length} held migration(s) set aside`);
+          '
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.104.0
+
+      - name: Start local Supabase
+        # Throwaway database for this run: builds from supabase/migrations/, thrown
+        # away with the runner. Nothing here touches the production project.
+        run: |
+          supabase start -x studio,meta,imgproxy,edge-runtime,analytics,vector,functions
+          supabase status -o env > /tmp/supabase-status.env
+          get() { grep "^$1=" /tmp/supabase-status.env | head -1 | cut -d= -f2- | tr -d '"'; }
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$(get API_URL)"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$(get ANON_KEY)"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$(get SERVICE_ROLE_KEY)"
+          } >> "$GITHUB_ENV"
+          echo "Supabase URL for this run: $(get API_URL)"
 
       - name: Run E2E tests
         run: npx playwright test

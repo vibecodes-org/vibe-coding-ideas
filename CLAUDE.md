@@ -85,6 +85,7 @@ for the correct pattern.
 ### Testing
 - Write tests for all new pure logic, validators, parsers, utilities
 - Tests co-located as `*.test.ts` / `*.test.tsx`
+- E2E in CI runs on a throwaway local Supabase stack started in the job, never on production (`e2e/global-setup.ts` refuses a non-local URL when `CI` is set)
 - E2E: `e2e/fixtures/constants.ts` for shared constants, `scopedTitle()` for unique data
 - Scope locators to `page.getByRole("main")` to avoid strict mode violations
 - E2E auth uses API-based login (service-role client) to bypass Turnstile CAPTCHA — not browser login

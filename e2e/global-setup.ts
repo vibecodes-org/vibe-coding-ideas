@@ -8,6 +8,17 @@ const AUTH_DIR = path.join(__dirname, ".auth");
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
+// Guard: in CI the tests must run on the throwaway local Supabase stack, never on
+// a hosted project (card 1112). Stops a future edit sending CI back to production.
+if (process.env.CI) {
+  const host = new URL(SUPABASE_URL).hostname;
+  if (host !== "127.0.0.1" && host !== "localhost") {
+    throw new Error(
+      `Refusing to run e2e in CI against ${host}: CI must use the local Supabase stack (127.0.0.1 or localhost).`,
+    );
+  }
+}
+
 // Extract the project ref from the URL (e.g. "irqbqxspxxzvuczhujzg" from "https://irqbqxspxxzvuczhujzg.supabase.co")
 const PROJECT_REF = new URL(SUPABASE_URL).hostname.split(".")[0];
 const COOKIE_NAME = `sb-${PROJECT_REF}-auth-token`;

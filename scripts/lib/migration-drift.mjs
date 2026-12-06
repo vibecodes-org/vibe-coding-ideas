@@ -9,7 +9,7 @@
 // comment (whole-line or trailing); blank lines are ignored. A trailing `.sql`
 // is tolerated. See docs/release-process.md → "Holding a migration on purpose".
 
-const STEM_RE = /^\d{5}_[A-Za-z0-9_]+$/;
+const STEM_RE = /^\d{5,6}_[A-Za-z0-9_]+$/;
 
 /**
  * Parse the contents of a `.held` file.
@@ -62,8 +62,8 @@ export function makeIsRecorded(rows) {
   const versions = new Set(rows.map((r) => r.version).filter(Boolean));
   const names = new Set(rows.map((r) => r.name).filter(Boolean));
   return (stem) => {
-    const prefix = stem.slice(0, 5);
-    const desc = stem.slice(6);
+    const prefix = stem.slice(0, stem.indexOf("_"));
+    const desc = stem.slice(stem.indexOf("_") + 1);
     return names.has(stem) || names.has(desc) || versions.has(stem) || versions.has(prefix);
   };
 }
