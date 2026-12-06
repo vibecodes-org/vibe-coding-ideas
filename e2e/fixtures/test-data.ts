@@ -202,7 +202,17 @@ export async function cleanupIdeas(ideaIds: string[]) {
     .in("id", ideaIds);
 }
 
-/** Clean up all E2E test data. Deletes ideas with [E2E] prefix (cascades to board, comments, etc.) */
+/** Delete the ideas with exactly this title (cascades). Safe to run while other specs are running. */
+export async function cleanupIdeasByTitle(title: string) {
+  await supabaseAdmin.from("ideas").delete().eq("title", title);
+}
+
+/**
+ * Clean up ALL E2E test data. Do not call this from a spec: it deletes every
+ * "[E2E]" idea, including ones other specs are using in parallel (card #1123).
+ * Specs clean up their own rows with cleanupIdeas / cleanupIdeasByTitle.
+ * Deletes ideas with [E2E] prefix (cascades to board, comments, etc.).
+ */
 export async function cleanupTestData() {
   // Delete ideas with E2E prefix — cascades to comments, collaborators, votes, board data
   await supabaseAdmin

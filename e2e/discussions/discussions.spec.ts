@@ -30,7 +30,7 @@ test.describe("Discussions", () => {
 
   test("should show subtitle text", async ({ userAPage: page }) => {
     await page.goto(discussionsUrl);
-    await expect(page.getByText(/Plan, debate, and refine/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText(/Plan, debate, and refine/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("should show New Discussion button for team members", async ({ userAPage: page }) => {
@@ -41,6 +41,6 @@ test.describe("Discussions", () => {
 
   test("should display existing discussions", async ({ userAPage: page }) => {
     await page.goto(discussionsUrl);
-    await expect(page.getByText(/Test Discussion/)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText(/Test Discussion/)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 });

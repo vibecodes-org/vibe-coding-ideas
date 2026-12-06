@@ -20,32 +20,32 @@ test.afterAll(async () => {
 test.describe("Board Filters", () => {
   test("should search tasks by title", async ({ userAPage: page }) => {
     await page.goto(boardUrl);
-    await expect(page.getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     // Type in search
-    await page.getByPlaceholder("Search tasks or #number...").fill("Task 2");
+    await page.locator("main").getByPlaceholder("Search tasks or #number...").fill("Task 2");
 
     // Only Task 2 should be visible
-    await expect(page.getByText("[E2E] Task 2")).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(page.getByText("[E2E] Task 1")).not.toBeVisible();
-    await expect(page.getByText("[E2E] Task 3")).not.toBeVisible();
+    await expect(page.locator("main").getByText("[E2E] Task 2")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("[E2E] Task 1")).not.toBeVisible();
+    await expect(page.locator("main").getByText("[E2E] Task 3")).not.toBeVisible();
   });
 
   test("should clear search", async ({ userAPage: page }) => {
     await page.goto(boardUrl);
-    await expect(page.getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     // Search for something
-    const searchInput = page.getByPlaceholder("Search tasks or #number...");
+    const searchInput = page.locator("main").getByPlaceholder("Search tasks or #number...");
     await searchInput.fill("Task 1");
-    await expect(page.getByText("[E2E] Task 2")).not.toBeVisible();
+    await expect(page.locator("main").getByText("[E2E] Task 2")).not.toBeVisible();
 
     // Clear search
     await searchInput.clear();
 
     // All tasks should be visible again
-    await expect(page.getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(page.getByText("[E2E] Task 2")).toBeVisible();
-    await expect(page.getByText("[E2E] Task 3")).toBeVisible();
+    await expect(page.locator("main").getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("[E2E] Task 2")).toBeVisible();
+    await expect(page.locator("main").getByText("[E2E] Task 3")).toBeVisible();
   });
 });

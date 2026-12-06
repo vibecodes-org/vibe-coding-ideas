@@ -22,17 +22,17 @@ test.afterAll(async () => {
 test.describe("Idea Detail", () => {
   test("should display idea description", async ({ userAPage: page }) => {
     await page.goto(ideaUrl);
-    await expect(page.getByText("A detailed description for testing")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("A detailed description for testing")).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("should display vote button", async ({ userAPage: page }) => {
     await page.goto(ideaUrl);
-    await expect(page.getByTestId("vote-button")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByTestId("vote-button")).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("should be able to click vote button", async ({ userAPage: page }) => {
     await page.goto(ideaUrl);
-    const voteButton = page.getByTestId("vote-button");
+    const voteButton = page.locator("main").getByTestId("vote-button");
     await expect(voteButton).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     // Click vote — should not error
@@ -45,16 +45,16 @@ test.describe("Idea Detail", () => {
 
   test("should display comment form", async ({ userAPage: page }) => {
     await page.goto(ideaUrl);
-    await expect(page.getByPlaceholder(/Add a comment/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByPlaceholder(/Add a comment/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("should post a comment", async ({ userAPage: page }) => {
     await page.goto(ideaUrl);
-    await expect(page.getByPlaceholder(/Add a comment/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByPlaceholder(/Add a comment/i)).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
-    await page.getByPlaceholder(/Add a comment/i).fill("[E2E] Test comment from E2E tests");
+    await page.locator("main").getByPlaceholder(/Add a comment/i).fill("[E2E] Test comment from E2E tests");
     await page.getByRole("button", { name: /Post/i }).click();
 
-    await expect(page.getByText("[E2E] Test comment from E2E tests")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("[E2E] Test comment from E2E tests")).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 });

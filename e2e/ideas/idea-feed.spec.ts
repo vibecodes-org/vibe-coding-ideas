@@ -22,23 +22,23 @@ test.afterAll(async () => {
 test.describe("Idea Feed", () => {
   test("should display Idea Feed page", async ({ userAPage: page }) => {
     await page.goto("/ideas");
-    await expect(page.getByText("Idea Feed")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("Idea Feed")).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("should show view tabs", async ({ userAPage: page }) => {
     await page.goto("/ideas");
-    await expect(page.getByText("All Ideas")).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(page.getByText("My Ideas")).toBeVisible();
+    await expect(page.locator("main").getByText("All Ideas")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("My Ideas")).toBeVisible();
   });
 
   test("should have search input", async ({ userAPage: page }) => {
     await page.goto("/ideas");
-    await expect(page.getByPlaceholder("Search ideas...")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByPlaceholder("Search ideas...")).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("should display idea cards", async ({ userAPage: page }) => {
     await page.goto("/ideas");
-    await expect(page.getByText("Idea Feed")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("Idea Feed")).toBeVisible({ timeout: EXPECT_TIMEOUT });
     // There should be at least some idea cards on the page
     await expect(page.locator("[data-testid^='idea-card-']").first()).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });

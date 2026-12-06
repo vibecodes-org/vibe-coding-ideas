@@ -21,8 +21,8 @@ test.describe("Board Tasks", () => {
   test("should display existing tasks on the board", async ({ userAPage: page }) => {
     await page.goto(boardUrl);
     await expect(page.locator("[data-testid^='task-card-']").first()).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(page.getByText("[E2E] Task 1")).toBeVisible();
-    await expect(page.getByText("[E2E] Task 2")).toBeVisible();
+    await expect(page.locator("main").getByText("[E2E] Task 1")).toBeVisible();
+    await expect(page.locator("main").getByText("[E2E] Task 2")).toBeVisible();
   });
 
   test("should create a new task via Add task button", async ({ userAPage: page }) => {
@@ -38,22 +38,22 @@ test.describe("Board Tasks", () => {
     await page.getByPlaceholder("Task title").fill(newTitle);
     await page.getByRole("button", { name: "Create" }).click();
 
-    await expect(page.getByText(newTitle)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText(newTitle)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("should open task detail dialog on click", async ({ userAPage: page }) => {
     await page.goto(boardUrl);
-    await expect(page.getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
-    await page.getByText("[E2E] Task 1").click();
+    await page.locator("main").getByText("[E2E] Task 1").click();
     await expect(page.getByRole("tab", { name: "Details" })).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await expect(page.getByRole("tab", { name: "Comments" })).toBeVisible();
   });
 
   test("should view task description in detail dialog", async ({ userAPage: page }) => {
     await page.goto(boardUrl);
-    await expect(page.getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await page.getByText("[E2E] Task 1").click();
+    await expect(page.locator("main").getByText("[E2E] Task 1")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await page.locator("main").getByText("[E2E] Task 1").click();
     await expect(page.getByRole("tab", { name: "Details" })).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     // The task description should be visible inside the dialog
@@ -63,8 +63,8 @@ test.describe("Board Tasks", () => {
 
   test("should archive a task", async ({ userAPage: page }) => {
     await page.goto(boardUrl);
-    await expect(page.getByText("[E2E] Task 2")).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await page.getByText("[E2E] Task 2").click();
+    await expect(page.locator("main").getByText("[E2E] Task 2")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await page.locator("main").getByText("[E2E] Task 2").click();
 
     // Wait for dialog to open, then archive
     await expect(page.getByRole("button", { name: "Archive" })).toBeVisible({ timeout: EXPECT_TIMEOUT });
@@ -74,7 +74,7 @@ test.describe("Board Tasks", () => {
     await expect(page.getByLabel("Task Details")).not.toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     // Task should no longer be visible on the board
-    await expect(page.getByText("[E2E] Task 2")).not.toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.locator("main").getByText("[E2E] Task 2")).not.toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   // TODO: delete task test needs investigation — the "Are you sure?" confirmation
