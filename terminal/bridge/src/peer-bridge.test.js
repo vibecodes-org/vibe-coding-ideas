@@ -312,6 +312,12 @@ import { antigravityHooksJson, AGY_TYPE_AFTER_STOP_MS } from "./peer-bridge.js";
 const agy = (b, hookEventName, extra = {}) => b.handleHook({ hookEventName, ...extra });
 const agyStop = (b) => agy(b, "Stop", { terminationReason: "NO_TOOL_CALL", fullyIdle: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Waits until a condition holds (up to 2 s) instead of a fixed pause: Windows timers are coarse, so a fixed
+// 10-20 ms wait is not enough there. Tests that expect NOTHING to happen still use a fixed wait.
+const waitFor = async (cond, ms = 2000) => {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) await wait(5);
+};
 const makeAgy = (over = {}) => make({ agent: "antigravity", startNote: "THE NOTE", ...over });
 // The test delay turns the 300 ms wait into 30 ms.
 const AFTER_STOP = AGY_TYPE_AFTER_STOP_MS > 200 ? 30 : 1;
@@ -326,14 +332,14 @@ test("antigravity: a message waits through a reply, then goes in as ONE normal m
   assert.equal(writes.length, 0);
   assert.deepEqual(agyStop(bridge), {}); // never "continue"
   assert.equal(writes.length, 0); // nothing typed inside the hook
-  await wait(AFTER_STOP + 40);
+  await waitFor(() => writes.length >= 2);
   assert.equal(writes.length, 2);
   assert.ok(writes[0].startsWith("\x1b[200~[Message from session"));
   assert.ok(writes[0].indexOf("\none") < writes[0].indexOf("\ntwo"));
   assert.ok(writes[0].endsWith("\x1b[201~"));
   assert.equal(writes[1], "\r");
   agy(bridge, "PreInvocation", { invocationNum: 0 }); // the typed message started a turn
-  await wait(20);
+  await waitFor(() => bridge.state.phase === "busy");
   assert.equal(bridge.state.phase, "busy");
 });
 
@@ -344,12 +350,14 @@ test("antigravity: a question open (no Stop) keeps messages held; an idle sessio
   assert.equal(await bridge.deliver(msg()), "waiting");
   assert.equal(writes.length, 0);
   agyStop(bridge);
-  await wait(AFTER_STOP + 40);
+  await waitFor(() => writes.length >= 2);
   assert.equal(writes.length, 2);
   agy(bridge, "PreInvocation", { invocationNum: 0 });
+  // Let the first message finish being typed in (its submit wait ends on a later tick) before the next Stop.
+  await new Promise((r) => setImmediate(r));
   agyStop(bridge);
   const p = bridge.deliver(msg({ id: "m3" }));
-  await wait(10);
+  await waitFor(() => writes.length >= 4);
   assert.equal(writes.length, 4);
   agy(bridge, "PreInvocation", { invocationNum: 0 });
   assert.equal(await p, "delivered");
@@ -382,7 +390,7 @@ test("antigravity: no Enter if the person starts typing inside the paste window"
   agy(bridge, "PreInvocation", { invocationNum: 0 });
   await bridge.deliver(msg());
   agyStop(bridge);
-  await wait(20);
+  await waitFor(() => writes.length >= 1);
   assert.equal(writes.length, 1);
   bridge.handleInput("x");
   await wait(100);
