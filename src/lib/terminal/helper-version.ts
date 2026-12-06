@@ -213,7 +213,7 @@
  *  0.4.8 (card #1114, 6 Dec 2026): Antigravity's private session folder moves
  *  out of the protected .git folder, so it no longer asks "Allow access to
  *  this file?" before reading its start instructions. */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.9";
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.10";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the
