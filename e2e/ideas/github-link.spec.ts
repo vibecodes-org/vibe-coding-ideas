@@ -1,4 +1,6 @@
-import { test, expect } from "../fixtures/auth";
+import path from "path";
+import type { Page } from "@playwright/test";
+import { test as authTest, expect } from "../fixtures/auth";
 import { EXPECT_TIMEOUT } from "../fixtures/constants";
 import { supabaseAdmin } from "../fixtures/supabase-admin";
 import { createTestIdea, cleanupIdeas, getTestUserId, scopedTitle } from "../fixtures/test-data";
@@ -20,13 +22,26 @@ import { createTestIdea, cleanupIdeas, getTestUserId, scopedTitle } from "../fix
  * fetches across the Next.js boundary in Playwright is brittle.
  */
 
+// A user has only one GitHub connection row, and this file seeds and deletes it. The
+// Desktop and Mobile projects run at the same time, so they must not share a user:
+// Mobile uses user B, Desktop uses user A (card #1123).
+const test = authTest.extend<{ ownerPage: Page }>({
+  ownerPage: async ({ browser }, use, testInfo) => {
+    const stateFile = testInfo.project.name === "Mobile Chrome" ? "user-b.json" : "user-a.json";
+    const context = await browser.newContext({ storageState: path.join(__dirname, "..", ".auth", stateFile) });
+    const page = await context.newPage();
+    await use(page);
+    await context.close();
+  },
+});
+
 let ideaId: string;
-let userAId: string;
+let ownerId: string;
 let ideaUrl: string;
 
 test.beforeAll(async () => {
-  userAId = await getTestUserId("userA");
-  const idea = await createTestIdea(userAId, {
+  ownerId = await getTestUserId(test.info().project.name === "Mobile Chrome" ? "userB" : "userA");
+  const idea = await createTestIdea(ownerId, {
     title: scopedTitle("GitHub Link Test"),
     description: "[E2E] Idea for testing the GitHub link dialog.",
   });
@@ -37,11 +52,11 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await cleanupIdeas([ideaId]);
   // Belt-and-braces: ensure no test-seeded connection row leaks across runs
-  await supabaseAdmin.from("user_github_connections").delete().eq("user_id", userAId);
+  await supabaseAdmin.from("user_github_connections").delete().eq("user_id", ownerId);
 });
 
 test.describe("GitHub link dialog — Paste URL tab (no connection required)", () => {
-  test("opens the dialog with the Paste URL tab visible from the initial state", async ({ userAPage: page }) => {
+  test("opens the dialog with the Paste URL tab visible from the initial state", async ({ ownerPage: page }) => {
     await page.goto(ideaUrl);
     await page.getByRole("button", { name: /Add GitHub URL/i }).click();
 
@@ -56,7 +71,7 @@ test.describe("GitHub link dialog — Paste URL tab (no connection required)", (
     await expect(dialog.getByPlaceholder(/https:\/\/github\.com/i)).toBeVisible();
   });
 
-  test("saves a manually-entered URL and shows it on the idea page", async ({ userAPage: page }) => {
+  test("saves a manually-entered URL and shows it on the idea page", async ({ ownerPage: page }) => {
     await page.goto(ideaUrl);
     await page.getByRole("button", { name: /Add GitHub URL/i }).click();
 
@@ -83,7 +98,7 @@ test.describe("GitHub link dialog — Paste URL tab (no connection required)", (
     });
   });
 
-  test("blocks a non-github URL with an inline format error and disabled Save", async ({ userAPage: page }) => {
+  test("blocks a non-github URL with an inline format error and disabled Save", async ({ ownerPage: page }) => {
     // Reset any URL from the previous test
     await supabaseAdmin.from("ideas").update({ github_url: null }).eq("id", ideaId);
     await page.goto(ideaUrl);
@@ -106,11 +121,11 @@ test.describe("GitHub link dialog — Paste URL tab (no connection required)", (
 test.describe("GitHub link dialog — disconnected state", () => {
   test.beforeEach(async () => {
     // Ensure no connection exists so we render the Connect CTA
-    await supabaseAdmin.from("user_github_connections").delete().eq("user_id", userAId);
+    await supabaseAdmin.from("user_github_connections").delete().eq("user_id", ownerId);
     await supabaseAdmin.from("ideas").update({ github_url: null }).eq("id", ideaId);
   });
 
-  test("defaults to Paste URL when disconnected and shows the Connect prompt on My repos", async ({ userAPage: page }) => {
+  test("defaults to Paste URL when disconnected and shows the Connect prompt on My repos", async ({ ownerPage: page }) => {
     await page.goto(ideaUrl);
     await page.getByRole("button", { name: /Add GitHub URL/i }).click();
 
@@ -124,7 +139,7 @@ test.describe("GitHub link dialog — disconnected state", () => {
     await expect(dialog.getByText(/we'll request/i)).toBeVisible();
   });
 
-  test("Connect button navigates toward the GitHub authorize URL via the start route", async ({ userAPage: page }) => {
+  test("Connect button navigates toward the GitHub authorize URL via the start route", async ({ ownerPage: page }) => {
     // Intercept the github.com authorize redirect so we don't actually leave
     // the app — return an empty 200 so Playwright can capture the URL we
     // *would* have visited.
@@ -177,7 +192,7 @@ test.describe("Profile settings — GitHub connection management", () => {
   test.beforeEach(async () => {
     await supabaseAdmin.from("user_github_connections").upsert(
       {
-        user_id: userAId,
+        user_id: ownerId,
         github_user_id: 999999,
         github_login: "e2e-test-user",
         github_avatar_url: null,
@@ -191,10 +206,10 @@ test.describe("Profile settings — GitHub connection management", () => {
   });
 
   test.afterEach(async () => {
-    await supabaseAdmin.from("user_github_connections").delete().eq("user_id", userAId);
+    await supabaseAdmin.from("user_github_connections").delete().eq("user_id", ownerId);
   });
 
-  test("renders connected-state with login + scopes + Disconnect button", async ({ userAPage: page }) => {
+  test("renders connected-state with login + scopes + Disconnect button", async ({ ownerPage: page }) => {
     await page.goto("/settings");
     await page.getByRole("button", { name: /^GitHub$/i }).click();
 
@@ -205,7 +220,7 @@ test.describe("Profile settings — GitHub connection management", () => {
     await expect(dialog.getByRole("button", { name: /Disconnect/i })).toBeVisible();
   });
 
-  test("disconnects via the confirmation dialog and clears the row", async ({ userAPage: page }) => {
+  test("disconnects via the confirmation dialog and clears the row", async ({ ownerPage: page }) => {
     await page.goto("/settings");
     await page.getByRole("button", { name: /^GitHub$/i }).click();
 
@@ -228,7 +243,7 @@ test.describe("Profile settings — GitHub connection management", () => {
     const { data } = await supabaseAdmin
       .from("user_github_connections")
       .select("user_id")
-      .eq("user_id", userAId)
+      .eq("user_id", ownerId)
       .maybeSingle();
     expect(data).toBeNull();
   });
@@ -238,7 +253,7 @@ test.describe("GitHub link dialog — connected state (UI only, no live GitHub f
   test.beforeEach(async () => {
     await supabaseAdmin.from("user_github_connections").upsert(
       {
-        user_id: userAId,
+        user_id: ownerId,
         github_user_id: 999999,
         github_login: "e2e-test-user",
         github_avatar_url: null,
@@ -252,10 +267,10 @@ test.describe("GitHub link dialog — connected state (UI only, no live GitHub f
   });
 
   test.afterEach(async () => {
-    await supabaseAdmin.from("user_github_connections").delete().eq("user_id", userAId);
+    await supabaseAdmin.from("user_github_connections").delete().eq("user_id", ownerId);
   });
 
-  test("renders My repos + New repo + Paste URL tabs and shows the connected @login in the header", async ({ userAPage: page }) => {
+  test("renders My repos + New repo + Paste URL tabs and shows the connected @login in the header", async ({ ownerPage: page }) => {
     await page.goto(ideaUrl);
     await page.getByRole("button", { name: /Add GitHub URL/i }).click();
 
@@ -267,7 +282,7 @@ test.describe("GitHub link dialog — connected state (UI only, no live GitHub f
     await expect(dialog.getByRole("tab", { name: /Paste URL/i })).toBeVisible();
   });
 
-  test("New repo tab pre-fills the repo name with a kebab-cased idea title", async ({ userAPage: page }) => {
+  test("New repo tab pre-fills the repo name with a kebab-cased idea title", async ({ ownerPage: page }) => {
     await page.goto(ideaUrl);
     await page.getByRole("button", { name: /Add GitHub URL/i }).click();
 
