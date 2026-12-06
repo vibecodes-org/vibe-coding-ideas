@@ -145,3 +145,14 @@ test("stray files and answers to unknown requests are ignored", () => {
     box.close();
   }
 });
+
+test("the launch note names all three agents; Antigravity's replaces any earlier note", () => {
+  for (const a of ["claude", "codex", "antigravity"]) {
+    assert.match(agentInstructions("/x/vibecodes-msg", a), /alongside other Claude Code, Codex and Antigravity sessions/);
+  }
+  const agy = agentInstructions("/x/vibecodes-msg", "antigravity");
+  assert.ok(agy.startsWith("This note replaces any earlier note about messaging other sessions."));
+  assert.doesNotMatch(agy, /SendMessage/);
+  assert.doesNotMatch(agentInstructions("/x/vibecodes-msg", "codex"), /replaces any earlier/);
+  assert.match(agentInstructions("/x/vibecodes-msg", "claude"), /use the command above for Codex and Antigravity sessions/);
+});

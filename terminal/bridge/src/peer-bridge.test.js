@@ -305,3 +305,127 @@ test("the hook server answers only its own secret path", async () => {
   assert.equal((await post("/other/Stop", "{}")).status, 404);
   srv.close();
 });
+
+// Antigravity (card 1117)
+import { antigravityHooksJson, AGY_TYPE_AFTER_STOP_MS } from "./peer-bridge.js";
+
+const agy = (b, hookEventName, extra = {}) => b.handleHook({ hookEventName, ...extra });
+const agyStop = (b) => agy(b, "Stop", { terminationReason: "NO_TOOL_CALL", fullyIdle: true });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Waits until a condition holds (up to 2 s) instead of a fixed pause: Windows timers are coarse, so a fixed
+// 10-20 ms wait is not enough there. Tests that expect NOTHING to happen still use a fixed wait.
+const waitFor = async (cond, ms = 2000) => {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) await wait(5);
+};
+const makeAgy = (over = {}) => make({ agent: "antigravity", startNote: "THE NOTE", ...over });
+// The test delay turns the 300 ms wait into 30 ms.
+const AFTER_STOP = AGY_TYPE_AFTER_STOP_MS > 200 ? 30 : 1;
+
+test("antigravity: a message waits through a reply, then goes in as ONE normal message after Stop answers {}", async () => {
+  const { bridge, writes } = makeAgy();
+  agy(bridge, "PreInvocation", { invocationNum: 0 });
+  const first = await bridge.deliver(msg({ id: "m1", text: "one" }));
+  const second = await bridge.deliver(msg({ id: "m2", text: "two" }));
+  assert.equal(first, "waiting");
+  assert.equal(second, "waiting");
+  assert.equal(writes.length, 0);
+  assert.deepEqual(agyStop(bridge), {}); // never "continue"
+  assert.equal(writes.length, 0); // nothing typed inside the hook
+  await waitFor(() => writes.length >= 2);
+  assert.equal(writes.length, 2);
+  assert.ok(writes[0].startsWith("\x1b[200~[Message from session"));
+  assert.ok(writes[0].indexOf("\none") < writes[0].indexOf("\ntwo"));
+  assert.ok(writes[0].endsWith("\x1b[201~"));
+  assert.equal(writes[1], "\r");
+  agy(bridge, "PreInvocation", { invocationNum: 0 }); // the typed message started a turn
+  await waitFor(() => bridge.state.phase === "busy");
+  assert.equal(bridge.state.phase, "busy");
+});
+
+test("antigravity: a question open (no Stop) keeps messages held; an idle session takes one at once", async () => {
+  const { bridge, writes } = makeAgy();
+  agy(bridge, "PreInvocation", { invocationNum: 0 });
+  agy(bridge, "PostToolUse", { toolName: "run_command" });
+  assert.equal(await bridge.deliver(msg()), "waiting");
+  assert.equal(writes.length, 0);
+  agyStop(bridge);
+  await waitFor(() => writes.length >= 2);
+  assert.equal(writes.length, 2);
+  agy(bridge, "PreInvocation", { invocationNum: 0 });
+  // Let the first message finish being typed in (its submit wait ends on a later tick) before the next Stop.
+  await new Promise((r) => setImmediate(r));
+  agyStop(bridge);
+  const p = bridge.deliver(msg({ id: "m3" }));
+  await waitFor(() => writes.length >= 4);
+  assert.equal(writes.length, 4);
+  agy(bridge, "PreInvocation", { invocationNum: 0 });
+  assert.equal(await p, "delivered");
+});
+
+test("antigravity: a reopened session (no hook yet) holds messages; typed-ahead text blocks typing", async () => {
+  const { bridge, writes } = makeAgy();
+  assert.equal(await bridge.deliver(msg()), "waiting");
+  agy(bridge, "SessionStart");
+  assert.equal(bridge.state.phase, "unknown");
+  agy(bridge, "PreInvocation", { invocationNum: 0 });
+  bridge.handleInput("abc"); // the person types ahead while the reply runs
+  agyStop(bridge);
+  await wait(AFTER_STOP + 40);
+  assert.equal(writes.length, 0);
+  assert.equal(bridge.state.inbox.length, 1);
+});
+
+test("antigravity: Stop with fullyIdle false is busy, so nothing is typed", async () => {
+  const { bridge, writes } = makeAgy();
+  agy(bridge, "PreInvocation", { invocationNum: 0 });
+  await bridge.deliver(msg());
+  agy(bridge, "Stop", { fullyIdle: false });
+  await wait(AFTER_STOP + 40);
+  assert.equal(writes.length, 0);
+});
+
+test("antigravity: no Enter if the person starts typing inside the paste window", async () => {
+  const { bridge, writes } = makeAgy({ delay: (ms) => new Promise((r) => setTimeout(r, ms === 150 ? 60 : 1)) });
+  agy(bridge, "PreInvocation", { invocationNum: 0 });
+  await bridge.deliver(msg());
+  agyStop(bridge);
+  await waitFor(() => writes.length >= 1);
+  assert.equal(writes.length, 1);
+  bridge.handleInput("x");
+  await wait(100);
+  assert.equal(writes.length, 1);
+  assert.equal(bridge.state.draft, true);
+});
+
+test("antigravity: the launch note is given once, on the first SessionStart or PreInvocation", () => {
+  const a = makeAgy().bridge;
+  assert.deepEqual(agy(a, "SessionStart"), { injectSteps: [{ systemMessage: { systemMessage: "THE NOTE" } }] });
+  assert.deepEqual(agy(a, "PreInvocation", { invocationNum: 0 }), {});
+  assert.deepEqual(agy(a, "SessionStart"), {});
+  // A resumed conversation sends no SessionStart: the first PreInvocation carries it.
+  const b = makeAgy().bridge;
+  assert.deepEqual(agy(b, "PostToolUse"), {});
+  assert.deepEqual(agy(b, "PreInvocation", { invocationNum: 0 }), { injectSteps: [{ systemMessage: { systemMessage: "THE NOTE" } }] });
+  assert.deepEqual(agy(b, "PreInvocation", { invocationNum: 1 }), {});
+  assert.deepEqual(agy(makeAgy({ startNote: null }).bridge, "SessionStart"), {});
+});
+
+test("antigravity: can receive unless an explicit command; Claude and Codex still read hook_event_name", () => {
+  assert.equal(makeAgy().bridge.canReceive, true);
+  assert.equal(makeAgy({ explicitCmd: true }).bridge.canReceive, false);
+  const { bridge } = make();
+  hook(bridge, "UserPromptSubmit");
+  assert.equal(bridge.state.phase, "busy");
+});
+
+test("antigravityHooksJson: the five events, no PreToolUse, no secret", () => {
+  const j = JSON.parse(antigravityHooksJson());
+  const group = j["vibecodes-messages"];
+  assert.deepEqual(Object.keys(group).sort(), ["PostInvocation", "PostToolUse", "PreInvocation", "SessionStart", "Stop"]);
+  assert.equal(group.PreToolUse, undefined);
+  assert.equal(group.Stop[0].command, CODEX_HOOK_COMMAND);
+  assert.equal(group.PostToolUse[0].matcher, "*");
+  assert.equal(group.PostToolUse[0].hooks[0].command, CODEX_HOOK_COMMAND);
+  assert.ok(!antigravityHooksJson().includes("127.0.0.1"));
+});

@@ -148,7 +148,7 @@ function log(level, msg, extra) {
   process.stderr.write(JSON.stringify(rec) + "\n");
 }
 
-// Passes messages between the Claude Code and Codex sessions this app runs.
+// Passes messages between the Claude Code, Codex and Antigravity sessions this app runs.
 const peerRouter = createPeerRouter({ log });
 
 // Lazily import the shared (ESM) parser/redactor once. Reused — not duplicated.

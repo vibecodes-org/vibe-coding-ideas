@@ -52,7 +52,7 @@ import { isWake, reconnectDelay, endCourtesyMs, WAKE_TICK_MS } from "./link-poli
 import { resolveAgentLaunch } from "./resume-cmd.js";
 import { autoCompactArgs, parseAutoCompactWindow } from "./auto-compact.js";
 import { parseStepUsageScript, saveStepUsageScript, stepUsageScriptDir } from "./step-usage-script.js";
-import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents, antigravityProjectNote } from "./session-agents.js";
+import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, antigravityMailboxAllowRule, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents, antigravityProjectNote } from "./session-agents.js";
 import { antigravityConnectorArgs, antigravityConnectorDiffers, antigravityConnectorPlan, antigravityMcpUrl, ANTIGRAVITY_MCP_CONFIG_PARTS } from "./antigravity-connector.js";
 import { createPrivateFiles } from "./private-files.js";
 import { placeAntigravitySessionFolder } from "./agy-session-folder.js";
@@ -101,6 +101,7 @@ import { FrameEncryptor, FrameDecryptor, PtyCryptoError } from "../../shared/pty
 import { buildSessionEnvValue, isPeerBridgeFrameType } from "../../shared/peer-message.mjs";
 import { agentInstructions, createMailbox, sameMachineMessagesSupported } from "./local-mail.js";
 import {
+  antigravityHooksJson,
   CODEX_HOOK_ENV,
   codexHookArgs,
   codexHookCurlConfig,
@@ -812,10 +813,18 @@ function closeMailbox() {
 process.on("exit", closeMailbox);
 // Tells the Mac app who this session is (again once the folder is known).
 let sayPeerHello = () => {};
+// Antigravity's hook curl config lives in its own owner-only temp folder, removed when this bridge exits.
+/** @type {string | null} */
+let agyHookDir = null;
+process.on("exit", () => {
+  if (agyHookDir) { try { fs.rmSync(agyHookDir, { recursive: true, force: true }); } catch { /* ignore */ } }
+});
 // Antigravity always carries its per-session settings and the session folder
 // (setup sessions and explicit commands excepted).
+// Extra allow rules for this session's Antigravity settings (the mailbox command).
+let antigravityExtraAllow = [];
 const antigravityFlags = () =>
-  AGENT === "antigravity" && !explicitCmd && !SETUP ? antigravityLaunchFlags(privateFiles.pathFor("")) : [];
+  AGENT === "antigravity" && !explicitCmd && !SETUP ? antigravityLaunchFlags(privateFiles.pathFor(""), antigravityExtraAllow) : [];
 const launchFlags = () => [...antigravityFlags(), ...autoCompactFlags, ...sessionAgentFlags, ...peerHookFlags];
 /**
  * argv for the agent. The starting prompt goes into a private file and only a
@@ -1689,7 +1698,7 @@ async function main() {
     if (!process.send || !process.channel) return false;
     try { process.send(m); return true; } catch { return false; }
   };
-  if (process.send && process.channel && !term && sameMachineMessagesSupported() && wantsSessionAgents({ agent: AGENT, explicitCmd }) && AGENT !== "antigravity") {
+  if (process.send && process.channel && !term && sameMachineMessagesSupported() && wantsSessionAgents({ agent: AGENT, explicitCmd })) {
     try {
       mailbox = createMailbox({ send: toApp, log });
     } catch (e) {
@@ -1697,6 +1706,7 @@ async function main() {
     }
     peerBridge = createPeerBridge({
       agent: AGENT,
+      startNote: AGENT === "antigravity" && mailbox ? agentInstructions(mailbox.scriptPath, AGENT) : null,
       explicitCmd: Boolean(explicitCmd),
       envValue,
       writePty: (d) => { if (term) term.write(d); },
@@ -1709,7 +1719,7 @@ async function main() {
         sendMessagesReached();
       },
     });
-    if (AGENT === "claude" || AGENT === "codex") {
+    if (AGENT === "claude" || AGENT === "codex" || AGENT === "antigravity") {
       try {
         const secret = newHookSecret();
         let firstHook = true;
@@ -1719,14 +1729,27 @@ async function main() {
             // Session record: proof the agent is reporting its state at all.
             if (firstHook) {
               firstHook = false;
-              log("info", "peer message hooks reporting", { event: typeof j?.hook_event_name === "string" ? j.hook_event_name : null });
+              log("info", "peer message hooks reporting", { event: typeof j?.hook_event_name === "string" ? j.hook_event_name : typeof j?.hookEventName === "string" ? j.hookEventName : null });
             }
             return peerBridge.handleHook(j);
           },
           log,
         });
         const note = mailbox ? agentInstructions(mailbox.scriptPath, AGENT) : null;
-        if (AGENT === "codex") {
+        if (AGENT === "antigravity") {
+          // Command hooks, like Codex, in the session folder's .agents/hooks.json. The curl config holds the
+          // secret address, so it goes in its own owner-only folder OUTSIDE the project (Antigravity reads the session folder).
+          const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "vibecodes-hook-"));
+          try { fs.chmodSync(cfgDir, 0o700); } catch { /* not supported on Windows */ }
+          agyHookDir = cfgDir;
+          const curlCfg = path.join(cfgDir, "peer-hook.curlrc");
+          fs.writeFileSync(curlCfg, codexHookCurlConfig(hooks.port, secret), { mode: 0o600 });
+          cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), [CODEX_HOOK_ENV]: curlCfg };
+          const hooksFile = privateFiles.writeNested(".agents/hooks.json", antigravityHooksJson());
+          const rule = mailbox ? antigravityMailboxAllowRule(mailbox.scriptPath) : null;
+          antigravityExtraAllow = rule ? [rule] : [];
+          log("info", "antigravity peer hooks file written", { exists: fs.existsSync(hooksFile) });
+        } else if (AGENT === "codex") {
           // Codex hooks are commands; the env holds the PATH of an owner-only curl config with the secret address, never the address.
           const curlCfg = privateFiles.write("peer-hook.curlrc", codexHookCurlConfig(hooks.port, secret));
           cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), [CODEX_HOOK_ENV]: curlCfg };

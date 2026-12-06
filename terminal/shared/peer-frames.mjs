@@ -13,8 +13,8 @@ export const PEER_HOLD_MAX_COUNT = 20;
 export const PEER_RATE_PER_MINUTE = 10;
 export const PEER_RATE_PER_HOUR = 60;
 
-export const PEER_AGENTS = Object.freeze(["claude", "codex"]);
-export const PEER_AGENT_LABEL = Object.freeze({ claude: "Claude Code", codex: "Codex" });
+export const PEER_AGENTS = Object.freeze(["claude", "codex", "antigravity"]);
+export const PEER_AGENT_LABEL = Object.freeze({ claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" });
 
 /** True for an old-style message frame, which nothing may pass toward a bridge. */
 export function isPeerBridgeFrameType(text) {

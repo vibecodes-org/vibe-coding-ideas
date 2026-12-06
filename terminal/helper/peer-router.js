@@ -1,5 +1,5 @@
 // Session-to-session messages (card f0a13bde), the Mac app's side: it knows
-// every Claude Code and Codex session it is running, and passes a message from
+// every Claude Code, Codex and Antigravity session it is running, and passes a message from
 // one to another. Messages never leave this Mac. The sender's name on a
 // message comes from here, never from the sending agent. Message text is
 // never logged.
@@ -8,7 +8,7 @@
 
 const PER_MINUTE = 10;
 const PER_HOUR = 60;
-const AGENT_LABEL = { claude: "Claude Code", codex: "Codex" };
+const AGENT_LABEL = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
 
 const RESULT_TEXT = {
   delivered: "Delivered: it was typed into that session.",
@@ -63,7 +63,7 @@ function createPeerRouter(opts = {}) {
   function list(fromKey, from) {
     const others = [...sessions.entries()].filter(([k]) => k !== fromKey).map(([, s]) => s);
     if (others.length === 0) {
-      return "No other Claude Code or Codex sessions are running in the VibeCodes app on this Mac.";
+      return "No other Claude Code, Codex or Antigravity sessions are running in the VibeCodes app on this Mac.";
     }
     const lines = [`You are session ${short(from.sid)}. Other sessions on this Mac:`, ...others.map(describe)];
     if (from.agent === "claude" && others.some((s) => s.agent === "claude")) {
@@ -75,7 +75,7 @@ function createPeerRouter(opts = {}) {
   return {
     /** A bridge said who it is (again when its folder became known). */
     hello(key, msg, send) {
-      if (!msg || typeof msg.sid !== "string" || !msg.sid || (msg.agent !== "claude" && msg.agent !== "codex")) return;
+      if (!msg || typeof msg.sid !== "string" || !msg.sid || !Object.prototype.hasOwnProperty.call(AGENT_LABEL, msg.agent)) return;
       sessions.set(key, {
         sid: msg.sid,
         agent: msg.agent,

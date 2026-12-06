@@ -709,7 +709,7 @@ export default function LaunchingClaudeCodePage() {
               other session to review your plan&quot;. The message appears in
               the other terminal marked with who sent it, and the reply comes
               back the same way. Two Claude Code sessions use Claude Code&apos;s
-              own built-in messaging. When a Codex session is involved, the
+              own built-in messaging. When a Codex or Antigravity session is involved, the
               VibeCodes helper app passes the message across on your Mac: it
               stays on your Mac and is not sent through VibeCodes&apos;
               servers. On a Windows PC this is coming next.
@@ -720,11 +720,14 @@ export default function LaunchingClaudeCodePage() {
               : not a &quot;run this command?&quot; question, not a workflow
               step. It is never typed into one of those questions; if the
               session is busy, or you are typing in it, the message waits and is
-              handed over when the session is free. The sender is always told
+              handed over when the session is free. An Antigravity session gets a
+              waiting message typed in as soon as it finishes its reply; one
+              you have just reopened, or started without a card, gets messages
+              once it has finished its first reply. The sender is always told
               plainly whether it was delivered, is waiting, or could not be
               delivered. Limits: 10 messages a minute and 60 an hour into any
               one session, 2,000 characters each, and a message still waiting
-              after 30 minutes is dropped. Messages involving Codex need the
+              after 30 minutes is dropped. Messages involving Codex or Antigravity need the
               latest VibeCodes helper app, and both sessions must have been
               started from the in-browser terminal.
             </p>

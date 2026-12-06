@@ -1,5 +1,5 @@
 // Session-to-session messages (card f0a13bde), the bridge side: the hook
-// listener Claude and Codex report to, and the two ways a message passed on by
+// listener Claude, Codex and Antigravity report to, and the two ways a message passed on by
 // the Mac app reaches the agent (typed when safe, otherwise handed over by the
 // Stop hook). Everything that touches the world is passed in, so the tests
 // drive it with fakes. Message text is never logged here.
@@ -8,7 +8,7 @@ import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { tomlEscapedString } from "./session-agents.js";
 import { cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
-import { createPeerState, endTyping, joinHeld, onHook, onInput, onMessage, onTick, safeToSubmit } from "./peer-delivery.js";
+import { antigravityHookEvent, createPeerState, endTyping, joinHeld, onHook, onInput, onMessage, onTick, safeToSubmit, takeHeld } from "./peer-delivery.js";
 
 // The board tools that need to know which session is calling get the session's
 // proof filled in, so the agent never has to look it up: offer_next_card, and
@@ -25,6 +25,9 @@ export const CODEX_SEND_TOOL_MATCHER = "^mcp__.+__(offer_next_card|claim_next_st
 const HOOK_TIMEOUT_SECONDS = 5;
 const SUBMIT_WAIT_MS = 3000;
 const PASTE_SETTLE_MS = 150;
+// Antigravity runs its hooks synchronously, so typing inside the Stop hook would
+// race its own turn end: answer first, type this long after (0 and 300 ms both worked live).
+export const AGY_TYPE_AFTER_STOP_MS = 300;
 const MAX_HOOK_BODY = 256 * 1024;
 
 /**
@@ -140,6 +143,22 @@ export function codexHookCurlConfig(port, secret) {
   return `url = "${codexHookUrl(port, secret)}"\n`;
 }
 
+// Antigravity: command hooks in `<session folder>/.agents/hooks.json`, the same
+// command as Codex. No PreToolUse: an empty answer makes Antigravity deny the tool call.
+/** The text of Antigravity's hooks file. It holds only the env-var reference, no secret. */
+export function antigravityHooksJson() {
+  const e = { type: "command", command: CODEX_HOOK_COMMAND, timeout: HOOK_TIMEOUT_SECONDS };
+  return JSON.stringify({
+    "vibecodes-messages": {
+      SessionStart: [e],
+      PreInvocation: [e],
+      PostInvocation: [e],
+      Stop: [e],
+      PostToolUse: [{ matcher: "*", hooks: [e] }],
+    },
+  });
+}
+
 /**
  * Loopback-only listener. Accepts only POST /<secret>/<event>, small JSON
  * bodies, and answers within the hook timeout.
@@ -205,18 +224,20 @@ export function newHookSecret() {
  *   writePty: (data: string) => void, replyCommand: string,
  *   log?: (level: string, msg: string, extra?: object) => void, now?: () => number,
  *   delay?: (ms: number) => Promise<void>, startsIdle?: boolean,
- *   onReached?: (n: number) => void,
+ *   onReached?: (n: number) => void, startNote?: string | null,
  * }} deps  startsIdle: launched with no prompt, so the agent is idle once it has started.
  *          replyCommand: how this session's agent runs the message command (shown in the header).
  */
 export function createPeerBridge(deps) {
   const { agent, explicitCmd, envValue, writePty, replyCommand } = deps;
-  const canReceive = (agent === "claude" || agent === "codex") && !explicitCmd;
+  const canReceive = (agent === "claude" || agent === "codex" || agent === "antigravity") && !explicitCmd;
   const startsIdle = deps.startsIdle === true;
   const log = deps.log ?? (() => {});
   const now = deps.now ?? (() => Date.now());
   const delay = deps.delay ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   let state = createPeerState();
+  // Antigravity: the launch note goes in once per bridge run, on the first SessionStart or PreInvocation.
+  let noteGiven = false;
   /** @type {Array<() => void>} */
   let submitWaiters = [];
 
@@ -243,6 +264,41 @@ export function createPeerBridge(deps) {
     const ok = await Promise.race([submitted, delay(SUBMIT_WAIT_MS).then(() => false)]);
     state = endTyping(state, { pasted: true, submitted: ok });
     return ok ? "delivered" : "unconfirmed";
+  }
+
+  // Antigravity: a reply ended with messages waiting. Typed as ONE normal message,
+  // so it shows on screen (the Stop "continue" answer does not).
+  async function typeHeld() {
+    await delay(AGY_TYPE_AFTER_STOP_MS);
+    const r = takeHeld(state, now());
+    if (!r) return;
+    state = r.state;
+    const outcome = await typeNow("held", joinHeld(r.texts));
+    log("info", "held peer messages typed in", { count: r.texts.length, outcome });
+    notifyReached(r.texts.length);
+  }
+
+  function handleAntigravityHook(json) {
+    const hookName = typeof json?.hookEventName === "string" ? json.hookEventName : "";
+    const name = antigravityHookEvent(json);
+    if (name) {
+      const r = onHook(state, { name, startsIdle }, now());
+      state = r.state;
+      if (r.dropped.length) log("info", "held peer messages expired", { count: r.dropped.length });
+      if (name === "UserPromptSubmit") {
+        const w = submitWaiters;
+        submitWaiters = [];
+        for (const f of w) f();
+      }
+      if (name === "StopHeld" && state.inbox.length > 0) {
+        typeHeld().catch((e) => log("warn", "typing held peer messages failed", { err: String(e?.message || e) }));
+      }
+    }
+    if (!noteGiven && deps.startNote && (hookName === "SessionStart" || hookName === "PreInvocation")) {
+      noteGiven = true;
+      return { injectSteps: [{ systemMessage: { systemMessage: deps.startNote } }] };
+    }
+    return {};
   }
 
   return {
@@ -277,15 +333,17 @@ export function createPeerBridge(deps) {
         log("info", "peer message held until the session is free", { id, phase, held: state.inbox.length });
         return "waiting";
       }
-      const outcome = await typeNow(id, formatted);
+      // Older waiting messages (kept when a draft blocked typing) go first, in order.
+      const outcome = await typeNow(id, r.held.length ? joinHeld([...r.held, formatted]) : formatted);
       log("info", "peer message typed in", { id, outcome });
       // Pasted, so it is on the screen even when the submit is unconfirmed.
-      notifyReached(1);
+      notifyReached(1 + r.held.length);
       return outcome;
     },
 
-    /** A hook event from Claude or Codex; returns the JSON answer for the agent. */
+    /** A hook event from Claude, Codex or Antigravity; returns the JSON answer for the agent. */
     handleHook(json) {
+      if (agent === "antigravity") return handleAntigravityHook(json);
       const name = typeof json?.hook_event_name === "string" ? json.hook_event_name : "";
       const r = onHook(
         state,

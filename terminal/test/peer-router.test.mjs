@@ -61,7 +61,7 @@ test("list on its own says nobody else is running", () => {
   const { router, join } = setup();
   const a = join("A", CODEX, "codex");
   router.request("A", { reqId: "q", cmd: "list" }, a.send);
-  assert.match(a.box.at(-1).body, /^No other Claude Code or Codex sessions/);
+  assert.match(a.box.at(-1).body, /^No other Claude Code, Codex or Antigravity sessions/);
 });
 
 test("send passes the message on with the sender's real identity, then reports the outcome", () => {
@@ -160,9 +160,32 @@ test("a session can't be flooded: per-minute and per-hour limits", () => {
   assert.equal(boxes.get("B").length, PER_HOUR + 1);
 });
 
-test("hello ignores anything that isn't a Claude Code or Codex session", () => {
+test("hello ignores anything that isn't a Claude Code, Codex or Antigravity session", () => {
   const { router } = setup();
   router.hello("A", { sid: "x", agent: "gemini" }, () => true);
   router.hello("B", { agent: "codex" }, () => true);
   assert.equal(router.size, 0);
+});
+
+const AGY = "a9y00000-dddd";
+
+test("an Antigravity session is listed with its name, and sees the others", () => {
+  const { router, join } = setup();
+  const a = join("A", CLAUDE, "claude");
+  const g = join("G", AGY, "antigravity");
+  router.request("A", { reqId: "q1", cmd: "list" }, a.send);
+  assert.match(a.box.at(-1).body, /a9y00000  Antigravity working in "app"/);
+  assert.doesNotMatch(a.box.at(-1).body, /can't receive/);
+  router.request("G", { reqId: "q2", cmd: "list" }, g.send);
+  assert.match(g.box.at(-1).body, /c1aude22  Claude Code working in "app"/);
+});
+
+test("an Antigravity session that can't receive says so, not 'isn't running any more'", () => {
+  const { router, join } = setup();
+  const a = join("A", CLAUDE, "claude");
+  join("G", AGY, "antigravity", { canReceive: false });
+  router.request("A", { reqId: "q1", cmd: "send", to: "a9y00000", text: "hi" }, a.send);
+  assert.match(a.box.at(-1).body, /can't receive messages/);
+  router.request("A", { reqId: "q2", cmd: "send", to: "deadbeef", text: "hi" }, a.send);
+  assert.match(a.box.at(-1).body, /isn't running any more/);
 });

@@ -1,5 +1,5 @@
 // Session-to-session messages (card f0a13bde): when a message may be typed
-// into a Claude or Codex session, and when it must wait. Pure, so the whole table can
+// into a Claude, Codex or Antigravity session, and when it must wait. Pure, so the whole table can
 // be tested without a terminal.
 //
 // The hazard this exists for: Claude asks "run this command? yes/no" in the
@@ -23,6 +23,9 @@
 //            because it can arrive late, while a prompt or turn is live.
 //            Codex has no such notice. Its SessionStart does the same job,
 //            but only for a launch with no prompt (otherwise a turn follows).
+//            Antigravity has no Stop answer that shows on screen, so its held
+//            messages are NOT handed over by the hook: at the end of its reply
+//            ("StopHeld") the bridge types them in as one normal message.
 //   typing   a message is being pasted and submitted right now. Every other
 //            message waits until that one is finished.
 
@@ -102,6 +105,10 @@ export function onHook(state, ev, now) {
       return { state: s, block: null, dropped };
     case "SessionStart":
       return { state: ev.startsIdle && s.phase === "unknown" ? { ...s, phase: "idle" } : s, block: null, dropped };
+    case "StopHeld":
+      // Antigravity's reply ended. Idle, and the held messages stay held: the
+      // bridge types them in itself just after answering the hook (takeHeld).
+      return { state: { ...s, phase: "idle" }, block: null, dropped };
     case "Stop": {
       if (s.inbox.length > 0) {
         // Hand everything over and let Claude carry on; it is busy again.
@@ -117,13 +124,58 @@ export function onHook(state, ev, now) {
 /**
  * A verified message has arrived.
  * @param {PeerState} state @param {{ id: string, text: string }} msg @param {number} now
- * @returns {{ state: PeerState, decision: "type-now" | "hold" | "full", dropped: string[] }}
+ * @returns {{ state: PeerState, decision: "type-now" | "hold" | "full", dropped: string[], held: string[] }} `held`: older waiting texts to type first (only with "type-now")
  */
 export function onMessage(state, msg, now) {
   const { state: s, dropped } = prune(state, now);
-  if (s.phase === "idle" && !s.draft) return { state: { ...s, phase: "typing" }, decision: "type-now", dropped };
-  if (s.inbox.length >= PEER_HOLD_MAX_COUNT) return { state: s, decision: "full", dropped };
-  return { state: { ...s, inbox: [...s.inbox, { id: msg.id, text: msg.text, at: now }] }, decision: "hold", dropped };
+  if (s.phase === "idle" && !s.draft) {
+    // Older waiting messages (kept when a draft blocked the last typing) go in first, so order is kept.
+    return { state: { ...s, phase: "typing", inbox: [] }, decision: "type-now", dropped, held: s.inbox.map((m) => m.text) };
+  }
+  if (s.inbox.length >= PEER_HOLD_MAX_COUNT) return { state: s, decision: "full", dropped, held: [] };
+  return { state: { ...s, inbox: [...s.inbox, { id: msg.id, text: msg.text, at: now }] }, decision: "hold", dropped, held: [] };
+}
+
+/**
+ * Antigravity: the reply ended and the bridge is about to type the waiting
+ * messages. Only when it is idle, the person has no unsent text, and something
+ * is waiting; the phase becomes "typing" and the inbox is emptied.
+ * @param {PeerState} state @param {number} now
+ * @returns {{ state: PeerState, texts: string[] } | null}
+ */
+export function takeHeld(state, now) {
+  const { state: s } = prune(state, now);
+  if (s.phase !== "idle" || s.draft || s.inbox.length === 0) return null;
+  return { state: { ...s, phase: "typing", inbox: [] }, texts: s.inbox.map((m) => m.text) };
+}
+
+/**
+ * Antigravity's hook JSON (camelCase, `hookEventName`) as the event name
+ * `onHook` understands, or "" for no change. Antigravity has no permission or
+ * "waiting for you" event; while a question is open it sends no Stop, so the
+ * phase stays busy and nothing is typed.
+ *   PreInvocation 0     a turn started (a prompt was submitted): "UserPromptSubmit"
+ *   other invocations,
+ *   tool calls          busy, and the person's unsent text is kept
+ *   Stop                the reply ended: "StopHeld" (busy again if not fully idle)
+ *   SessionStart        "" on purpose: it fires when the FIRST prompt is sent, so
+ *                       it never means "ready" (the bridge uses it for the launch note)
+ * @param {any} json
+ * @returns {string}
+ */
+export function antigravityHookEvent(json) {
+  const name = typeof json?.hookEventName === "string" ? json.hookEventName : "";
+  switch (name) {
+    case "PreInvocation":
+      return json?.invocationNum === 0 ? "UserPromptSubmit" : "PostToolUse";
+    case "PostToolUse":
+    case "PostInvocation":
+      return "PostToolUse";
+    case "Stop":
+      return json?.fullyIdle === false ? "PostToolUse" : "StopHeld";
+    default:
+      return "";
+  }
 }
 
 /** Timer tick: drop what has waited too long. */
