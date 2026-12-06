@@ -83,13 +83,14 @@ setup("create test users and authenticate", async ({ browser }) => {
 
   // Ensure test users exist in Supabase
   console.log("[E2E Setup] Creating test users...");
-  await ensureTestUsers();
+  const testUsers = await ensureTestUsers();
   console.log("[E2E Setup] Test users ready");
 
   // Authenticate each user via API (bypasses CAPTCHA) and save storage state
   for (const config of userConfigs) {
-    const email = process.env[config.envEmail] ?? `test-${config.key.toLowerCase()}@vibecodes-test.local`;
-    const password = process.env[config.envPassword] ?? "TestPassword123!";
+    // Use the exact credentials ensureTestUsers() created (the TEST_* env vars are optional now
+    // that CI runs on a fresh local database; the old fallback email here differed from the fixture's).
+    const { email, password } = testUsers[config.key];
 
     console.log(`[E2E Setup] Authenticating ${config.key} via API...`);
 
