@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AGENT_LABEL, CODEX_SETTINGS_LINE, CODEX_SIGNIN_HINT, resumeConfirmLine, agentDedupeToast } from "./agent-copy";
+import { AGENT_LABEL, CODEX_SETTINGS_LINE, CODEX_SIGNIN_HINT, resumeConfirmLine, agentDedupeToast, hiddenRunningLine } from "./agent-copy";
 
 describe("AGENT_LABEL", () => {
   it("names both agents exactly per the copy sheet (design §10)", () => {
@@ -34,5 +34,22 @@ describe("agentDedupeToast", () => {
   it("names whichever agent the EXISTING tab runs", () => {
     expect(agentDedupeToast("codex")).toBe("This task already has a Codex terminal — switched to it.");
     expect(agentDedupeToast("claude")).toBe("This task already has a Claude Code terminal — switched to it.");
+  });
+});
+
+describe("hiddenRunningLine", () => {
+  it("uses plural wording for several sessions", () => {
+    expect(hiddenRunningLine("claude", 3)).toEqual({
+      before: "3 Claude Code sessions running — ",
+      link: "switch to Claude Code",
+      after: " to see them.",
+    });
+  });
+  it("uses singular wording for one session", () => {
+    expect(hiddenRunningLine("codex", 1)).toEqual({
+      before: "1 Codex session running — ",
+      link: "switch to Codex",
+      after: " to see it.",
+    });
   });
 });

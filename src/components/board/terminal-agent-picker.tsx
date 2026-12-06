@@ -9,9 +9,10 @@
 
 import { AGENT_LABEL } from "@/lib/terminal/agent-copy";
 import type { LaunchAgent } from "@/lib/terminal/agent-launch";
+import { LAUNCH_AGENT_ORDER } from "@/lib/terminal/chooser-data";
 import { cn } from "@/lib/utils";
 
-const AGENTS: LaunchAgent[] = ["claude", "codex", "antigravity"];
+const AGENTS: LaunchAgent[] = LAUNCH_AGENT_ORDER;
 
 export interface TerminalAgentPickerProps {
   value: LaunchAgent;

@@ -1,0 +1,9 @@
+{
+  "title": "Running sessions follow the agent switch",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "In the terminal's session list, the running sessions now follow the Claude Code / Codex / Antigravity switch, like the recent ones already do. A short line under the switch tells you how many sessions of other agents are running and lets you switch to see them."
+    }
+  ]
+}

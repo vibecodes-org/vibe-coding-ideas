@@ -60,8 +60,9 @@
 // reported" — matching against the whole set preserves the original intent
 // (hide a genuinely different Mac this browser has never connected from)
 // while no longer punishing one Mac for having more than one network name.
-// "Running now" sections are NEVER filtered — a live session is unambiguously
-// reachable regardless of which machine it's on.
+// "Running now" sections are NEVER filtered by machine — a live session is
+// unambiguously reachable regardless of which machine it's on. (By agent they
+// follow the picker at display time only, card ff010f12: filterRowsByAgent.)
 //
 // EVERY RESUMABLE CONVERSATION (rework 8b, card cbe60db5 — Nick, explicit,
 // 2026-08-12: "is there any way we can show MORE than one resume session?"
@@ -403,12 +404,40 @@ export function visibleRecentRows(recent: ChooserRecentRow[]): ChooserRecentRow[
  * themselves: task matching, the ?resume= lookup and the header counts read
  * the full set.
  */
+export function filterRowsByAgent<T extends { agent?: LaunchAgent }>(
+  rows: T[],
+  agent?: LaunchAgent,
+): T[] {
+  if (!agent) return rows;
+  return rows.filter((r) => rowAgent(r.agent) === agent);
+}
+
 export function filterRecentByAgent(
   rows: ChooserRecentRow[],
   agent?: LaunchAgent,
 ): ChooserRecentRow[] {
-  if (!agent) return rows;
-  return rows.filter((r) => rowAgent(r.agent) === agent);
+  return filterRowsByAgent(rows, agent);
+}
+
+/** The picker's order; the picker imports this so the two can't drift. */
+export const LAUNCH_AGENT_ORDER: LaunchAgent[] = ["claude", "codex", "antigravity"];
+
+/**
+ * Running sessions hidden by the picked agent, counted per other agent (here +
+ * elsewhere together) in picker order. Empty when no agent is given or nothing
+ * is hidden. Card ff010f12.
+ */
+export function hiddenLiveCountsByAgent(
+  sections: Pick<ChooserSections, "liveHere" | "liveElsewhere">,
+  agent?: LaunchAgent,
+): Array<{ agent: LaunchAgent; count: number }> {
+  if (!agent) return [];
+  const counts = new Map<LaunchAgent, number>();
+  for (const r of [...sections.liveHere, ...sections.liveElsewhere]) {
+    const a = rowAgent(r.agent);
+    if (a !== agent) counts.set(a, (counts.get(a) ?? 0) + 1);
+  }
+  return LAUNCH_AGENT_ORDER.filter((a) => counts.has(a)).map((a) => ({ agent: a, count: counts.get(a)! }));
 }
 
 /**
