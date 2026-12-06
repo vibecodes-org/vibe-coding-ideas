@@ -8,15 +8,26 @@ const AUTH_DIR = path.join(__dirname, ".auth");
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
+// Guard: in CI the tests must run on the throwaway local Supabase stack, never on
+// a hosted project (card 1112). Stops a future edit sending CI back to production.
+if (process.env.CI) {
+  const host = new URL(SUPABASE_URL).hostname;
+  if (host !== "127.0.0.1" && host !== "localhost") {
+    throw new Error(
+      `Refusing to run e2e in CI against ${host}: CI must use the local Supabase stack (127.0.0.1 or localhost).`,
+    );
+  }
+}
+
 // Extract the project ref from the URL (e.g. "irqbqxspxxzvuczhujzg" from "https://irqbqxspxxzvuczhujzg.supabase.co")
 const PROJECT_REF = new URL(SUPABASE_URL).hostname.split(".")[0];
 const COOKIE_NAME = `sb-${PROJECT_REF}-auth-token`;
 
 const userConfigs = [
-  { key: "userA", file: "user-a.json", envEmail: "TEST_USER_A_EMAIL", envPassword: "TEST_USER_A_PASSWORD" },
-  { key: "userB", file: "user-b.json", envEmail: "TEST_USER_B_EMAIL", envPassword: "TEST_USER_B_PASSWORD" },
-  { key: "admin", file: "admin.json", envEmail: "TEST_ADMIN_EMAIL", envPassword: "TEST_ADMIN_PASSWORD" },
-  { key: "fresh", file: "fresh.json", envEmail: "TEST_FRESH_EMAIL", envPassword: "TEST_FRESH_PASSWORD" },
+  { key: "userA", file: "user-a.json" },
+  { key: "userB", file: "user-b.json" },
+  { key: "admin", file: "admin.json" },
+  { key: "fresh", file: "fresh.json" },
 ];
 
 /** Max cookie size before Supabase SSR chunks the value */
@@ -72,13 +83,14 @@ setup("create test users and authenticate", async ({ browser }) => {
 
   // Ensure test users exist in Supabase
   console.log("[E2E Setup] Creating test users...");
-  await ensureTestUsers();
+  const testUsers = await ensureTestUsers();
   console.log("[E2E Setup] Test users ready");
 
   // Authenticate each user via API (bypasses CAPTCHA) and save storage state
   for (const config of userConfigs) {
-    const email = process.env[config.envEmail] ?? `test-${config.key.toLowerCase()}@vibecodes-test.local`;
-    const password = process.env[config.envPassword] ?? "TestPassword123!";
+    // Use the exact credentials ensureTestUsers() created (the TEST_* env vars are optional now
+    // that CI runs on a fresh local database; the old fallback email here differed from the fixture's).
+    const { email, password } = testUsers[config.key];
 
     console.log(`[E2E Setup] Authenticating ${config.key} via API...`);
 

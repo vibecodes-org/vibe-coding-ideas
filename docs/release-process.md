@@ -86,12 +86,12 @@ Deployments:
 
 ### 4. Staging Supabase project ✅
 
-The staging/test Supabase project is **`vibecodes-test`** (project ID: `zndmozhgtuerxvkuktdh`). This is also used by the E2E test suite.
+The staging/test Supabase project **`vibecodes-test`** (project ID: `zndmozhgtuerxvkuktdh`) no longer exists. The E2E test suite does not use a hosted project: each CI run starts its own throwaway local Supabase stack (Supabase CLI, built from `supabase/migrations/`) inside the `e2e-tests` job and discards it at the end (card 1112).
 
 | Project | Supabase Name | Purpose |
 |---------|--------------|---------|
 | Production | `vibe-coding-ideas` (`irqbqxspxxzvuczhujzg`) | Live site — `vibecodes.co.uk` |
-| Staging/Test | `vibecodes-test` (`zndmozhgtuerxvkuktdh`) | Staging site + E2E tests |
+| Staging/Test | `vibecodes-test` (`zndmozhgtuerxvkuktdh`), deleted | Was: staging site + E2E tests. E2E now uses a local stack per run |
 
 **Important**: When new migrations are merged into `develop`, they must be **manually applied** to `vibecodes-test` before the feature will work on staging. See [Database Migrations](#database-migrations) below.
 

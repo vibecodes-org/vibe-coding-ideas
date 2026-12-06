@@ -57,6 +57,10 @@ describe("makeIsRecorded — historical record formats", () => {
   it("matches version === numeric prefix", () => {
     expect(isRecorded("00096_anything")).toBe(true);
   });
+  it("matches a six-digit stem (001081_) by its description", () => {
+    const rec = makeIsRecorded([{ version: "20260331061103", name: "fix_decrement_starter_credit_trigger_bypass" }]);
+    expect(rec("001081_fix_decrement_starter_credit_trigger_bypass")).toBe(true);
+  });
   it("does not match an unrecorded migration", () => {
     expect(isRecorded("00161_new_thing")).toBe(false);
   });

@@ -110,7 +110,7 @@ jobs:
             basename=$(basename "$file")
 
             # Check naming convention: 5-digit prefix followed by underscore
-            if ! echo "$basename" | grep -qE '^[0-9]{5}_.*\.sql$'; then
+            if ! echo "$basename" | grep -qE '^[0-9]{5,6}_.*\.sql$'; then
               ERRORS="${ERRORS}\n- \`${basename}\`: Does not match naming convention \`NNNNN_description.sql\`"
               INVALID=$((INVALID + 1))
               continue
