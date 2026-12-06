@@ -673,7 +673,7 @@ describe("TerminalSessionChooser", () => {
 
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/terminal/session/end",
-        expect.objectContaining({ body: JSON.stringify({ all: true, machines: ["mac-a"] }) }),
+        expect.objectContaining({ body: JSON.stringify({ all: true, machines: ["mac-a"], closeHelper: true }) }),
       );
       expect(assignSpy).toHaveBeenCalledWith(TERMINAL_HELPER_DOWNLOAD_URL);
     });

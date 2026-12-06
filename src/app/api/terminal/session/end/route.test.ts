@@ -176,6 +176,50 @@ describe("POST /api/terminal/session/end", () => {
     expect(body.results.map((r: { sid: string }) => r.sid)).toEqual(["sid-a", "sid-b"]);
   });
 
+  // Card 943aeb0f: the update flow's end call carries "close the helper too".
+  describe("closeHelper (helper update flow)", () => {
+    const rows = [{ id: "row-1", sid: "sid-1", machine_label: "mac-a" }];
+
+    function arrange(relayBody: unknown) {
+      mockFrom
+        .mockImplementationOnce(() => makeSelectChain({ data: rows, error: null }))
+        .mockImplementation(() => makeUpdateChain());
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => relayBody });
+    }
+
+    it("passes closeHelper=1 to the relay and reports helperCloseOrdered when the relay sent it", async () => {
+      arrange({ ended: true, helperCloseSent: true });
+      const res = await POST(req({ all: true, machines: ["mac-a"], closeHelper: true }));
+      const body = await res.json();
+      expect(body.helperCloseOrdered).toBe(true);
+      expect(String((global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain("closeHelper=1");
+    });
+
+    it("an old relay (no helperCloseSent in its answer) means helperCloseOrdered is false", async () => {
+      arrange({ ended: true });
+      const body = await (await POST(req({ all: true, machines: ["mac-a"], closeHelper: true }))).json();
+      expect(body.helperCloseOrdered).toBe(false);
+    });
+
+    it("an ordinary end never asks the relay to close the helper", async () => {
+      arrange({ ended: true });
+      const body = await (await POST(req({ all: true, machines: ["mac-a"] }))).json();
+      expect(String((global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0])).not.toContain("closeHelper");
+      expect(body).not.toHaveProperty("helperCloseOrdered");
+    });
+
+    it("a single-session end ({ sid }) cannot carry closeHelper", async () => {
+      arrange({ ended: true });
+      await POST(req({ sid: "sid-1", closeHelper: true }));
+      expect(String((global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0])).not.toContain("closeHelper");
+    });
+
+    it("closeHelper without a machines filter is rejected (it must only ever target one Mac)", async () => {
+      const res = await POST(req({ all: true, closeHelper: true }));
+      expect(res.status).toBe(400);
+    });
+  });
+
   it("rejects more than 5 machine names", async () => {
     const res = await POST(req({ all: true, machines: ["a", "b", "c", "d", "e", "f"] }));
     expect(res.status).toBe(400);

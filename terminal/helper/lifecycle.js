@@ -50,4 +50,14 @@ function shouldQuitOnLingerExpiry({ bridgeCount, alwaysOn }) {
   return !alwaysOn && bridgeCount === 0;
 }
 
-module.exports = { LINGER_MS, decideLingerAction, shouldQuitOnLingerExpiry };
+/**
+ * Card 943aeb0f: is this IPC message from a bridge the "close the helper for
+ * an update" order? Only the exact shape counts.
+ * @param {unknown} m
+ * @returns {boolean}
+ */
+function isQuitHelperMessage(m) {
+  return !!m && typeof m === "object" && m.type === "quit-helper";
+}
+
+module.exports = { LINGER_MS, decideLingerAction, shouldQuitOnLingerExpiry, isQuitHelperMessage };

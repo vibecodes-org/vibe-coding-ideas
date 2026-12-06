@@ -1,0 +1,9 @@
+{
+  "title": "Updating the helper now closes it reliably",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When you choose \"End sessions & update\", the helper app now also gets the order to close through the sessions it is ending, not only through its own connection. Before, the sessions could end while the helper kept running, and dragging the new app into Applications failed. This takes effect once the helper is updated to the next version."
+    }
+  ]
+}

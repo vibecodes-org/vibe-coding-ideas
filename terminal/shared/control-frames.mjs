@@ -520,6 +520,26 @@ export function isOpenTerminalAuthorizedFrame(text) {
   return isControlFrame(text, "open-terminal-authorized");
 }
 
+// ── Card 943aeb0f: "end, then close the helper for an update" ───────────────
+//
+// The helper update flow ends this Mac's sessions and then asks the helper to
+// quit through its own control link. That link can be down while the helper
+// is alive (6 Dec 2026), but each session's bridge link works. So the end call
+// can carry the close order: the relay sends each BRIDGE leg this frame just
+// before closing it; the bridge passes it to the helper that started it (an
+// IPC message), and the helper runs its normal clean quit. An old bridge logs
+// an unknown frame and ignores it; an old helper ignores the IPC message.
+// Sent ONLY by the update flow's end call, never by an ordinary end.
+/** @returns {string} */
+export function encodeQuitHelperFrame() {
+  return JSON.stringify({ t: "quit-helper" });
+}
+
+/** @param {unknown} text @returns {boolean} */
+export function isQuitHelperFrame(text) {
+  return isControlFrame(text, "quit-helper");
+}
+
 // ── Card 6b2cb8ac: bridge end reasons, the bridge-cwd frame, machine lists ───
 //
 // BRIDGE END REASONS. A bridge that stops on purpose closes its relay leg with

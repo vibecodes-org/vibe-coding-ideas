@@ -33,6 +33,11 @@ import { helperDownloadUrlFor, readArchitectureHint, readPlatformSignals, resolv
 import type { HelperStatus } from "./helper-row";
 import { thisMacMachineNames, thisMacStatusQuery } from "./machine-identity";
 
+/** How long to wait for a helper to quit after a close order that went out
+ *  only through the sessions (its own control link being down), before the
+ *  "taking a moment to close" notice. */
+const LINK_DOWN_CLOSE_WAIT_MS = 3000;
+
 export interface UseHelperUpdateFlowOptions {
   /** The caller's current live-session count (across all of the user's
    *  ideas) — read whenever "Update now" is clicked, to decide confirm-first
@@ -123,13 +128,20 @@ export function useHelperUpdateFlow({
         if (!cancelled) setState((s) => updateFlowReducer(s, { type: "quiesce-undelivered" }));
         return;
       }
+      // Card 943aeb0f: the end call also carries "close the helper after this"
+      // (the relay hands it to each session's bridge, which tells its helper).
+      // That route works when the helper's own control link is down, so a
+      // session taking the order counts as delivered below.
+      let closeOrderedViaSessions = false;
       if (hadSessions) {
         try {
-          await fetch("/api/terminal/session/end", {
+          const endRes = await fetch("/api/terminal/session/end", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ all: true, machines }),
+            body: JSON.stringify({ all: true, machines, closeHelper: true }),
           });
+          const endBody = (await endRes.json().catch(() => null)) as { helperCloseOrdered?: unknown } | null;
+          closeOrderedViaSessions = endBody?.helperCloseOrdered === true;
         } catch {
           /* best effort — the quiesce command below still proceeds */
         }
@@ -157,8 +169,20 @@ export function useHelperUpdateFlow({
         /* best effort — the poll below still resolves via timeout */
       }
       if (cancelled) return;
-      if (delivered === false) {
+      if (delivered === false && !closeOrderedViaSessions) {
         setState((s) => updateFlowReducer(s, { type: "quiesce-undelivered" }));
+        return;
+      }
+      // Card 943aeb0f (rework): the control link is down AND the close order
+      // went out through the sessions. Status reads that same down link, so
+      // "not connected" proves nothing (an installed helper that ignores the
+      // new order keeps running — the card 3280f13c false "closed"). Give the
+      // helper a moment to quit, then show the existing "taking a moment to
+      // close" notice; never "ready" from this poll.
+      if (delivered !== true && closeOrderedViaSessions) {
+        await new Promise((r) => setTimeout(r, LINK_DOWN_CLOSE_WAIT_MS));
+        if (cancelled) return;
+        setState((s) => updateFlowReducer(s, { type: "quiesce-timed-out" }));
         return;
       }
 

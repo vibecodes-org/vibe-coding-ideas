@@ -87,6 +87,7 @@ import {
   isAttachedFrame,
   isPeerDegradedFrame,
   isPeerReattachedFrame,
+  isQuitHelperFrame,
   encodeBridgeCwdFrame,
   encodeMsgCountFrame,
 } from "../../shared/control-frames.mjs";
@@ -2171,6 +2172,17 @@ async function main() {
       // Grace-window notices (relay holding / pair restored). Informational for the
       // bridge — the child keeps running regardless; recognised so they don't log as
       // "unknown". Skew-safe: an old relay simply never sends them.
+      // Card 943aeb0f: the update flow's end call carries "close the helper
+      // after this". Pass it to the helper that started this bridge (its own
+      // clean-quit path); the relay closes this leg right after. Without a
+      // helper parent (a bridge run by hand) there is nobody to tell.
+      if (isQuitHelperFrame(text)) {
+        if (process.send && process.channel) {
+          try { process.send({ type: "quit-helper" }); } catch { /* channel already closing */ }
+        }
+        log("info", "relay asked the helper to close for an update");
+        return;
+      }
       if (isPeerDegradedFrame(text)) {
         peerPaired = false;
         log("debug", "relay reports peer degraded (holding session)");

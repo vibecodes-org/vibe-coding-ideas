@@ -102,7 +102,7 @@ describe("useHelperUpdateFlow", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledWith("/api/terminal/session/end", expect.objectContaining({
-      body: JSON.stringify({ all: true, machines: ["mac-a"] }),
+      body: JSON.stringify({ all: true, machines: ["mac-a"], closeHelper: true }),
     }));
     expect(result.current.phase).toBe("ready");
     expect(location.assign).toHaveBeenCalledWith(TERMINAL_HELPER_DOWNLOAD_URL);
@@ -185,6 +185,56 @@ describe("useHelperUpdateFlow", () => {
     expect(result.current.phase).toBe("idle");
   });
 
+  // 6 Dec 2026 (card 943aeb0f), rework: the control-link quiesce came back
+  // delivered:false (the helper's own link is down) while a session carried
+  // the close order. Status reads that same down link, so the very first poll
+  // says connected:false. That is NOT proof the helper quit (an installed
+  // helper that ignores the new order stays running), so the page must not
+  // reach "ready" ("the helper has closed"). It ends on the existing
+  // "taking a moment to close" notice, after a short wait.
+  it("delivered:false + close order sent via sessions + status says not connected -> never 'ready', ends on 'quiesce-timeout'", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/terminal/session/end") return jsonResponse({ results: [], helperCloseOrdered: true });
+      if (url === "/api/terminal/helper/command") return jsonResponse({ delivered: false });
+      if (url.startsWith("/api/terminal/helper/status")) return jsonResponse({ connected: false });
+      return Promise.reject(new Error(`unexpected fetch: ${url}`));
+    });
+    const seen: string[] = [];
+    const { result } = renderHook(() => {
+      const r = useHelperUpdateFlow({ sessionCount: 1 });
+      seen.push(r.phase);
+      return r;
+    });
+    act(() => result.current.start());
+    await act(async () => {
+      result.current.confirm();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.phase).toBe("quiescing");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(result.current.phase).toBe("quiesce-timeout");
+    expect(seen).not.toContain("ready");
+    expect(seen).not.toContain("helper-unreachable");
+    expect(location.assign).toHaveBeenCalledWith(TERMINAL_HELPER_DOWNLOAD_URL);
+  });
+
+  it("the end call carried no close order (old relay / no helper-side take) -> delivered:false still means helper-unreachable", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/terminal/session/end") return jsonResponse({ results: [{ sid: "s", ended: true, relayConfirmed: true }] });
+      if (url === "/api/terminal/helper/command") return jsonResponse({ delivered: false });
+      return Promise.reject(new Error(`unexpected fetch: ${url}`));
+    });
+    const { result } = renderHook(() => useHelperUpdateFlow({ sessionCount: 1 }));
+    act(() => result.current.start());
+    await act(async () => {
+      result.current.confirm();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.phase).toBe("helper-unreachable");
+  });
+
   it("delivered:true from the command route -> polls status and settles to 'ready' once disconnected", async () => {
     fetchMock.mockImplementation((url: string) => {
       if (url === "/api/terminal/helper/command") return jsonResponse({ delivered: true });
@@ -253,7 +303,7 @@ describe("useHelperUpdateFlow — only this Mac (card 6b2cb8ac)", () => {
     const machines = ["Nicks-Mac-mini.local", "nicks-mac-mini.home"];
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/terminal/session/end",
-      expect.objectContaining({ body: JSON.stringify({ all: true, machines }) }),
+      expect.objectContaining({ body: JSON.stringify({ all: true, machines, closeHelper: true }) }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/terminal/helper/command",

@@ -32,7 +32,16 @@ const BodySchema = z.union([
   // flow on that Mac). Only active rows whose machine_label matches one of the
   // names (case-insensitive) end; rows with no label are left alone, since
   // they may be another Mac's.
-  z.object({ all: z.literal(true), machines: z.array(z.string().min(1).max(200)).min(1).max(5).optional() }),
+  z
+    .object({
+      all: z.literal(true),
+      machines: z.array(z.string().min(1).max(200)).min(1).max(5).optional(),
+      // Card 943aeb0f: set only by the helper update flow. Ask the relay to
+      // hand each ended session's bridge a "close the helper for an update"
+      // order. Only ever with `machines`, so it can only close ONE Mac's helper.
+      closeHelper: z.literal(true).optional(),
+    })
+    .refine((v) => !v.closeHelper || v.machines !== undefined, { message: "closeHelper needs machines" }),
 ]);
 
 interface EndResult {
@@ -93,13 +102,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ results: [] satisfies EndResult[] });
     }
 
+    const closeHelper = "all" in parsed.data && parsed.data.closeHelper === true;
+    let helperCloseOrdered = false;
     const httpBase = relayHttpBaseUrl();
     const results: EndResult[] = [];
     for (const target of targets) {
       let relayConfirmed = false;
       try {
         const control = await mintControlToken({ sub: user.id, sid: target.sid, secret });
-        const res = await fetch(`${httpBase}/end?session=${encodeURIComponent(target.sid)}`, {
+        const res = await fetch(`${httpBase}/end?session=${encodeURIComponent(target.sid)}${closeHelper ? "&closeHelper=1" : ""}`, {
           method: "POST",
           headers: { Authorization: `Bearer ${control}` },
         });
@@ -108,6 +119,11 @@ export async function POST(req: Request) {
         // the call. A thrown fetch (connection refused / DNS / old relay with
         // no route at all) is the "couldn't confirm" case handled below.
         relayConfirmed = res.ok;
+        // An old relay ignores the flag and answers without `helperCloseSent`.
+        if (closeHelper && res.ok) {
+          const relayBody = (await res.json().catch(() => null)) as { helperCloseSent?: unknown } | null;
+          if (relayBody?.helperCloseSent === true) helperCloseOrdered = true;
+        }
         if (!res.ok) {
           logger.warn("Terminal session end: relay rejected the control call", {
             sid: target.sid,
@@ -141,7 +157,7 @@ export async function POST(req: Request) {
       count: results.length,
       machines: machines ? [...machines] : null,
     });
-    return NextResponse.json({ results });
+    return NextResponse.json(closeHelper ? { results, helperCloseOrdered } : { results });
   } catch (err) {
     logger.error("Terminal session end error", {
       error: err instanceof Error ? err.message : String(err),
