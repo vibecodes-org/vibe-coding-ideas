@@ -35,6 +35,11 @@ const test = authTest.extend<{ ownerPage: Page }>({
   },
 });
 
+// fullyParallel spreads one file's tests over several workers, and the tests here
+// toggle the same user's connection row (connected vs disconnected groups). Keep the
+// whole file on one worker, in order.
+test.describe.configure({ mode: "serial" });
+
 let ideaId: string;
 let ownerId: string;
 let ideaUrl: string;
