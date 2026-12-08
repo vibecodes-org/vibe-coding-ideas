@@ -8,7 +8,11 @@ import { autoMoveToInProgress, autoMoveToVerify } from "./workflows";
 function makeFake(
   opts: { onTaskRead?: (task: { column_id: string }) => void; startColumn?: string; noVerify?: boolean } = {}
 ) {
-  const task = { id: "t1", column_id: opts.startColumn ?? "todo" };
+  const task: Record<string, unknown> & { id: string; column_id: string } = {
+    id: "t1",
+    column_id: opts.startColumn ?? "todo",
+    working_started_at: "2026-12-08T10:00:00Z",
+  };
   const columns = [
     { id: "todo", title: "To Do" },
     { id: "prog", title: "In Progress" },
@@ -101,6 +105,12 @@ describe("autoMoveToVerify (card 1135: finished card goes to Verify whatever too
     expect(await autoMoveToVerify(ctx, "t1", "idea1")).toBe(true);
     expect(task.column_id).toBe("ver");
     expect(activity).toHaveLength(1);
+  });
+
+  it("clears working_started_at, as move_task does when a card leaves In Progress", async () => {
+    const { ctx, task } = makeFake({ startColumn: "prog" });
+    expect(await autoMoveToVerify(ctx, "t1", "idea1")).toBe(true);
+    expect(task.working_started_at).toBeNull();
   });
 
   it("leaves a card already in Done alone", async () => {
