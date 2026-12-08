@@ -1224,6 +1224,89 @@ export async function autoMoveToInProgress(
   return true;
 }
 
+/**
+ * Move a task to the board's Verify column when its whole workflow finishes
+ * (card 1135). Before this, only clients that obeyed the board rule "a finished
+ * card goes to Verify" did it, so the card stayed In Progress under Codex.
+ *
+ * Deliberately narrow: only a card still sitting in an In Progress-type column
+ * moves. A card in Done, Verify, or any column a person chose (To Do, Backlog,
+ * custom) is left alone, and the write is gated on the column we read so a
+ * person's drag in the gap wins. No Verify column on the board means no move.
+ * Never throws: a failed move must not break completing the step.
+ * Returns true only when this call actually moved the card.
+ */
+export async function autoMoveToVerify(
+  ctx: McpContext,
+  taskId: string,
+  ideaId: string
+): Promise<boolean> {
+  try {
+    const [{ data: task }, { data: columns }] = await Promise.all([
+      ctx.supabase.from("board_tasks").select("column_id").eq("id", taskId).single(),
+      ctx.supabase.from("board_columns").select("id, title").eq("idea_id", ideaId),
+    ]);
+    if (!task || !columns) return false;
+
+    const norm = (t: string) => t.trim().toLowerCase();
+    const fromCol = columns.find((c) => c.id === task.column_id);
+    if (!fromCol || !IN_PROGRESS_COLUMN_NAMES.includes(norm(fromCol.title))) return false;
+    const verifyCol = columns.find((c) => norm(c.title) === "verify");
+    if (!verifyCol) return false;
+
+    const { data: lastTask } = await ctx.supabase
+      .from("board_tasks")
+      .select("position")
+      .eq("column_id", verifyCol.id)
+      .eq("idea_id", ideaId)
+      .order("position", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const { data: moved } = await ctx.supabase
+      .from("board_tasks")
+      .update({
+        column_id: verifyCol.id,
+        position: (lastTask?.position ?? 0) + 1000,
+        // Same as move_task when a card leaves In Progress.
+        working_started_at: null,
+      })
+      .eq("id", taskId)
+      .eq("column_id", task.column_id)
+      .select("id")
+      .maybeSingle();
+    if (!moved) return false;
+
+    await logActivity(ctx, taskId, ideaId, "moved", {
+      from_column: fromCol.title,
+      to_column: verifyCol.title,
+    });
+    return true;
+  } catch (err) {
+    logger.warn("Auto-move to Verify failed", {
+      taskId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  }
+}
+
+/**
+ * The shared ending for complete_step, skip_step and approve_step: mark the run
+ * completed if every step is done, and when it just finished move the card to
+ * Verify. Returns whether the run is complete.
+ */
+async function completeRunAndMoveCard(
+  ctx: McpContext,
+  runId: string,
+  taskId: string,
+  ideaId: string
+): Promise<boolean> {
+  const runComplete = await checkAndCompleteRun(ctx.supabase, runId);
+  if (runComplete) await autoMoveToVerify(ctx, taskId, ideaId);
+  return runComplete;
+}
+
 export async function claimNextStep(
   ctx: McpContext,
   params: z.infer<typeof claimNextStepSchema>
@@ -2179,7 +2262,7 @@ export async function completeStep(
   // Check if all steps in the run are done
   let runComplete = false;
   if (step.run_id && newStatus === "completed") {
-    runComplete = await checkAndCompleteRun(ctx.supabase, step.run_id);
+    runComplete = await completeRunAndMoveCard(ctx, step.run_id, updated.task_id, step.idea_id);
   }
 
   // Card 688: a step waiting for the user's approval shows a bar under the tab
@@ -2831,7 +2914,7 @@ export async function skipStep(
 ) {
   const { data: step, error: fetchError } = await ctx.supabase
     .from("task_workflow_steps")
-    .select("id, run_id, status")
+    .select("id, idea_id, run_id, status")
     .eq("id", params.step_id)
     .single();
 
@@ -2859,7 +2942,7 @@ export async function skipStep(
   // Check if all steps in the run are now resolved
   let runComplete = false;
   if (step.run_id) {
-    runComplete = await checkAndCompleteRun(ctx.supabase, step.run_id);
+    runComplete = await completeRunAndMoveCard(ctx, step.run_id, updated.task_id, step.idea_id);
   }
 
   return {
@@ -3050,7 +3133,7 @@ export async function approveStep(
   // Check if all steps in the run are done
   let runComplete = false;
   if (step.run_id) {
-    runComplete = await checkAndCompleteRun(ctx.supabase, step.run_id);
+    runComplete = await completeRunAndMoveCard(ctx, step.run_id, updated.task_id, step.idea_id);
   }
 
   return {

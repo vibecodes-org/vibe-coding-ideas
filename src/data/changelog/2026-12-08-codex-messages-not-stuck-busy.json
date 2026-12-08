@@ -1,0 +1,6 @@
+{
+  "title": "Messages to a Codex tab no longer get stuck as busy",
+  "items": [
+    { "type": "fix", "description": "When a Codex session had finished and its background helper was still working, messages sent to it from another session were held as busy and could wait for a long time. An idle Codex session now receives them straight away." }
+  ]
+}
