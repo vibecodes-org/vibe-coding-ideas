@@ -347,7 +347,7 @@ export function createPeerBridge(deps) {
       const name = typeof json?.hook_event_name === "string" ? json.hook_event_name : "";
       const r = onHook(
         state,
-        { name, notification: json?.notification_type, stopHookActive: json?.stop_hook_active === true, startsIdle },
+        { name, notification: json?.notification_type, stopHookActive: json?.stop_hook_active === true, startsIdle, sessionId: typeof json?.session_id === "string" ? json.session_id : undefined },
         now(),
       );
       state = r.state;

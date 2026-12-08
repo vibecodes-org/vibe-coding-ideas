@@ -429,3 +429,28 @@ test("antigravityHooksJson: the five events, no PreToolUse, no secret", () => {
   assert.equal(group.PostToolUse[0].hooks[0].command, CODEX_HOOK_COMMAND);
   assert.ok(!antigravityHooksJson().includes("127.0.0.1"));
 });
+
+// Card 1139: a Codex helper (spawned subagent) keeps running tools after the
+// main turn ended. Its tool hooks must not flip the tab back to busy, or the
+// tab stays "busy" until the next real turn and messages wait for ever.
+test("card 1139: a helper's tool hooks after the main Stop do not make an idle tab busy", async () => {
+  const { bridge, writes } = make({ agent: "codex" });
+  hook(bridge, "UserPromptSubmit", { session_id: "main" });
+  hook(bridge, "Stop", { session_id: "main" });
+  hook(bridge, "PreToolUse", { session_id: "helper", tool_name: "exec" });
+  hook(bridge, "PostToolUse", { session_id: "helper", tool_name: "exec" });
+  assert.equal(bridge.state.phase, "idle");
+  assert.notEqual(await bridge.deliver(msg()), "waiting");
+  assert.ok(writes.length > 0);
+});
+
+test("card 1139: tool hooks from the main session still make the tab busy", async () => {
+  const { bridge } = make({ agent: "codex" });
+  hook(bridge, "Stop", { session_id: "main" });
+  hook(bridge, "UserPromptSubmit", { session_id: "main" });
+  hook(bridge, "PreToolUse", { session_id: "main", tool_name: "exec" });
+  assert.equal(bridge.state.phase, "busy");
+  hook(bridge, "Stop", { session_id: "main" });
+  hook(bridge, "PostToolUse", { session_id: "main", tool_name: "exec" });
+  assert.equal(bridge.state.phase, "busy");
+});
