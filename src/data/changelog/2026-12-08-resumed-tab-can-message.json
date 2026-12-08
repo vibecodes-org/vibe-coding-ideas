@@ -1,6 +1,6 @@
 {
-  "title": "A resumed terminal tab can still message other sessions",
+  "title": "A resumed terminal tab is told its current messaging command",
   "items": [
-    { "type": "fix", "description": "When you resume or restart a terminal tab, its session can again list and message the other sessions straight away. Before, it was left pointing at a messaging folder that no longer existed." }
+    { "type": "fix", "description": "When you resume a terminal tab, its session is now told plainly that any messaging command it remembers from before the resume is out of date, and which command to use instead. Before, it could keep trying a folder that no longer existed." }
   ]
 }

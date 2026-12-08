@@ -1700,7 +1700,7 @@ async function main() {
   };
   if (process.send && process.channel && !term && sameMachineMessagesSupported() && wantsSessionAgents({ agent: AGENT, explicitCmd })) {
     try {
-      mailbox = createMailbox({ send: toApp, log, name: SESSION });
+      mailbox = createMailbox({ send: toApp, log });
     } catch (e) {
       log("warn", "session mailbox unavailable — this session cannot send messages", { err: String(e?.message || e) });
     }

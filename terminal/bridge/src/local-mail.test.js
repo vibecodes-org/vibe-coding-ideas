@@ -153,65 +153,11 @@ test("the launch note names all three agents; Antigravity's replaces any earlier
   const agy = agentInstructions("/x/vibecodes-msg", "antigravity");
   assert.ok(agy.startsWith("This note replaces any earlier note about messaging other sessions."));
   assert.doesNotMatch(agy, /SendMessage/);
-  assert.doesNotMatch(agentInstructions("/x/vibecodes-msg", "codex"), /replaces any earlier/);
+  // Card 94302f0c: a resumed conversation still holds earlier commands, so every agent is told they are stale.
+  for (const a of ["claude", "codex", "antigravity"]) {
+    const note = agentInstructions("/x/vibecodes-msg", a);
+    assert.ok(note.startsWith("This note replaces any earlier note about messaging other sessions."), a);
+    assert.match(note, /any messaging command quoted earlier in it is out of date and its folder no longer exists: use only the command below/, a);
+  }
   assert.match(agentInstructions("/x/vibecodes-msg", "claude"), /use the command above for Codex and Antigravity sessions/);
-});
-
-// Card 94302f0c: a resumed tab starts a new bridge. Its launch note (and, for
-// Codex and Antigravity, the old conversation) names the mailbox command, so
-// the command must sit at the same address for the same tab.
-test("a resumed tab (same session id) gets its mailbox command at the same address", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vc-mail-resume-"));
-  const first = createMailbox({ tmpRoot: root, name: "tab-abc12345", send: () => true });
-  const before = first.scriptPath;
-  first.close();
-  const second = createMailbox({ tmpRoot: root, name: "tab-abc12345", send: () => true });
-  try {
-    assert.equal(second.scriptPath, before);
-    assert.ok(fs.existsSync(before));
-  } finally {
-    second.close();
-  }
-});
-
-test("a new bridge takes over a folder the old one left behind, and the old one's late exit does not delete it", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vc-mail-takeover-"));
-  const old = createMailbox({ tmpRoot: root, name: "tab-zz", send: () => true });
-  fs.writeFileSync(path.join(old.dir, "out", "stale-request"), "x");
-  const fresh = createMailbox({ tmpRoot: root, name: "tab-zz", send: () => true });
-  try {
-    assert.equal(fresh.scriptPath, old.scriptPath);
-    assert.deepEqual(fs.readdirSync(path.join(fresh.dir, "out")), []);
-    old.close();
-    assert.ok(fs.existsSync(fresh.scriptPath), "the old bridge closing late must not remove the new mailbox");
-  } finally {
-    fresh.close();
-  }
-});
-
-test("a different tab gets a different folder, and an unusable name falls back to a random one", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vc-mail-names-"));
-  const a = createMailbox({ tmpRoot: root, name: "tab-a", send: () => true });
-  const b = createMailbox({ tmpRoot: root, name: "tab-b", send: () => true });
-  const c = createMailbox({ tmpRoot: root, name: "../evil name", send: () => true });
-  try {
-    assert.notEqual(a.dir, b.dir);
-    assert.equal(path.dirname(c.dir), root);
-    assert.match(path.basename(c.dir), /^vibecodes-mail-[A-Za-z0-9]+$/);
-  } finally {
-    a.close(); b.close(); c.close();
-  }
-});
-
-test("a folder that is not ours (a link) is never reused", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vc-mail-squat-"));
-  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "vc-mail-elsewhere-"));
-  fs.symlinkSync(elsewhere, path.join(root, "vibecodes-mail-tab-x"));
-  const box = createMailbox({ tmpRoot: root, name: "tab-x", send: () => true });
-  try {
-    assert.notEqual(box.dir, path.join(root, "vibecodes-mail-tab-x"));
-    assert.deepEqual(fs.readdirSync(elsewhere), []);
-  } finally {
-    box.close();
-  }
 });
