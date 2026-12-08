@@ -8,6 +8,7 @@
 // private parent-child channel), and writes the answer to in/. Nothing leaves
 // the Mac. Message text is never logged here.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +17,9 @@ import { cleanPeerText } from "../../shared/peer-message.mjs";
 const REQUEST_ID = /^[0-9]+-[0-9]+-[0-9a-f]{1,16}$/;
 const TARGET = /^[A-Za-z0-9-]{1,64}$/;
 const MAX_REQUEST_BYTES = 16 * 1024;
+// A session id usable as part of a folder name.
+const NAME = /^[A-Za-z0-9-]{1,64}$/;
+const OWNER_FILE = ".owner";
 export const MAIL_SCRIPT_NAME = "vibecodes-msg";
 
 /**
@@ -131,10 +135,37 @@ export function agentInstructions(scriptPath, agent) {
 }
 
 /**
+ * Make a fresh, owner-only folder at a fixed path, or take over the one a
+ * previous bridge for the same tab left (its contents are cleared). Never
+ * reuses a link, a file, or a folder owned by someone else. Returns null when
+ * the path can't be used, and the caller makes a random folder instead.
+ * @param {string} dir
+ * @returns {string | null}
+ */
+function claimNamedFolder(dir) {
+  try {
+    fs.mkdirSync(dir, { mode: 0o700 });
+    return dir;
+  } catch (e) {
+    if (e?.code !== "EEXIST") return null;
+  }
+  try {
+    const st = fs.lstatSync(dir);
+    const uid = typeof process.getuid === "function" ? process.getuid() : null;
+    if (!st.isDirectory() || (uid !== null && st.uid !== uid)) return null;
+    fs.chmodSync(dir, 0o700);
+    for (const n of fs.readdirSync(dir)) fs.rmSync(path.join(dir, n), { recursive: true, force: true });
+    return dir;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The mailbox. `send` passes a request to the Mac app; the answer comes back
  * through `handleResult`.
  * @param {{
- *   send: (msg: object) => boolean, log?: Function, tmpRoot?: string,
+ *   send: (msg: object) => boolean, log?: Function, tmpRoot?: string, name?: string,
  *   pollMs?: number, answerTimeoutMs?: number,
  * }} opts
  */
@@ -142,12 +173,25 @@ export function createMailbox(opts) {
   const log = opts.log ?? (() => {});
   const pollMs = opts.pollMs ?? 250;
   const answerTimeoutMs = opts.answerTimeoutMs ?? 18_000;
-  const dir = fs.mkdtempSync(path.join(opts.tmpRoot ?? os.tmpdir(), "vibecodes-mail-"));
+  const tmpRoot = opts.tmpRoot ?? os.tmpdir();
+  // Card 94302f0c: the folder is named after the tab's session id when there is
+  // one, so a resumed tab (a new bridge, same session id) finds its mailbox
+  // command where its launch note or old conversation says it is.
+  const dir = (opts.name && NAME.test(opts.name) && claimNamedFolder(path.join(tmpRoot, `vibecodes-mail-${opts.name}`))) ||
+    fs.mkdtempSync(path.join(tmpRoot, "vibecodes-mail-"));
   fs.chmodSync(dir, 0o700);
   const outDir = path.join(dir, "out");
   const inDir = path.join(dir, "in");
   const binDir = path.join(dir, "bin");
   for (const d of [outDir, inDir, binDir]) fs.mkdirSync(d, { mode: 0o700 });
+  // Who owns the folder now. A newer bridge for the same tab takes it over;
+  // this one then stops serving it and never deletes it.
+  const ownerFile = path.join(dir, OWNER_FILE);
+  const ownerToken = `${process.pid}-${crypto.randomBytes(8).toString("hex")}`;
+  fs.writeFileSync(ownerFile, ownerToken, { mode: 0o600 });
+  const owned = () => {
+    try { return fs.readFileSync(ownerFile, "utf8") === ownerToken; } catch { return false; }
+  };
   const scriptPath = path.join(binDir, MAIL_SCRIPT_NAME);
   fs.writeFileSync(scriptPath, buildMailScript(dir), { mode: 0o755 });
 
@@ -207,6 +251,14 @@ export function createMailbox(opts) {
 
   function poll() {
     if (closed) return;
+    if (!owned()) {
+      // A newer bridge took this folder over: stop serving it, leave it alone.
+      closed = true;
+      clearInterval(timer);
+      for (const t of pending.values()) clearTimeout(t);
+      pending.clear();
+      return;
+    }
     let names;
     try {
       names = fs.readdirSync(outDir);
@@ -238,7 +290,9 @@ export function createMailbox(opts) {
       clearInterval(timer);
       for (const t of pending.values()) clearTimeout(t);
       pending.clear();
-      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+      if (owned()) {
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
     },
   };
 }

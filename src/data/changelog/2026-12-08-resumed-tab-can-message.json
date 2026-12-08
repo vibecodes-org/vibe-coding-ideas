@@ -1,0 +1,6 @@
+{
+  "title": "A resumed terminal tab can still message other sessions",
+  "items": [
+    { "type": "fix", "description": "When you resume or restart a terminal tab, its session can again list and message the other sessions straight away. Before, it was left pointing at a messaging folder that no longer existed." }
+  ]
+}
