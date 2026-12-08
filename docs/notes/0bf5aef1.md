@@ -1,0 +1,36 @@
+# Card 1133 notes: Codex and Antigravity steps record no usage
+
+## Root cause (confirmed in code and data)
+- `claim_next_step` returned `usage_command` only for Claude (`workflows.ts`, was `claimingAgent === "claude" ? usageCommandFields(...) : {}`). The Codex and Antigravity hand-off text never mentioned usage either (`claim-instruction.ts`).
+- So `complete_step` / `fail_step` arrived with no `usage`, and `recordStepUsage` (`mcp-server/src/lib/step-usage.ts`) logs those as `workflow_step_unmeasured` kind `codex` / `antigravity`. That is designed behaviour ("this tool can't report usage"), written before anyone had checked that the tools keep usable counts. They do.
+- Same cause, same fix: both agents (Codex and Antigravity) and both outcomes (complete and fail).
+
+## What was verified on this machine (not just taken from the research)
+- Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-*-<thread id>.jsonl`. `event_msg` `token_count` lines carry a running `total_token_usage` (input includes cached; output includes reasoning); `turn_context` names the model. Children and the approval reviewer are separate rollouts whose first line has `parent_thread_id`. The reviewer's rollout copies the parent's text (so it holds the claim marker): it must be excluded when finding the parent's own file. Codex's sandbox grants root read, so the files can be read from inside a session.
+- Antigravity: `PLANNER_RESPONSE` lines in `brain/<conversation>/.system_generated/logs/transcript_full.jsonl` with `model`, `input_tokens`, `cache_read_tokens`, `output_tokens`. Summing a real conversation by hand matched the command exactly (585310 / 13575948 / 94989).
+- Codex child run through the command: input 338437 - cached 308352 = 30085, matched the file's own last total.
+- NOT verified: the Antigravity sandbox rule (parent cannot read a child's folder). Taken from the research card comment; the design handles both outcomes.
+
+## What was built
+- `src/lib/step-cost/usage-command-other-tools.ts`: `codexUsageCommand`, `antigravityUsageCommand` (POSIX sh + awk, read-only, same output line as Claude's, `output_estimated:false`).
+- Claims for both tools now carry `usage_command` (`usageFieldsForClaim` in `step-usage-delivery.ts`); hand-off text tells the orchestrator to run it before completing.
+- `mergeUsageLines` in `step-usage.ts`: several usage lines (Antigravity orchestrator + subagent) are added per model, NO_TRANSCRIPT lines ignored when one line is real.
+- Admin "unmeasured" labels no longer say the tool "doesn't report its cost"; guide page and rules doc updated.
+
+## Decisions
+- Usage stays OPTIONAL for Codex and Antigravity (no refusal). A refusal could trap a session whose sandbox cannot read its own records; a skipped one is still recorded as unmeasured (with the new wording).
+- Long command only (no saved script / short form): nothing for the Mac helper to ship, no helper release needed.
+- Children counted whole from the claim on; a resumed-for-rework child keeps its earlier rounds in its file, so Codex children subtract totals from before the claim (done), Antigravity children count whole (a rework resume over-counts: noted).
+- Antigravity child unreadable from the parent: command prints `NO_TRANSCRIPT <id>`, the subagent runs it itself and both lines are passed. Parent-only share is still recorded if the subagent never reports.
+
+## For Nick (decisions / not done)
+1. Prices: no Codex (`gpt-*`) or Gemini (`gemini-*`) model is in `pricing.ts`, so tokens are stored but money shows as unpriced. I did not invent prices; supply the rates (or say subscription-only means they stay unpriced).
+2. Antigravity subagents rely on the subagent running the command itself when its folder is out of the parent's reach. If that proves flaky in live use, the proper fix is the Mac bridge reading all folders (bigger, touches the bridge/hook code that card 1138 is also changing). Not built.
+3. Concurrent steps in one Codex/Antigravity orchestrator are counted in full (Claude's command splits shared calls). Small, since the orchestrator's own calls are few.
+4. Codex approval-reviewer threads are not counted.
+
+## Overlaps
+- `mcp-server/src/tools/workflows.ts`: one line in the claim response and one import (not the step-finishing code of #1135). `claim-instruction.ts` item 5 text for both tools (near #1131's persona wording in `agent-tool-access.ts`, different file). No bridge/hook files touched (#1138).
+
+## Live proof still owed
+Run one real Codex step and one real Antigravity step after release and check the card shows usage.

@@ -1,0 +1,6 @@
+{
+  "title": "Codex and Antigravity steps now show how much they used",
+  "items": [
+    { "type": "fix", "description": "Workflow steps run in Codex or Antigravity used to be logged as \"usage not measured\". They now read the token counts those tools keep and report them with the step, so the Token usage page shows what each step used. Prices for those tools' models are not set yet, so they show tokens but no money." }
+  ]
+}

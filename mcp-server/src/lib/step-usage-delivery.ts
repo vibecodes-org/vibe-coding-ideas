@@ -13,6 +13,7 @@
 // ever saved to the machine. The older marker-less line is still accepted as
 // "couldn't measure".
 
+import { antigravityUsageCommand, codexUsageCommand } from "../../../src/lib/step-cost/usage-command-other-tools";
 import { stepUsageCommand, stepUsageListScriptsCommand, stepUsageNewestScriptCommand, stepUsagePlainCommand, stepUsageScript, stepUsageShortCommand } from "../../../src/lib/step-cost/usage-command";
 
 /** Blank values count as off (Vercel can store a sensitive var as ""). */
@@ -29,6 +30,21 @@ export function stepUsageCommandForClaim(marker: string, env: Record<string, str
 /** The wrapper, for a machine with no saved script (it hands back the full command). Short mode only. */
 export function stepUsageFallbackCommandForClaim(marker: string, env: Record<string, string | undefined> = process.env): string | undefined {
   return shortUsageCommandEnabled(env) ? stepUsageShortCommand(marker) : undefined;
+}
+
+/**
+ * Card 1133: the usage field(s) of any claim. Claude gets its transcript
+ * command (maybe the short form); Codex and Antigravity get a command that
+ * reads their own session records. All carry the one marker.
+ */
+export function usageFieldsForClaim(
+  agent: "claude" | "codex" | "antigravity",
+  marker: string,
+  env: Record<string, string | undefined> = process.env
+): Record<string, string> {
+  if (agent === "codex") return { usage_command: codexUsageCommand(marker) };
+  if (agent === "antigravity") return { usage_command: antigravityUsageCommand(marker) };
+  return usageCommandFields(marker, env);
 }
 
 /** The claim response's usage fields: one marker in both commands. */

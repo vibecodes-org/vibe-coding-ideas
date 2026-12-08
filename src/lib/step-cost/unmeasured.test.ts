@@ -8,7 +8,7 @@ describe("unmeasuredLabel", () => {
     expect(unmeasuredLabel("no_transcript", null)).toEqual({ text: "No record of the work was found" });
     expect(unmeasuredLabel("unavailable", "no shell here")).toEqual({ text: "The session couldn't run the measuring command:", quote: "no shell here" });
     expect(unmeasuredLabel("unreadable", "not JSON")).toEqual({ text: "The cost report it sent couldn't be read" });
-    expect(unmeasuredLabel("codex", null)).toEqual({ text: "Codex step: Codex doesn't report its cost" });
+    expect(unmeasuredLabel("codex", null)).toEqual({ text: "Codex step: the session didn't send its usage" });
   });
 });
 

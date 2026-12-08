@@ -1,0 +1,155 @@
+import { describe, it, expect } from "vitest";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { antigravityUsageCommand, codexUsageCommand } from "./usage-command-other-tools";
+import { stepUsageSchema } from "./usage-schema";
+
+// Card 1133: Codex and Antigravity steps used to record "usage never measured"
+// because their claims carried no usage command. These run the real commands
+// against fixture session files shaped like the two tools' own records.
+
+const MARK = "vcu_0123456789abcdef01234567";
+
+function run(command: string, env: Record<string, string>) {
+  const r = spawnSync("sh", ["-c", command], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", NODE_ENV: "test" as const, ...env } });
+  return r.stdout.trim();
+}
+
+// ---- Codex ------------------------------------------------------------------
+const cx = {
+  meta: (parent?: string) => JSON.stringify({ timestamp: "2026-12-08T10:00:00.000Z", type: "session_meta", payload: { id: "x", ...(parent ? { parent_thread_id: parent } : {}) } }),
+  turn: (model: string, ts = "2026-12-08T10:00:01.000Z") => JSON.stringify({ timestamp: ts, type: "turn_context", payload: { cwd: "/x", model, effort: "medium" } }),
+  count: (ts: string, total: [number, number, number]) =>
+    JSON.stringify({
+      timestamp: ts, type: "event_msg",
+      payload: { type: "token_count", info: { total_token_usage: { input_tokens: total[0], cached_input_tokens: total[1], cache_write_input_tokens: 0, output_tokens: total[2], reasoning_output_tokens: 1, total_tokens: total[0] + total[2] }, last_token_usage: { input_tokens: 5, cached_input_tokens: 0, output_tokens: 5 } } },
+    }),
+  claim: (ts: string) => JSON.stringify({ timestamp: ts, type: "response_item", payload: { type: "custom_tool_call_output", output: `{"claim_token":"ct_x","usage_command":"mark='${MARK}'"}` } }),
+  claimDup: (ts: string) => JSON.stringify({ timestamp: ts, type: "event_msg", payload: { type: "item_completed", text: `mark='${MARK}'` } }),
+  usageRun: (ts: string) => JSON.stringify({ timestamp: ts, type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: `mark='${MARK}'; ids='child-1'` } }),
+};
+
+function codexHome() {
+  const home = mkdtempSync(join(tmpdir(), "codex-usage-"));
+  const dir = join(home, "sessions", "2026", "12", "08");
+  mkdirSync(dir, { recursive: true });
+  const put = (name: string, lines: string[]) => writeFileSync(join(dir, name), lines.join("\n") + "\n");
+  return { home, put };
+}
+
+describe("codexUsageCommand", () => {
+  it("totals the parent's calls from the claim and the child's calls, per model, with cached input split out", () => {
+    const { home, put } = codexHome();
+    put("rollout-2026-12-08T10-00-00-parent-1.jsonl", [
+      cx.meta(),
+      cx.turn("gpt-test"),
+      cx.count("2026-12-08T10:00:02.000Z", [1000, 800, 50]), // before the claim: not counted
+      cx.claim("2026-12-08T10:01:00.000Z"),
+      cx.claimDup("2026-12-08T10:01:00.001Z"),
+      cx.count("2026-12-08T10:01:05.000Z", [1500, 1100, 70]), // +500 in, +300 cached, +20 out
+      cx.usageRun("2026-12-08T10:05:00.000Z"),
+      cx.count("2026-12-08T10:05:01.000Z", [2000, 1500, 90]), // the call that ran the command: +500, +400, +20
+      cx.count("2026-12-08T10:09:00.000Z", [9000, 8000, 900]), // after the usage run: not counted
+    ]);
+    // The child started after the claim.
+    put("rollout-2026-12-08T10-02-00-child-1.jsonl", [
+      cx.meta("parent-1"),
+      cx.turn("gpt-child", "2026-12-08T10:02:01.000Z"),
+      cx.count("2026-12-08T10:02:10.000Z", [400, 100, 40]),
+      cx.count("2026-12-08T10:03:10.000Z", [1000, 400, 100]),
+      cx.count("2026-12-08T10:03:10.500Z", [1000, 400, 100]), // a repeated event adds nothing
+    ]);
+    // A reviewer's copy of the parent's record holds the marker too and must be ignored.
+    put("rollout-2026-12-08T10-04-00-guardian-1.jsonl", [cx.meta("parent-1"), cx.claim("2026-12-08T10:04:00.000Z")]);
+
+    const out = run(codexUsageCommand(MARK, "child-1"), { CODEX_HOME: home, HOME: join(home, "nohome") });
+    const usage = stepUsageSchema.parse(JSON.parse(out));
+    expect(usage.output_estimated).toBe(false);
+    const parent = usage.models.find((m) => m.model === "gpt-test")!;
+    expect(parent).toMatchObject({ calls: 2, input_tokens: 300, cache_read_tokens: 700, output_tokens: 40, helper_output_tokens: 0 });
+    const child = usage.models.find((m) => m.model === "gpt-child")!;
+    expect(child).toMatchObject({ calls: 2, input_tokens: 600, cache_read_tokens: 400, output_tokens: 100, helper_output_tokens: 100 });
+  });
+
+  it("says NO_TRANSCRIPT <id> when a named child's record can't be found", () => {
+    const { home, put } = codexHome();
+    put("rollout-2026-12-08T10-00-00-parent-1.jsonl", [cx.meta(), cx.claim("2026-12-08T10:01:00.000Z")]);
+    expect(run(codexUsageCommand(MARK, "nope-1"), { CODEX_HOME: home, HOME: home })).toBe("NO_TRANSCRIPT nope-1");
+  });
+
+  it("says NO_TRANSCRIPT when no record holds the claim", () => {
+    const { home } = codexHome();
+    expect(run(codexUsageCommand(MARK), { CODEX_HOME: home, HOME: home })).toBe("NO_TRANSCRIPT");
+  });
+
+  it("rejects a bad marker", () => {
+    expect(() => codexUsageCommand("nope")).toThrow();
+  });
+});
+
+// ---- Antigravity ------------------------------------------------------------
+const ag = {
+  call: (model: string, i: number, c: number, o: number, extra: object = {}) =>
+    JSON.stringify({ step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-12-08T10:00:00Z", model, input_tokens: i, cache_read_tokens: c, output_tokens: o, ...extra }),
+  claim: () => JSON.stringify({ step_index: 2, source: "SYSTEM", type: "GENERIC", content: `{"claim_token":"ct_x","usage_command":"mark='${MARK}'"}` }),
+  usageRun: (i: number, c: number, o: number) =>
+    ag.call("gemini-test", i, c, o, { tool_calls: [{ name: "run_command", args: { CommandLine: `mark='${MARK}'` } }] }),
+};
+
+function agHome() {
+  const app = mkdtempSync(join(tmpdir(), "agy-usage-"));
+  const put = (id: string, lines: string[], file = "transcript_full.jsonl") => {
+    const d = join(app, "brain", id, ".system_generated", "logs");
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, file), lines.join("\n") + "\n");
+  };
+  return { app, put };
+}
+
+describe("antigravityUsageCommand", () => {
+  it("totals the session's calls from the claim to its usage run, plus a readable subagent's whole record", () => {
+    const { app, put } = agHome();
+    put("parent-1", [
+      ag.call("gemini-test", 9000, 9000, 900), // before the claim: not counted
+      ag.claim(),
+      ag.call("gemini-test", 100, 200, 10),
+      ag.call("gemini-test", 50, 60, 5, { tool_calls: [{ name: "x", args: { usage: { input_tokens: 777777, output_tokens: 777777 } } }] }),
+      ag.usageRun(20, 30, 3),
+      ag.call("gemini-test", 5000, 5000, 500), // after the usage run: not counted
+    ]);
+    put("child-1", [ag.call("gemini-child", 10, 20, 30), ag.call("gemini-child", 1, 2, 3)]);
+    const out = run(antigravityUsageCommand(MARK, "child-1"), { ANTIGRAVITY_APP_DATA_DIR: app, ANTIGRAVITY_CONVERSATION_ID: "parent-1", HOME: app });
+    const usage = stepUsageSchema.parse(JSON.parse(out));
+    expect(usage.output_estimated).toBe(false);
+    expect(usage.models.find((m) => m.model === "gemini-test")).toMatchObject({ calls: 3, input_tokens: 170, cache_read_tokens: 290, output_tokens: 18, helper_output_tokens: 0 });
+    expect(usage.models.find((m) => m.model === "gemini-child")).toMatchObject({ calls: 2, input_tokens: 11, cache_read_tokens: 22, output_tokens: 33, helper_output_tokens: 33 });
+  });
+
+  it("run by the subagent itself (no claim in its record), counts its whole record", () => {
+    const { app, put } = agHome();
+    put("child-1", [ag.call("gemini-child", 10, 20, 30), ag.call("gemini-child", 1, 2, 3)]);
+    const out = run(antigravityUsageCommand(MARK), { ANTIGRAVITY_APP_DATA_DIR: app, ANTIGRAVITY_CONVERSATION_ID: "child-1", HOME: app });
+    expect(JSON.parse(out).models[0]).toMatchObject({ model: "gemini-child", calls: 2, input_tokens: 11, cache_read_tokens: 22, output_tokens: 33 });
+  });
+
+  it("falls back to the compact transcript", () => {
+    const { app, put } = agHome();
+    put("child-1", [ag.call("gemini-child", 10, 20, 30)], "transcript.jsonl");
+    const out = run(antigravityUsageCommand(MARK), { ANTIGRAVITY_APP_DATA_DIR: app, ANTIGRAVITY_CONVERSATION_ID: "child-1", HOME: app });
+    expect(JSON.parse(out).models[0].calls).toBe(1);
+  });
+
+  it("says NO_TRANSCRIPT <id> for a subagent whose record can't be read", () => {
+    const { app, put } = agHome();
+    put("parent-1", [ag.claim(), ag.call("gemini-test", 1, 1, 1)]);
+    const out = run(antigravityUsageCommand(MARK, "ghost-1"), { ANTIGRAVITY_APP_DATA_DIR: app, ANTIGRAVITY_CONVERSATION_ID: "parent-1", HOME: app });
+    expect(out).toBe("NO_TRANSCRIPT ghost-1");
+  });
+
+  it("says NO_TRANSCRIPT when the session's own record is missing", () => {
+    const { app } = agHome();
+    expect(run(antigravityUsageCommand(MARK), { ANTIGRAVITY_APP_DATA_DIR: app, ANTIGRAVITY_CONVERSATION_ID: "none-1", HOME: app })).toBe("NO_TRANSCRIPT");
+  });
+});

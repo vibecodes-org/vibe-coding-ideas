@@ -67,7 +67,7 @@ import { composePersonaPrompt } from "../lib/persona-prompt";
 import { fetchAgentSkills } from "../../../src/lib/fetch-agent-skills";
 import { newUsageMarker } from "../../../src/lib/step-cost/usage-command";
 import { buildClaimInstruction } from "../lib/claim-instruction";
-import { usageCommandFields } from "../lib/step-usage-delivery";
+import { usageFieldsForClaim } from "../lib/step-usage-delivery";
 import { recordStepUsage, parseReportedUsage, stepUsageParam, usageUnavailableParam } from "../lib/step-usage";
 import { saveDirectedSnapshot, readDirectedSnapshot } from "../lib/directed-snapshot";
 import { mainMeasuredModel, measuredModelMismatch, modelMismatchComment, modelMismatchNotice } from "../lib/measured-model";
@@ -1807,7 +1807,7 @@ export async function claimNextStep(
     done: false,
     // Early in the response: the session transcript must record the marker
     // inside it even if a long claim is cut short there.
-    ...(claimingAgent === "claude" ? usageCommandFields(newUsageMarker()) : {}),
+    ...usageFieldsForClaim(claimingAgent, newUsageMarker()),
     step: {
       id: updated.id,
       task_id: updated.task_id,
