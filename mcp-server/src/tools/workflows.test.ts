@@ -6081,6 +6081,22 @@ describe("modelTierClause", () => {
     expect(modelTierClause(undefined)).toBe("");
   });
 
+  // Card d393cfda: an untiered Codex step used to get no model line at all, so
+  // nothing recorded the model/effort it ran on and the write-up guessed one.
+  it.each([null, undefined])("tells an untiered Codex step to report the model and effort it really ran on (tier %s)", (tier) => {
+    const clause = modelTierClause(tier, "codex");
+    expect(clause).toContain("model_used");
+    expect(clause).toContain("reasoning_effort_used");
+    expect(clause).toContain('agent: "codex"');
+    expect(clause).toContain("Do not guess");
+    expect(clause).not.toContain("MANDATORY MODEL");
+  });
+
+  it("keeps untiered Claude and Antigravity steps without a model directive", () => {
+    expect(modelTierClause(null, "claude")).toBe("");
+    expect(modelTierClause(null, "antigravity")).toBe("");
+  });
+
   // Design-Review CONDITION 1 — exact directive string, verbatim.
   it("produces the exact MANDATORY MODEL directive string for the Claude platform default (standard)", () => {
     expect(modelTierClause("standard")).toBe(

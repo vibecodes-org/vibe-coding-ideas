@@ -217,7 +217,16 @@ export function modelTierClause(
   unavailableModel?: string | null,
   stepEffort?: string | null
 ): string {
-  if (!tier) return "";
+  if (!tier) {
+    // Card d393cfda: an untiered Codex step sets no model, so the helper runs
+    // on whatever the session uses. Without a line here nothing told the
+    // orchestrator to report it, the board recorded nothing, and the write-up
+    // guessed. Other agents keep the byte-for-byte empty Auto path.
+    if (agent === "codex") {
+      return `MODEL: this step has no model level, so its Codex helper runs on the session's own model and effort. When calling complete_step/fail_step, pass agent: "codex", model_used and reasoning_effort_used with the model id and effort the helper actually ran on, taken from its accepted launch configuration or the session's runtime-reported settings (the same ids Codex shows, for example the model name in its own header or config). Do not guess or use a generic family name such as "GPT-5": if you truly cannot tell, pass "unknown" rather than inventing one. Tell the helper its real model and effort in its prompt so it does not guess them in its write-up. This is orchestrator-reported configuration, not independent verification.`;
+    }
+    return "";
+  }
   const resolution = resolveModelTier(tier as "frontier" | "standard" | "cheap", agent, userModelTierMap, platformDefaults, stepEffort);
   if (!resolution) return "";
   const applied = applyModelAvailability(resolution, unavailableModel);
