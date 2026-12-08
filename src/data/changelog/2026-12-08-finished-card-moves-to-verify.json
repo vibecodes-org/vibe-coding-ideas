@@ -1,0 +1,9 @@
+{
+  "title": "Finished cards move to Verify on their own",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When a coding tool finishes the last step of a card's workflow, the board now moves the card to Verify itself. Before, some tools left it sitting in In Progress. Cards you have put in Done or anywhere else are left where they are."
+    }
+  ]
+}
