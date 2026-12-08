@@ -1,0 +1,6 @@
+{
+  "title": "Codex now carries on between workflow steps",
+  "items": [
+    { "type": "fix", "description": "Codex used to stop after finishing a workflow step and wait for someone to nudge it. It now waits for its helper to finish, then moves straight on to the next step, stopping only for approvals, failures or the end of the workflow." }
+  ]
+}

@@ -189,7 +189,17 @@ describe("buildClaimInstruction", () => {
     expect(text).toContain("reset_to_step_id");
   });
 
-  // Card 1064, AC4.1: Codex and Antigravity text is unchanged. Checked against the
+  // Card 1132: a Codex session that ended its turn while the child was still
+  // running was never woken again, so the card stalled until a person typed.
+  it("tells Codex to wait for the child inside the same turn, then complete and claim the next step", () => {
+    const codex = build({ agent: "codex" });
+    expect(codex).toContain("Do not end your turn while the child is still running");
+    expect(codex).toContain("wait_agent");
+    expect(codex).toContain("call claim_next_step again");
+    expect(codex).toContain("Stop only when");
+  });
+
+  // Card 1064, AC4.1: Codex and Antigravity text is unchanged (the two Codex hashes were updated on purpose by card 1132). Checked against the
   // pre-change build over 192 input combinations; these hashes pin it from now on.
   it("keeps the Codex and Antigravity instruction text byte for byte", () => {
     const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -209,8 +219,8 @@ describe("buildClaimInstruction", () => {
       hash(build({ agent: "antigravity", ...rich })),
     ]).toMatchInlineSnapshot(`
       [
-        "ac58ced0602f8019",
-        "a78ab18dd2f19d19",
+        "b3f6f3afa1aeb1a5",
+        "9ae342ab8611ec8c",
         "bc134f3f0eeeaf93",
         "9c80583318f9226e",
       ]
