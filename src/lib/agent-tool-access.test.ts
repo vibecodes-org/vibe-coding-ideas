@@ -176,4 +176,12 @@ describe("step wins over the agent's standing rules (card 1131)", () => {
     expect(STEP_WINS_NOTE_TEXT).toMatch(/for this step only/i);
     expect(STEP_WINS_NOTE_TEXT).toMatch(/other rules still apply/i);
   });
+  it("never lets a step override safety rules", () => {
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/never covers safety rules/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/read-only access/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/approving or deciding for the user/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/undoing or deleting work you didn't make/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/secrets and private data private/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/say so in your output/i);
+  });
 });

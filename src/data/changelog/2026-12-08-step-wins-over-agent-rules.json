@@ -1,0 +1,9 @@
+{
+  "title": "A step's instructions now win over an agent's own rules",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When a workflow step asks for something that clashes with one of the agent's own rules, the agent now follows the step, for that step only and only on the point it names. Its other rules, and its safety rules, still apply. Before, Codex and Antigravity agents kept to their own rule."
+    }
+  ]
+}
