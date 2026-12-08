@@ -7911,6 +7911,18 @@ describe("completeStep / failStep — ran_in_own_agent", () => {
     expect(notifications).toHaveLength(0);
   });
 
+  it("Antigravity: confirmed when the bridge reported the step's own board agent (card 1138)", async () => {
+    const { ctx, updates } = ctxFor({ attested_agent_type: "vc-atlas-37e8ffb2-standard" });
+    await complete(ctx, { agent: "antigravity" });
+    expect(updates[0].ran_in_own_agent).toBe("confirmed");
+  });
+
+  it("Antigravity: not_confirmed, not cant_confirm, when nothing was reported (card 1138)", async () => {
+    const { ctx, updates } = ctxFor({});
+    await complete(ctx, { agent: "antigravity" });
+    expect(updates[0].ran_in_own_agent).toBe("not_confirmed");
+  });
+
   it("cant_confirm when the claim named no board agent (no persona text)", async () => {
     const { ctx, updates, notifications } = ctxFor({ agent_role: "Code Reviewer" }, { botPrompt: "" });
     await complete(ctx);

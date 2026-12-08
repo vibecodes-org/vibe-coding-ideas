@@ -111,6 +111,7 @@ import {
   newHookSecret,
   startHookServer,
 } from "./peer-bridge.js";
+import { createAgyAttestor } from "./agy-attest.js";
 import { createSessionEventLog } from "./session-events.js";
 import { postJsonWithRetry, startupFailureLine } from "./startup-fetch.js";
 
@@ -1704,8 +1705,23 @@ async function main() {
     } catch (e) {
       log("warn", "session mailbox unavailable — this session cannot send messages", { err: String(e?.message || e) });
     }
+    // Card 1138: tell the app which board agent made a board call, so an Antigravity step can show
+    // "ran in its own agent". Best effort; a failed report only leaves the line at "not confirmed".
+    const agyAttestor = AGENT === "antigravity"
+      ? createAgyAttestor({
+          post: (body) => {
+            fetch(`${APP_URL.replace(/\/+$/, "")}/api/workflow/attest`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+              signal: AbortSignal.timeout(5000),
+            }).catch((e) => log("warn", "own-agent report failed", { err: String(e?.message || e) }));
+          },
+        })
+      : null;
     peerBridge = createPeerBridge({
       agent: AGENT,
+      attestAgy: agyAttestor ? (j) => agyAttestor.handle(j) : undefined,
       startNote: AGENT === "antigravity" && mailbox ? agentInstructions(mailbox.scriptPath, AGENT) : null,
       explicitCmd: Boolean(explicitCmd),
       envValue,

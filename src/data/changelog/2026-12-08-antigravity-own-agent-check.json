@@ -1,0 +1,9 @@
+{
+  "title": "Antigravity steps can now show they ran in their own agent",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When Antigravity hands a step to its own board agent, the step now says so (Own agent: confirmed) instead of always saying it can't confirm. A step that wasn't handed to its own agent shows as not confirmed."
+    }
+  ]
+}

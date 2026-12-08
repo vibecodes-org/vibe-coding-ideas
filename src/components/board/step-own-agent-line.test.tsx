@@ -22,6 +22,16 @@ describe("StepOwnAgentLine (approved mock, card 24936814)", () => {
     expect(container.firstElementChild!.className).toContain("border-emerald-500/30");
   });
 
+  it("Antigravity step: says Antigravity reported it, and cant_confirm never says Codex (card 1138)", () => {
+    const a = render(
+      <StepOwnAgentLine step={step({ ran_in_own_agent: "confirmed", executed_model: "Gemini 4 Neon (High)" })} agentName="Sentinel" />,
+    );
+    expect(screen.getByText("Reported by Antigravity, not by the agent.")).toBeInTheDocument();
+    a.unmount();
+    render(<StepOwnAgentLine step={step({ ran_in_own_agent: "cant_confirm", executed_model: "Gemini 4 Neon (High)" })} agentName="Sentinel" />);
+    expect(screen.queryByText(/Codex/)).toBeNull();
+  });
+
   it("other_agent: amber, a general helper vs another board agent", () => {
     const a = render(
       <StepOwnAgentLine step={step({ ran_in_own_agent: "other_agent", attested_agent_type: "general-purpose" })} agentName="Sentinel" />,
