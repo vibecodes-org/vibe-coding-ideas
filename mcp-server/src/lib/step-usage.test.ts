@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
-import { usageUnavailableParam, stepUsageParam, floorNegativeTokens, missingUsageError, noScriptRetryMessage, recordStepUsage, stepUsageSchema, type StepUsage } from "./step-usage";
+import { usageUnavailableParam, stepUsageParam, floorNegativeTokens, missingUsageError, noScriptRetryMessage, recordStepUsage, parseReportedUsage, stepUsageSchema, type StepUsage } from "./step-usage";
 import { noScriptMarker, stepUsageCommand } from "../../../src/lib/step-cost/usage-command";
 import type { McpContext } from "../context";
 import { logger } from "../../../src/lib/logger";
@@ -157,7 +157,7 @@ describe("recordStepUsage — skipped costs are logged at warn", () => {
 // Card 1117ac6b stage 2: the reason is kept, not only logged.
 describe("recordStepUsage — lasting record when the cost couldn't be measured", () => {
   const quiet = () => vi.spyOn(logger, "warn").mockImplementation(() => {});
-  async function run(raw: unknown, reason?: string | null, agent: "claude" | "codex" = "claude", extra: Partial<McpContext> = {}) {
+  async function run(raw: unknown, reason?: string | null, agent: "claude" | "codex" | "antigravity" = "claude", extra: Partial<McpContext> = {}) {
     const insert = vi.fn(() => Promise.resolve({ error: null }));
     const unmeasured = vi.fn(() => Promise.resolve({ error: null }));
     const warn = quiet();
@@ -229,6 +229,32 @@ describe("recordStepUsage — lasting record when the cost couldn't be measured"
 
   it("a Codex step with no usage is recorded as codex", async () => {
     expect((await run(undefined, null, "codex")).row).toMatchObject({ kind: "codex", reason: null });
+  });
+
+  // Card 1133: Codex and Antigravity steps now report usage; an orchestrator and its subagent each print a line.
+  it("a Codex or Antigravity step that reports usage stores cost rows and no unmeasured record", async () => {
+    for (const agent of ["codex", "antigravity"] as const) {
+      const { insert, unmeasured } = await run(USAGE, null, agent);
+      expect(insert).toHaveBeenCalledTimes(1);
+      expect(unmeasured).not.toHaveBeenCalled();
+    }
+  });
+
+  it("two usage lines (orchestrator and subagent) are added up per model", async () => {
+    const a = { models: [{ model: "m1", calls: 2, input_tokens: 10, output_tokens: 5, cache_read_tokens: 100, cache_write_5m_tokens: 0, cache_write_1h_tokens: 0, helper_output_tokens: 0 }], output_estimated: false };
+    const b = { models: [{ model: "m1", calls: 3, input_tokens: 1, output_tokens: 2, cache_read_tokens: 3, cache_write_5m_tokens: 0, cache_write_1h_tokens: 0, helper_output_tokens: 2 }, { model: "m2", calls: 1, input_tokens: 4, output_tokens: 4, cache_read_tokens: 4, cache_write_5m_tokens: 0, cache_write_1h_tokens: 0 }], output_estimated: false };
+    const { insert, unmeasured } = await run(`${JSON.stringify(a)}\nNO_TRANSCRIPT\n${JSON.stringify(b)}\n`, null, "antigravity");
+    expect(unmeasured).not.toHaveBeenCalled();
+    const rows = (insert.mock.calls[0] as unknown[])[0] as Record<string, unknown>[];
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.model === "m1")).toMatchObject({ calls: 5, input_tokens: 11, output_tokens: 7, cache_read_tokens: 103, output_estimated: false });
+    expect(parseReportedUsage(`${JSON.stringify(a)}\n${JSON.stringify(b)}`)?.models.find((m) => m.model === "m1")?.helper_output_tokens).toBe(2);
+  });
+
+  it("a measured line plus a NO_TRANSCRIPT line still stores the measured part; only NO_TRANSCRIPT lines stay unmeasured", async () => {
+    const a = { models: [{ model: "m1", calls: 1, input_tokens: 1, output_tokens: 1, cache_read_tokens: 1, cache_write_5m_tokens: 0, cache_write_1h_tokens: 0 }] };
+    expect((await run(`${JSON.stringify(a)}\nNO_TRANSCRIPT ghost`, null, "antigravity")).insert).toHaveBeenCalledTimes(1);
+    expect((await run("NO_TRANSCRIPT ghost\nNO_TRANSCRIPT", null, "antigravity")).row).toMatchObject({ kind: "no_transcript" });
   });
 
   it("nothing is recorded when nothing was reported and no reason given (no claim token)", async () => {

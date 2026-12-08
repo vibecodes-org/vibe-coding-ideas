@@ -25,9 +25,9 @@ export function unmeasuredLabel(kind: UnmeasuredKind, reason: string | null): Un
     case "unreadable":
       return { text: "The cost report it sent couldn't be read" };
     case "codex":
-      return { text: "Codex step: Codex doesn't report its cost" };
+      return { text: "Codex step: the session didn't send its usage" };
     case "antigravity":
-      return { text: "Antigravity step: Antigravity doesn't report its cost" };
+      return { text: "Antigravity step: the session didn't send its usage" };
   }
 }
 

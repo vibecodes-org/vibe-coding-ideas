@@ -7414,7 +7414,7 @@ describe("step cost (card ba37039b)", () => {
     output_estimated: true,
   };
 
-  it("gives a Claude claim the usage command and the run-it step in its finish item, and a Codex claim neither", async () => {
+  it("gives a Claude claim the usage command and the run-it step in its finish item, and Codex and Antigravity claims their own (card 1133)", async () => {
     const step = makeStepRow({ bot_id: PERSONA_BOT_ID, model_tier: "standard" });
     const ctx = () => makePersonaClaimContext({ pendingStep: step, updatedStep: { ...step, status: "in_progress" }, systemPrompt: "You are Atlas." });
     const claude = (await claimNextStep(ctx(), { task_id: TASK_ID })) as { usage_command?: string; instruction?: string };
@@ -7425,18 +7425,25 @@ describe("step cost (card ba37039b)", () => {
     expect(claude.instruction).toContain("run the usage_command (swap AGENT_ID for the helper's agentId)");
     expect(claude.instruction).toContain("pass the line it prints as usage, NO_TRANSCRIPT included (required, never skip it)");
     const codex = (await claimNextStep(ctx(), { task_id: TASK_ID, agent: "codex" })) as { usage_command?: string; instruction?: string };
-    expect(codex).not.toHaveProperty("usage_command");
-    expect(codex.instruction).not.toContain("usage_command");
+    // Card 1133: these two used to get no usage command, so every step was logged "usage not measured".
+    expect(codex.usage_command).toContain("rollout-*");
+    expect(codex.usage_command).toMatch(/mark='vcu_[0-9a-f]{24}'/);
+    expect(codex.instruction).toContain("run the usage_command (swap AGENT_ID for the child's thread id");
+    const agy = (await claimNextStep(ctx(), { task_id: TASK_ID, agent: "antigravity" })) as { usage_command?: string; instruction?: string };
+    expect(agy.usage_command).toContain("ANTIGRAVITY_CONVERSATION_ID");
+    expect(agy.usage_command).toMatch(/mark='vcu_[0-9a-f]{24}'/);
+    expect(agy.instruction).toContain("run the usage_command (swap AGENT_ID for the subagent's conversation id");
+    expect(agy.instruction).toContain("NO_TRANSCRIPT <id>");
   });
 
   it("sends the short usage command only when STEP_USAGE_SHORT_COMMAND is on (stage 2b)", async () => {
     const step = makeStepRow({ bot_id: PERSONA_BOT_ID, model_tier: "standard" });
     const ctx = () => makePersonaClaimContext({ pendingStep: step, updatedStep: { ...step, status: "in_progress" }, systemPrompt: "You are Atlas." });
-    const off = (await claimNextStep(ctx(), { task_id: TASK_ID })) as { usage_command: string };
+    const off = (await claimNextStep(ctx(), { task_id: TASK_ID })) as unknown as { usage_command: string };
     expect(off.usage_command).toContain("awk");
     vi.stubEnv("STEP_USAGE_SHORT_COMMAND", "1");
     try {
-      const on = (await claimNextStep(ctx(), { task_id: TASK_ID })) as { usage_command: string; usage_command_list_scripts: string; usage_command_newest_script: string; usage_command_if_script_missing: string };
+      const on = (await claimNextStep(ctx(), { task_id: TASK_ID })) as unknown as { usage_command: string; usage_command_list_scripts: string; usage_command_newest_script: string; usage_command_if_script_missing: string };
       expect(on.usage_command).not.toContain("awk");
       // Card 730f2549: the first choice is one plain command (a worktree refuses the wrapper)...
       expect(on.usage_command).toMatch(/^sh ~\/\.claude\/vibecodes\/step-usage-[0-9a-f]{8}\.sh vcu_[0-9a-f]{24} 'AGENT_ID'$/);

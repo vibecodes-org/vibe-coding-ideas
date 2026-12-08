@@ -94,7 +94,7 @@ describe("buildClaimInstruction", () => {
     expect(codex).toContain('save_step_output (step_id "step-5", work_token)');
     expect(codex).toContain("saves its deliverable with save_step_output");
     expect(codex).toContain("Complete only after the child reports the save");
-    expect(codex).toContain("claim_token, no output,");
+    expect(codex).toContain("claim_token, usage, no output,");
     expect(codex).toContain("take its full deliverable and pass it as output");
     expect(codex).toContain("It must not claim another step, complete/fail this step, or approve anything.");
   });
@@ -216,7 +216,7 @@ describe("buildClaimInstruction", () => {
     expect(build({ agent: "antigravity" })).not.toContain("6. After complete_step");
   });
 
-  // Card 1064, AC4.1: Codex and Antigravity text is unchanged (the two Codex hashes were updated on purpose by card 1132). Checked against the
+  // Card 1064, AC4.1: Codex and Antigravity text is unchanged (the Codex hashes were updated on purpose by cards 1132 and 1133). Checked against the
   // pre-change build over 192 input combinations; these hashes pin it from now on.
   it("pins the Codex and Antigravity instruction text with hashes", () => {
     const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -236,10 +236,10 @@ describe("buildClaimInstruction", () => {
       hash(build({ agent: "antigravity", ...rich })),
     ]).toMatchInlineSnapshot(`
       [
-        "865ff527e8dd3d80",
-        "37971fb8ce04789b",
-        "bc134f3f0eeeaf93",
-        "9c80583318f9226e",
+        "46edc9fa8acbe1b5",
+        "8140b50e79a8bb21",
+        "04ad62e791c5585a",
+        "d5e2e92bef312cc2",
       ]
     `);
   });

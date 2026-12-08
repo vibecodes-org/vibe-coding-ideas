@@ -177,7 +177,7 @@ export default function AdminPage() {
             <strong className="text-foreground">Runs sent back at least once</strong>{" "}
             shows the share of finished runs that had work sent back, so a
             cheaper run can&apos;t hide worse work. Only workflow steps record
-            their cost: terminal chat between cards, Codex steps, steps
+            their cost: terminal chat between cards, steps
             finished in a different session from the one that started them and
             the app&apos;s own AI buttons (the In-app AI tab) are not counted.
             Each chart has a &ldquo;Show these figures as a table&rdquo; link.
@@ -194,8 +194,10 @@ export default function AdminPage() {
             page counts those steps separately from ones where nothing was
             reported.
             Output tokens are estimated from text length, so totals are within
-            about 10%. Codex steps and steps run in a different session from
-            the one that claimed them show no cost.
+            about 10% for Claude; Codex and Antigravity read exact counts
+            from their own session records. Their models have no price in the
+            table yet, so those steps show tokens but no money. Steps run in
+            a different session from the one that claimed them show no cost.
           </p>
           <p className="mb-4 text-muted-foreground">
             The same prices and per-step costs are available to agents through

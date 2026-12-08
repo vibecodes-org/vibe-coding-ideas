@@ -27,6 +27,8 @@ export const stepUsageParam = z
       "command to run once instead. Required on a Claude step you claimed: without it (or " +
       "usage_unavailable) the call is refused and nothing changes. If your shell refuses the command (a safety check, for example in a worktree), " +
       "run it again as one plain command on its own. If it errors because the file is missing, run usage_command_list_scripts on its own, then usage_command_newest_script on its own with NEWEST_STEP_USAGE_SCRIPT replaced by the first step-usage-*.sh name the list printed (never pipe one into the other); if the folder is missing or that errors too, run usage_command_if_script_missing. " +
+      "On a Codex or Antigravity claim the usage_command reads that tool's own session records instead (AGENT_ID is the child's thread id or " +
+      "the subagent's conversation id); pass every line it printed, one per line, and they are added up. It is not required there. " +
       "A malformed line never blocks the step."
   );
 
@@ -65,9 +67,11 @@ export function noScriptRetryMessage(marker: string): string {
  * steps on one board with no cost, and the call was accepted silently. A
  * Claude attempt finished with a claim token must now carry usage (anything
  * the command printed) or an explicit usage_unavailable reason; otherwise the
- * call is refused before anything is read or written. Codex claims get no
- * usage command, and a human rejecting an approval gate has no claim token,
- * so neither is affected. Returns the refusal message, or null to go ahead.
+ * call is refused before anything is read or written. Codex and Antigravity
+ * claims (card 1133) now carry a usage command too, but a refusal could trap a
+ * session whose sandbox can't read its own records, so for them it stays
+ * optional and a skipped one is recorded as unmeasured. A human rejecting an
+ * approval gate has no claim token, so is not affected. Returns the refusal message, or null to go ahead.
  */
 export function missingUsageError(params: {
   claim_token?: string | null;
@@ -123,11 +127,54 @@ export function floorNegativeTokens(value: unknown, stepId?: string): unknown {
 }
 
 /**
+ * Card 1133: an Antigravity orchestrator and its subagent each run the usage
+ * command (a subagent's record can only be read by the subagent itself) and
+ * pass both lines, one per line. This adds them up per model. Lines that are
+ * not usage JSON (NO_TRANSCRIPT ...) are ignored when at least one line is
+ * usage; anything else, including a single line, comes back unchanged.
+ */
+export function mergeUsageLines(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return raw;
+  const parsed: StepUsage[] = [];
+  for (const line of lines) {
+    if (!line.startsWith("{")) continue;
+    try {
+      const u = stepUsageSchema.safeParse(floorNegativeTokens(JSON.parse(line)));
+      if (u.success) parsed.push(u.data);
+    } catch {
+      /* not JSON: skipped */
+    }
+  }
+  if (parsed.length === 0) return lines[0];
+  const byModel = new Map<string, StepUsage["models"][number]>();
+  for (const u of parsed) {
+    for (const m of u.models) {
+      const t = byModel.get(m.model);
+      if (!t) {
+        byModel.set(m.model, { ...m });
+        continue;
+      }
+      t.calls = (t.calls ?? 0) + (m.calls ?? 0);
+      t.input_tokens += m.input_tokens;
+      t.output_tokens += m.output_tokens;
+      t.cache_read_tokens += m.cache_read_tokens;
+      t.cache_write_5m_tokens += m.cache_write_5m_tokens;
+      t.cache_write_1h_tokens += m.cache_write_1h_tokens;
+      t.helper_output_tokens = (t.helper_output_tokens ?? 0) + (m.helper_output_tokens ?? 0);
+    }
+  }
+  return { models: [...byModel.values()], output_estimated: parsed.some((u) => u.output_estimated !== false) };
+}
+
+/**
  * Card 1553d11e: the reported usage as a checked object, or null when there is
  * none or it can't be read. No logging or writing: recordStepUsage does that,
  * so the two can't drift only because this one is quiet.
  */
-export function parseReportedUsage(raw: unknown): StepUsage | null {
+export function parseReportedUsage(rawInput: unknown): StepUsage | null {
+  const raw = mergeUsageLines(rawInput);
   if (raw === undefined || raw === null || raw === "") return null;
   let value: unknown = raw;
   if (typeof value === "string") {
@@ -189,10 +236,11 @@ export async function recordStepUsage(
   ctx: McpContext,
   step: { id: string; run_id: string | null; idea_id: string },
   outcome: Outcome,
-  raw: unknown,
+  rawInput: unknown,
   unavailableReason?: string | null,
   agent: "claude" | "codex" | "antigravity" = "claude"
 ): Promise<void> {
+  const raw = mergeUsageLines(rawInput);
   // Card 1117ac6b: a step finished without a cost is logged at warn, so a
   // gap shows in production logs instead of vanishing.
   if (raw === undefined || raw === null || raw === "") {
