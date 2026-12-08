@@ -248,6 +248,14 @@ describe("sessionAgentClaimHint", () => {
       expect(h.instruction).not.toContain("Always pass model");
       expect(h.instruction).toContain("its definition already sets this step's model and reasoning effort");
     });
+
+    // Card 1132: wait inside the turn, but never claim past an approval gate.
+    it("Codex note waits for the child and only claims the next step when not awaiting approval", () => {
+      const h = sessionAgentClaimHint({ bot: ATLAS, tier: "standard", model: "gpt-5", effort: "high", agent: "codex" });
+      expect(h.instruction).toContain("Do not end your turn while it runs: call wait_agent until it reports");
+      expect(h.instruction).toContain("complete the step and, unless it is now awaiting approval, claim the next one");
+      expect(h.instruction).not.toContain("complete the step and claim the next one");
+    });
   });
 
   // Card db4c7f7b: the board-named agent is never optional.
