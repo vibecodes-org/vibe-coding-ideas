@@ -8,6 +8,7 @@ import {
   normalizeHelperAgents,
   helperAgentsFromFrontmatter,
   WAITING_NOTE_TEXT,
+  STEP_WINS_NOTE_TEXT,
 } from "./agent-tool-access";
 
 describe("normalizeToolAccess", () => {
@@ -24,14 +25,14 @@ describe("toolAccessSection / agentPersonaBody", () => {
     expect(toolAccessSection("full")).toBe("");
   });
 
-  it("gives a Codex helper exactly its stored prompt when access is full", () => {
-    expect(agentPersonaBody("Persona.", "full", "codex")).toBe("Persona.");
-    expect(agentPersonaBody("Persona.", null, "codex")).toBe("Persona.");
+  it("gives a Codex helper its stored prompt plus only the step-wins note when access is full", () => {
+    expect(agentPersonaBody("Persona.", "full", "codex")).toBe(`Persona.\n\n${STEP_WINS_NOTE_TEXT}`);
+    expect(agentPersonaBody("Persona.", null, "codex")).toBe(`Persona.\n\n${STEP_WINS_NOTE_TEXT}`);
   });
 
   it("appends the Waiting note for a Claude helper, and Claude is the default", () => {
     const body = agentPersonaBody("Persona.", "full", "claude");
-    expect(body).toBe(`Persona.\n\n${WAITING_NOTE_TEXT}`);
+    expect(body).toBe(`Persona.\n\n${WAITING_NOTE_TEXT}\n\n${STEP_WINS_NOTE_TEXT}`);
     expect(agentPersonaBody("Persona.", null)).toBe(body);
     expect(body).toContain("## Waiting on slow work");
     // every rule survives wording changes
@@ -159,5 +160,28 @@ describe("statesToolAccess", () => {
     const { statesToolAccess } = await import("./agent-tool-access");
     expect(statesToolAccess({ tools: "Read" })).toBe(true);
     expect(statesToolAccess({ disallowedTools: "Edit" })).toBe(true);
+  });
+});
+
+describe("step wins over the agent's standing rules (card 1131)", () => {
+  it("every agent's persona states the rule, for every tool, with the exact wording", () => {
+    for (const agent of ["claude", "codex", "antigravity"] as const) {
+      for (const access of ["full", "read_only"] as const) {
+        expect(agentPersonaBody("Persona.", access, agent)).toContain(STEP_WINS_NOTE_TEXT);
+      }
+    }
+  });
+  it("says the step wins only for that step and only on the point it names", () => {
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/follow the step/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/for this step only/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/other rules still apply/i);
+  });
+  it("never lets a step override safety rules", () => {
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/never covers safety rules/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/read-only access/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/approving or deciding for the user/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/undoing or deleting work you didn't make/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/secrets and private data private/i);
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/say so in your output/i);
   });
 });

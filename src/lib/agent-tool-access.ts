@@ -79,12 +79,19 @@ const WAITING_NOTE = [
   "- If the wait will clearly take more than 30 minutes, don't wait. Hand back, saying what's still running and how to check it.",
 ].join("\n");
 
+// Card 1131: when a step's instructions clash with an agent's own standing
+// rules, the step wins, for that step only and only on the point it names.
+// Shared by every persona delivery (agentPersonaBody), for Claude, Codex and
+// Antigravity alike. It is not part of the claim hand-off text.
+export const STEP_WINS_NOTE_TEXT =
+  "STEP WINS: if this step's instructions clash with one of your own standing rules, follow the step, for this step only and only on the point it names; all your other rules still apply. This never covers safety rules: read-only access, approving or deciding for the user, undoing or deleting work you didn't make, and keeping secrets and private data private. If a step asks you to break one of those, don't, and say so in your output.";
+
 /** The note every Claude helper gets about slow waits. */
 export const WAITING_NOTE_TEXT = WAITING_NOTE;
 
 /**
  * The persona text as delivered: the stored prompt, then the Tools note for a
- * read-only agent, then (Claude only) the Waiting note. Every delivery route
+ * read-only agent, then (Claude only) the Waiting note, then the step-wins note. Every delivery route
  * and the session-tag fingerprint use this one function, so they always agree.
  */
 export function agentPersonaBody(
@@ -93,7 +100,12 @@ export function agentPersonaBody(
   agent: "claude" | "codex" | "antigravity" = "claude",
   helpers?: HelperAgents | string | null,
 ): string {
-  const parts = [systemPrompt, toolAccessSection(access, helpers, agent), agent === "claude" ? WAITING_NOTE : ""].filter(
+  const parts = [
+    systemPrompt,
+    toolAccessSection(access, helpers, agent),
+    agent === "claude" ? WAITING_NOTE : "",
+    STEP_WINS_NOTE_TEXT,
+  ].filter(
     (p, i) => i === 0 || p,
   );
   return parts.join("\n\n");
