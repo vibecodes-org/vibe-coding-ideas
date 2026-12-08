@@ -82,7 +82,7 @@ export function onInput(state, bytes) {
 /**
  * A hook event from Claude.
  * @param {PeerState} state
- * @param {{ name: string, notification?: string, stopHookActive?: boolean, startsIdle?: boolean, sessionId?: string }} ev
+ * @param {{ name: string, notification?: string, stopHookActive?: boolean, startsIdle?: boolean }} ev
  * @param {number} now
  * @returns {{ state: PeerState, block: string[] | null, dropped: string[] }} `block`: the held message texts to hand over, or null
  */
@@ -94,12 +94,11 @@ export function onHook(state, ev, now) {
     case "PreToolUse":
     case "PostToolUse":
       // Card 1139: after the main turn ended (Stop), a helper the agent spawned
-      // (a Codex subagent) can keep calling tools under its own session id.
-      // That is not a new turn: stay idle, or the tab reads "busy" until the
-      // next real prompt. A new turn always begins with UserPromptSubmit.
-      if (s.phase === "idle" && ev.sessionId && s.stopSession && ev.sessionId !== s.stopSession) {
-        return { state: s, block: null, dropped };
-      }
+      // (a Codex subagent) keeps calling tools, and its hooks carry the SAME
+      // session id as the main thread, so they cannot be told apart. A real
+      // new turn always begins with UserPromptSubmit, so tool hooks while idle
+      // are ignored: otherwise the tab reads "busy" until the next prompt.
+      if (s.phase === "idle") return { state: s, block: null, dropped };
       // A tool call after a permission prompt means the prompt was answered.
       return { state: { ...s, phase: "busy" }, block: null, dropped };
     case "PermissionRequest":
@@ -121,7 +120,7 @@ export function onHook(state, ev, now) {
         // Hand everything over and let Claude carry on; it is busy again.
         return { state: { ...s, phase: "busy", inbox: [] }, block: s.inbox.map((m) => m.text), dropped };
       }
-      return { state: { ...s, phase: "idle", stopSession: ev.sessionId }, block: null, dropped };
+      return { state: { ...s, phase: "idle" }, block: null, dropped };
     }
     default:
       return { state: s, block: null, dropped };
