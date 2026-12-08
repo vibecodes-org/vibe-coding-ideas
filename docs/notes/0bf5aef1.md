@@ -42,3 +42,7 @@ Run one real Codex step and one real Antigravity step after release and check th
 - Codex checked: a rollout whose first line names a parent_thread_id is never taken as the orchestrator's, and child records are only read by id from the claim time on, so a child quoting the marker is safe. Added a test for it (passed before and after).
 - Test that failed then passed: "run by the subagent itself: its record holds the orchestrator's request with the command ..." (calls 1 before; 4, helper output 910 after). The old marker-free subagent test is kept, renamed.
 - #581 (Codex keep-going) was still open at the time: no merge done; when it lands, merge master, keep both wordings of Codex hand-off item 5 and regenerate the instruction-text fingerprints.
+
+## Merge of master after #581 landed
+- Codex hand-off item 5 now carries both: wait for the child inside the same turn (wait_agent), run the usage command (swap AGENT_ID for the child's thread id) before complete_step, then complete; item 6 (approval check, then claim_next_step) kept as is from #581.
+- Instruction-text fingerprints regenerated: the two Codex hashes changed (both cards changed that text), the Antigravity hashes are as before the merge.

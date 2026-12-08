@@ -93,6 +93,12 @@ export function onHook(state, ev, now) {
       return { state: { ...s, phase: "busy", draft: false }, block: null, dropped };
     case "PreToolUse":
     case "PostToolUse":
+      // Card 1139: after the main turn ended (Stop), a helper the agent spawned
+      // (a Codex subagent) keeps calling tools, and its hooks carry the SAME
+      // session id as the main thread, so they cannot be told apart. A real
+      // new turn always begins with UserPromptSubmit, so tool hooks while idle
+      // are ignored: otherwise the tab reads "busy" until the next prompt.
+      if (s.phase === "idle") return { state: s, block: null, dropped };
       // A tool call after a permission prompt means the prompt was answered.
       return { state: { ...s, phase: "busy" }, block: null, dropped };
     case "PermissionRequest":

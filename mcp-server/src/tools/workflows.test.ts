@@ -8224,3 +8224,146 @@ describe("remember what was asked: claim -> settings change -> complete / fail (
     expect(comments.some((c) => c.content === modelMismatchComment("opus", "sonnet"))).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Card 1135: finishing a workflow's last step moves the card to Verify, checked
+// through the real entry points (not just autoMoveToVerify on its own)
+// ---------------------------------------------------------------------------
+
+describe("finishing a run moves the card to Verify (card 1135)", () => {
+  const COLUMNS = [
+    { id: "col-todo", title: "To Do" },
+    { id: "col-prog", title: "In Progress" },
+    { id: "col-ver", title: "Verify" },
+    { id: "col-done", title: "Done" },
+  ];
+
+  /**
+   * Mocked Supabase for one step call. `stepRow` is what the step read returns,
+   * `updatedStep` what the step write returns, `runSteps` the statuses the
+   * run-complete check sees. Records every board_tasks write that changes the
+   * column, so a test can see whether (and where) the card moved.
+   */
+  function harness(opts: {
+    stepRow: Record<string, unknown>;
+    updatedStep: Record<string, unknown>;
+    runSteps: string[];
+    startColumn?: string;
+  }) {
+    const columnMoves: Record<string, unknown>[] = [];
+    const taskRow = { column_id: opts.startColumn ?? "col-prog" };
+    const ctx = makeContext(((table: string) => {
+      if (table === "users") return createChain({ is_bot: false }).chain;
+      if (table === "task_workflow_steps") {
+        const chain = createChain(null);
+        chain.chain.single = vi.fn(() => Promise.resolve({ data: opts.stepRow, error: null }));
+        chain.chain.maybeSingle = vi.fn(() => Promise.resolve({ data: opts.updatedStep, error: null }));
+        chain.chain.then = (resolve: (val: unknown) => void) =>
+          Promise.resolve({ data: opts.runSteps.map((status, i) => ({ id: `s${i}`, status })), error: null }).then(resolve);
+        return chain.chain;
+      }
+      if (table === "board_columns") {
+        const chain = createChain(COLUMNS);
+        return chain.chain;
+      }
+      if (table === "board_tasks") {
+        const chain = createChain(null);
+        let updating = false;
+        chain.chain.update = vi.fn((data: Record<string, unknown>) => {
+          updating = true;
+          if ("column_id" in data) columnMoves.push(data);
+          return chain.chain;
+        });
+        chain.chain.single = vi.fn(() => Promise.resolve({ data: taskRow, error: null }));
+        chain.chain.maybeSingle = vi.fn(() =>
+          Promise.resolve({ data: updating ? { id: TASK_ID } : null, error: null })
+        );
+        return chain.chain;
+      }
+      return createChain(null).chain;
+    }) as unknown as McpContext["supabase"]["from"]);
+    return { ctx, columnMoves };
+  }
+
+  const baseStep = { claim_token_hash: TCT.hash, id: STEP_ID, run_id: RUN_ID, idea_id: IDEA_ID };
+  const updated = (status: string) => ({
+    id: STEP_ID, task_id: TASK_ID, run_id: RUN_ID, title: "Last step", agent_role: "developer",
+    status, output: "done", completed_at: "2026-01-01T00:00:00Z",
+  });
+
+  it("completeStep: finishing the last step moves a card from In Progress to Verify", async () => {
+    const { ctx, columnMoves } = harness({
+      stepRow: { ...baseStep, human_check_required: false, status: "in_progress" },
+      updatedStep: updated("completed"),
+      runSteps: ["completed", "completed"],
+    });
+    const result = await completeStep(ctx, { claim_token: TCT.token, step_id: STEP_ID, output: "done" });
+    expect(result.run_complete).toBe(true);
+    expect(columnMoves).toHaveLength(1);
+    expect(columnMoves[0]).toMatchObject({ column_id: "col-ver", working_started_at: null });
+  });
+
+  it("completeStep: a step that stops for approval moves nothing", async () => {
+    const { ctx, columnMoves } = harness({
+      stepRow: { ...baseStep, human_check_required: true, status: "in_progress" },
+      updatedStep: updated("awaiting_approval"),
+      runSteps: ["completed", "awaiting_approval"],
+    });
+    const result = await completeStep(ctx, { claim_token: TCT.token, step_id: STEP_ID, output: "done" });
+    expect(result.run_complete).toBe(false);
+    expect(columnMoves).toHaveLength(0);
+  });
+
+  it("completeStep: a step that is not the last one moves nothing", async () => {
+    const { ctx, columnMoves } = harness({
+      stepRow: { ...baseStep, human_check_required: false, status: "in_progress" },
+      updatedStep: updated("completed"),
+      runSteps: ["completed", "pending"],
+    });
+    await completeStep(ctx, { claim_token: TCT.token, step_id: STEP_ID, output: "done" });
+    expect(columnMoves).toHaveLength(0);
+  });
+
+  it("skipStep: skipping the last open step moves the card to Verify", async () => {
+    const { ctx, columnMoves } = harness({
+      stepRow: { ...baseStep, status: "pending" },
+      updatedStep: updated("skipped"),
+      runSteps: ["completed", "skipped"],
+    });
+    const result = await skipStep(ctx, { step_id: STEP_ID });
+    expect(result.run_complete).toBe(true);
+    expect(columnMoves).toHaveLength(1);
+    expect(columnMoves[0]).toMatchObject({ column_id: "col-ver" });
+  });
+
+  it("approveStep: approving the last step moves the card to Verify", async () => {
+    const { ctx, columnMoves } = harness({
+      stepRow: { ...baseStep, status: "awaiting_approval" },
+      updatedStep: updated("completed"),
+      runSteps: ["completed", "completed"],
+    });
+    const result = await approveStep(ctx, { step_id: STEP_ID });
+    expect(result.run_complete).toBe(true);
+    expect(columnMoves).toHaveLength(1);
+    expect(columnMoves[0]).toMatchObject({ column_id: "col-ver" });
+  });
+
+  it("a card a person parked in Done is left there by all three entry points", async () => {
+    const a = harness({
+      stepRow: { ...baseStep, human_check_required: false, status: "in_progress" },
+      updatedStep: updated("completed"), runSteps: ["completed"], startColumn: "col-done",
+    });
+    await completeStep(a.ctx, { claim_token: TCT.token, step_id: STEP_ID, output: "done" });
+    const b = harness({
+      stepRow: { ...baseStep, status: "pending" },
+      updatedStep: updated("skipped"), runSteps: ["skipped"], startColumn: "col-done",
+    });
+    await skipStep(b.ctx, { step_id: STEP_ID });
+    const c = harness({
+      stepRow: { ...baseStep, status: "awaiting_approval" },
+      updatedStep: updated("completed"), runSteps: ["completed"], startColumn: "col-done",
+    });
+    await approveStep(c.ctx, { step_id: STEP_ID });
+    expect([a, b, c].map((h) => h.columnMoves.length)).toEqual([0, 0, 0]);
+  });
+});

@@ -322,7 +322,8 @@ export function sessionAgentClaimHint(input: {
       `step's persona and its definition already sets this step's model and reasoning effort, which meets the ` +
       `capability check above: don't put persona_prompt in its message. Give it everything else listed above ` +
       `(task requirements, step details, the earlier-steps pointer, expected_deliverables, work_token, working directory, and where ` +
-      `to find its board tools). When ` +
+      `to find its board tools). Do not end your turn while it runs: call wait_agent until it ` +
+      `reports, then complete the step and, unless it is now awaiting approval, claim the next one. When ` +
       `completing, report agent "codex", persona_used "verbatim"${reportTier}. If no agent type with that exact ` +
       `name and tag is available, ignore this note and follow the steps above.`;
     return { name, tag, instruction, spawnModel: input.model, spawnEffort: input.effort };

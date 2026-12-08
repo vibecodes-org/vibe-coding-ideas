@@ -143,7 +143,7 @@ describe("buildSessionAgents", () => {
 
   it("swaps skill content for load-on-demand pointers when the payload is too big", () => {
     const bigSkill = { name: "huge", content: "x".repeat(5000) };
-    const agents = buildSessionAgents([input({ skills: [bigSkill] })], 2000);
+    const agents = buildSessionAgents([input({ skills: [bigSkill] })], 2700);
     const prompt = agents!["vc-atlas-37e8ffb2-frontier"].prompt;
     expect(prompt).not.toContain("xxxx");
     expect(prompt).toContain(`get_agent_skill_content (agent_id "${ATLAS.id}")`);
@@ -158,7 +158,7 @@ describe("buildSessionAgents", () => {
     const full = buildSessionAgents([input({ skills })])!["vc-atlas-37e8ffb2-frontier"];
     expect(full.description.endsWith(claimTag)).toBe(true);
 
-    const namesOnly = buildSessionAgents([input({ skills })], 2000)!["vc-atlas-37e8ffb2-frontier"];
+    const namesOnly = buildSessionAgents([input({ skills })], 2700)!["vc-atlas-37e8ffb2-frontier"];
     expect(namesOnly.description.endsWith(claimTag)).toBe(false);
     expect(namesOnly.description).toMatch(/\[vc skills-names-only opus high\]$/);
   });
@@ -166,7 +166,7 @@ describe("buildSessionAgents", () => {
   it("logs a names-only definition at warn level: it is a VibeCodes fault, never normal", () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const skills = [{ name: "big", content: "x".repeat(5000) }];
-    buildSessionAgents([input({ skills })], 2000);
+    buildSessionAgents([input({ skills })], 2700);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("names only"), expect.objectContaining({ botId: ATLAS.id }));
     warn.mockRestore();
   });
@@ -175,7 +175,7 @@ describe("buildSessionAgents", () => {
     const other = { ...ATLAS, id: "da04a09c-c04f-43be-b167-d9b321fabdf6", name: "Sentinel" };
     const agents = buildSessionAgents(
       [input({ bot: other, skills: [{ name: "huge", content: "x".repeat(5000) }] }), input()],
-      2200,
+      2500,
     )!;
     const plain = agents["vc-atlas-37e8ffb2-frontier"];
     expect(plain.description.endsWith(sessionAgentTag(claudeBody(ATLAS.system_prompt), "opus", "high"))).toBe(true);
@@ -247,6 +247,14 @@ describe("sessionAgentClaimHint", () => {
       const h = sessionAgentClaimHint({ bot: ATLAS, tier: "standard", model: "gpt-5", effort: "high", agent: "codex" });
       expect(h.instruction).not.toContain("Always pass model");
       expect(h.instruction).toContain("its definition already sets this step's model and reasoning effort");
+    });
+
+    // Card 1132: wait inside the turn, but never claim past an approval gate.
+    it("Codex note waits for the child and only claims the next step when not awaiting approval", () => {
+      const h = sessionAgentClaimHint({ bot: ATLAS, tier: "standard", model: "gpt-5", effort: "high", agent: "codex" });
+      expect(h.instruction).toContain("Do not end your turn while it runs: call wait_agent until it reports");
+      expect(h.instruction).toContain("complete the step and, unless it is now awaiting approval, claim the next one");
+      expect(h.instruction).not.toContain("complete the step and claim the next one");
     });
   });
 
@@ -554,7 +562,7 @@ describe("buildSessionAgents with optional agents", () => {
   it("skips an optional agent that does not fit but still takes a smaller one after it", () => {
     const small = input({ bot: { ...PLANNER, id: "11111111-0000-0000-0000-000000000000", name: "Tiny" } });
     const base = size(buildSessionAgents([waiting()])!);
-    const agents = buildSessionAgents([waiting()], base + 1900, { optional: [optional(), small] })!;
+    const agents = buildSessionAgents([waiting()], base + 2400, { optional: [optional(), small] })!;
     expect(Object.keys(agents)).toEqual(["vc-atlas-37e8ffb2-frontier", "vc-tiny-11111111-frontier"]);
   });
 
