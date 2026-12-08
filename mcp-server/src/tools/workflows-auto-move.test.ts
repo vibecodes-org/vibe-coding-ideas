@@ -1,17 +1,20 @@
 import { describe, it, expect } from "vitest";
 import type { McpContext } from "../context";
-import { autoMoveToInProgress } from "./workflows";
+import { autoMoveToInProgress, autoMoveToVerify } from "./workflows";
 
 // A tiny stateful fake of the three tables the first-claim auto-move touches.
 // `onTaskRead` runs right after the task's column is read, so a test can
 // simulate a person dragging the card in the gap before the write.
-function makeFake(opts: { onTaskRead?: (task: { column_id: string }) => void } = {}) {
-  const task = { id: "t1", column_id: "todo" };
+function makeFake(
+  opts: { onTaskRead?: (task: { column_id: string }) => void; startColumn?: string; noVerify?: boolean } = {}
+) {
+  const task = { id: "t1", column_id: opts.startColumn ?? "todo" };
   const columns = [
     { id: "todo", title: "To Do" },
     { id: "prog", title: "In Progress" },
     { id: "ver", title: "Verify" },
-  ];
+    { id: "done", title: "Done" },
+  ].filter((c) => !(opts.noVerify && c.id === "ver"));
   const activity: unknown[] = [];
 
   function from(table: string) {
@@ -89,5 +92,50 @@ describe("autoMoveToInProgress", () => {
     expect(moved).toBe(false);
     expect(task.column_id).toBe("ver");
     expect(activity).toHaveLength(0); // no false "moved" entry either
+  });
+});
+
+describe("autoMoveToVerify (card 1135: finished card goes to Verify whatever tool ran it)", () => {
+  it("moves a card sitting in In Progress to Verify and logs it", async () => {
+    const { ctx, task, activity } = makeFake({ startColumn: "prog" });
+    expect(await autoMoveToVerify(ctx, "t1", "idea1")).toBe(true);
+    expect(task.column_id).toBe("ver");
+    expect(activity).toHaveLength(1);
+  });
+
+  it("leaves a card already in Done alone", async () => {
+    const { ctx, task } = makeFake({ startColumn: "done" });
+    expect(await autoMoveToVerify(ctx, "t1", "idea1")).toBe(false);
+    expect(task.column_id).toBe("done");
+  });
+
+  it("leaves a card already in Verify alone", async () => {
+    const { ctx, activity } = makeFake({ startColumn: "ver" });
+    expect(await autoMoveToVerify(ctx, "t1", "idea1")).toBe(false);
+    expect(activity).toHaveLength(0);
+  });
+
+  it("leaves a card a person parked in To Do alone", async () => {
+    const { ctx, task } = makeFake({ startColumn: "todo" });
+    expect(await autoMoveToVerify(ctx, "t1", "idea1")).toBe(false);
+    expect(task.column_id).toBe("todo");
+  });
+
+  it("does nothing when the board has no Verify column", async () => {
+    const { ctx, task } = makeFake({ startColumn: "prog", noVerify: true });
+    expect(await autoMoveToVerify(ctx, "t1", "idea1")).toBe(false);
+    expect(task.column_id).toBe("prog");
+  });
+
+  it("does not overwrite a person's drag to Done in the gap", async () => {
+    const { ctx, task, activity } = makeFake({
+      startColumn: "prog",
+      onTaskRead: (t) => {
+        t.column_id = "done";
+      },
+    });
+    expect(await autoMoveToVerify(ctx, "t1", "idea1")).toBe(false);
+    expect(task.column_id).toBe("done");
+    expect(activity).toHaveLength(0);
   });
 });
