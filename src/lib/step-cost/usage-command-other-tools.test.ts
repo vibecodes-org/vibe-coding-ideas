@@ -11,6 +11,13 @@ import { stepUsageSchema } from "./usage-schema";
 // against fixture session files shaped like the two tools' own records.
 
 const MARK = "vcu_0123456789abcdef01234567";
+// A real-shaped claim token: ct_ and 48 hex digits.
+const TOKEN = "ct_" + "0123456789abcdef".repeat(3);
+// The command text exactly as agents receive and quote it. Fixtures must hold
+// this verbatim: a shortened stand-in hid a bug where the command's own words
+// matched the rule that spots the claim (card 1133, review round 3).
+const CX_CMD = codexUsageCommand(MARK);
+const AG_CMD = antigravityUsageCommand(MARK);
 
 function run(command: string, env: Record<string, string>) {
   const r = spawnSync("sh", ["-c", command], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", NODE_ENV: "test" as const, ...env } });
@@ -26,9 +33,11 @@ const cx = {
       timestamp: ts, type: "event_msg",
       payload: { type: "token_count", info: { total_token_usage: { input_tokens: total[0], cached_input_tokens: total[1], cache_write_input_tokens: 0, output_tokens: total[2], reasoning_output_tokens: 1, total_tokens: total[0] + total[2] }, last_token_usage: { input_tokens: 5, cached_input_tokens: 0, output_tokens: 5 } } },
     }),
-  claim: (ts: string) => JSON.stringify({ timestamp: ts, type: "response_item", payload: { type: "custom_tool_call_output", output: `{"claim_token":"ct_x","usage_command":"mark='${MARK}'"}` } }),
-  claimDup: (ts: string) => JSON.stringify({ timestamp: ts, type: "event_msg", payload: { type: "item_completed", text: `mark='${MARK}'` } }),
-  usageRun: (ts: string) => JSON.stringify({ timestamp: ts, type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: `mark='${MARK}'; ids='child-1'` } }),
+  claim: (ts: string) => JSON.stringify({ timestamp: ts, type: "response_item", payload: { type: "custom_tool_call_output", output: JSON.stringify({ claim_token: TOKEN, usage_command: CX_CMD }) } }),
+  claimDup: (ts: string) => JSON.stringify({ timestamp: ts, type: "event_msg", payload: { type: "item_completed", text: CX_CMD } }),
+  usageRun: (ts: string) => JSON.stringify({ timestamp: ts, type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: codexUsageCommand(MARK, "child-1") } }),
+  // The orchestrator asks a child to work and to run the command: the request quotes the whole command.
+  spawn: (ts: string) => JSON.stringify({ timestamp: ts, type: "response_item", payload: { type: "function_call", name: "spawn_agent", namespace: "collaboration", arguments: JSON.stringify({ message: `Do the work, then run: ${CX_CMD}` }) } }),
 };
 
 function codexHome() {
@@ -49,8 +58,10 @@ describe("codexUsageCommand", () => {
       cx.claim("2026-12-08T10:01:00.000Z"),
       cx.claimDup("2026-12-08T10:01:00.001Z"),
       cx.count("2026-12-08T10:01:05.000Z", [1500, 1100, 70]), // +500 in, +300 cached, +20 out
+      cx.spawn("2026-12-08T10:01:30.000Z"), // quotes the command: not the stop
+      cx.count("2026-12-08T10:01:31.000Z", [1600, 1150, 75]), // still counted: +100, +50 cached, +5
       cx.usageRun("2026-12-08T10:05:00.000Z"),
-      cx.count("2026-12-08T10:05:01.000Z", [2000, 1500, 90]), // the call that ran the command: +500, +400, +20
+      cx.count("2026-12-08T10:05:01.000Z", [2000, 1500, 90]), // the call that ran the command: +400, +350, +15
       cx.count("2026-12-08T10:09:00.000Z", [9000, 8000, 900]), // after the usage run: not counted
     ]);
     // The child started after the claim.
@@ -68,7 +79,7 @@ describe("codexUsageCommand", () => {
     const usage = stepUsageSchema.parse(JSON.parse(out));
     expect(usage.output_estimated).toBe(false);
     const parent = usage.models.find((m) => m.model === "gpt-test")!;
-    expect(parent).toMatchObject({ calls: 2, input_tokens: 300, cache_read_tokens: 700, output_tokens: 40, helper_output_tokens: 0 });
+    expect(parent).toMatchObject({ calls: 3, input_tokens: 300, cache_read_tokens: 700, output_tokens: 40, helper_output_tokens: 0 });
     const child = usage.models.find((m) => m.model === "gpt-child")!;
     expect(child).toMatchObject({ calls: 2, input_tokens: 600, cache_read_tokens: 400, output_tokens: 100, helper_output_tokens: 100 });
   });
@@ -111,9 +122,13 @@ describe("codexUsageCommand", () => {
 const ag = {
   call: (model: string, i: number, c: number, o: number, extra: object = {}) =>
     JSON.stringify({ step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-12-08T10:00:00Z", model, input_tokens: i, cache_read_tokens: c, output_tokens: o, ...extra }),
-  claim: () => JSON.stringify({ step_index: 2, source: "SYSTEM", type: "GENERIC", content: `{"claim_token":"ct_x","usage_command":"mark='${MARK}'"}` }),
+  claim: () => JSON.stringify({ step_index: 2, source: "SYSTEM", type: "GENERIC", content: JSON.stringify({ claim_token: TOKEN, usage_command: AG_CMD }) }),
   usageRun: (i: number, c: number, o: number) =>
-    ag.call("gemini-test", i, c, o, { tool_calls: [{ name: "run_command", args: { CommandLine: `mark='${MARK}'` } }] }),
+    ag.call("gemini-test", i, c, o, { tool_calls: [{ name: "run_command", args: { CommandLine: AG_CMD } }] }),
+  // The orchestrator's request to a subagent: the whole command text inside.
+  request: () => JSON.stringify({ step_index: 9, source: "USER_EXPLICIT", type: "USER_INPUT", content: `Do the work, then run: ${AG_CMD}` }),
+  invoke: (i: number, c: number, o: number) =>
+    ag.call("gemini-test", i, c, o, { tool_calls: [{ name: "invoke_subagent", args: { Prompt: `Do the work, then run: ${AG_CMD}` } }] }),
 };
 
 function agHome() {
@@ -133,6 +148,7 @@ describe("antigravityUsageCommand", () => {
       ag.call("gemini-test", 9000, 9000, 900), // before the claim: not counted
       ag.claim(),
       ag.call("gemini-test", 100, 200, 10),
+      ag.invoke(7, 8, 1), // asks a subagent to work and quotes the command: not the stop
       ag.call("gemini-test", 50, 60, 5, { tool_calls: [{ name: "x", args: { usage: { input_tokens: 777777, output_tokens: 777777 } } }] }),
       ag.usageRun(20, 30, 3),
       ag.call("gemini-test", 5000, 5000, 500), // after the usage run: not counted
@@ -141,7 +157,7 @@ describe("antigravityUsageCommand", () => {
     const out = run(antigravityUsageCommand(MARK, "child-1"), { ANTIGRAVITY_APP_DATA_DIR: app, ANTIGRAVITY_CONVERSATION_ID: "parent-1", HOME: app });
     const usage = stepUsageSchema.parse(JSON.parse(out));
     expect(usage.output_estimated).toBe(false);
-    expect(usage.models.find((m) => m.model === "gemini-test")).toMatchObject({ calls: 3, input_tokens: 170, cache_read_tokens: 290, output_tokens: 18, helper_output_tokens: 0 });
+    expect(usage.models.find((m) => m.model === "gemini-test")).toMatchObject({ calls: 4, input_tokens: 177, cache_read_tokens: 298, output_tokens: 19, helper_output_tokens: 0 });
     expect(usage.models.find((m) => m.model === "gemini-child")).toMatchObject({ calls: 2, input_tokens: 11, cache_read_tokens: 22, output_tokens: 33, helper_output_tokens: 33 });
   });
 
@@ -151,9 +167,9 @@ describe("antigravityUsageCommand", () => {
       ag.call("gemini-child", 2000, 6000, 300),
       ag.call("gemini-child", 2000, 6000, 300),
       ag.call("gemini-child", 2000, 6000, 300),
-      // The orchestrator's request, with the usage command text inside, lands in the subagent's record.
-      JSON.stringify({ step_index: 9, source: "USER_EXPLICIT", type: "USER_INPUT", content: `Do the work, then run: (mark='${MARK}'; ids='AGENT_ID'; ...)` }),
-      ag.call("gemini-child", 100, 200, 10, { tool_calls: [{ name: "run_command", args: { CommandLine: `mark='${MARK}'` } }] }),
+      // The orchestrator's request, with the whole usage command text inside (it holds the word claim_token twice), lands in the subagent's record.
+      ag.request(),
+      ag.call("gemini-child", 100, 200, 10, { tool_calls: [{ name: "run_command", args: { CommandLine: AG_CMD } }] }),
       ag.call("gemini-child", 5000, 5000, 500), // after the usage run: not counted
     ]);
     const out = run(antigravityUsageCommand(MARK), { ANTIGRAVITY_APP_DATA_DIR: app, ANTIGRAVITY_CONVERSATION_ID: "child-1", HOME: app });

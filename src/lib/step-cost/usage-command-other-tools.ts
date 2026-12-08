@@ -29,11 +29,16 @@
 // its own conversation folder, so a subagent's file may be unreadable to the
 // parent: the command then prints NO_TRANSCRIPT <id>, and the subagent runs the
 // same command itself (no ids) as its last act. A record is the orchestrator's
-// only when the marker sits on a line that also holds claim_token (the claim
-// result; the same rule as Claude's command): counting starts there. Any other
+// only when the marker sits on a line that also holds a real claim token (ct_
+// and exactly 48 hex digits; the claim result; the same rule as Claude's
+// command). Never match a word the command's own text contains (it holds
+// "claim_token" itself, and the orchestrator's request to a subagent carries
+// the whole command): counting starts there. Any other
 // record is a subagent's: the orchestrator's request, with the command text and
 // the marker, is written into it, so it is counted from its first line. Either
-// way counting stops at the model call whose tool call holds the marker.
+// way counting stops at the model call whose run_command tool call holds the
+// marker (an invoke_subagent or send_message call quotes the command too and
+// is not the stop; in Codex, calls in the collaboration namespace are not).
 // Both lines go to complete_step as usage, one per line, and the server adds them up (mergeUsageLines in mcp-server/src/lib/step-usage.ts).
 //
 // Not counted: Codex's approval reviewer threads; calls the orchestrator makes
@@ -52,7 +57,7 @@ function q(x) { return int(x + 0.5) }
 FNR == 1 { cur = "unknown"; pi = 0; pc = 0; po = 0 }
 FILENAME == main {
   if (!on) { if (index($0, mark)) { on = 1; t0 = ts($0) } }
-  else if (!fin && index($0, mark) && /"type":"(custom_tool|function)_call"/) fin = 1
+  else if (!fin && index($0, mark) && /"type":"(custom_tool|function)_call"/ && !/"namespace":"collaboration"/) fin = 1
 }
 /"type":"turn_context"/ { if (match($0, /"model":"[^"]+"/)) cur = substr($0, RSTART + 9, RLENGTH - 10); next }
 /"type":"token_count"/ && /"total_token_usage":[{]/ {
@@ -85,8 +90,9 @@ END {
 const ANTIGRAVITY_AWK = String.raw`
 function num(s, key,   p) { p = "\"" key "\":[0-9]+"; if (match(s, p)) return substr(s, RSTART + length(key) + 3, RLENGTH - length(key) - 3) + 0; return 0 }
 function q(x) { return int(x + 0.5) }
+function hasct(s) { while (match(s, /ct_[0-9a-f]+/)) { if (RLENGTH == 51) return 1; s = substr(s, RSTART + RLENGTH) } return 0 }
 FILENAME == own && done { next }
-FILENAME == main && !on { if (index($0, mark) && index($0, "claim_token")) on = 1; next }
+FILENAME == main && !on { if (index($0, mark) && hasct($0)) on = 1; next }
 /"type":"PLANNER_RESPONSE"/ {
   cut = length($0)
   split(",\"content\":|,\"thinking\":|,\"tool_calls\":|,\"truncated_fields\":", keys, "|")
@@ -97,7 +103,7 @@ FILENAME == main && !on { if (index($0, mark) && index($0, "claim_token")) on = 
   C[m]++; I[m] += i; R[m] += r; O[m] += o
   if (FILENAME != main) HO[m] += o
   x = index($0, ",\"tool_calls\":")
-  if (FILENAME == own && x > 0 && index(substr($0, x), mark)) done = 1
+  if (FILENAME == own && x > 0 && index(substr($0, x), mark) && index(substr($0, x), "\"name\":\"run_command\"")) done = 1
 }
 END {
   n = 0; body = ""
@@ -156,7 +162,7 @@ own="$ANTIGRAVITY_CONVERSATION_ID"
 case "$own" in ''|*[!A-Za-z0-9_-]*) echo "NO_TRANSCRIPT"; exit 0;; esac
 f=$(pick "$own") || { echo "NO_TRANSCRIPT"; exit 0; }
 main=''
-grep -F "$mark" "$f" 2>/dev/null | grep -qF claim_token && main=$f
+grep -F "$mark" "$f" 2>/dev/null | grep -qE 'ct_[0-9a-f]{48}([^0-9a-f]|$)' && main=$f
 set -- "$f"
 for id in $(printf '%s\\n' "$ids"); do
   case "$id" in *[!A-Za-z0-9_-]*) echo "NO_TRANSCRIPT $id"; exit 0;; esac
