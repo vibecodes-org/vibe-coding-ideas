@@ -28,9 +28,13 @@
 // cache_read_tokens and output_tokens. A session's sandbox lets it read only
 // its own conversation folder, so a subagent's file may be unreadable to the
 // parent: the command then prints NO_TRANSCRIPT <id>, and the subagent runs the
-// same command itself (no ids) as its last act; a record that holds no claim
-// is counted whole. Both lines go to complete_step as usage, one per line, and
-// the server adds them up (mergeUsageLines in mcp-server/src/lib/step-usage.ts).
+// same command itself (no ids) as its last act. A record is the orchestrator's
+// only when the marker sits on a line that also holds claim_token (the claim
+// result; the same rule as Claude's command): counting starts there. Any other
+// record is a subagent's: the orchestrator's request, with the command text and
+// the marker, is written into it, so it is counted from its first line. Either
+// way counting stops at the model call whose tool call holds the marker.
+// Both lines go to complete_step as usage, one per line, and the server adds them up (mergeUsageLines in mcp-server/src/lib/step-usage.ts).
 //
 // Not counted: Codex's approval reviewer threads; calls the orchestrator makes
 // while another step is open (Claude's command splits those; these two count
@@ -81,8 +85,8 @@ END {
 const ANTIGRAVITY_AWK = String.raw`
 function num(s, key,   p) { p = "\"" key "\":[0-9]+"; if (match(s, p)) return substr(s, RSTART + length(key) + 3, RLENGTH - length(key) - 3) + 0; return 0 }
 function q(x) { return int(x + 0.5) }
-FILENAME == main && done { next }
-FILENAME == main && !on { if (index($0, mark)) on = 1; next }
+FILENAME == own && done { next }
+FILENAME == main && !on { if (index($0, mark) && index($0, "claim_token")) on = 1; next }
 /"type":"PLANNER_RESPONSE"/ {
   cut = length($0)
   split(",\"content\":|,\"thinking\":|,\"tool_calls\":|,\"truncated_fields\":", keys, "|")
@@ -92,7 +96,8 @@ FILENAME == main && !on { if (index($0, mark)) on = 1; next }
   i = num(s, "input_tokens"); r = num(s, "cache_read_tokens"); o = num(s, "output_tokens")
   C[m]++; I[m] += i; R[m] += r; O[m] += o
   if (FILENAME != main) HO[m] += o
-  if (FILENAME == main && index($0, mark)) done = 1
+  x = index($0, ",\"tool_calls\":")
+  if (FILENAME == own && x > 0 && index(substr($0, x), mark)) done = 1
 }
 END {
   n = 0; body = ""
@@ -151,13 +156,13 @@ own="$ANTIGRAVITY_CONVERSATION_ID"
 case "$own" in ''|*[!A-Za-z0-9_-]*) echo "NO_TRANSCRIPT"; exit 0;; esac
 f=$(pick "$own") || { echo "NO_TRANSCRIPT"; exit 0; }
 main=''
-grep -qF "$mark" "$f" 2>/dev/null && main=$f
+grep -F "$mark" "$f" 2>/dev/null | grep -qF claim_token && main=$f
 set -- "$f"
 for id in $(printf '%s\\n' "$ids"); do
   case "$id" in *[!A-Za-z0-9_-]*) echo "NO_TRANSCRIPT $id"; exit 0;; esac
   c=$(pick "$id") || { echo "NO_TRANSCRIPT $id"; exit 0; }
   set -- "$@" "$c"
 done
-LC_ALL=C awk -v mark="$mark" -v main="$main" '${ANTIGRAVITY_AWK}' "$@"
+LC_ALL=C awk -v mark="$mark" -v main="$main" -v own="$f" '${ANTIGRAVITY_AWK}' "$@"
 )`;
 }

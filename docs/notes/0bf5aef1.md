@@ -34,3 +34,11 @@
 
 ## Live proof still owed
 Run one real Codex step and one real Antigravity step after release and check the card shows usage.
+
+## Rework after code review (Antigravity subagent counted ~1 call)
+- Bug: the command took ANY record holding the marker as the orchestrator's and counted only after it. A subagent that runs the command itself has the orchestrator's request (with the command text and marker) in its own record, so counting began after all the real work.
+- Fix: a record is the orchestrator's only when the marker is on a line that also holds `claim_token` (the claim result), the rule Claude's command already uses. Any other record is counted from its first line, up to the model call whose tool call holds the marker (the marker is looked for only inside tool_calls, so a call that merely quotes it is not the stop). The stop now applies to the command-running session's own file, orchestrator or subagent.
+- Chose this over an explicit SELF form: it needs no change to hand-off text or what the orchestrator tells subagents, so a subagent that forgets a flag cannot silently under-count.
+- Codex checked: a rollout whose first line names a parent_thread_id is never taken as the orchestrator's, and child records are only read by id from the claim time on, so a child quoting the marker is safe. Added a test for it (passed before and after).
+- Test that failed then passed: "run by the subagent itself: its record holds the orchestrator's request with the command ..." (calls 1 before; 4, helper output 910 after). The old marker-free subagent test is kept, renamed.
+- #581 (Codex keep-going) was still open at the time: no merge done; when it lands, merge master, keep both wordings of Codex hand-off item 5 and regenerate the instruction-text fingerprints.
