@@ -196,12 +196,29 @@ describe("buildClaimInstruction", () => {
     expect(codex).toContain("Do not end your turn while the child is still running");
     expect(codex).toContain("wait_agent");
     expect(codex).toContain("call claim_next_step again");
-    expect(codex).toContain("Stop only when");
+    expect(codex).toContain("Stop when a step fails with nothing to redo or claim_next_step returns done: true");
+  });
+
+  // Card 1132 rework: claim_next_step skips steps awaiting approval, so the only
+  // thing holding a Codex session at a gate is this wording. The check comes first.
+  it("tells Codex to stop at an approval gate before it may claim the next step", () => {
+    for (const gated of [false, true]) {
+      const codex = build({ agent: "codex", gated });
+      const step6 = codex.slice(codex.indexOf("6. After complete_step"));
+      expect(step6).toContain("if it returned status awaiting_approval, stop there and show the user the summary");
+      expect(step6).toContain("Do not call claim_next_step, because it skips approval gates and would hand you the next step");
+      expect(step6.indexOf("awaiting_approval")).toBeLessThan(step6.indexOf("call claim_next_step again"));
+      expect(step6).not.toContain("do not report and wait");
+    }
+    const gated = build({ agent: "codex", gated: true });
+    expect(gated).toContain("Show the user the helper's summary");
+    expect(gated).toContain("wait for them to explicitly instruct you to approve it");
+    expect(build({ agent: "antigravity" })).not.toContain("6. After complete_step");
   });
 
   // Card 1064, AC4.1: Codex and Antigravity text is unchanged (the two Codex hashes were updated on purpose by card 1132). Checked against the
   // pre-change build over 192 input combinations; these hashes pin it from now on.
-  it("keeps the Codex and Antigravity instruction text byte for byte", () => {
+  it("pins the Codex and Antigravity instruction text with hashes", () => {
     const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
     const rich = {
       gated: true,
@@ -219,8 +236,8 @@ describe("buildClaimInstruction", () => {
       hash(build({ agent: "antigravity", ...rich })),
     ]).toMatchInlineSnapshot(`
       [
-        "b3f6f3afa1aeb1a5",
-        "9ae342ab8611ec8c",
+        "865ff527e8dd3d80",
+        "37971fb8ce04789b",
         "bc134f3f0eeeaf93",
         "9c80583318f9226e",
       ]
