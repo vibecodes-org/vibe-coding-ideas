@@ -8376,3 +8376,19 @@ describe("finishing a run moves the card to Verify (card 1135)", () => {
     expect([a, b, c].map((h) => h.columnMoves.length)).toEqual([0, 0, 0]);
   });
 });
+
+describe("reasoning_effort_used descriptions agree with the Codex untiered claim line (card 1134)", () => {
+  const cases = [
+    ["complete_step", completeStepSchema],
+    ["fail_step", failStepSchema],
+  ] as const;
+  for (const [name, schema] of cases) {
+    it(`${name} does not tell an untiered step to omit the effort, and says Codex reports it`, () => {
+      const text = schema.shape.reasoning_effort_used.description ?? "";
+      expect(text).not.toMatch(/step had no model_tier/i);
+      expect(text).toMatch(/no model_tier/i);
+      expect(text).toMatch(/Claude omits it/);
+      expect(text).toMatch(/Codex reports/);
+    });
+  }
+});
