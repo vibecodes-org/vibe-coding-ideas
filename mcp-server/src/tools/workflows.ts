@@ -217,7 +217,16 @@ export function modelTierClause(
   unavailableModel?: string | null,
   stepEffort?: string | null
 ): string {
-  if (!tier) return "";
+  if (!tier) {
+    // Card d393cfda: an untiered Codex step sets no model, so the helper runs
+    // on whatever the session uses. Without a line here nothing told the
+    // orchestrator to report it, the board recorded nothing, and the write-up
+    // guessed. Other agents keep the byte-for-byte empty Auto path.
+    if (agent === "codex") {
+      return `MODEL: this step has no model level, so its Codex helper runs on the session's own model and effort. When calling complete_step/fail_step, pass agent: "codex", model_used and reasoning_effort_used with the model id and effort the helper actually ran on, taken from its accepted launch configuration or the session's runtime-reported settings (the same ids Codex shows, for example the model name in its own header or config). Do not guess or use a generic family name such as "GPT-5": if you truly cannot tell, pass "unknown" rather than inventing one. Tell the helper its real model and effort in its prompt so it does not guess them in its write-up. This is orchestrator-reported configuration, not independent verification.`;
+    }
+    return "";
+  }
   const resolution = resolveModelTier(tier as "frontier" | "standard" | "cheap", agent, userModelTierMap, platformDefaults, stepEffort);
   if (!resolution) return "";
   const applied = applyModelAvailability(resolution, unavailableModel);
@@ -1979,7 +1988,7 @@ export const completeStepSchema = z.object({
   // 40-char cap. Unlike model_used, effort is a fixed enum (Nick's
   // approval-gate note 2 / FR-6) — the union of both agents' ladders.
   reasoning_effort_used: z.enum([...REASONING_EFFORT_LEVELS, "unknown"]).optional()
-    .describe("Self-reported: the reasoning-effort level this step's subagent/session actually ran with (Claude: 'low'/'medium'/'high'/'xhigh'/'max'; Codex: 'minimal'/'low'/'medium'/'high'/'xhigh'; or \"unknown\"). Omit if you don't know or the step had no model_tier. VibeCodes records this to report tier adherence — it is not verified."),
+    .describe("Self-reported: the reasoning-effort level this step's subagent/session actually ran with (Claude: 'low'/'medium'/'high'/'xhigh'/'max'; Codex: 'minimal'/'low'/'medium'/'high'/'xhigh'; or \"unknown\"). Omit if you don't know. On a step with no model_tier, Claude omits it; Codex reports the effort the session actually ran with. VibeCodes records this to report tier adherence — it is not verified."),
   // Which CLI executed this step — mirrors claim_next_step's `agent`.
   // Defaults to "claude" when omitted, matching whichever agent claimed the
   // step by default. Used only to pick the right side of the tier's
@@ -2386,7 +2395,7 @@ export const failStepSchema = z.object({
   // 40-char cap. Unlike model_used, effort is a fixed enum (Nick's
   // approval-gate note 2 / FR-6) — the union of both agents' ladders.
   reasoning_effort_used: z.enum([...REASONING_EFFORT_LEVELS, "unknown"]).optional()
-    .describe("Self-reported: the reasoning-effort level this step's subagent/session actually ran with (Claude: 'low'/'medium'/'high'/'xhigh'/'max'; Codex: 'minimal'/'low'/'medium'/'high'/'xhigh'; or \"unknown\"). Omit if you don't know or the step had no model_tier. VibeCodes records this to report tier adherence — it is not verified."),
+    .describe("Self-reported: the reasoning-effort level this step's subagent/session actually ran with (Claude: 'low'/'medium'/'high'/'xhigh'/'max'; Codex: 'minimal'/'low'/'medium'/'high'/'xhigh'; or \"unknown\"). Omit if you don't know. On a step with no model_tier, Claude omits it; Codex reports the effort the session actually ran with. VibeCodes records this to report tier adherence — it is not verified."),
   // Which CLI executed this step — mirrors claim_next_step's `agent`.
   // Defaults to "claude" when omitted, matching whichever agent claimed the
   // step by default. Used only to pick the right side of the tier's
