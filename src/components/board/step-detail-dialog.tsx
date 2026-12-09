@@ -277,6 +277,9 @@ export function StepOwnAgentLine({
   if (result == null) return null;
 
   const name = agentName ?? "its own agent";
+  // Card 1138: an Antigravity step (Gemini model) is reported by the Antigravity session, not Claude Code.
+  const viaAgy = /^gemini/i.test(step.executed_model ?? "");
+  const reporter = viaAgy ? "Antigravity" : "Claude Code";
   const sub = "block text-[11px] text-muted-foreground";
 
   if (result === "confirmed") {
@@ -289,7 +292,7 @@ export function StepOwnAgentLine({
         <span className="min-w-0">
           <span className="font-medium">Own agent: confirmed</span>{" "}
           <span className="text-muted-foreground">· ran as {name}</span>
-          <span className={sub}>Reported by Claude Code, not by the agent.</span>
+          <span className={sub}>Reported by {reporter}, not by the agent.</span>
         </span>
       </div>
     );
@@ -309,7 +312,7 @@ export function StepOwnAgentLine({
         <span className="min-w-0">
           <span className="font-medium">Own agent: a different one</span>{" "}
           <span className="text-muted-foreground">· {detail}</span>
-          <span className={sub}>Reported by Claude Code. The work was still done by a separate agent.</span>
+          <span className={sub}>Reported by {reporter}. The work was still done by a separate agent.</span>
         </span>
       </div>
     );
@@ -326,7 +329,7 @@ export function StepOwnAgentLine({
           <span className="font-medium">Own agent: not confirmed</span>{" "}
           <span className="text-muted-foreground">· may have been done in the main session</span>
           <span className={sub}>
-            Claude Code didn&apos;t report a separate agent. An older helper, or a session without the board&apos;s agents, also shows this.
+            {reporter} didn&apos;t report a separate agent. An older helper, or a session without the board&apos;s agents, also shows this.
           </span>
         </span>
       </div>
@@ -334,7 +337,7 @@ export function StepOwnAgentLine({
   }
 
   // cant_confirm: Codex, or a claim that named no board agent. Never a failure.
-  const codex = inferExecutedAgent(step.executed_model) === "codex";
+  const codex = !viaAgy && inferExecutedAgent(step.executed_model) === "codex";
   return (
     <div
       className="flex items-start gap-2 rounded-md border border-dashed border-border px-3 py-2 text-xs"

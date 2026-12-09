@@ -412,9 +412,11 @@ export function resolvePersonaAdherence(
 export async function claimNamedNativeSubagent(
   ctx: McpContext,
   step: { bot_id: string | null; idea_id: string; model_tier: string | null; effort_override: string | null },
-  agent: AgentKind
+  agent: AgentKind,
+  /** Card 1138: the own-agent check counts an Antigravity claim; the persona-wording check still leaves it out. */
+  includeAntigravity = false
 ): Promise<boolean> {
-  if (agent === "codex" || agent === "antigravity" || !step.bot_id) return false;
+  if (agent === "codex" || (agent === "antigravity" && !includeAntigravity) || !step.bot_id) return false;
   const { data: bot } = await ctx.supabase
     .from("bot_profiles")
     .select("system_prompt")
@@ -474,7 +476,7 @@ async function ranInOwnAgentFor(
   agent: AgentKind,
   nativeNamed: boolean
 ): Promise<RanInOwnAgent> {
-  const named = nativeNamed || (await claimNamedNativeSubagent(ctx, step, agent));
+  const named = nativeNamed || (await claimNamedNativeSubagent(ctx, step, agent, true));
   return resolveRanInOwnAgent({
     agent,
     botId: step.bot_id,

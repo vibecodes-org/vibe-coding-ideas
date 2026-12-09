@@ -90,7 +90,8 @@ export function resolveRanInOwnAgent(args: {
   nativeNamed: boolean;
   attestedType: string | null;
 }): RanInOwnAgent {
-  if (args.agent === "codex" || args.agent === "antigravity") return "cant_confirm";
+  // Antigravity is confirmed like Claude: the bridge reports which helper made the call (card 1138).
+  if (args.agent === "codex") return "cant_confirm";
   if (!args.botId || !args.nativeNamed) return "cant_confirm";
   if (!args.attestedType) return "not_confirmed";
   return isNamedAgentFor(args.attestedType, args.botId) ? "confirmed" : "other_agent";

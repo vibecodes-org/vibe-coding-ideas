@@ -51,6 +51,12 @@ describe("resolveRanInOwnAgent", () => {
   it("codex can't be confirmed", () => {
     expect(resolveRanInOwnAgent({ ...base, agent: "codex", attestedType: "vc-atlas-37e8ffb2" })).toBe("cant_confirm");
   });
+  it("antigravity is confirmed from the bridge's report like Claude (card 1138)", () => {
+    const ag = { ...base, agent: "antigravity" as const };
+    expect(resolveRanInOwnAgent({ ...ag, attestedType: "vc-atlas-37e8ffb2-standard" })).toBe("confirmed");
+    expect(resolveRanInOwnAgent({ ...ag, attestedType: null })).toBe("not_confirmed");
+    expect(resolveRanInOwnAgent({ ...ag, nativeNamed: false, attestedType: null })).toBe("cant_confirm");
+  });
   it("no bot or no named agent can't be confirmed", () => {
     expect(resolveRanInOwnAgent({ ...base, botId: null, attestedType: null })).toBe("cant_confirm");
     expect(resolveRanInOwnAgent({ ...base, nativeNamed: false, attestedType: null })).toBe("cant_confirm");

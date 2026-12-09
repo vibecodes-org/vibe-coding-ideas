@@ -279,6 +279,7 @@ export function createPeerBridge(deps) {
   }
 
   function handleAntigravityHook(json) {
+    deps.attestAgy?.(json);
     const hookName = typeof json?.hookEventName === "string" ? json.hookEventName : "";
     const name = antigravityHookEvent(json);
     if (name) {
