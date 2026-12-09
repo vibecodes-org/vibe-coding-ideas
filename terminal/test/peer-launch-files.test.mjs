@@ -146,6 +146,20 @@ test("Claude: launch line has no secret, note, prompt or curl; files are private
   await endAndCheckFolderGone(h);
 });
 
+// Card 94302f0c, through the real resume path: a Resume starts a bridge with a NEW session id (the app mints one)
+// on the SAME conversation. Claude gets its note fresh on every spawn, so the note must name this launch's
+// command (which exists now) and say that any command quoted earlier in the conversation is out of date.
+test("Claude: a resumed launch's note names a working command and says earlier commands are out of date", { skip, timeout: 60000 }, async (t) => {
+  const h = await launchViaHelperFork(t, "claude"); // no prompt = a resume of a conversation id, with a fresh session id
+  assert.ok(h.argv.includes("99999999-8888-7777-6666-555555555555"), `should be a resume: ${JSON.stringify(h.argv)}`);
+  const note = fs.readFileSync(h.argv[h.argv.indexOf("--append-system-prompt-file") + 1], "utf8");
+  assert.match(note, /replaces any earlier note about messaging other sessions/);
+  assert.match(note, /out of date and its folder no longer exists/);
+  const cmd = /run: (\S+) list/.exec(note)?.[1];
+  assert.ok(cmd && fs.existsSync(cmd), `the command the note names should exist right now: ${cmd}`);
+  await endAndCheckFolderGone(h);
+});
+
 test("Codex: launch line has no secret, note or curl; the env holds a private curl config path; folder is removed", { skip, timeout: 60000 }, async (t) => {
   const h = await launchViaHelperFork(t, "codex");
   assert.ok(h.env.hook && path.isAbsolute(h.env.hook), `env should hold a file path, got ${h.env.hook}`);

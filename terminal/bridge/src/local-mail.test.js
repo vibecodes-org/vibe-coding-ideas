@@ -153,6 +153,11 @@ test("the launch note names all three agents; Antigravity's replaces any earlier
   const agy = agentInstructions("/x/vibecodes-msg", "antigravity");
   assert.ok(agy.startsWith("This note replaces any earlier note about messaging other sessions."));
   assert.doesNotMatch(agy, /SendMessage/);
-  assert.doesNotMatch(agentInstructions("/x/vibecodes-msg", "codex"), /replaces any earlier/);
+  // Card 94302f0c: a resumed conversation still holds earlier commands, so every agent is told they are stale.
+  for (const a of ["claude", "codex", "antigravity"]) {
+    const note = agentInstructions("/x/vibecodes-msg", a);
+    assert.ok(note.startsWith("This note replaces any earlier note about messaging other sessions."), a);
+    assert.match(note, /any messaging command quoted earlier in it is out of date and its folder no longer exists: use only the command below/, a);
+  }
   assert.match(agentInstructions("/x/vibecodes-msg", "claude"), /use the command above for Codex and Antigravity sessions/);
 });
