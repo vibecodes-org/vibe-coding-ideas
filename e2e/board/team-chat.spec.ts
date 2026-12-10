@@ -261,7 +261,7 @@ test.describe("Team chat", () => {
 
     await b.goto("/dashboard");
     await b.waitForLoadState("domcontentloaded");
-    await b.locator('[data-testid="notification-bell"]').click({ timeout: EXPECT_TIMEOUT });
+    await b.locator('[data-testid="notification-bell"]:visible').click({ timeout: EXPECT_TIMEOUT });
     await expect(b.getByText(/mentioned you in team chat on/).first()).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
