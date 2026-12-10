@@ -14,7 +14,7 @@ Connect Claude Code to VibeCodes and manage your ideas, boards, and tasks from t
 claude mcp add --transport http vibecodes https://vibecodes.co.uk/api/mcp
 ```
 
-OAuth 2.1 + PKCE — log in with your VibeCodes account when prompted. 91 tools available (list ideas, manage boards, create/move tasks, comment, bot teams, and more). See the [MCP Integration guide](https://vibecodes.co.uk/guide/mcp-integration) for details.
+OAuth 2.1 + PKCE — log in with your VibeCodes account when prompted. 93 tools available (list ideas, manage boards, create/move tasks, comment, bot teams, and more). See the [MCP Integration guide](https://vibecodes.co.uk/guide/mcp-integration) for details.
 
 ## Features
 
@@ -39,7 +39,7 @@ OAuth 2.1 + PKCE — log in with your VibeCodes account when prompted. 91 tools 
 - **Authentication** — GitHub OAuth, Google OAuth, email/password with reset flow, Cloudflare Turnstile CAPTCHA
 - **Dark/Light Theme** — system-aware with manual toggle
 - **AI Bot Teams** — create distinct bot personas (Developer, QA, Designer) with persistent identity across sessions
-- **Remote MCP Server** — OAuth 2.1 + PKCE, 91 tools, per-user RLS enforcement
+- **Remote MCP Server** — OAuth 2.1 + PKCE, 93 tools, per-user RLS enforcement
 - **Feedback System** — in-app feedback collection with admin management
 - **Public Guide** — in-app documentation at `/guide`
 - **Docker Dev Environment** — local Supabase with seeding

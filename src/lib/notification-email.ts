@@ -83,6 +83,7 @@ const SNIPPET_ELIGIBLE_TYPES: NotificationType[] = [
   "comment_mention",
   "discussion_reply",
   "discussion_mention",
+  "team_chat_mention",
 ];
 
 /**
@@ -96,6 +97,7 @@ export type SnippetSource =
   | "reply"
   | "task_description"
   | "discussion_body"
+  | "team_chat"
   | null;
 
 export interface SnippetSourceInputs {
@@ -115,6 +117,8 @@ export interface SnippetSourceInputs {
   replyBody: string | null;
   taskDescription: string | null;
   discussionBody: string | null;
+  /** Body of the team chat message that triggered a team_chat_mention. */
+  teamChatBody?: string | null;
 }
 
 export interface SnippetSourceResult {
@@ -149,8 +153,13 @@ export function selectSnippetSource({
   replyBody,
   taskDescription,
   discussionBody,
+  teamChatBody,
 }: SnippetSourceInputs): SnippetSourceResult {
   switch (type) {
+    // Always the chat message itself; if it was deleted, quote nothing.
+    case "team_chat_mention":
+      return { source: "team_chat", raw: teamChatBody ?? null };
+
     // Always driven by a real comment row. If it can't be resolved (e.g. the
     // comment was deleted between insert and send), say nothing — don't
     // fall back to the idea description.
@@ -353,6 +362,22 @@ export function buildNotificationEmail({
           ctaText: "View Comment",
           ctaUrl,
           footerText: "You received this because you were mentioned in a comment.",
+          preheaderText,
+        }),
+      };
+    }
+
+    case "team_chat_mention": {
+      return {
+        subject: ideaSubjectFragment
+          ? `${actorName} mentioned you in team chat on "${ideaSubjectFragment}"`
+          : `${actorName} mentioned you in team chat`,
+        html: buildEmailHtml({
+          heading: "You were mentioned",
+          bodyHtml: `<p style="margin:0;">${escapeHtml(actorName)} mentioned you in team chat on ${ideaDisplay}.</p>${snippetHtml}`,
+          ctaText: "Open Team Chat",
+          ctaUrl,
+          footerText: "You received this because you were mentioned in a project's team chat.",
           preheaderText,
         }),
       };

@@ -1,0 +1,343 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { createClient } from "@/lib/supabase/client";
+import {
+  getTeamChatSummary,
+  loadTeamChat,
+  sendTeamChatMessage,
+  editTeamChatMessage,
+  deleteTeamChatMessage,
+  touchTeamChat,
+  type TeamChatSummary,
+} from "@/actions/team-chat";
+import type { TeamChatMessageRow } from "@/lib/team-chat/post";
+import type { User } from "@/types";
+
+export type ChatLoadState = "idle" | "loading" | "ready" | "error";
+
+export interface ChatCard {
+  id: string;
+  number: number;
+  title: string;
+}
+
+interface TeamChatContextValue {
+  ideaId: string;
+  currentUserId: string;
+  isOwner: boolean;
+  people: Map<string, User>;
+  mentionable: User[];
+  cards: ChatCard[];
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  messages: TeamChatMessageRow[];
+  loadState: ChatLoadState;
+  hasMore: boolean;
+  loadingMore: boolean;
+  unread: number;
+  summary: TeamChatSummary | null;
+  summaryFailed: boolean;
+  /** First message that was unread when the panel opened (for the "New" line). */
+  newFromId: string | null;
+  focusMessageId: string | null;
+  setFocusMessageId: (id: string | null) => void;
+  reload: () => void;
+  loadOlder: () => Promise<void>;
+  send: (body: string) => Promise<boolean>;
+  edit: (id: string, body: string) => Promise<boolean>;
+  remove: (id: string) => Promise<boolean>;
+  upsertMessages: (rows: TeamChatMessageRow[]) => void;
+}
+
+const Ctx = createContext<TeamChatContextValue | null>(null);
+
+export function useTeamChat(): TeamChatContextValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useTeamChat must be used inside TeamChatProvider");
+  return v;
+}
+
+const HEARTBEAT_MS = 60_000;
+
+function errMsg(e: unknown, fallback: string): string {
+  return e instanceof Error && e.message ? e.message : fallback;
+}
+
+export function mergeMessages(
+  current: TeamChatMessageRow[],
+  incoming: TeamChatMessageRow[]
+): TeamChatMessageRow[] {
+  const byId = new Map(current.map((m) => [m.id, m]));
+  for (const m of incoming) byId.set(m.id, m);
+  return [...byId.values()].sort((a, b) =>
+    a.created_at === b.created_at ? a.id.localeCompare(b.id) : a.created_at < b.created_at ? -1 : 1
+  );
+}
+
+interface ProviderProps {
+  ideaId: string;
+  currentUserId: string;
+  isOwner: boolean;
+  mentionable: User[];
+  cards: ChatCard[];
+  children: React.ReactNode;
+}
+
+export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, cards, children }: ProviderProps) {
+  const storageKey = `vc-team-chat-open:${ideaId}`;
+  const [open, setOpenState] = useState(false);
+  const [messages, setMessages] = useState<TeamChatMessageRow[]>([]);
+  const [loadState, setLoadState] = useState<ChatLoadState>("idle");
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const [summary, setSummary] = useState<TeamChatSummary | null>(null);
+  const [summaryFailed, setSummaryFailed] = useState(false);
+  const [newFromId, setNewFromId] = useState<string | null>(null);
+  const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
+  const openRef = useRef(false);
+  const lastReadRef = useRef<string | null>(null);
+  const messagesRef = useRef<TeamChatMessageRow[]>([]);
+  messagesRef.current = messages;
+
+  const people = useMemo(() => new Map(mentionable.map((u) => [u.id, u])), [mentionable]);
+
+  const refreshSummary = useCallback(async () => {
+    try {
+      const s = await getTeamChatSummary(ideaId);
+      setSummary(s);
+      setSummaryFailed(false);
+      lastReadRef.current = s.lastReadAt;
+      if (!openRef.current) setUnread(s.unreadCount);
+    } catch {
+      setSummaryFailed(true);
+    }
+  }, [ideaId]);
+
+  const loadLatest = useCallback(async () => {
+    setLoadState("loading");
+    try {
+      const rows = await loadTeamChat(ideaId);
+      setMessages((prev) => mergeMessages(prev, rows));
+      setHasMore(rows.length >= 50);
+      setLoadState("ready");
+    } catch (e) {
+      setLoadState("error");
+      toast.error(errMsg(e, "Could not load the chat"));
+    }
+  }, [ideaId]);
+
+  const markRead = useCallback(async () => {
+    try {
+      await touchTeamChat(ideaId, true);
+      setUnread(0);
+    } catch {
+      // The next heartbeat retries; the badge just stays until then.
+    }
+  }, [ideaId]);
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      setOpenState(next);
+      openRef.current = next;
+      try {
+        window.localStorage.setItem(storageKey, next ? "1" : "0");
+      } catch {
+        // Private mode: the panel still works, it just is not remembered.
+      }
+      if (next) {
+        const firstUnread = messagesRef.current.find(
+          (m) => m.author_id !== currentUserId && (!lastReadRef.current || m.created_at > lastReadRef.current)
+        );
+        setNewFromId(firstUnread?.id ?? null);
+        void markRead();
+      }
+    },
+    [storageKey, currentUserId, markRead]
+  );
+
+  // Restore open state, and open from a deep link (?chat=open&message=<id>).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const fromLink = params.get("chat") === "open";
+    let remembered = false;
+    try {
+      remembered = window.localStorage.getItem(storageKey) === "1";
+    } catch {
+      remembered = false;
+    }
+    if (fromLink) {
+      const msg = params.get("message");
+      if (msg) setFocusMessageId(msg);
+    }
+    if (fromLink || remembered) {
+      setOpenState(true);
+      openRef.current = true;
+    }
+    void refreshSummary();
+  }, [storageKey, refreshSummary]);
+
+  // Load messages the first time the panel is shown.
+  useEffect(() => {
+    if (open && loadState === "idle") void loadLatest();
+  }, [open, loadState, loadLatest]);
+
+  // Once messages are loaded for a freshly opened panel, work out the "New" line.
+  const newLineDone = useRef(false);
+  useEffect(() => {
+    if (open && loadState === "ready" && !newLineDone.current) {
+      newLineDone.current = true;
+      const firstUnread = messages.find(
+        (m) => m.author_id !== currentUserId && (!lastReadRef.current || m.created_at > lastReadRef.current)
+      );
+      setNewFromId(firstUnread?.id ?? null);
+      void markRead();
+    }
+  }, [open, loadState, messages, currentUserId, markRead]);
+
+  // Live updates.
+  useEffect(() => {
+    const supabase = createClient();
+    let subscribedBefore = false;
+    const channel = supabase
+      .channel(`team-chat:${ideaId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "team_chat_messages", filter: `idea_id=eq.${ideaId}` },
+        (payload) => {
+          const row = payload.new as Partial<TeamChatMessageRow> | undefined;
+          if (!row || !row.id || !row.created_at) return;
+          const msg = row as TeamChatMessageRow;
+          if (messagesRef.current.length > 0 || openRef.current) {
+            setMessages((prev) => mergeMessages(prev, [msg]));
+          }
+          if (payload.eventType === "INSERT" && msg.author_id !== currentUserId) {
+            if (openRef.current) void markRead();
+            else setUnread((n) => n + 1);
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          // After a reconnect, fetch what was missed while offline.
+          if (subscribedBefore && openRef.current) void loadLatest();
+          subscribedBefore = true;
+        }
+      });
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [ideaId, currentUserId, markRead, loadLatest]);
+
+  // "Here now" heartbeat, paused while the tab is hidden.
+  useEffect(() => {
+    const beat = () => {
+      if (document.visibilityState !== "visible") return;
+      touchTeamChat(ideaId, openRef.current)
+        .then(() => (openRef.current ? refreshSummary() : undefined))
+        .catch(() => undefined);
+    };
+    const t = window.setInterval(beat, HEARTBEAT_MS);
+    document.addEventListener("visibilitychange", beat);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", beat);
+    };
+  }, [ideaId, refreshSummary]);
+
+  const loadOlder = useCallback(async () => {
+    const oldest = messagesRef.current[0];
+    if (!oldest || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const rows = await loadTeamChat(ideaId, oldest.created_at);
+      setMessages((prev) => mergeMessages(prev, rows));
+      setHasMore(rows.length >= 50);
+    } catch (e) {
+      toast.error(errMsg(e, "Could not load older messages"));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [ideaId, loadingMore]);
+
+  const send = useCallback(
+    async (body: string) => {
+      try {
+        const { message, notifyFailed } = await sendTeamChatMessage(ideaId, body);
+        setMessages((prev) => mergeMessages(prev, [message]));
+        if (notifyFailed) {
+          toast.warning("Sent, but the people you mentioned may not have been notified");
+        }
+        return true;
+      } catch (e) {
+        toast.error(errMsg(e, "Could not send the message"));
+        return false;
+      }
+    },
+    [ideaId]
+  );
+
+  const edit = useCallback(async (id: string, body: string) => {
+    try {
+      await editTeamChatMessage(id, body);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, body: body.trim(), edited_at: new Date().toISOString() } : m))
+      );
+      return true;
+    } catch (e) {
+      toast.error(errMsg(e, "Could not edit the message"));
+      return false;
+    }
+  }, []);
+
+  const remove = useCallback(async (id: string) => {
+    try {
+      await deleteTeamChatMessage(id);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, body: "", mentions: [], deleted_at: new Date().toISOString() } : m))
+      );
+      return true;
+    } catch (e) {
+      toast.error(errMsg(e, "Could not delete the message"));
+      return false;
+    }
+  }, []);
+
+  const upsertMessages = useCallback((rows: TeamChatMessageRow[]) => {
+    setMessages((prev) => mergeMessages(prev, rows));
+  }, []);
+
+  const reload = useCallback(() => {
+    void loadLatest();
+  }, [loadLatest]);
+
+  const value: TeamChatContextValue = {
+    ideaId,
+    currentUserId,
+    isOwner,
+    people,
+    mentionable,
+    cards,
+    open,
+    setOpen,
+    messages,
+    loadState,
+    hasMore,
+    loadingMore,
+    unread,
+    summary,
+    summaryFailed,
+    newFromId,
+    focusMessageId,
+    setFocusMessageId,
+    reload,
+    loadOlder,
+    send,
+    edit,
+    remove,
+    upsertMessages,
+  };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

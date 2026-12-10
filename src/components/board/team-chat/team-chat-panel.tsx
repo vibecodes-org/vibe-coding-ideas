@@ -1,0 +1,687 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { toast } from "sonner";
+import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2 } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { MentionAutocomplete } from "@/components/board/mention-autocomplete";
+import { cn, getInitials } from "@/lib/utils";
+import { linkifyChat, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
+import { searchTeamChat, getTeamChatContext } from "@/actions/team-chat";
+import type { TeamChatMessageRow } from "@/lib/team-chat/post";
+import type { TeamChatSearchHit } from "@/lib/team-chat/read";
+import type { User } from "@/types";
+import { useTeamChat } from "./team-chat-provider";
+
+const GROUP_WINDOW_MS = 5 * 60 * 1000;
+const COUNTER_FROM = 3500;
+
+function errMsg(e: unknown, fallback: string): string {
+  return e instanceof Error && e.message ? e.message : fallback;
+}
+
+function dayLabel(iso: string): string {
+  const d = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+}
+
+function timeLabel(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function Person({ user, size = "h-7 w-7" }: { user: User | undefined; size?: string }) {
+  return (
+    <Avatar className={size}>
+      <AvatarImage src={user?.avatar_url ?? undefined} />
+      <AvatarFallback className={cn("text-[10px]", user?.is_bot && "bg-emerald-900/60 text-emerald-200")}>
+        {getInitials(user?.full_name ?? user?.email)}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
+
+function MessageText({ body }: { body: string }) {
+  const { cards, ideaId } = useTeamChat();
+  const byNumber = useMemo(() => new Map(cards.map((c) => [c.number, c])), [cards]);
+  const numbers = useMemo(() => new Set(cards.map((c) => c.number)), [cards]);
+  const segments = useMemo(() => linkifyChat(body, numbers), [body, numbers]);
+  return (
+    <p className="whitespace-pre-wrap break-words text-sm text-zinc-200">
+      {segments.map((s, i) => {
+        if (s.type === "text") return <span key={i}>{s.text}</span>;
+        if (s.type === "link")
+          return (
+            <a key={i} href={s.href} target="_blank" rel="noopener noreferrer" className="text-blue-400 underline">
+              {s.text}
+            </a>
+          );
+        const card = byNumber.get(s.number);
+        return (
+          <Link
+            key={i}
+            href={`/ideas/${ideaId}/board?taskId=${card?.id ?? ""}`}
+            title={card?.title}
+            className="rounded bg-blue-500/15 px-1 font-medium text-blue-300 hover:bg-blue-500/25"
+          >
+            {s.text}
+            {card ? <span className="ml-1 font-normal text-blue-200/80">{card.title}</span> : null}
+          </Link>
+        );
+      })}
+    </p>
+  );
+}
+
+function MessageItem({
+  m,
+  prev,
+  highlighted,
+  readOnly,
+}: {
+  m: TeamChatMessageRow;
+  prev: TeamChatMessageRow | undefined;
+  highlighted: boolean;
+  readOnly?: boolean;
+}) {
+  const { people, currentUserId, isOwner, edit, remove } = useTeamChat();
+  const author = people.get(m.author_id);
+  const isMine = m.author_id === currentUserId;
+  const isBot = !!author?.is_bot;
+  const canEdit = !readOnly && !m.deleted_at && isMine;
+  const canDelete = !readOnly && !m.deleted_at && (isMine || isOwner);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(m.body);
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const mentionsMe = m.mentions.includes(currentUserId);
+
+  const grouped =
+    !!prev &&
+    prev.author_id === m.author_id &&
+    prev.posted_via === m.posted_via &&
+    !prev.deleted_at === !m.deleted_at &&
+    new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() < GROUP_WINDOW_MS &&
+    new Date(prev.created_at).toDateString() === new Date(m.created_at).toDateString();
+
+  async function save() {
+    setSaving(true);
+    const ok = await edit(m.id, draft);
+    setSaving(false);
+    if (ok) setEditing(false);
+  }
+
+  const tag =
+    m.posted_via === "ai_session" ? "AI session" : isBot || m.posted_via === "agent" ? "Agent" : null;
+
+  return (
+    <div
+      id={`chat-msg-${m.id}`}
+      className={cn(
+        "group relative flex gap-2 rounded-md px-3 py-1 hover:bg-zinc-800/40",
+        grouped ? "pt-0" : "pt-1.5",
+        mentionsMe && "bg-blue-500/5",
+        highlighted && "bg-amber-500/15 ring-1 ring-amber-500/40"
+      )}
+    >
+      <div className="w-7 shrink-0">{!grouped && <Person user={author} />}</div>
+      <div className="min-w-0 flex-1">
+        {!grouped && (
+          <div className="flex flex-wrap items-baseline gap-1.5">
+            <span className="text-sm font-semibold text-zinc-100">
+              {author?.full_name ?? author?.email ?? "Someone"}
+            </span>
+            {tag && (
+              <span
+                className={cn(
+                  "rounded px-1 text-[10px] font-medium",
+                  tag === "Agent" ? "bg-emerald-500/15 text-emerald-300" : "bg-violet-500/15 text-violet-300"
+                )}
+              >
+                {tag}
+              </span>
+            )}
+            <span className="text-[11px] text-zinc-500">{timeLabel(m.created_at)}</span>
+          </div>
+        )}
+        {m.deleted_at ? (
+          <p className="text-sm italic text-zinc-500">Message deleted</p>
+        ) : editing ? (
+          <div className="space-y-1.5">
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              maxLength={TEAM_CHAT_MAX_LENGTH}
+              rows={3}
+              aria-label="Edit message"
+              className="w-full resize-none rounded-md border border-zinc-700 bg-zinc-900 p-2 text-sm text-zinc-100 focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+            <div className="flex gap-2">
+              <Button size="sm" onClick={save} disabled={saving || !draft.trim()}>
+                {saving ? "Saving..." : "Save"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setDraft(m.body); }}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <MessageText body={m.body} />
+            {m.edited_at && <span className="text-[11px] text-zinc-500"> (edited)</span>}
+          </div>
+        )}
+      </div>
+      {(canEdit || canDelete) && !editing && (
+        <div className="absolute -top-2 right-2 hidden gap-1 rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs group-hover:flex group-focus-within:flex">
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => { setDraft(m.body); setEditing(true); }}
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
+            >
+              <Pencil className="h-3 w-3" /> Edit
+            </button>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
+            >
+              <Trash2 className="h-3 w-3" /> Delete
+            </button>
+          )}
+        </div>
+      )}
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this message?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Everyone on the team will see &quot;Message deleted&quot; in its place. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void remove(m.id)}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function MessageList({
+  items,
+  highlightId,
+  readOnly,
+  newFromId,
+}: {
+  items: TeamChatMessageRow[];
+  highlightId?: string | null;
+  readOnly?: boolean;
+  newFromId?: string | null;
+}) {
+  return (
+    <>
+      {items.map((m, i) => {
+        const prev = items[i - 1];
+        const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString();
+        return (
+          <div key={m.id}>
+            {newDay && (
+              <div className="my-2 flex items-center gap-2 px-3 text-[11px] text-zinc-500">
+                <span className="h-px flex-1 bg-zinc-800" />
+                {dayLabel(m.created_at)}
+                <span className="h-px flex-1 bg-zinc-800" />
+              </div>
+            )}
+            {newFromId === m.id && (
+              <div className="my-1 flex items-center gap-2 px-3 text-[11px] font-medium text-red-400">
+                <span className="h-px flex-1 bg-red-500/40" />
+                New
+                <span className="h-px flex-1 bg-red-500/40" />
+              </div>
+            )}
+            <MessageItem m={m} prev={newDay ? undefined : prev} highlighted={highlightId === m.id} readOnly={readOnly} />
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function Composer() {
+  const { mentionable, currentUserId, send } = useTeamChat();
+  const [content, setContent] = useState("");
+  const [sending, setSending] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  const filtered = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return mentionable.filter((m) => m.id !== currentUserId && m.full_name?.toLowerCase().includes(q));
+  }, [mentionable, mentionQuery, currentUserId]);
+
+  function detectMention(value: string, pos: number) {
+    const match = value.slice(0, pos).match(/(?:^|[\s])@(\S*)$/);
+    if (match) {
+      setMentionQuery(match[1]);
+      setMentionIndex(0);
+    } else {
+      setMentionQuery(null);
+    }
+  }
+
+  function selectMention(user: User) {
+    const ta = ref.current;
+    if (!ta) return;
+    const pos = ta.selectionStart;
+    const before = content.slice(0, pos);
+    const at = before.lastIndexOf("@");
+    if (at === -1) return;
+    const name = user.full_name ?? user.email;
+    setContent(before.slice(0, at) + `@${name} ` + content.slice(pos));
+    setMentionQuery(null);
+    requestAnimationFrame(() => {
+      ta.focus();
+      const p = at + name.length + 2;
+      ta.setSelectionRange(p, p);
+    });
+  }
+
+  async function submit() {
+    const text = content.trim();
+    if (!text || sending) return;
+    setSending(true);
+    const ok = await send(text);
+    setSending(false);
+    if (ok) setContent("");
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (mentionQuery !== null && filtered.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setMentionIndex((i) => (i < filtered.length - 1 ? i + 1 : 0));
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setMentionIndex((i) => (i > 0 ? i - 1 : filtered.length - 1));
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        selectMention(filtered[mentionIndex]);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setMentionQuery(null);
+        return;
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void submit();
+    }
+  }
+
+  return (
+    <div className="shrink-0 border-t border-zinc-800 p-3">
+      <div className="relative">
+        {mentionQuery !== null && (
+          <MentionAutocomplete filteredMembers={filtered} selectedIndex={mentionIndex} onSelect={selectMention} />
+        )}
+        <div className="flex items-end gap-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2">
+          <textarea
+            ref={ref}
+            value={content}
+            maxLength={TEAM_CHAT_MAX_LENGTH}
+            rows={2}
+            placeholder="Message the team..."
+            aria-label="Message the team"
+            onChange={(e) => {
+              setContent(e.target.value);
+              detectMention(e.target.value, e.target.selectionStart);
+            }}
+            onKeyDown={onKeyDown}
+            className="max-h-32 min-h-[2.5rem] flex-1 resize-none bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+          />
+          <Button size="icon" onClick={() => void submit()} disabled={sending || !content.trim()} aria-label="Send message" className="h-8 w-8 shrink-0">
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          </Button>
+        </div>
+      </div>
+      <div className="mt-1.5 flex justify-between text-[11px] text-zinc-500">
+        <span>Enter to send · Shift+Enter for a new line · #42 links a card</span>
+        {content.length >= COUNTER_FROM && (
+          <span className={content.length >= TEAM_CHAT_MAX_LENGTH ? "text-red-400" : undefined}>
+            {content.length}/{TEAM_CHAT_MAX_LENGTH}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type SearchView =
+  | { kind: "none" }
+  | { kind: "results" }
+  | { kind: "context"; id: string; rows: TeamChatMessageRow[] };
+
+function SearchPane({ onClose }: { onClose: () => void }) {
+  const { ideaId, people } = useTeamChat();
+  const [query, setQuery] = useState("");
+  const [submitted, setSubmitted] = useState("");
+  const [hits, setHits] = useState<TeamChatSearchHit[]>([]);
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [more, setMore] = useState(false);
+  const [view, setView] = useState<SearchView>({ kind: "none" });
+
+  async function run(q: string, before?: string) {
+    setState("loading");
+    try {
+      const rows = await searchTeamChat(ideaId, q, before ?? null);
+      setHits((prev) => (before ? [...prev, ...rows] : rows));
+      setMore(rows.length >= 20);
+      setState("ready");
+    } catch (e) {
+      setState("error");
+      toast.error(errMsg(e, "Search failed"));
+    }
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const q = query.trim();
+    if (!q) return;
+    setSubmitted(q);
+    setView({ kind: "results" });
+    void run(q);
+  }
+
+  async function openContext(id: string) {
+    try {
+      const rows = await getTeamChatContext(ideaId, id);
+      setView({ kind: "context", id, rows });
+    } catch (e) {
+      toast.error(errMsg(e, "Could not load that message"));
+    }
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <form onSubmit={submit} className="flex shrink-0 items-center gap-2 border-b border-zinc-800 p-3">
+        <input
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search this chat"
+          aria-label="Search this chat"
+          className="h-8 flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-sm text-zinc-100 focus:outline-none focus:ring-1 focus:ring-ring"
+        />
+        <Button type="submit" size="sm" disabled={!query.trim() || state === "loading"}>Search</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onClose}>Close</Button>
+      </form>
+      <div className="min-h-0 flex-1 overflow-y-auto py-2">
+        {view.kind === "context" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setView({ kind: "results" })}
+              className="mb-2 flex items-center gap-1 px-3 text-xs text-blue-400 hover:underline"
+            >
+              <ArrowLeft className="h-3 w-3" /> Back to results
+            </button>
+            <MessageList items={view.rows} highlightId={view.id} readOnly />
+          </>
+        ) : view.kind === "none" ? (
+          <p className="px-4 py-6 text-center text-sm text-zinc-500">
+            Search every message ever sent in this project&apos;s chat, newest matches first.
+          </p>
+        ) : state === "loading" && hits.length === 0 ? (
+          <p className="flex items-center justify-center gap-2 px-4 py-6 text-sm text-zinc-400">
+            <Loader2 className="h-4 w-4 animate-spin" /> Searching...
+          </p>
+        ) : state === "error" && hits.length === 0 ? (
+          <div className="px-4 py-6 text-center text-sm text-red-400">
+            Search failed.{" "}
+            <button type="button" className="underline" onClick={() => void run(submitted)}>Try again</button>
+          </div>
+        ) : hits.length === 0 ? (
+          <p className="px-4 py-6 text-center text-sm text-zinc-500">No messages match &quot;{submitted}&quot;.</p>
+        ) : (
+          <>
+            {hits.map((h) => {
+              const author = people.get(h.author_id);
+              return (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => void openContext(h.id)}
+                  className="block w-full px-3 py-2 text-left hover:bg-zinc-800/50"
+                >
+                  <div className="flex items-baseline gap-2 text-xs text-zinc-400">
+                    <span className="font-medium text-zinc-200">{author?.full_name ?? "Someone"}</span>
+                    <span>{dayLabel(h.created_at)} {timeLabel(h.created_at)}</span>
+                  </div>
+                  <p className="text-sm text-zinc-300">
+                    {splitSnippet(h.snippet).map((p, i) =>
+                      p.hit ? (
+                        <mark key={i} className="rounded bg-amber-500/30 px-0.5 text-amber-100">{p.text}</mark>
+                      ) : (
+                        <span key={i}>{p.text}</span>
+                      )
+                    )}
+                  </p>
+                </button>
+              );
+            })}
+            {more && (
+              <div className="p-3 text-center">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={state === "loading"}
+                  onClick={() => void run(submitted, hits[hits.length - 1]?.created_at)}
+                >
+                  {state === "loading" ? "Loading..." : "Show more matches"}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function TeamChatPanel() {
+  const {
+    open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
+    newFromId, focusMessageId, setFocusMessageId, mentionable, people,
+  } = useTeamChat();
+  const [searching, setSearching] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const prevCount = useRef(0);
+
+  // Escape closes the panel (the composer's own Escape handling runs first).
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, setOpen]);
+
+  // Scroll to the newest message, unless the reader scrolled up or a deep link points elsewhere.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || searching) return;
+    if (focusMessageId) {
+      const target = document.getElementById(`chat-msg-${focusMessageId}`);
+      if (target) {
+        target.scrollIntoView({ block: "center" });
+        return;
+      }
+    }
+    if (messages.length !== prevCount.current && (stickRef.current || prevCount.current === 0)) {
+      el.scrollTop = el.scrollHeight;
+    }
+    prevCount.current = messages.length;
+  }, [messages, loadState, open, searching, focusMessageId]);
+
+  useEffect(() => {
+    if (!focusMessageId) return;
+    const t = window.setTimeout(() => setFocusMessageId(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [focusMessageId, setFocusMessageId]);
+
+  if (!open) return null;
+
+  const teamPeople = mentionable.filter((m) => !m.is_bot).length;
+  const here = summary?.here ?? [];
+  const agentCount = summary?.agentCount ?? mentionable.filter((m) => m.is_bot).length;
+  const onlyMe = teamPeople <= 1;
+
+  return (
+    <aside
+      aria-label="Team chat"
+      className="fixed inset-x-0 top-0 bottom-[var(--vc-term-dock-inset,0px)] z-[60] flex flex-col border-zinc-800 bg-zinc-950 shadow-2xl md:inset-x-auto md:right-0 md:top-16 md:w-[380px] md:border-l"
+    >
+      <header className="shrink-0 border-b border-zinc-800 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Back to the board"
+            className="rounded p-1 text-zinc-400 hover:bg-zinc-800 md:hidden"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <MessageSquare className="hidden h-4 w-4 text-zinc-300 md:block" />
+          <h2 className="text-sm font-semibold text-zinc-100">Team chat</h2>
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSearching((s) => !s)}
+              aria-label="Search this chat"
+              aria-pressed={searching}
+              className={cn("rounded p-1.5 text-zinc-400 hover:bg-zinc-800", searching && "bg-zinc-800 text-zinc-100")}
+            >
+              <Search className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Close team chat"
+              className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        <div className="mt-1.5 flex items-center gap-2 text-xs text-zinc-400">
+          {here.length > 0 && (
+            <div className="flex -space-x-1.5">
+              {here.slice(0, 5).map((u) => (
+                <span key={u.id} className="relative" title={u.full_name ?? undefined}>
+                  <Person user={people.get(u.id) ?? ({ ...u, email: "", is_bot: false } as unknown as User)} size="h-5 w-5" />
+                  <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-zinc-950" />
+                </span>
+              ))}
+            </div>
+          )}
+          <span>
+            {summaryFailed
+              ? "Could not check who is here"
+              : here.length > 0
+                ? `${here.length} here now`
+                : "Nobody else is here right now"}
+          </span>
+        </div>
+        <p className="mt-1 text-xs text-zinc-400">
+          {agentCount === 0
+            ? "No AI agents on this project yet."
+            : `${agentCount} AI ${agentCount === 1 ? "agent" : "agents"} on this project can read and post here.`}
+        </p>
+        <p className="mt-1 flex items-center gap-1 text-[11px] text-zinc-500">
+          <Lock className="h-3 w-3" /> Only the {teamPeople} {teamPeople === 1 ? "person" : "people"} on this project&apos;s team, and its agents, can see this chat.
+        </p>
+      </header>
+
+      {searching ? (
+        <SearchPane onClose={() => setSearching(false)} />
+      ) : (
+        <>
+          <div
+            ref={scrollRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            }}
+            className="min-h-0 flex-1 overflow-y-auto py-2"
+          >
+            {loadState === "loading" || loadState === "idle" ? (
+              <p className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-zinc-400">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading messages...
+              </p>
+            ) : loadState === "error" && messages.length === 0 ? (
+              <div className="px-4 py-8 text-center text-sm text-red-400">
+                Could not load the chat.{" "}
+                <button type="button" className="underline" onClick={reload}>Try again</button>
+              </div>
+            ) : messages.length === 0 ? (
+              <div className="px-6 py-8 text-center text-sm text-zinc-400">
+                <p className="font-medium text-zinc-200">
+                  {onlyMe ? "You're the only person on this team so far." : "No messages yet."}
+                </p>
+                <p className="mt-1">
+                  {onlyMe
+                    ? "Invite people from the project page. Meanwhile, @mention an agent to ask it something: agents can read and post here too."
+                    : "Say hello, or @mention an agent to ask it something. Agents can read and post here too."}
+                </p>
+              </div>
+            ) : (
+              <>
+                {hasMore && (
+                  <div className="pb-2 text-center">
+                    <Button size="sm" variant="ghost" disabled={loadingMore} onClick={() => void loadOlder()}>
+                      {loadingMore ? "Loading..." : "Load older messages"}
+                    </Button>
+                  </div>
+                )}
+                <MessageList items={messages} highlightId={focusMessageId} newFromId={newFromId} />
+              </>
+            )}
+          </div>
+          <Composer />
+        </>
+      )}
+    </aside>
+  );
+}

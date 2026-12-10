@@ -91,7 +91,7 @@ With MCP, it becomes:
 2. AI does it — creates tasks, moves cards, writes code, tracks progress
 3. You watch it happen in real time
 
-### VibeCodes exposes 91 tools to AI
+### VibeCodes exposes 93 tools to AI
 
 These cover every aspect of project management:
 

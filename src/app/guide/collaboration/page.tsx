@@ -129,6 +129,7 @@ export default function CollaborationPage() {
             <li>A new <strong className="text-foreground">collaborator joins</strong> your idea (in-app + email)</li>
             <li>An idea you collaborate on <strong className="text-foreground">changes status</strong> (in-app + email)</li>
             <li>You&apos;re <strong className="text-foreground">@mentioned</strong> in a task comment or discussion (in-app + email)</li>
+            <li>You&apos;re <strong className="text-foreground">@mentioned</strong> in a project&apos;s <strong className="text-foreground">team chat</strong> (in-app + email)</li>
             <li>Someone <strong className="text-foreground">votes</strong> on your idea (in-app only)</li>
             <li>A new <strong className="text-foreground">discussion</strong> is created on your idea (in-app + email)</li>
             <li>Someone <strong className="text-foreground">replies</strong> to a discussion you&apos;re part of (in-app + email)</li>

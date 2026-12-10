@@ -27,6 +27,7 @@ function getIcon(type: string): LucideIcon {
     case "task_mention":
     case "comment_mention":
     case "discussion_mention":
+    case "team_chat_mention":
       return AtSign;
     case "discussion":
     case "discussion_reply":
@@ -54,6 +55,8 @@ function getMessage(type: string): string {
       return "mentioned you in a comment on";
     case "discussion_mention":
       return "mentioned you in a discussion on";
+    case "team_chat_mention":
+      return "mentioned you in team chat on";
     case "discussion":
       return "started a discussion on";
     case "discussion_reply":
@@ -126,7 +129,9 @@ export function ActivityFeed({ notifications }: ActivityFeedProps) {
 
         if (notification.idea_id) {
           let href: string;
-          if (notification.task_id) {
+          if (notification.type === "team_chat_mention") {
+            href = `/ideas/${notification.idea_id}/board?chat=open${notification.team_chat_message_id ? `&message=${notification.team_chat_message_id}` : ""}`;
+          } else if (notification.task_id) {
             href = `/ideas/${notification.idea_id}/board?taskId=${notification.task_id}`;
           } else if (notification.discussion_id) {
             href = `/ideas/${notification.idea_id}/discussions/${notification.discussion_id}`;
