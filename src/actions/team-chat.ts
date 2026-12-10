@@ -34,7 +34,19 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
     .eq("user_id", user.id)
     .maybeSingle();
   if (mineError) throw new Error(`Could not load chat status: ${mineError.message}`);
-  const lastReadAt = mine?.last_read_at ?? null;
+  let lastReadAt = mine?.last_read_at ?? null;
+  if (!mine) {
+    // First visit: nothing is unread. Create the row now so messages that arrive later count.
+    const now = new Date().toISOString();
+    const { error: createError } = await supabase
+      .from("team_chat_reads")
+      .upsert(
+        { idea_id: ideaId, user_id: user.id, last_seen_at: now, last_read_at: now },
+        { onConflict: "idea_id,user_id", ignoreDuplicates: true }
+      );
+    if (createError) throw new Error(`Could not load chat status: ${createError.message}`);
+    lastReadAt = now;
+  }
 
   let unread = supabase
     .from("team_chat_messages")

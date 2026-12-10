@@ -6,11 +6,13 @@ import { toast } from "sonner";
 import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
-  AlertDialogContent,
+  AlertDialogOverlay,
+  AlertDialogPortal,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
@@ -46,6 +48,21 @@ function timeLabel(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
+// The chat panel is fixed at z-60 on phones and fills the screen, above the stock z-50
+// dialogs (and at z-40 from 768px up, below them). The chat's own confirm box therefore sits
+// at z-70; the card window opened by a #42 link is handled by closing the panel on small
+// screens (see MessageText).
+function ChatAlertContent({ children }: { children: React.ReactNode }) {
+  return (
+    <AlertDialogPortal>
+      <AlertDialogOverlay className="z-[70]" />
+      <AlertDialogPrimitive.Content className="bg-card fixed top-[50%] left-[50%] z-[70] grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border border-border/60 p-6 shadow-2xl sm:max-w-lg">
+        {children}
+      </AlertDialogPrimitive.Content>
+    </AlertDialogPortal>
+  );
+}
+
 function Person({ user, size = "h-7 w-7" }: { user: User | undefined; size?: string }) {
   return (
     <Avatar className={size}>
@@ -58,7 +75,7 @@ function Person({ user, size = "h-7 w-7" }: { user: User | undefined; size?: str
 }
 
 function MessageText({ body }: { body: string }) {
-  const { cards, ideaId } = useTeamChat();
+  const { cards, ideaId, setOpen } = useTeamChat();
   const byNumber = useMemo(() => new Map(cards.map((c) => [c.number, c])), [cards]);
   const numbers = useMemo(() => new Set(cards.map((c) => c.number)), [cards]);
   const segments = useMemo(() => linkifyChat(body, numbers), [body, numbers]);
@@ -78,6 +95,10 @@ function MessageText({ body }: { body: string }) {
             key={i}
             href={`/ideas/${ideaId}/board?taskId=${card?.id ?? ""}`}
             title={card?.title}
+            onClick={() => {
+              // The panel covers the whole screen below 768px, so close it to show the card.
+              if (window.matchMedia("(max-width: 767px)").matches) setOpen(false);
+            }}
             className="rounded bg-blue-500/15 px-1 font-medium text-blue-300 hover:bg-blue-500/25"
           >
             {s.text}
@@ -189,7 +210,7 @@ function MessageItem({
         )}
       </div>
       {(canEdit || canDelete) && !editing && (
-        <div className="absolute -top-2 right-2 hidden gap-1 rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs group-hover:flex group-focus-within:flex">
+        <div className="absolute -top-2 right-2 hidden gap-1 rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs group-hover:flex group-focus-within:flex [@media(hover:none)]:flex">
           {canEdit && (
             <button
               type="button"
@@ -211,7 +232,7 @@ function MessageItem({
         </div>
       )}
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent>
+        <ChatAlertContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this message?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -222,7 +243,7 @@ function MessageItem({
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={() => void remove(m.id)}>Delete</AlertDialogAction>
           </AlertDialogFooter>
-        </AlertDialogContent>
+        </ChatAlertContent>
       </AlertDialog>
     </div>
   );
@@ -571,7 +592,7 @@ export function TeamChatPanel() {
   return (
     <aside
       aria-label="Team chat"
-      className="fixed inset-x-0 top-0 bottom-[var(--vc-term-dock-inset,0px)] z-[60] flex flex-col border-zinc-800 bg-zinc-950 shadow-2xl md:inset-x-auto md:right-0 md:top-16 md:w-[380px] md:border-l"
+      className="fixed inset-x-0 top-0 bottom-[var(--vc-term-dock-inset,0px)] z-[60] flex flex-col border-zinc-800 bg-zinc-950 shadow-2xl md:z-40 md:inset-x-auto md:right-0 md:top-16 md:w-[380px] md:border-l"
     >
       <header className="shrink-0 border-b border-zinc-800 px-3 py-2">
         <div className="flex items-center gap-2">

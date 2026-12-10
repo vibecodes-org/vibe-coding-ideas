@@ -110,6 +110,22 @@ describe("get_team_chat", () => {
   });
 });
 
+describe("get_team_chat author names", () => {
+  it("names the authors of the returned rows, not just of the latest messages", async () => {
+    const { fake, ctx } = setup();
+    // Replace the message rows with an old message by the agent.
+    const row = { id: "old-1", idea_id: IDEA, author_id: BOT, body: "old note", posted_via: "agent", created_at: "2026-01-01T00:00:00Z", edited_at: null, deleted_at: null, mentions: [] };
+    const original = fake.client.from.bind(fake.client);
+    (fake.client as unknown as { from: (t: string) => unknown }).from = (t: string) =>
+      t === "team_chat_messages" ? fakeSupabase({ tables: { team_chat_messages: () => ({ data: [row] }) } }).client.from(t) : original(t);
+    const r = await getTeamChat(ctx(HUMAN), { idea_id: IDEA });
+    expect(r.messages[0].author).toBe("Atlas");
+    const usersLookup = fake.calls.find((c) => c.table === "users" && c.filters.some(([f]) => f === "in"));
+    expect(usersLookup).toBeDefined();
+    expect(fake.calls.some((c) => c.table === "team_chat_messages" && c.columns === "author_id")).toBe(false);
+  });
+});
+
 describe("get_agent_mentions team chat", () => {
   it("includes unread chat mentions of the owner's agents with the message text", async () => {
     const fake = fakeSupabase({

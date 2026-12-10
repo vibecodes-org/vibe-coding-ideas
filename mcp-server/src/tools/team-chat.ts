@@ -48,8 +48,6 @@ function isoOrThrow(name: string, v: string | undefined): string | undefined {
 export async function getTeamChat(ctx: McpContext, params: z.infer<typeof getTeamChatSchema>) {
   await assertChatTeamMember(ctx.supabase, params.idea_id, ctx.userId);
 
-  const names = await chatNames(ctx, params.idea_id);
-
   if (params.query && params.query.trim()) {
     const hits = await searchTeamChat(ctx.supabase, {
       ideaId: params.idea_id,
@@ -57,6 +55,7 @@ export async function getTeamChat(ctx: McpContext, params: z.infer<typeof getTea
       before: isoOrThrow("before", params.before) ?? null,
       limit: params.limit,
     });
+    const names = await chatNames(ctx, hits.map((h) => h.author_id));
     return {
       query: params.query,
       total: hits.length,
@@ -76,6 +75,7 @@ export async function getTeamChat(ctx: McpContext, params: z.infer<typeof getTea
     since: isoOrThrow("since", params.since),
     limit: params.limit,
   });
+  const names = await chatNames(ctx, rows.map((m) => m.author_id));
   return {
     total: rows.length,
     messages: rows.map((m) => ({
@@ -90,21 +90,11 @@ export async function getTeamChat(ctx: McpContext, params: z.infer<typeof getTea
   };
 }
 
-async function chatNames(ctx: McpContext, ideaId: string): Promise<Map<string, string>> {
-  const { data: authors, error } = await ctx.supabase
-    .from("team_chat_messages")
-    .select("author_id")
-    .eq("idea_id", ideaId)
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (error) throw new Error(`Failed to read the chat: ${error.message}`);
-  const ids = [...new Set((authors ?? []).map((a) => a.author_id))];
+async function chatNames(ctx: McpContext, authorIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(authorIds)];
   if (ids.length === 0) return new Map();
-  const { data: users, error: usersError } = await ctx.supabase
-    .from("users")
-    .select("id, full_name")
-    .in("id", ids);
-  if (usersError) throw new Error(`Failed to read the chat: ${usersError.message}`);
+  const { data: users, error } = await ctx.supabase.from("users").select("id, full_name").in("id", ids);
+  if (error) throw new Error(`Failed to read the chat: ${error.message}`);
   return new Map((users ?? []).map((u) => [u.id, u.full_name ?? "Unknown"]));
 }
 
