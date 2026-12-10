@@ -8,6 +8,7 @@ import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { tomlEscapedString } from "./session-agents.js";
 import { cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
+import { appendScreen, readScreen } from "./screen-reader.js";
 import { antigravityHookEvent, createPeerState, endTyping, joinHeld, onHook, onInput, onMessage, onTick, safeToSubmit, takeHeld } from "./peer-delivery.js";
 
 // The board tools that need to know which session is calling get the session's
@@ -31,7 +32,9 @@ export const AGY_TYPE_AFTER_STOP_MS = 300;
 const MAX_HOOK_BODY = 256 * 1024;
 // Card 1139: a reopened (resumed) tab fires no hook until the person types, so
 // its phase stays "unknown" for good. After this long with no output at all
-// (a working agent redraws its indicator every second) it is treated as idle.
+// (a working agent redraws its indicator every second) AND with an empty input
+// prompt visibly last on screen and no choice showing (screen-reader.js), it is
+// treated as idle. Silence alone is never enough: a choice screen is silent too.
 export const QUIET_IDLE_MS = 10_000;
 
 /**
@@ -242,6 +245,9 @@ export function createPeerBridge(deps) {
   let state = createPeerState();
   const createdAt = now();
   let lastOutputAt = null;
+  let screenTail = "";
+  // True while "idle" was decided from the screen, not from a hook.
+  let quietIdle = false;
   // Antigravity: the launch note goes in once per bridge run, on the first SessionStart or PreInvocation.
   let noteGiven = false;
   /** @type {Array<() => void>} */
@@ -293,7 +299,9 @@ export function createPeerBridge(deps) {
   }
   function settleIfQuiet() {
     if (state.phase !== "unknown" || state.draft || !isQuiet()) return false;
+    if (readScreen(screenTail, agent) !== "prompt") return false;
     state = { ...state, phase: "idle" };
+    quietIdle = true;
     log("info", "no hooks and a quiet screen: treating the session as idle", {});
     return true;
   }
@@ -335,9 +343,13 @@ export function createPeerBridge(deps) {
   return {
     canReceive,
 
-    /** The terminal printed something (any bytes): the screen is not quiet. */
-    noteOutput() {
+    /** The terminal printed something (the text, when known): the screen is not quiet. */
+    noteOutput(data) {
       lastOutputAt = now();
+      screenTail = appendScreen(screenTail, typeof data === "string" ? data : "");
+      // New output voids a screen-based "idle": the next delivery looks again.
+      if (quietIdle && state.phase === "idle") state = { ...state, phase: "unknown" };
+      quietIdle = false;
     },
 
     /** The person's keystrokes (after decryption). */
@@ -382,6 +394,7 @@ export function createPeerBridge(deps) {
     handleHook(json) {
       if (agent === "antigravity") return handleAntigravityHook(json);
       const name = typeof json?.hook_event_name === "string" ? json.hook_event_name : "";
+      quietIdle = false;
       const r = onHook(
         state,
         { name, notification: json?.notification_type, stopHookActive: json?.stop_hook_active === true, startsIdle },

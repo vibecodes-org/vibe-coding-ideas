@@ -1516,7 +1516,7 @@ async function main() {
       const buf = Buffer.from(data, "utf8");
       bytesOut += buf.length;
       busyTracker.output(Date.now());
-      peerBridge?.noteOutput();
+      peerBridge?.noteOutput(data);
       outputBatcher.queueBinary(buf);
     });
 
