@@ -106,7 +106,7 @@ describe("ModelTierSelect - Effort", () => {
   it("shows Tier's own by default and the shared help line names the tier's levels", () => {
     render(<ModelTierSelect value="frontier" onChange={() => {}} effort={null} onEffortChange={() => {}} />);
     expect(screen.getByLabelText("Effort")).toHaveTextContent("Tier's own");
-    expect(screen.getByText(/Frontier → Opus \(medium\) on Claude · gpt-6-astra \(high\) on Codex/)).toBeInTheDocument();
+    expect(screen.getByText(/Frontier → Opus \(medium\) on Claude · gpt-6.2-astra \(high\) on Codex/)).toBeInTheDocument();
     expect(screen.queryByText(/set on this step/)).not.toBeInTheDocument();
   });
 
@@ -114,7 +114,7 @@ describe("ModelTierSelect - Effort", () => {
     render(<ModelTierSelect value="frontier" onChange={() => {}} effort="high" onEffortChange={() => {}} />);
     expect(screen.getByLabelText("Effort")).toHaveTextContent("High");
     expect(
-      screen.getByText(/Frontier → Opus \(high, set on this step\) on Claude · gpt-6-astra \(high, set on this step\) on Codex/)
+      screen.getByText(/Frontier → Opus \(high, set on this step\) on Claude · gpt-6.2-astra \(high, set on this step\) on Codex/)
     ).toBeInTheDocument();
   });
 

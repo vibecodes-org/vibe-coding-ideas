@@ -24,21 +24,17 @@ export { CODEX_EFFORT_LEVELS, REASONING_EFFORT_LEVELS, type ReasoningEffort };
 /**
  * Codex model catalogue — the advisory "known" list (drives the model picker's
  * suggestions and the "unknown model" advisory; free text is always accepted).
- * Current Codex lineup as of Sept 2026: GPT-6 Astra (`gpt-6-astra`, GA 3 Sep,
- * staged rollout) is the new frontier; the GPT-5.6 family — Sol (flagship),
- * Terra (workhorse), Luna (budget) — is the broadly-available generation, with
- * GPT-5.5 / GPT-5.4 still selectable. `-c model_reasoning_effort=` accepts
- * minimal/low/medium/high/xhigh, but the 5.6 family tops out at "high". This
- * list is advisory only and updated as OpenAI's lineup moves.
+ * Current Codex lineup as of Dec 2026: the newest of each family only —
+ * GPT-6.2 Astra and GPT-6.2 Sol (frontier), GPT-6.1 Terra (workhorse) and
+ * GPT-6 Luna (budget). GPT-5.6 Terra and Sol retire on 23 Dec 2026 (see
+ * retired-codex-models.ts). This list is advisory only and updated as
+ * OpenAI's lineup moves.
  */
 export const KNOWN_CODEX_MODELS = [
-  { value: "gpt-6-astra", label: "gpt-6-astra", tier: "frontier" as const },
-  { value: "gpt-5.6-sol", label: "gpt-5.6-sol", tier: "frontier" as const },
-  { value: "gpt-5.6-terra", label: "gpt-5.6-terra", tier: "standard" as const },
-  { value: "gpt-5.6-luna", label: "gpt-5.6-luna", tier: "cheap" as const },
-  { value: "gpt-5.5", label: "gpt-5.5", tier: "standard" as const },
-  { value: "gpt-daybreak-blue-latest", label: "gpt-daybreak-blue-latest", tier: "frontier" as const },
-  { value: "gpt-5.4-mini", label: "gpt-5.4-mini", tier: "cheap" as const },
+  { value: "gpt-6.2-astra", label: "gpt-6.2-astra", tier: "frontier" as const },
+  { value: "gpt-6.2-sol", label: "gpt-6.2-sol", tier: "frontier" as const },
+  { value: "gpt-6.1-terra", label: "gpt-6.1-terra", tier: "standard" as const },
+  { value: "gpt-6-luna", label: "gpt-6-luna", tier: "cheap" as const },
 ] as const;
 
 export function isKnownCodexModel(value: string): boolean {
@@ -75,7 +71,7 @@ export function validateCodexModelValue(value: string): CodexModelValidation {
   if (SHELL_METACHARACTERS.test(value)) {
     return {
       ok: false,
-      reason: "Model ids can't contain shell characters. Use a model id like gpt-6-astra.",
+      reason: "Model ids can't contain shell characters. Use a model id like gpt-6.2-astra.",
     };
   }
   return { ok: true };
