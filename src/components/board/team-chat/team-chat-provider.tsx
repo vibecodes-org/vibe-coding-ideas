@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -183,6 +184,17 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     }
     void refreshSummary();
   }, [storageKey, refreshSummary]);
+
+  // On phones the panel fills the screen and sits above the card window, so a card that
+  // opens (restored panel + card link, back/forward, "Open to review") would be hidden under
+  // it and the first tap would close it unseen. Close the panel whenever a card is requested.
+  // This runs after the restore effect above, so it wins over a remembered "open".
+  const searchParams = useSearchParams();
+  const urlTaskId = searchParams.get("taskId");
+  const urlOpenNonce = searchParams.get("open");
+  useEffect(() => {
+    if (urlTaskId && window.matchMedia("(max-width: 767px)").matches) setOpen(false);
+  }, [urlTaskId, urlOpenNonce, setOpen]);
 
   // Load messages the first time the panel is shown.
   useEffect(() => {

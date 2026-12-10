@@ -293,6 +293,30 @@ test.describe("Team chat", () => {
     }
   });
 
+  test("on a phone, a card link that arrives while the chat is remembered as open shows the card", async ({
+    userAPage: a,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "Mobile Chrome", "The panel only covers cards on phones");
+    // The page remembers the chat as open (the usual state after leaving the board with it up).
+    await a.addInitScript((key) => window.localStorage.setItem(key, "1"), `vc-team-chat-open:${memberIdeaId}`);
+    await a.goto(`/ideas/${memberIdeaId}/board?taskId=1`);
+    await a.waitForLoadState("domcontentloaded");
+
+    const dialog = a.getByRole("dialog").filter({ hasText: firstCardTitle });
+    await expect(dialog).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(panel(a)).toBeHidden({ timeout: EXPECT_TIMEOUT });
+    const box = await dialog.boundingBox();
+    expect(box).not.toBeNull();
+    const topmost = await a.evaluate(
+      ({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[role="dialog"]'),
+      { x: box!.x + box!.width - 20, y: box!.y + 40 }
+    );
+    expect(topmost).toBe(true);
+    // The card is still there after a tap on it (it was not silently closed).
+    await dialog.click({ position: { x: 20, y: 40 } });
+    await expect(dialog).toBeVisible();
+  });
+
   test("someone who is not on the team gets no chat, no messages and no live updates", async ({
     userBPage: b,
     anonPage: anon,
