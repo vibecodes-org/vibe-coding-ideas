@@ -194,17 +194,17 @@ describe("POST /api/terminal/session/agents", () => {
 
   it("carries Codex's tier models and efforts for a Codex session", async () => {
     const { agents } = await (await POST(req({ sid: SID, token: "bridge-tok", agent: "codex" }))).json();
-    // Seed platform defaults: frontier = gpt-6-astra/high, standard = gpt-5.6-sol/medium.
-    expect(agents["vc-atlas-37e8ffb2-frontier"]).toMatchObject({ model: "gpt-6-astra", effort: "high" });
-    expect(agents["vc-atlas-37e8ffb2-standard"]).toMatchObject({ model: "gpt-5.6-sol", effort: "medium" });
-    expect(agents["vc-atlas-37e8ffb2-standard"].description).toContain(" gpt-5.6-sol medium]");
+    // Seed platform defaults: frontier = gpt-6.2-astra/high, standard = gpt-6.1-terra/medium.
+    expect(agents["vc-atlas-37e8ffb2-frontier"]).toMatchObject({ model: "gpt-6.2-astra", effort: "high" });
+    expect(agents["vc-atlas-37e8ffb2-standard"]).toMatchObject({ model: "gpt-6.1-terra", effort: "medium" });
+    expect(agents["vc-atlas-37e8ffb2-standard"].description).toContain(" gpt-6.1-terra medium]");
     expect(agents["vc-lens-87e09eb1"]).not.toHaveProperty("model");
   });
 
   it("honours the owner's own Codex model choice for a tier", async () => {
-    tables.users = { data: { model_tier_map: { frontier: { codex: { model: "gpt-5.6-sol", effort: "xhigh" } } } } };
+    tables.users = { data: { model_tier_map: { frontier: { codex: { model: "gpt-6.2-sol", effort: "xhigh" } } } } };
     const { agents } = await (await POST(req({ sid: SID, token: "bridge-tok", agent: "codex" }))).json();
-    expect(agents["vc-atlas-37e8ffb2-frontier"]).toMatchObject({ model: "gpt-5.6-sol", effort: "xhigh" });
+    expect(agents["vc-atlas-37e8ffb2-frontier"]).toMatchObject({ model: "gpt-6.2-sol", effort: "xhigh" });
   });
 
   describe("agents the board's templates use", () => {
@@ -229,7 +229,7 @@ describe("POST /api/terminal/session/agents", () => {
 
     it("carries Codex's model for a template-only agent", async () => {
       const { agents } = await (await POST(req({ sid: SID, token: "bridge-tok", agent: "codex" }))).json();
-      expect(agents["vc-planner-d799aba2-frontier"]).toMatchObject({ model: "gpt-6-astra", effort: "high" });
+      expect(agents["vc-planner-d799aba2-frontier"]).toMatchObject({ model: "gpt-6.2-astra", effort: "high" });
     });
 
     it("resolves a role through the board's cached match", async () => {

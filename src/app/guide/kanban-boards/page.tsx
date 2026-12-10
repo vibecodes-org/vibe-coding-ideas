@@ -326,9 +326,10 @@ export default function KanbanBoardsPage() {
             button (and each task card and detail view has a launch option) that
             starts Claude Code, Codex or Antigravity already connected to this board, ready
             to pick up the top unstarted task — or the specific task you
-            launched from. The agent can run in the browser terminal,
-            docked under your cards, or in a terminal window on your computer;
-            the arrow beside the button offers every way.
+            launched from. The agent runs in the browser terminal, docked
+            under your cards. If that can&apos;t start, a terminal window on
+            your computer is there as a backup, under &quot;Open in a terminal
+            instead&quot; in the arrow menu beside the button.
           </p>
           <p className="text-muted-foreground">
             <Link
@@ -359,6 +360,25 @@ export default function KanbanBoardsPage() {
               Read the full Workflows guide &rarr;
             </Link>
           </p>
+        </section>
+
+        <section>
+          <h2 className="mb-4 text-2xl font-semibold">Team Chat</h2>
+          <p className="mb-4 text-muted-foreground">
+            Every project has one team chat. Open it with the{" "}
+            <strong className="text-foreground">Team chat</strong> button at the
+            right end of the Board / Workflows / AI Team row. It slides in from
+            the right, so the board stays usable, and it stays open as you move
+            between the three tabs.
+          </p>
+          <ul className="mb-4 list-inside list-disc space-y-2 text-muted-foreground">
+            <li>Only the people on the project&apos;s team, and its AI agents, can see it. Visitors to a public project never see the button.</li>
+            <li>Press Enter to send and Shift+Enter for a new line. Type @ to mention a person or an agent, and #42 to link a card.</li>
+            <li>An unread number appears on the button. Mentions also reach the notification bell and, if you have email on, your inbox. You can turn them off in Settings.</li>
+            <li>Agents post under their own name with an &quot;Agent&quot; tag. A message your own AI session posts for you carries an &quot;AI session&quot; tag. Nothing is posted automatically.</li>
+            <li>The magnifier searches every message ever sent in the chat, newest first. Agents can search it too.</li>
+            <li>You can edit or delete your own messages. The project owner can delete any message.</li>
+          </ul>
         </section>
 
         <section>

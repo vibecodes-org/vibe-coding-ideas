@@ -98,7 +98,7 @@ describe("resolveEffectiveTerminalModel (AC-7 — every branch)", () => {
 });
 
 describe("resolveEffectiveTerminalCodexModel", () => {
-  const fallbackPair = { model: "gpt-5.6-terra", effort: "medium" };
+  const fallbackPair = { model: "gpt-6.1-terra", effort: "medium" };
   const validModel = (value: string) => value.startsWith("gpt-");
   const validEffort = (value: string) => ["low", "medium", "high"].includes(value);
 
@@ -119,9 +119,9 @@ describe("resolveEffectiveTerminalCodexModel", () => {
   it("falls through malformed or incomplete user input to the complete platform pair", () => {
     expect(resolveEffectiveTerminalCodexModel({
       userModel: "gpt-6-astra", userEffort: null,
-      platformPair: { model: "gpt-5.6-sol", effort: "high" }, fallbackPair,
+      platformPair: { model: "gpt-6.2-sol", effort: "high" }, fallbackPair,
       isValidModel: validModel, isValidEffort: validEffort,
-    })).toEqual({ model: "gpt-5.6-sol", effort: "high" });
+    })).toEqual({ model: "gpt-6.2-sol", effort: "high" });
   });
 
   it("uses the FR-4 Standard fallback when the platform pair is malformed", () => {
@@ -223,5 +223,22 @@ describe("capitalizeTerminalModelName", () => {
   it("capitalises the first letter only", () => {
     expect(capitalizeTerminalModelName("sonnet")).toBe("Sonnet");
     expect(capitalizeTerminalModelName("claude-opus-5")).toBe("Claude-opus-5");
+  });
+
+  it("swaps a retiring Codex model for its successor from every source, keeping effort", () => {
+    const validModel = (v: string) => v.startsWith("gpt-");
+    const validEffort = (v: string) => ["low", "medium", "high"].includes(v);
+    const fallbackPair = { model: "gpt-6.1-terra", effort: "medium" };
+    const base = { isValidModel: validModel, isValidEffort: validEffort, fallbackPair };
+    expect(resolveEffectiveTerminalCodexModelWithSource({
+      ...base, userModel: "gpt-5.6-terra", userEffort: "high", platformPair: fallbackPair,
+    })).toEqual({ pair: { model: "gpt-6.1-terra", effort: "high" }, source: "user" });
+    expect(resolveEffectiveTerminalCodexModelWithSource({
+      ...base, userModel: null, userEffort: null, platformPair: { model: "gpt-5.6-sol", effort: "low" },
+    })).toEqual({ pair: { model: "gpt-6.2-sol", effort: "low" }, source: "platform" });
+    expect(resolveEffectiveTerminalCodexModelWithSource({
+      ...base, userModel: null, userEffort: null, platformPair: null,
+      fallbackPair: { model: "gpt-5.6-terra", effort: "medium" },
+    })).toEqual({ pair: { model: "gpt-6.1-terra", effort: "medium" }, source: "fallback" });
   });
 });

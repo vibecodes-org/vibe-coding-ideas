@@ -34,7 +34,7 @@ export function TerminalApprovalStrip({ onAction, onDismiss, ...input }: Termina
       role="status"
       aria-live="polite"
       data-testid="approval-strip"
-      data-variant={copy.variant}
+      data-variant={copy.queued ? "queued" : copy.variant}
       className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-zinc-800 bg-[#141417] px-3.5 py-2.5"
     >
       <div className="min-w-0 flex-[1_1_280px] text-[12.5px] text-zinc-300">
@@ -45,26 +45,46 @@ export function TerminalApprovalStrip({ onAction, onDismiss, ...input }: Termina
           {copy.title} <span className="font-semibold text-zinc-100">{copy.stepTitle}</span> on{" "}
           <span className="font-semibold text-zinc-100">{copy.cardText}</span>
         </span>
-        <span className="block text-[11.5px] text-zinc-500">{copy.detail}</span>
+        <span className="block text-[11.5px] text-zinc-500">
+          {copy.queued && (
+            <span
+              aria-hidden="true"
+              data-testid="approval-strip-spinner"
+              className="mr-1.5 inline-block h-2.5 w-2.5 animate-spin rounded-full border-2 border-zinc-600 border-t-emerald-400 align-[-1px] motion-reduce:animate-none"
+            />
+          )}
+          {copy.detail}
+        </span>
       </div>
-      <div className="ml-auto flex flex-wrap gap-2">
+      {/* On a phone the buttons are taller (32px) so they are easy to hit. */}
+      <div className="ml-auto flex flex-wrap items-center gap-2">
         {copy.actions.map((a) =>
-          a.action === "dismiss" ? (
-            <Button key="dismiss" variant="ghost" size="xs" className="text-zinc-400 hover:text-zinc-100" onClick={onDismiss}>
+          a.action === "dismiss" || a.action === "cancel" ? (
+            <Button
+              key={a.action}
+              variant="ghost"
+              size="xs"
+              className="text-zinc-400 hover:text-zinc-100 max-sm:h-8 max-sm:px-3"
+              onClick={a.action === "dismiss" ? onDismiss : () => fire("cancel")}
+            >
               {a.label}
             </Button>
           ) : (
-            <Button
-              key={a.action}
-              size="xs"
-              className="bg-emerald-500 text-emerald-950 hover:bg-emerald-400"
-              disabled={Boolean(a.disabledReason)}
-              title={a.disabledReason}
-              onClick={() => fire(a.action as Exclude<ApprovalAction, "dismiss">)}
-            >
-              {a.label}
-              {a.disabledReason && <span className="sr-only"> ({a.disabledReason})</span>}
-            </Button>
+            <span key={a.action} className="flex items-center gap-2">
+              {a.disabledReason && (
+                <span data-testid="approval-strip-reason" className="text-[11.5px] text-zinc-500">
+                  {a.disabledReason}
+                </span>
+              )}
+              <Button
+                size="xs"
+                className="bg-emerald-500 text-emerald-950 hover:bg-emerald-400 max-sm:h-8 max-sm:px-3"
+                disabled={Boolean(a.disabledReason)}
+                onClick={() => fire(a.action as Exclude<ApprovalAction, "dismiss">)}
+              >
+                {a.label}
+              </Button>
+            </span>
           )
         )}
       </div>

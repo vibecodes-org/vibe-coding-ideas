@@ -11,6 +11,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { usePostHog } from "posthog-js/react";
@@ -42,6 +45,7 @@ import {
   resolveLaunchCwd,
 } from "@/lib/launch-claude-code";
 import { buildTaskBrowserLaunchPayload } from "@/lib/terminal/task-launch-payload";
+import { buildClaudeWindowLink, fireClaudeWindowLink } from "@/lib/terminal/claude-window-launch";
 import { LaunchPathDialog } from "./launch-path-dialog";
 import { listRecordedProjectPaths } from "@/actions/launch-path";
 import { relayBaseUrl } from "@/lib/terminal/connection";
@@ -73,6 +77,11 @@ export const BOARD_PRIMARY_TITLE_WINDOW = "Opens a Terminal window on your compu
 export const TASK_ICON_LABEL_BROWSER = "Launch in browser terminal";
 export const TASK_ICON_LABEL_WINDOW = "Launch in Claude Code";
 export const CLAUDE_WINDOW_SUBLINE = "Opens a Terminal window on your computer";
+// Card #1121: the terminal-window launches are a tucked-away backup on a supported
+// computer. Claude's needs neither the helper nor the relay, which is the point.
+export const BACKUP_SUBMENU_LABEL = "Open in a terminal instead";
+export const BACKUP_SUBMENU_SUBLINE = "Backup if the browser can't start";
+export const CLAUDE_BACKUP_SUBLINE = "Opens a Terminal window on your computer. Works without the helper.";
 // Codex's terminal-window launch goes through the Mac helper, so it names the Mac.
 export const CODEX_WINDOW_SUBLINE = "Opens Terminal on this Mac — needs the VibeCodes helper";
 
@@ -420,14 +429,18 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
       // ever firing an over-cap URL Chromium would silently no-op.
       // Building the link can throw (e.g. encodeURIComponent on malformed
       // text); never let that fail silently — release the lock and tell the user.
-      let result: ReturnType<typeof buildBoundedDeepLink>;
+      let result: ReturnType<typeof buildClaudeWindowLink>;
       try {
-        const essentials = buildCompactEssentials(state, true);
-        result = buildBoundedDeepLink({
-          essentials,
+        result = buildClaudeWindowLink({
+          ideaId,
+          ideaTitle,
+          ideaGithubUrl,
+          state,
           cwd,
-          cap: MAX_DEEP_LINK_URL_LENGTH,
-          buildLink: ({ prompt, cwd: linkCwd }) => buildClaudeDeepLink({ prompt, cwd: linkCwd, repo }),
+          task:
+            props.variant === "board"
+              ? undefined
+              : { id: props.taskId, title: props.taskTitle, number: props.taskNumber },
         });
       } catch {
         launchingRef.current = false;
@@ -444,65 +457,38 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
         toast.error("Project path too long to launch — open the folder manually and run Claude Code there");
         return;
       }
-      const link = result.url;
 
-      let handled = false;
-      const markHandled = () => {
-        handled = true;
-      };
-      const onVisibility = () => {
-        if (document.visibilityState === "hidden") handled = true;
-      };
-      document.addEventListener("visibilitychange", onVisibility);
-      window.addEventListener("blur", markHandled);
-      window.addEventListener("pagehide", markHandled);
-
-      try {
-        window.location.assign(link);
-      } catch {
-        // Some browsers throw synchronously on a blocked custom scheme.
-        cleanup();
-        launchingRef.current = false;
-        posthog?.capture("launch_claude_code_fallback", {
-          reason: "blocked",
-          mode: state.mode,
-          has_repo: !!ideaGithubUrl,
-        });
-        toast.error("Your browser blocked the launch", {
-          description: "Copy the command and run it in your terminal instead.",
-          action: { label: "Copy command", onClick: () => void copyCommand(state) },
-        });
-        return;
-      }
-
-      function cleanup() {
-        document.removeEventListener("visibilitychange", onVisibility);
-        window.removeEventListener("blur", markHandled);
-        window.removeEventListener("pagehide", markHandled);
-      }
-
-      window.setTimeout(() => {
-        cleanup();
-        launchingRef.current = false;
-        // A custom-scheme launch can't be reliably confirmed: when the browser
-        // shows its native "Open Claude Code?" prompt the page fires no
-        // blur/visibilitychange, so `handled` stays false even on success.
-        // A lost document focus (app switch OR that native prompt) means it
-        // almost certainly launched — treat it as handled. Otherwise show a
-        // NEUTRAL nudge, not a red error, since it most likely opened anyway.
-        if (handled || !document.hasFocus()) return;
-        posthog?.capture("launch_claude_code_fallback", {
-          reason: "no_confirm",
-          mode: state.mode,
-          has_repo: !!ideaGithubUrl,
-        });
-        toast("Opening Claude Code…", {
-          description: "Didn't open? Copy the command and run it in your terminal.",
-          action: { label: "Copy command", onClick: () => void copyCommand(state) },
-        });
-      }, SCHEME_RACE_MS);
+      // The race between the browser handing the link to Claude Code and the
+      // page keeping focus lives in the shared module (also used by the dock).
+      fireClaudeWindowLink(result.url, {
+        onSettled: () => {
+          launchingRef.current = false;
+        },
+        onBlocked: () => {
+          posthog?.capture("launch_claude_code_fallback", {
+            reason: "blocked",
+            mode: state.mode,
+            has_repo: !!ideaGithubUrl,
+          });
+          toast.error("Your browser blocked the launch", {
+            description: "Copy the command and run it in your terminal instead.",
+            action: { label: "Copy command", onClick: () => void copyCommand(state) },
+          });
+        },
+        onNoConfirm: () => {
+          posthog?.capture("launch_claude_code_fallback", {
+            reason: "no_confirm",
+            mode: state.mode,
+            has_repo: !!ideaGithubUrl,
+          });
+          toast("Opening Claude Code…", {
+            description: "Didn't open? Copy the command and run it in your terminal.",
+            action: { label: "Copy command", onClick: () => void copyCommand(state) },
+          });
+        },
+      });
     },
-    [buildCompactEssentials, ideaGithubUrl, effectiveTarget.cwd, copyCommand, posthog]
+    [props, ideaId, ideaTitle, ideaGithubUrl, effectiveTarget.cwd, copyCommand, posthog]
   );
 
   // Primary action: always launch. No path needed — repo-backed ideas resolve via
@@ -802,10 +788,43 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   );
   const launchTarget: LaunchTarget = defaultLaunchTarget({ platformSupported });
   const orderedModes = launchModeOptions(platformSupported);
+  // On a supported computer every agent group offers only "In the browser"; the
+  // terminal-window launches move into the backup submenu (card #1121).
   const modesFor = (agent: LaunchAgent) =>
-    orderedModes.filter((mode) =>
-      agent === "antigravity" ? mode === "browser" : codexWindowAvailable || agent !== "codex" || mode === "browser"
-    );
+    platformSupported
+      ? orderedModes.filter((mode) => mode === "browser")
+      : orderedModes.filter((mode) =>
+          agent === "antigravity" ? mode === "browser" : codexWindowAvailable || agent !== "codex" || mode === "browser"
+        );
+  const backupSubmenu = (subContentProps?: React.ComponentProps<typeof DropdownMenuSubContent>, withSubline = true) => (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <Terminal className="mr-2 h-4 w-4" />
+        <div className="flex flex-col">
+          <span>{BACKUP_SUBMENU_LABEL}</span>
+          {withSubline && <span className="text-[11px] text-muted-foreground">{BACKUP_SUBMENU_SUBLINE}</span>}
+        </div>
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent {...subContentProps}>
+        <DropdownMenuItem onSelect={handleLaunch}>
+          <Terminal className="mr-2 h-4 w-4" />
+          <div className="flex flex-col">
+            <span>Claude Code</span>
+            <span className="text-[11px] text-muted-foreground">{CLAUDE_BACKUP_SUBLINE}</span>
+          </div>
+        </DropdownMenuItem>
+        {codexWindowAvailable && (
+          <DropdownMenuItem onSelect={handleLaunchCodexDesktop}>
+            <Terminal className="mr-2 h-4 w-4" />
+            <div className="flex flex-col">
+              <span>Codex</span>
+              <span className="text-[11px] text-muted-foreground">{CODEX_WINDOW_SUBLINE}</span>
+            </div>
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
   const onLaunchedInBrowser = props.variant === "task-icon" ? props.onLaunchedInBrowser : undefined;
   const handleDefaultLaunch = useCallback(() => {
     const target = defaultLaunchTarget({
@@ -883,6 +902,35 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
               </div>
             </DropdownMenuItem>
           )}
+        </>
+      );
+    }
+    if (platformSupported) {
+      // Card #1121: a supported computer launches in the browser. The
+      // terminal-window launches live in one "Open in a terminal instead" list.
+      return (
+        <>
+          <DropdownMenuItem onSelect={() => handleLaunchInBrowser("claude")} className="py-2.5 sm:py-1.5">
+            <Globe className="mr-2 h-4 w-4" />
+            Launch in browser terminal
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => handleLaunchInBrowser("codex")} className="py-2.5 sm:py-1.5">
+            <Globe className="mr-2 h-4 w-4" />
+            Launch Codex in browser terminal
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => handleLaunchInBrowser("antigravity")} className="py-2.5 sm:py-1.5">
+            <Globe className="mr-2 h-4 w-4" />
+            Launch Antigravity in browser terminal
+          </DropdownMenuItem>
+          {backupSubmenu(
+            {
+              // The submenu renders in its own portal, so it needs the card menu's
+              // own guards: a click must not open the card.
+              onClick: (e) => e.stopPropagation(),
+            },
+            false,
+          )}
+          {dialog}
         </>
       );
     }
@@ -1070,6 +1118,7 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
               <FolderPlus className="mr-2 h-4 w-4" />
               Start a new project…
             </DropdownMenuItem>
+            {platformSupported && backupSubmenu()}
             {rememberedAgent === "antigravity" ? (
               <div className="px-2 py-1.5 text-[11px] text-muted-foreground">{ANTIGRAVITY_IN_APP_ONLY}.</div>
             ) : (

@@ -23,6 +23,7 @@
  * "asked not to." Mirrors model-tier-settings.tsx's `__platform_default__`
  * sentinel one level up (Radix Select can't hold `""` as an item value).
  */
+import { replaceRetiredCodexModel } from "@/lib/retired-codex-models";
 import { EFFORT_LABELS, isClaudeEffort } from "./claude-effort";
 
 export const MACHINE_DEFAULT_TERMINAL_MODEL = "__machine_default__";
@@ -80,13 +81,19 @@ export function resolveEffectiveTerminalCodexModelWithSource({
 }: ResolveTerminalCodexModelInput): ResolvedTerminalCodexModel {
   if (userModel === MACHINE_DEFAULT_TERMINAL_MODEL) return { pair: undefined, source: "machine" };
   if (userModel && userEffort && isValidModel(userModel) && isValidEffort(userEffort)) {
-    return { pair: { model: userModel, effort: userEffort }, source: "user" };
+    return { pair: { model: replaceRetiredCodexModel(userModel), effort: userEffort }, source: "user" };
   }
   if (platformPair && isValidModel(platformPair.model) && isValidEffort(platformPair.effort)) {
-    return { pair: platformPair, source: "platform" };
+    return {
+      pair: { model: replaceRetiredCodexModel(platformPair.model), effort: platformPair.effort },
+      source: "platform",
+    };
   }
   if (isValidModel(fallbackPair.model) && isValidEffort(fallbackPair.effort)) {
-    return { pair: fallbackPair, source: "fallback" };
+    return {
+      pair: { model: replaceRetiredCodexModel(fallbackPair.model), effort: fallbackPair.effort },
+      source: "fallback",
+    };
   }
   return { pair: undefined, source: "fallback" };
 }

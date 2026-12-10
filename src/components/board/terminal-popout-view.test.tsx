@@ -22,6 +22,14 @@ vi.mock("./use-terminal-session", () => ({
   useTerminalSession: vi.fn(),
 }));
 
+const approvalState = vi.hoisted(() => ({ rows: [] as unknown[] }));
+vi.mock("./use-session-approvals", () => ({
+  useSessionApprovals: () => ({
+    approvalsBySid: approvalState.rows.length ? new Map([["sid-1", approvalState.rows]]) : new Map(),
+    setStatus: vi.fn(),
+  }),
+}));
+
 import { useTerminalSession } from "./use-terminal-session";
 import { TerminalPopoutView } from "./terminal-popout-view";
 
@@ -55,11 +63,12 @@ function mockActions(): TerminalSessionActions {
     typeLine: vi.fn(() => true),
     serializeNow: vi.fn(),
     restoreBuffer: vi.fn(),
+    sendCarryOn: vi.fn(() => true),
   };
 }
 
 /** `status: "error"` + `closeCode: RELAY_CLOSE.DUP_BROWSER` is exactly `isPreemptedClose` — the "brought back to the dock" case. */
-function installMockSession(status: "connected" | "error", closeCode: number | null) {
+function installMockSession(status: "connected" | "error", closeCode: number | null, extra: Partial<UseTerminalSessionResult> = {}) {
   mockedUseTerminalSession.mockImplementation((): UseTerminalSessionResult => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     return {
@@ -82,6 +91,7 @@ function installMockSession(status: "connected" | "error", closeCode: number | n
       containerRef,
       pairingTimedOut: false,
       actions: mockActions(),
+      ...extra,
     };
   });
 }
@@ -89,6 +99,71 @@ function installMockSession(status: "connected" | "error", closeCode: number | n
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  approvalState.rows = [];
+});
+
+// Card 1145 (D5): a popped-out window shows the same approval bar as the dock.
+describe("TerminalPopoutView — approval bar", () => {
+  const row = (status: string, autoContinue: boolean) => ({
+    step_id: "11111111-1111-4111-8111-111111111111",
+    sid: "sid-1",
+    user_id: "u1",
+    idea_id: "idea-1",
+    task_id: "task-1",
+    task_number: 12,
+    card_title: "Talk back",
+    step_title: "Plan",
+    status,
+    auto_continue: autoContinue,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  });
+
+  it("shows the waiting bar for this window's session", () => {
+    installMockSession("connected", null);
+    approvalState.rows = [row("waiting", false)];
+    render(<TerminalPopoutView payload={PAYLOAD} />);
+    expect(screen.getByRole("status").textContent).toContain("Waiting for your approval:");
+  });
+
+  it("shows no bar when nothing is waiting", () => {
+    installMockSession("connected", null);
+    render(<TerminalPopoutView payload={PAYLOAD} />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("an approval made by someone else falls back to today's Carry on button", () => {
+    installMockSession("connected", null);
+    approvalState.rows = [row("approved", false)];
+    render(<TerminalPopoutView payload={PAYLOAD} />);
+    expect(screen.getByRole("button", { name: "Carry on" })).toBeInTheDocument();
+  });
+});
+
+describe("TerminalPopoutView — carry on by itself, no false busy bar", () => {
+  const owned = {
+    step_id: "11111111-1111-4111-8111-111111111111",
+    sid: "sid-1",
+    user_id: "u1",
+    idea_id: "idea-1",
+    task_id: "task-1",
+    task_number: 12,
+    card_title: "Talk back",
+    step_title: "Plan",
+    status: "approved",
+    auto_continue: true,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  it("sends one request and shows no bar until the Mac app reports", () => {
+    installMockSession("connected", null, { canCarryOn: true, carryOnStatus: {}, carryOnEpoch: 0 });
+    approvalState.rows = [owned];
+    render(<TerminalPopoutView payload={PAYLOAD} />);
+    expect(screen.queryByTestId("approval-strip")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Carry on" })).toBeNull();
+  });
 });
 
 describe("TerminalPopoutView — auto-close on bring-back", () => {

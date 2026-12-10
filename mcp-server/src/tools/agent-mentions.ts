@@ -33,6 +33,8 @@ export async function getAgentMentions(
     return {
       mentions: [],
       total: 0,
+      team_chat_mentions: [],
+      team_chat_total: 0,
       instructions:
         "No active agents found. Create an agent with create_agent first, then users can @mention it in discussions.",
     };
@@ -97,13 +99,58 @@ export async function getAgentMentions(
     };
   });
 
+  // 4. Team chat @mentions of these agents (card 1144). Same inbox, so an agent
+  // sees "someone asked you something in the chat" the next time it checks.
+  let chatQuery = ctx.supabase
+    .from("notifications")
+    .select(
+      "id, user_id, created_at, team_chat_message_id, actor:users!notifications_actor_id_fkey(id, full_name), idea:ideas!notifications_idea_id_fkey(id, title)"
+    )
+    .in("user_id", botIds)
+    .eq("type", "team_chat_mention" as const)
+    .eq("read", false)
+    .order("created_at", { ascending: false })
+    .limit(params.limit);
+  if (params.idea_id) chatQuery = chatQuery.eq("idea_id", params.idea_id);
+  const { data: chatNotifs, error: chatError } = await chatQuery;
+  if (chatError) throw new Error(`Failed to fetch team chat mentions: ${chatError.message}`);
+
+  const chatIds = (chatNotifs ?? []).map((n) => n.team_chat_message_id).filter((id): id is string => !!id);
+  const chatBodies = new Map<string, string>();
+  if (chatIds.length > 0) {
+    const { data: msgs, error: msgError } = await ctx.supabase
+      .from("team_chat_messages")
+      .select("id, body")
+      .in("id", chatIds)
+      .is("deleted_at", null);
+    if (msgError) throw new Error(`Failed to read team chat messages: ${msgError.message}`);
+    for (const m of msgs ?? []) chatBodies.set(m.id, m.body);
+  }
+  const teamChatMentions = (chatNotifs ?? []).map((n) => {
+    const bot = botMap.get(n.user_id);
+    return {
+      notification_id: n.id,
+      agent: bot ? { id: bot.id, name: bot.name, role: bot.role } : { id: n.user_id, name: "Unknown", role: null },
+      actor: n.actor as { id: string; full_name: string | null } | null,
+      idea: n.idea as { id: string; title: string } | null,
+      message_id: n.team_chat_message_id,
+      text: n.team_chat_message_id ? (chatBodies.get(n.team_chat_message_id) ?? null) : null,
+      created_at: n.created_at,
+    };
+  });
+
   return {
     mentions,
     total: mentions.length,
+    team_chat_mentions: teamChatMentions,
+    team_chat_total: teamChatMentions.length,
     instructions:
       "To respond to a mention:\n" +
       "1. Call get_discussion to read the full thread context\n" +
       "2. Call add_discussion_reply with agent_id set to the mentioned agent's ID (so the reply posts in its voice) and parent_reply_id set to the mention's reply_id (so the response threads under the comment that @mentioned the agent)\n" +
-      "Note: add_discussion_reply automatically marks the mention notification as read — no separate mark_notification_read call is needed.",
+      "Note: add_discussion_reply automatically marks the mention notification as read — no separate mark_notification_read call is needed.\n\n" +
+      "Team chat mentions (team_chat_mentions) work differently: read the recent chat with get_team_chat for context, then answer with post_team_chat " +
+      "(pass your work_token when inside a workflow step so the reply comes from the agent). " +
+      "Posting as the agent marks its chat mentions in that project as read.",
   };
 }

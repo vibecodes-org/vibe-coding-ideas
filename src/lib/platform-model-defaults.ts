@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { replaceRetiredCodexModel } from "@/lib/retired-codex-models";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
 
@@ -188,37 +189,36 @@ export interface AgentAwarePlatformModelDefaults {
 }
 
 /**
- * Seed Codex model ids — CONFIRMED BY NICK (7 Sep 2026). Current Codex lineup
- * (Sept 2026): GPT-6 Astra (`gpt-6-astra`, GA'd 3 Sep, staged rollout) is the
- * new frontier; the GPT-5.6 family — Sol (flagship), Terra (workhorse), Luna
- * (budget) — is the broadly-available generation. Effort levels are
- * minimal/low/medium/high/xhigh, but Sol/Terra/Luna top out at "high".
- *
- * Astra is deliberately the Frontier default even though its rollout isn't
- * complete: a user whose Codex account can't reach `gpt-6-astra` yet degrades
- * to the Frontier fallback `gpt-5.6-sol` (the current flagship) rather than
- * failing. Free text is always accepted (FR-1), so any user can override.
+ * Seed Codex model ids — approved by Nick on card #1128 (10 Dec 2026). Current
+ * Codex lineup: GPT-6.2 Astra (Frontier), GPT-6.1 Terra (Standard), GPT-6 Luna
+ * (Cheap) and GPT-6.2 Sol (the backup). GPT-5.6 Terra and Sol retire on 23 Dec
+ * 2026. Effort levels are unchanged by that approval. Free text is always
+ * accepted (FR-1), so any user can override.
  */
 export const SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS: AgentAwarePlatformModelDefaults = {
   defaults: {
     frontier: {
       claude: { model: SEED_PLATFORM_MODEL_DEFAULTS.defaults.frontier, effort: "medium" },
-      codex: { model: "gpt-6-astra", effort: "high" },
+      codex: { model: "gpt-6.2-astra", effort: "high" },
     },
     standard: {
       claude: { model: SEED_PLATFORM_MODEL_DEFAULTS.defaults.standard, effort: "medium" },
-      codex: { model: "gpt-5.6-sol", effort: "medium" },
+      codex: { model: "gpt-6.1-terra", effort: "medium" },
     },
     cheap: {
       claude: { model: SEED_PLATFORM_MODEL_DEFAULTS.defaults.cheap, effort: "low" },
-      codex: { model: "gpt-5.6-luna", effort: "low" },
+      codex: { model: "gpt-6-luna", effort: "low" },
     },
   },
   fallback: {
     claude: SEED_PLATFORM_MODEL_DEFAULTS.fallback,
-    // Astra (mid-rollout) degrades to the current flagship; the 5.6 family
-    // steps down toward the budget model.
-    codex: { "gpt-6-astra": "gpt-5.6-sol", "gpt-5.6-sol": "gpt-5.6-luna", "gpt-5.6-luna": "gpt-5.6-sol" },
+    // Every model backs up to Sol; Sol itself backs up to Astra.
+    codex: {
+      "gpt-6.2-astra": "gpt-6.2-sol",
+      "gpt-6.2-sol": "gpt-6.2-astra",
+      "gpt-6.1-terra": "gpt-6.2-sol",
+      "gpt-6-luna": "gpt-6.2-sol",
+    },
   },
 };
 
@@ -439,14 +439,18 @@ export function resolveModelTier(
         : true;
     if (validOverride) resolvedModel = overrideEntry.model;
   }
+  // Safety net: a saved choice that still names a retiring Codex model is
+  // swapped for its successor (see retired-codex-models.ts).
+  if (agent === "codex") resolvedModel = replaceRetiredCodexModel(resolvedModel);
   const stepLevel = stepEffortForAgent(agent, stepEffort);
   const resolvedEffort = stepLevel ?? overrideEntry?.effort ?? platformAgentDefault.effort;
 
   const fallbackMap = platformDefaults.fallback[agent] ?? SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.fallback[agent];
-  const fallback =
+  const rawFallback =
     fallbackMap[resolvedModel] ??
     SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.fallback[agent][resolvedModel] ??
     resolvedModel;
+  const fallback = agent === "codex" ? replaceRetiredCodexModel(rawFallback) : rawFallback;
 
   return { resolved: resolvedModel, effort: resolvedEffort, fallback };
 }

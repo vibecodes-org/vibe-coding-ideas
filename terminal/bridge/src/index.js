@@ -93,6 +93,8 @@ import {
   encodeBridgeVersionFrame,
   encodeMsgCountFrame,
 } from "../../shared/control-frames.mjs";
+import { encodeCarryOnStatusFrame } from "../../shared/carry-on-frames.mjs";
+import { routeKeystrokes } from "./keystroke-router.js";
 import { reapProcessEscalated } from "../../shared/reap.mjs";
 import { killTree } from "../../shared/reap-win.mjs";
 import { resolveWindowsPath } from "../../shared/spawn-path.mjs";
@@ -1700,6 +1702,15 @@ async function main() {
   const sendMessagesReached = () => {
     try { outputBatcher.sendControl(encodeMsgCountFrame(messagesReached)); } catch { /* best effort */ }
   };
+  // Card 1145: progress of a carry-on request (held / delivered / ...), sent to the browser.
+  const sendCarryOnStatus = (f) => {
+    try { outputBatcher.sendControl(encodeCarryOnStatusFrame(f)); } catch { /* best effort */ }
+  };
+  // Card 1145: the page's keystroke frames. ONE whole frame in the private carry-on
+  // envelope is a request (never written to the terminal); anything else is typed as before.
+  // A malformed envelope is dropped, not typed.
+  const handleKeystrokes = (typed) =>
+    routeKeystrokes({ typed, peerBridge, writeTerm: (s) => { if (term) term.write(s); }, sendStatus: sendCarryOnStatus, log });
   const toApp = (m) => {
     if (!process.send || !process.channel) return false;
     try { process.send(m); return true; } catch { return false; }
@@ -1737,6 +1748,7 @@ async function main() {
       replyCommand: mailbox ? mailbox.scriptPath : "vibecodes-msg",
       log,
       startsIdle: !PROMPT,
+      sendCarryOnStatus,
       onReached: (n) => {
         messagesReached += n;
         log("info", "session message count sent", { n: messagesReached });
@@ -2231,13 +2243,11 @@ async function main() {
             return;
           }
           bytesIn += plaintext.length;
-          const typed = plaintext.toString("utf8");
-          peerBridge?.handleInput(typed);
-          if (term) term.write(typed);
+          handleKeystrokes(plaintext.toString("utf8"));
           return;
         }
         bytesIn += data.length;
-        if (term) term.write(data.toString("utf8"));
+        handleKeystrokes(data.toString("utf8"));
         return;
       }
       const text = data.toString("utf8");
@@ -2252,6 +2262,7 @@ async function main() {
           try { outputBatcher.sendControl(encodeBridgeCwdFrame(resumeFolderForPage)); } catch { /* best effort */ }
         }
         if (messagesReached > 0) sendMessagesReached();
+        peerBridge?.reannounceCarryOn();
         // A resume starts here, once the relay has accepted the token (no-op
         // when it's already running, e.g. on a reconnect).
         if (MODE === "resume") spawnPty();
@@ -2311,6 +2322,7 @@ async function main() {
         }
         // The browser is back (maybe a fresh page): resend the running count.
         if (messagesReached > 0) sendMessagesReached();
+        peerBridge?.reannounceCarryOn();
         return;
       }
       // An old-style session message frame (card f0a13bde). Messages now pass

@@ -30,6 +30,7 @@ const inAppLabels: Record<string, string> = {
   status_changes: "Idea status updates",
   task_mentions: "Task mentions",
   comment_mentions: "Comment mentions",
+  team_chat_mentions: "Team chat mentions",
   discussions: "New discussions & replies",
   discussion_mentions: "Discussion mentions",
   collaboration_requests: "Collaboration requests",
@@ -53,6 +54,8 @@ export function NotificationSettings({
     // compliance_alerts is read-time default ON (docs/design-compliance-alerts.html §3) —
     // no migration backfill, so absent-key must render as checked, not unchecked.
     compliance_alerts: preferences.compliance_alerts ?? true,
+    // team_chat_mentions is read-time default ON too (card 1144): absent key means checked.
+    team_chat_mentions: preferences.team_chat_mentions ?? true,
   });
   const [isPending, startTransition] = useTransition();
 
@@ -142,6 +145,7 @@ export function NotificationSettings({
                 ...preferences,
                 email_notifications: preferences.email_notifications ?? true,
                 compliance_alerts: preferences.compliance_alerts ?? true,
+                team_chat_mentions: preferences.team_chat_mentions ?? true,
               });
               setOpen(false);
             }}

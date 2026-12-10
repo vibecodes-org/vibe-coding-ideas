@@ -52,6 +52,7 @@ export type Database = {
             discussion_mentions: boolean;
             discussions: boolean;
             compliance_alerts?: boolean;
+            team_chat_mentions?: boolean;
           };
           default_board_columns: { title: string; is_done_column: boolean }[] | null;
           /** Saved Ideas feed filter defaults (view/status/sort), synced across
@@ -134,6 +135,7 @@ export type Database = {
             discussion_mentions: boolean;
             discussions: boolean;
             compliance_alerts?: boolean;
+            team_chat_mentions?: boolean;
           };
           default_board_columns?: { title: string; is_done_column: boolean }[] | null;
           feed_preferences?: { view?: string; status?: string; sort?: string };
@@ -181,6 +183,7 @@ export type Database = {
             discussion_mentions: boolean;
             discussions: boolean;
             compliance_alerts?: boolean;
+            team_chat_mentions?: boolean;
           };
           default_board_columns?: { title: string; is_done_column: boolean }[] | null;
           feed_preferences?: { view?: string; status?: string; sort?: string };
@@ -1500,6 +1503,104 @@ export type Database = {
           },
         ];
       };
+      team_chat_messages: {
+        Row: {
+          id: string;
+          idea_id: string;
+          author_id: string;
+          body: string;
+          posted_via: "board" | "ai_session" | "agent" | "telegram" | "whatsapp";
+          mentions: string[];
+          edited_at: string | null;
+          deleted_at: string | null;
+          deleted_by: string | null;
+          created_at: string;
+          search: unknown;
+        };
+        Insert: {
+          id?: string;
+          idea_id: string;
+          author_id: string;
+          body: string;
+          posted_via?: "board" | "ai_session" | "agent" | "telegram" | "whatsapp";
+          mentions?: string[];
+          edited_at?: string | null;
+          deleted_at?: string | null;
+          deleted_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          idea_id?: string;
+          author_id?: string;
+          body?: string;
+          posted_via?: "board" | "ai_session" | "agent" | "telegram" | "whatsapp";
+          mentions?: string[];
+          edited_at?: string | null;
+          deleted_at?: string | null;
+          deleted_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "team_chat_messages_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "team_chat_messages_author_id_fkey";
+            columns: ["author_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "team_chat_messages_deleted_by_fkey";
+            columns: ["deleted_by"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      team_chat_reads: {
+        Row: {
+          idea_id: string;
+          user_id: string;
+          last_read_at: string;
+          last_seen_at: string;
+        };
+        Insert: {
+          idea_id: string;
+          user_id: string;
+          last_read_at?: string;
+          last_seen_at?: string;
+        };
+        Update: {
+          idea_id?: string;
+          user_id?: string;
+          last_read_at?: string;
+          last_seen_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "team_chat_reads_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "team_chat_reads_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       board_task_comments: {
         Row: {
           id: string;
@@ -1818,10 +1919,12 @@ export type Database = {
             | "discussion"
             | "discussion_reply"
             | "discussion_mention"
-            | "step_compliance";
+            | "step_compliance"
+            | "team_chat_mention";
           idea_id: string | null;
           comment_id: string | null;
           task_comment_id: string | null;
+          team_chat_message_id: string | null;
           task_id: string | null;
           collaboration_request_id: string | null;
           discussion_id: string | null;
@@ -1846,10 +1949,12 @@ export type Database = {
             | "discussion"
             | "discussion_reply"
             | "discussion_mention"
-            | "step_compliance";
+            | "step_compliance"
+            | "team_chat_mention";
           idea_id?: string | null;
           comment_id?: string | null;
           task_comment_id?: string | null;
+          team_chat_message_id?: string | null;
           task_id?: string | null;
           collaboration_request_id?: string | null;
           discussion_id?: string | null;
@@ -1874,10 +1979,12 @@ export type Database = {
             | "discussion"
             | "discussion_reply"
             | "discussion_mention"
-            | "step_compliance";
+            | "step_compliance"
+            | "team_chat_mention";
           idea_id?: string | null;
           comment_id?: string | null;
           task_comment_id?: string | null;
+          team_chat_message_id?: string | null;
           task_id?: string | null;
           collaboration_request_id?: string | null;
           discussion_id?: string | null;
@@ -1912,6 +2019,13 @@ export type Database = {
             columns: ["comment_id"];
             isOneToOne: false;
             referencedRelation: "comments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "notifications_team_chat_message_id_fkey";
+            columns: ["team_chat_message_id"];
+            isOneToOne: false;
+            referencedRelation: "team_chat_messages";
             referencedColumns: ["id"];
           },
           {
@@ -3403,6 +3517,7 @@ export type Database = {
           status: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
           created_at: string;
           updated_at: string;
+          auto_continue: boolean;
         };
         Insert: {
           step_id: string;
@@ -3416,6 +3531,7 @@ export type Database = {
           status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
           created_at?: string;
           updated_at?: string;
+          auto_continue?: boolean;
         };
         Update: {
           step_id?: string;
@@ -3429,6 +3545,7 @@ export type Database = {
           status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
           created_at?: string;
           updated_at?: string;
+          auto_continue?: boolean;
         };
         Relationships: [
           {
@@ -3598,6 +3715,31 @@ export type Database = {
       };
     };
     Functions: {
+      edit_team_chat_message: {
+        Args: { p_id: string; p_body: string };
+        Returns: undefined;
+      };
+      delete_team_chat_message: {
+        Args: { p_id: string };
+        Returns: undefined;
+      };
+      search_team_chat: {
+        Args: { p_idea_id: string; p_query: string; p_before?: string | null; p_limit?: number };
+        Returns: {
+          id: string;
+          idea_id: string;
+          author_id: string;
+          body: string;
+          snippet: string;
+          posted_via: string;
+          created_at: string;
+          edited_at: string | null;
+        }[];
+      };
+      team_chat_context: {
+        Args: { p_idea_id: string; p_message_id: string };
+        Returns: Database["public"]["Tables"]["team_chat_messages"]["Row"][];
+      };
       admin_delete_user: {
         Args: { target_user_id: string };
         Returns: undefined;
@@ -3729,7 +3871,8 @@ export type Database = {
         | "discussion"
         | "discussion_reply"
         | "discussion_mention"
-        | "step_compliance";
+        | "step_compliance"
+            | "team_chat_mention";
       collaboration_request_status: "pending" | "accepted" | "declined";
       discussion_status: "open" | "resolved" | "ready_to_convert" | "converted" | "archived";
     };
