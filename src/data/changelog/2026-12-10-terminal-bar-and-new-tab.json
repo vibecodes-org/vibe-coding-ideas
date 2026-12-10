@@ -1,0 +1,13 @@
+{
+  "title": "Terminal panel: buttons stay reachable and new tabs come into view",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When the terminal panel is folded and several warnings show at once, \"My sessions\" and \"Expand\" no longer get pushed off the right-hand edge. The warnings give way instead."
+    },
+    {
+      "type": "fix",
+      "description": "With many terminal tabs open, adding a new one now scrolls the tab row so you can see it."
+    }
+  ]
+}
