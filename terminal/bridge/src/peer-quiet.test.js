@@ -30,6 +30,11 @@ const E = "\x1b";
 // Screen text as each agent paints it (colours and cursor moves included).
 const SCREENS = {
   codexPrompt: `${E}[2J${E}[H>_ OpenAI Codex (v0.1)\r\n${E}[2m model: gpt-5${E}[0m\r\n${E}[10;1H${E}[1m›${E}[0m ${E}[2mFind and fix a bug in @filename${E}[0m\r\n${E}[12;3H${E}[2m? for shortcuts                       100% context left${E}[0m`,
+  // Real current Codex idle screen: a status line sits between prompt and footer.
+  codexStatusWarn: `${E}[10;1H${E}[1m›${E}[0m ${E}[2mAsk Codex to do anything${E}[0m\r\n${E}[11;3H${E}[2mGPT-5.6-Terra medium · ~/projects/vibe-coding-ideas · Read starting task file · Main [default]${E}[0m\r\n${E}[12;3H${E}[2m← for agents · ? for shortcuts            ⚠ 2 warnings · f2 to view${E}[0m`,
+  codexStatusPlain: `${E}[10;1H${E}[1m›${E}[0m ${E}[2mAsk Codex to do anything${E}[0m\r\n${E}[11;3H${E}[2mGPT-5.6-Terra medium · ~/projects/vibe-coding-ideas · Main [default]${E}[0m\r\n${E}[12;3H${E}[2m← for agents · ? for shortcuts${E}[0m`,
+  codexStatusButUpdate: `${E}[10;1H Update available! 0.1 -> 0.2\r\n › 1. Update now\r\n${E}[11;3H${E}[2mGPT-5.6-Terra medium · ~/projects · Main${E}[0m\r\n${E}[12;3H? for shortcuts`,
+  codexThreeStatus: `${E}[10;1H›${E}[0m Ask Codex to do anything\r\n a one\r\n b two\r\n c three\r\n? for shortcuts`,
   claudePrompt: `${E}[2J${E}[H${E}[38;5;174m ✻ Welcome to Claude Code${E}[0m\r\n╭──────────────────────────────╮\r\n│ > ${E}[7m ${E}[0m                          │\r\n╰──────────────────────────────╯\r\n  ? for shortcuts`,
   claudeTrust: `${E}[2J${E}[H Do you trust the files in this folder?\r\n\r\n /Users/x/new-clone\r\n\r\n ❯ 1. Yes, proceed\r\n   2. No, exit\r\n\r\n Enter to confirm · Esc to cancel`,
   claudePermission: `╭──────────────────────────────╮\r\n│ Bash command                 │\r\n│   npm install                │\r\n│ Do you want to proceed?      │\r\n│ ❯ 1. Yes                     │\r\n│   2. Yes, and don't ask again │\r\n│   3. No                      │\r\n╰──────────────────────────────╯`,
@@ -40,7 +45,7 @@ const SCREENS = {
 };
 const pause = (ms = 10) => new Promise((r) => setTimeout(r, ms));
 
-for (const [agent, screen] of [["codex", "codexPrompt"], ["claude", "claudePrompt"]]) {
+for (const [agent, screen] of [["codex", "codexPrompt"], ["codex", "codexStatusWarn"], ["codex", "codexStatusPlain"], ["claude", "claudePrompt"]]) {
   test(`${agent}: reopened tab, no hooks, quiet, empty prompt last: the message is typed, not held`, async () => {
     const { bridge, writes, tick } = make(agent);
     bridge.noteOutput(SCREENS[screen]);
@@ -60,6 +65,8 @@ for (const [agent, screen] of [
   ["codex", "codexUpdate"],
   ["codex", "codexPermission"],
   ["codex", "codexWorking"],
+  ["codex", "codexStatusButUpdate"],
+  ["codex", "codexThreeStatus"],
 ]) {
   test(`${agent}: quiet ${screen} screen with no hooks: the message is held and nothing is typed`, async () => {
     const { bridge, writes, tick } = make(agent);

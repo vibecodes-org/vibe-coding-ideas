@@ -73,6 +73,9 @@ const CHOICE_PATTERNS = [
   /yes, (proceed|and don)/i,
 ];
 
+// Codex's status line(s) between its prompt and footer (seen live, 10 Dec 2026).
+const CODEX_STATUS_LINES_MAX = 2;
+
 /**
  * What the screen shows.
  *   "prompt"  an empty input prompt is the last thing on screen, nothing is being asked
@@ -101,5 +104,9 @@ export function readScreen(tail, agent) {
   if (promptIdx < 0) return "other";
   const between = before.slice(promptIdx + 1);
   const frame = /^[\s╭╮╰╯─│|+\-]*$/;
-  return between.every((l) => frame.test(l)) ? "prompt" : "other";
+  // Current Codex draws its status line (model, folder, branch) between the
+  // prompt and the footer: allow a couple of plain lines there, Codex only.
+  // Claude's box has nothing between it and the footer, so it stays strict.
+  const plain = between.filter((l) => !frame.test(l));
+  return plain.length <= (agent === "codex" ? CODEX_STATUS_LINES_MAX : 0) ? "prompt" : "other";
 }
