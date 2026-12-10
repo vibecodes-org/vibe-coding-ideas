@@ -13,7 +13,10 @@ import {
   isEffortForAgent,
   CLAUDE_EFFORT_LEVELS,
   CODEX_EFFORT_LEVELS,
+  resolveModelTier,
 } from "./platform-model-defaults";
+import { KNOWN_CODEX_MODELS } from "./codex-models";
+import { RETIRED_CODEX_MODELS } from "./retired-codex-models";
 
 /** Minimal Supabase-shaped mock: `.from(table).select().eq().maybeSingle()`. */
 function makeSupabase(result: { data: unknown; error: { message: string } | null }) {
@@ -402,5 +405,50 @@ describe("resolveModelTier for antigravity", () => {
     const { resolveModelTier } = await import("./platform-model-defaults");
     expect(resolveModelTier("frontier", "antigravity")).toBeNull();
     expect(resolveModelTier("cheap", "antigravity")).toBeNull();
+  });
+});
+
+describe("retiring Codex models (23 Dec 2026)", () => {
+  const retired = Object.keys(RETIRED_CODEX_MODELS);
+
+  it("no built-in default, backup or picker entry is a retiring model", () => {
+    const seed = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS;
+    const names = [
+      ...KNOWN_CODEX_MODELS.map((m) => m.value),
+      ...(["frontier", "standard", "cheap"] as const).map((t) => seed.defaults[t].codex.model),
+      ...Object.entries(seed.fallback.codex).flat(),
+    ];
+    for (const name of names) expect(retired).not.toContain(name);
+  });
+
+  it("swaps a retiring user override for its replacement and keeps the effort", () => {
+    const map = { standard: { codex: { model: "gpt-5.6-terra", effort: "high" } } };
+    expect(resolveModelTier("standard", "codex", map)).toEqual({
+      resolved: "gpt-6.1-terra", effort: "high", fallback: "gpt-6.2-sol",
+    });
+  });
+
+  it("swaps a retiring site default and a retiring backup", () => {
+    const platform = {
+      ...SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS,
+      defaults: {
+        ...SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults,
+        frontier: {
+          ...SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.frontier,
+          codex: { model: "gpt-5.6-sol", effort: "high" as const },
+        },
+      },
+      fallback: { ...SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.fallback, codex: { "gpt-6.2-sol": "gpt-5.6-sol" } },
+    };
+    expect(resolveModelTier("frontier", "codex", undefined, platform)).toMatchObject({ resolved: "gpt-6.2-sol" });
+    const backupOnly = { ...platform, fallback: { ...platform.fallback, codex: { "gpt-5.6-sol": "gpt-5.6-terra" } } };
+    // Resolved model is swapped before the backup lookup, so the seed chain answers.
+    expect(resolveModelTier("frontier", "codex", undefined, backupOnly)?.fallback).toBe("gpt-6.2-astra");
+    const swappedBackup = { ...platform, fallback: { ...platform.fallback, codex: { "gpt-6.2-sol": "gpt-5.6-terra" } } };
+    expect(resolveModelTier("frontier", "codex", undefined, swappedBackup)?.fallback).toBe("gpt-6.1-terra");
+  });
+
+  it("never touches Claude values", () => {
+    expect(resolveModelTier("frontier", "claude")?.resolved).not.toMatch(/gpt/);
   });
 });

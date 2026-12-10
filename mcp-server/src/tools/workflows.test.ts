@@ -1617,7 +1617,7 @@ describe("claimNextStep — persona embedding", () => {
       const expected = sessionAgentClaimHint({
         bot: { id: PERSONA_BOT_ID, name: "Atlas", system_prompt: PERSONA },
         tier: "frontier",
-        model: "gpt-6-astra",
+        model: "gpt-6.2-astra",
         effort: "high",
         agent: "codex",
       });
@@ -1649,7 +1649,7 @@ describe("claimNextStep — persona embedding", () => {
         pendingStep: step,
         updatedStep: { ...step, status: "in_progress" },
         systemPrompt: PERSONA,
-        unavailableModel: "gpt-6-astra",
+        unavailableModel: "gpt-6.2-astra",
       });
       const result = (await claimNextStep(ctx, { task_id: TASK_ID, agent: "codex" })) as NativeClaim;
       expect(result.instruction).toMatch(/^MODEL SWITCH:/);
@@ -5992,9 +5992,9 @@ describe("resolveModelTier", () => {
   });
 
   it("resolves each Codex tier to its confirmed seed model/effort/fallback", () => {
-    expect(resolveModelTier("frontier", "codex")).toEqual({ resolved: "gpt-6-astra", effort: "high", fallback: "gpt-5.6-sol" });
-    expect(resolveModelTier("standard", "codex")).toEqual({ resolved: "gpt-5.6-sol", effort: "medium", fallback: "gpt-5.6-luna" });
-    expect(resolveModelTier("cheap", "codex")).toEqual({ resolved: "gpt-5.6-luna", effort: "low", fallback: "gpt-5.6-sol" });
+    expect(resolveModelTier("frontier", "codex")).toEqual({ resolved: "gpt-6.2-astra", effort: "high", fallback: "gpt-6.2-sol" });
+    expect(resolveModelTier("standard", "codex")).toEqual({ resolved: "gpt-6.1-terra", effort: "medium", fallback: "gpt-6.2-sol" });
+    expect(resolveModelTier("cheap", "codex")).toEqual({ resolved: "gpt-6-luna", effort: "low", fallback: "gpt-6.2-sol" });
   });
 
   it("uses the caller's Claude override when the tier is present and valid", () => {
@@ -6033,7 +6033,7 @@ describe("resolveModelTier", () => {
     });
     // The legacy flat shape carries no Codex information — Codex still resolves to its own platform default.
     expect(resolveModelTier("frontier", "codex", { frontier: "opus" })).toEqual({
-      resolved: "gpt-6-astra", effort: "high", fallback: "gpt-5.6-sol",
+      resolved: "gpt-6.2-astra", effort: "high", fallback: "gpt-6.2-sol",
     });
   });
 
@@ -6112,7 +6112,7 @@ describe("modelTierClause", () => {
 
   it("produces the Codex-worded directive — never mentions the Task tool", () => {
     const clause = modelTierClause("standard", "codex");
-    expect(clause).toContain('model: "gpt-5.6-sol" and reasoning_effort: "medium" as actual spawn parameters');
+    expect(clause).toContain('model: "gpt-6.1-terra" and reasoning_effort: "medium" as actual spawn parameters');
     expect(clause).not.toContain("Task tool");
     expect(clause).toContain('fork_turns: "none"');
     expect(clause).toContain("Do not switch the parent with /model");
@@ -6122,8 +6122,8 @@ describe("modelTierClause", () => {
 
   it("never capitalises a Codex model id in the clause", () => {
     const clause = modelTierClause("standard", "codex");
-    expect(clause).toContain("gpt-5.6-sol");
-    expect(clause).not.toContain("Gpt-5.6-Sol");
+    expect(clause).toContain("gpt-6.1-terra");
+    expect(clause).not.toContain("Gpt-6.1-Terra");
   });
 
   it("includes the doc-precedence rule for the platform-default path (URGENT stale-CLAUDE.md fix)", () => {
@@ -6229,7 +6229,7 @@ describe("modelTierClause — auto-switch to the backup model", () => {
   it.each([["claude" as const], ["codex" as const]])(
     "%s: a step already moved to the backup is not told to report model_unavailable again",
     (agent) => {
-      const unavailable = agent === "claude" ? "opus" : "gpt-6-astra";
+      const unavailable = agent === "claude" ? "opus" : "gpt-6.2-astra";
       const clause = modelTierClause("frontier", agent, undefined, undefined, unavailable);
       expect(clause).toMatch(/^MODEL SWITCH:/);
       expect(clause).toContain("no model_unavailable");
@@ -6238,9 +6238,9 @@ describe("modelTierClause — auto-switch to the backup model", () => {
   );
 
   it("switches the Codex directive too, never mentioning the Task tool", () => {
-    const clause = modelTierClause("frontier", "codex", undefined, undefined, "gpt-6-astra");
+    const clause = modelTierClause("frontier", "codex", undefined, undefined, "gpt-6.2-astra");
     expect(clause).toMatch(/^MODEL SWITCH:/);
-    expect(clause).toContain('model: "gpt-5.6-sol"');
+    expect(clause).toContain('model: "gpt-6.2-sol"');
     expect(clause).not.toContain("Task tool");
   });
 });
@@ -6386,8 +6386,8 @@ describe("resolveTierAdherence", () => {
   });
 
   it("resolves and honors a Codex model+effort report", () => {
-    expect(resolveTierAdherence("standard", "codex", "gpt-5.6-sol", "medium")).toEqual({
-      executedModel: "gpt-5.6-sol",
+    expect(resolveTierAdherence("standard", "codex", "gpt-6.1-terra", "medium")).toEqual({
+      executedModel: "gpt-6.1-terra",
       executedEffort: "medium",
       tierHonored: true,
       viaFallback: false,
@@ -6482,9 +6482,9 @@ describe("deliverableFileFormat", () => {
 
 describe("claimNextStep — Codex handoff", () => {
   it.each([
-    ["frontier", "gpt-6-astra", "high", "gpt-5.6-sol"],
-    ["standard", "gpt-5.6-sol", "medium", "gpt-5.6-luna"],
-    ["cheap", "gpt-5.6-luna", "low", "gpt-5.6-sol"],
+    ["frontier", "gpt-6.2-astra", "high", "gpt-6.2-sol"],
+    ["standard", "gpt-6.1-terra", "medium", "gpt-6.2-sol"],
+    ["cheap", "gpt-6-luna", "low", "gpt-6.2-sol"],
   ])("returns launch controls and carries prior context for %s", async (tier, model, effort, fallback) => {
     const step = makeStepRow({ model_tier: tier });
     const result = await claimNextStep(makeClaimContext({
@@ -6531,11 +6531,11 @@ describe("claimNextStep — Codex handoff", () => {
       pendingStep: step,
       updatedStep: { ...step, status: "in_progress" },
       priorSteps: [],
-      userModelTierMap: { standard: { codex: { model: "gpt-5.6-terra", effort: "high" } } },
+      userModelTierMap: { standard: { codex: { model: "gpt-6.2-sol", effort: "high" } } },
     }), { task_id: TASK_ID, agent: "codex" });
     if (!("execution" in result)) throw new Error("Expected a Codex claim");
-    expect(result.execution).toMatchObject({ model: "gpt-5.6-terra", reasoning_effort: "high" });
-    expect(result.instruction).toContain('model: "gpt-5.6-terra" and reasoning_effort: "high"');
+    expect(result.execution).toMatchObject({ model: "gpt-6.2-sol", reasoning_effort: "high" });
+    expect(result.instruction).toContain('model: "gpt-6.2-sol" and reasoning_effort: "high"');
   });
 
   it.each([null, "Preserve this full persona.\nDo not rewrite its constraints."])(
@@ -6822,12 +6822,12 @@ describe("claimNextStep — auto-switch to the backup model (card 5d0665a2)", ()
       pendingStep: step,
       updatedStep: { ...step, status: "in_progress", claimed_by: USER_ID, model_tier: "frontier" },
       priorSteps: [],
-      // Seed frontier (codex) resolves to gpt-6-astra; mark it dead.
-      unavailableModel: "gpt-6-astra",
+      // Seed frontier (codex) resolves to gpt-6.2-astra; mark it dead.
+      unavailableModel: "gpt-6.2-astra",
     });
     const result = await claimNextStep(ctx, { task_id: TASK_ID, agent: "codex" });
     if (!("execution" in result)) throw new Error("Expected a Codex claim");
-    expect(result.execution).toMatchObject({ model: "gpt-5.6-sol", fallback_model: "gpt-6-astra" });
+    expect(result.execution).toMatchObject({ model: "gpt-6.2-sol", fallback_model: "gpt-6.2-astra" });
   });
 
   it("a marker for a model this tier does not resolve to changes nothing", async () => {

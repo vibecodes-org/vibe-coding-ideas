@@ -150,7 +150,7 @@ function AgentModelField({
             id={id}
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder={agent === "claude" ? "e.g. opus-5.5" : "e.g. gpt-6-astra"}
+            placeholder={agent === "claude" ? "e.g. opus-5.5" : "e.g. gpt-6.2-astra"}
             disabled={disabled}
             aria-invalid={codexBlocked || undefined}
             aria-describedby={codexBlocked ? `${id}-error` : isNovel ? `${id}-novel-warning` : undefined}
@@ -1184,7 +1184,7 @@ export function AdminCodexTerminalCard({ isSuperAdmin }: { isSuperAdmin: boolean
               disabled={saving}
               aria-invalid={blocked || undefined}
               onChange={(e) => setStagedPair({ model: e.target.value, effort: stagedPair?.effort ?? "medium" })}
-              placeholder="e.g. gpt-6-astra"
+              placeholder="e.g. gpt-6.2-astra"
             />
             <Button type="button" variant="ghost" size="sm" onClick={() => setForceCustom(false)}>
               Choose known…

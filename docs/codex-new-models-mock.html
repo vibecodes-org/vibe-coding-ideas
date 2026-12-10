@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Codex new models: what changes on screen</title>
+<!--
+  Design mock for the Codex model switch (stage 1 of the "always use the latest
+  models" work). Nothing is added or moved: only the model names inside existing
+  Codex pickers change. Built from model-tier-settings.tsx and
+  admin-platform-dashboard.tsx at 5d8eca48. Colours are the .dark tokens in
+  src/app/globals.css (zinc, dark default). "Today" values are the live site
+  settings on 10 Dec 2026.
+-->
+<style>
+  :root {
+    --background: oklch(0.141 0.005 285.823); --foreground: oklch(0.985 0 0);
+    --card: oklch(0.21 0.006 285.885); --muted: oklch(0.274 0.006 286.033);
+    --muted-foreground: oklch(0.705 0.015 286.067);
+    --border: oklch(1 0 0 / 10%); --input: oklch(1 0 0 / 15%);
+    --zinc-500: #71717a; --new: #38bdf8; --new-bg: rgba(56,189,248,.08); --old: #f87171;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--background); color: var(--foreground); font-family: var(--sans); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 32px 16px 80px; }
+  header { border-bottom: 1px solid var(--border); padding-bottom: 18px; }
+  .kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--new); font-weight: 600; }
+  h1 { font-size: 26px; margin: 6px 0 8px; letter-spacing: -.01em; }
+  h2 { font-size: 19px; margin: 40px 0 6px; }
+  .lede, .note { color: var(--muted-foreground); max-width: 820px; }
+  .note { font-size: 13.5px; margin: 4px 0 16px; }
+  .row { display: flex; gap: 32px; flex-wrap: wrap; align-items: flex-start; }
+  .col { flex: 1 1 440px; min-width: 0; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 8px; }
+  .tag.before { color: var(--zinc-500); }
+  .tag.after { color: var(--new); }
+  .panel { background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+  .agenthead { font-size: 13px; font-weight: 600; margin: 0 0 10px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .grid3 { display: grid; grid-template-columns: 92px minmax(0,1fr); gap: 10px 12px; align-items: center; }
+  .tier { font-size: 13px; font-weight: 500; }
+  .select { display: flex; justify-content: space-between; align-items: center; min-height: 36px; border: 1px solid var(--input); border-radius: 6px; padding: 0 12px; font-size: 14px; }
+  .select .ph { color: var(--muted-foreground); }
+  .select::after { content: "\2304"; color: var(--muted-foreground); transform: translateY(-3px); }
+  .changed { border-color: var(--new); background: var(--new-bg); }
+  .menu { border: 1px solid var(--border); border-radius: 8px; background: var(--card); padding: 4px; font-size: 14px; margin-top: 6px; }
+  .menu div { padding: 6px 8px; border-radius: 4px; }
+  .menu .sep { height: 1px; background: var(--border); padding: 0; margin: 4px 0; }
+  .menu .gone { color: var(--old); text-decoration: line-through; }
+  .menu .isnew { color: var(--new); }
+  .label { font-size: 12px; margin: 12px 0 6px; }
+  .help { font-size: 11px; color: var(--muted-foreground); margin: 6px 0 0; }
+  .fb { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .fb .lbl { font-size: 12px; margin-bottom: 6px; }
+  ul.key { font-size: 13.5px; color: var(--muted-foreground); padding-left: 18px; }
+  ul.key b { color: var(--foreground); font-weight: 600; }
+  @media (max-width: 520px) { .fb { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="kicker">Mock · Codex model switch</div>
+  <h1>What you will see change</h1>
+  <p class="lede">Nothing is added, moved or reworded. Only the Codex model names inside pickers you already have change, because OpenAI switches off GPT-5.6 Terra and GPT-5.6 Sol on 23 December. Blue marks a changed value. Red, crossed out, marks a name that leaves the list.</p>
+</header>
+
+<h2>1. Settings → Model tiers → Codex column</h2>
+<p class="note">What "Platform default" means for each level. Your own settings don't pick a Codex model for any level, so all three follow the site default.</p>
+<div class="row">
+  <div class="col">
+    <div class="tag before">Today</div>
+    <div class="panel">
+      <div class="agenthead">Codex</div>
+      <div class="grid3">
+        <div class="tier">Frontier</div><div class="select"><span class="ph">gpt-6-astra (default)</span></div>
+        <div class="tier">Standard</div><div class="select"><span class="ph">gpt-5.6-terra (default)</span></div>
+        <div class="tier">Cheap</div><div class="select"><span class="ph">gpt-5.6-luna (default)</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="tag after">After</div>
+    <div class="panel">
+      <div class="agenthead">Codex</div>
+      <div class="grid3">
+        <div class="tier">Frontier</div><div class="select changed"><span class="ph">gpt-6.2-astra (default)</span></div>
+        <div class="tier">Standard</div><div class="select changed"><span class="ph">gpt-6.1-terra (default)</span></div>
+        <div class="tier">Cheap</div><div class="select changed"><span class="ph">gpt-6-luna (default)</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>2. The Codex model list (same list in every Codex picker)</h2>
+<p class="note">Used by the Model tiers pickers, the terminal's Codex "Starting model", and Admin. Recommended: the newest model of each family only. Any other name can still be typed in with "Custom…".</p>
+<div class="row">
+  <div class="col">
+    <div class="tag before">Today</div>
+    <div class="panel">
+      <div class="select"><span>Platform default (gpt-5.6-terra)</span></div>
+      <div class="menu">
+        <div>Platform default (gpt-5.6-terra)</div>
+        <div class="sep"></div>
+        <div>gpt-6-astra</div><div>gpt-5.6-sol</div><div>gpt-5.6-terra</div><div>gpt-5.6-luna</div>
+        <div>gpt-5.5</div><div>gpt-daybreak-blue-latest</div><div>gpt-5.4-mini</div>
+        <div class="sep"></div>
+        <div>Custom… (type a model id)</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="tag after">After</div>
+    <div class="panel">
+      <div class="select changed"><span>Platform default (gpt-6.1-terra)</span></div>
+      <div class="menu">
+        <div>Platform default (gpt-6.1-terra)</div>
+        <div class="sep"></div>
+        <div class="isnew">gpt-6.2-astra</div><div class="isnew">gpt-6.2-sol</div><div class="isnew">gpt-6.1-terra</div><div class="isnew">gpt-6-luna</div>
+        <div class="gone">gpt-6-astra</div><div class="gone">gpt-5.6-sol</div><div class="gone">gpt-5.6-terra</div><div class="gone">gpt-5.6-luna</div>
+        <div class="gone">gpt-5.5</div><div class="gone">gpt-daybreak-blue-latest</div><div class="gone">gpt-5.4-mini</div>
+        <div class="sep"></div>
+        <div>Custom… (type a model id)</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>3. Settings → Terminal → Codex "Starting model"</h2>
+<p class="note">Your own setting is GPT-5.6 Terra today. It moves to its replacement, GPT-6.1 Terra, at the same effort (Medium).</p>
+<div class="row">
+  <div class="col">
+    <div class="tag before">Today</div>
+    <div class="panel">
+      <div class="agenthead">Codex</div>
+      <div class="label">Starting model</div>
+      <div class="select"><span>gpt-5.6-terra</span></div>
+      <p class="help">New Codex sessions start on gpt-5.6-terra (your setting). Resumed sessions keep their model.</p>
+    </div>
+  </div>
+  <div class="col">
+    <div class="tag after">After</div>
+    <div class="panel">
+      <div class="agenthead">Codex</div>
+      <div class="label">Starting model</div>
+      <div class="select changed"><span>gpt-6.1-terra</span></div>
+      <p class="help">New Codex sessions start on gpt-6.1-terra (your setting). Resumed sessions keep their model.</p>
+    </div>
+  </div>
+</div>
+
+<h2>4. Admin → Platform → backups ("falls back to") for Codex</h2>
+<p class="note">Admin shows one backup row per model in the list above, so the rows follow the new list. A backup is used only when a model isn't available on the account.</p>
+<div class="row">
+  <div class="col">
+    <div class="tag before">Today</div>
+    <div class="panel">
+      <div class="agenthead">Codex</div>
+      <div class="fb">
+        <div><div class="lbl">gpt-6-astra falls back to</div><div class="select"><span>gpt-5.6-sol</span></div></div>
+        <div><div class="lbl">gpt-5.6-sol falls back to</div><div class="select"><span>gpt-6-astra</span></div></div>
+        <div><div class="lbl">gpt-5.6-terra falls back to</div><div class="select"><span>gpt-5.6-sol</span></div></div>
+        <div><div class="lbl">gpt-5.6-luna falls back to</div><div class="select"><span>gpt-5.6-sol</span></div></div>
+        <div><div class="lbl">gpt-5.5 falls back to</div><div class="select"><span class="ph">&nbsp;</span></div></div>
+        <div><div class="lbl">gpt-daybreak-blue-latest falls back to</div><div class="select"><span class="ph">&nbsp;</span></div></div>
+        <div><div class="lbl">gpt-5.4-mini falls back to</div><div class="select"><span class="ph">&nbsp;</span></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="tag after">After</div>
+    <div class="panel">
+      <div class="agenthead">Codex</div>
+      <div class="fb">
+        <div><div class="lbl">gpt-6.2-astra falls back to</div><div class="select changed"><span>gpt-6.2-sol</span></div></div>
+        <div><div class="lbl">gpt-6.2-sol falls back to</div><div class="select changed"><span>gpt-6.2-astra</span></div></div>
+        <div><div class="lbl">gpt-6.1-terra falls back to</div><div class="select changed"><span>gpt-6.2-sol</span></div></div>
+        <div><div class="lbl">gpt-6-luna falls back to</div><div class="select changed"><span>gpt-6.2-sol</span></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>Not changing</h2>
+<ul class="key">
+  <li><b>Claude</b> pickers, names and defaults: untouched (they already follow new releases).</li>
+  <li><b>Effort levels</b>: Frontier High, Standard Medium, Cheap Low, terminal Medium, as today.</li>
+  <li><b>Layout, labels, help lines, Save behaviour</b>: untouched on both Settings and Admin.</li>
+  <li><b>Hint text</b> in the Codex "Custom…" box changes from "e.g. gpt-6-astra" to "e.g. gpt-6.2-astra".</li>
+</ul>
+</div>
+</body>
+</html>

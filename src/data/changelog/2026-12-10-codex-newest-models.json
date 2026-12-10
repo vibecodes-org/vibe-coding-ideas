@@ -1,0 +1,9 @@
+{
+  "title": "Codex now uses OpenAI's newest models",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "OpenAI is switching off GPT-5.6 Terra and GPT-5.6 Sol on 23 December. Codex workflow steps and Codex terminal sessions now use GPT-6.2 Astra for Frontier, GPT-6.1 Terra for Standard and the terminal, and GPT-6 Luna for Cheap, with GPT-6.2 Sol as the backup. The Codex model lists in Settings and Admin show the new names, and saved settings that used the old models have been moved to their replacements."
+    }
+  ]
+}
