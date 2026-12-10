@@ -1516,6 +1516,7 @@ async function main() {
       const buf = Buffer.from(data, "utf8");
       bytesOut += buf.length;
       busyTracker.output(Date.now());
+      peerBridge?.noteOutput();
       outputBatcher.queueBinary(buf);
     });
 
@@ -1815,7 +1816,7 @@ async function main() {
       }
     });
     sayPeerHello();
-    const peerTick = setInterval(() => peerBridge?.tick(), 60_000);
+    const peerTick = setInterval(() => peerBridge?.tick(), 5_000);
     peerTick.unref?.();
   }
   if (MODE === "direct" && WANTS_AGENTS && !term) spawnPty();

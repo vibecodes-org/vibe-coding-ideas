@@ -29,6 +29,10 @@ const PASTE_SETTLE_MS = 150;
 // race its own turn end: answer first, type this long after (0 and 300 ms both worked live).
 export const AGY_TYPE_AFTER_STOP_MS = 300;
 const MAX_HOOK_BODY = 256 * 1024;
+// Card 1139: a reopened (resumed) tab fires no hook until the person types, so
+// its phase stays "unknown" for good. After this long with no output at all
+// (a working agent redraws its indicator every second) it is treated as idle.
+export const QUIET_IDLE_MS = 10_000;
 
 /**
  * The `--settings` JSON for a Claude launch: http hooks to this bridge's own
@@ -236,6 +240,8 @@ export function createPeerBridge(deps) {
   const now = deps.now ?? (() => Date.now());
   const delay = deps.delay ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   let state = createPeerState();
+  const createdAt = now();
+  let lastOutputAt = null;
   // Antigravity: the launch note goes in once per bridge run, on the first SessionStart or PreInvocation.
   let noteGiven = false;
   /** @type {Array<() => void>} */
@@ -278,6 +284,30 @@ export function createPeerBridge(deps) {
     notifyReached(r.texts.length);
   }
 
+  // "unknown" means no hook has told us anything (a reopened tab, or a paste
+  // that was not confirmed). If the screen has been silent for QUIET_IDLE_MS
+  // the agent is sitting at its prompt: call it idle. Never over a draft, a
+  // permission prompt (asking) or a running turn (busy): those are other phases.
+  function isQuiet() {
+    return now() - (lastOutputAt ?? createdAt) >= QUIET_IDLE_MS;
+  }
+  function settleIfQuiet() {
+    if (state.phase !== "unknown" || state.draft || !isQuiet()) return false;
+    state = { ...state, phase: "idle" };
+    log("info", "no hooks and a quiet screen: treating the session as idle", {});
+    return true;
+  }
+  // Messages held while the screen was still active: type them once it is quiet.
+  async function releaseHeldIfQuiet() {
+    if (!settleIfQuiet() || state.inbox.length === 0) return;
+    const r = takeHeld(state, now());
+    if (!r) return;
+    state = r.state;
+    const outcome = await typeNow("held", joinHeld(r.texts));
+    log("info", "held peer messages typed in after a quiet spell", { count: r.texts.length, outcome });
+    notifyReached(r.texts.length);
+  }
+
   function handleAntigravityHook(json) {
     deps.attestAgy?.(json);
     const hookName = typeof json?.hookEventName === "string" ? json.hookEventName : "";
@@ -305,6 +335,11 @@ export function createPeerBridge(deps) {
   return {
     canReceive,
 
+    /** The terminal printed something (any bytes): the screen is not quiet. */
+    noteOutput() {
+      lastOutputAt = now();
+    },
+
     /** The person's keystrokes (after decryption). */
     handleInput(bytes) {
       state = onInput(state, bytes);
@@ -324,6 +359,7 @@ export function createPeerBridge(deps) {
       // Session record: what happened to each incoming message (never its text).
       const phase = state.phase;
       const formatted = formatPeerMessage(msg.from, cleaned.text, replyCommand);
+      settleIfQuiet();
       const r = onMessage(state, { id, text: formatted }, now());
       state = r.state;
       if (r.decision === "full") {
@@ -390,6 +426,7 @@ export function createPeerBridge(deps) {
       const r = onTick(state, now());
       state = r.state;
       if (r.dropped.length) log("info", "held peer messages expired", { count: r.dropped.length });
+      return releaseHeldIfQuiet().catch((e) => log("warn", "typing held peer messages failed", { err: String(e?.message || e) }));
     },
 
     /** For tests. */
