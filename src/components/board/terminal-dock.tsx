@@ -3089,6 +3089,15 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     ro.observe(el);
     return () => ro.disconnect();
   }, [mergedRow]);
+  // Card 1141: a newly added (and selected) tab must be visible in the tab
+  // row. Without this a 10th tab landed past the right edge, unseen.
+  const tabCount = sessions.length;
+  useEffect(() => {
+    if (!mergedRow || !activeKey) return;
+    document
+      .getElementById(`terminal-tab-${activeKey}`)
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [mergedRow, activeKey, tabCount]);
   useEffect(() => {
     if (!focusPanelToggleRef.current) return;
     focusPanelToggleRef.current = false;
@@ -3143,7 +3152,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         <Button
           variant="ghost"
           size="xs"
-          className="text-zinc-300 hover:text-zinc-100"
+          className="shrink-0 text-zinc-300 hover:text-zinc-100"
           aria-label="My terminal sessions — every terminal running across your ideas"
           aria-haspopup="dialog"
           title={mergedRow ? (compactRow ? "My sessions" : "My terminal sessions") : undefined}
@@ -3163,7 +3172,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           carries moves into the merged tab row below (card 1140). */}
       {!mergedRow && (
       <div className="flex items-center gap-2.5 px-3 py-1.5">
-        <span className="inline-flex items-center gap-2 text-xs font-semibold">
+        <span className="inline-flex flex-none items-center gap-2 whitespace-nowrap text-xs font-semibold">
           {!multi && sessions.length > 0 && (
             <Circle
               className={cn("h-2.5 w-2.5 fill-current", activeIsPoppedOut ? "text-violet-400" : dotClass(activeStatus))}
@@ -3186,7 +3195,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             </span>
           )}
         </span>
-        <span className="ml-auto inline-flex items-center gap-1.5">
+        <span className="ml-auto inline-flex min-w-0 items-center gap-1.5 overflow-hidden">
           {/* Card eaa55290: persistent, glanceable warning — visible in BOTH
               collapsed and expanded states (this whole bar is, unlike the
               body below it) — the moment more than one of this user's own
@@ -3203,7 +3212,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           {waitingTabCount > 0 && (
             <span
               data-testid="folded-approval-chip"
-              className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+              className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
             >
               <Lock aria-hidden="true" className="h-3 w-3" />
               {waitingTabCount === 1 ? "1 tab waiting for approval" : `${waitingTabCount} tabs waiting for approval`}
@@ -3211,7 +3220,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           )}
           {otherLiveHere.length > 0 && (
             <span
-              className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+              className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
               title={`Also live on this board: ${otherLiveHere.map((r) => r.taskTitle ?? r.cwd ?? "another folder").join(", ")}`}
             >
               <span aria-hidden="true">⚠</span>
@@ -3226,11 +3235,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               different board than the one a session was launched on. */}
           {sessions.length > 0 && activeBoardIdentity?.isOtherBoard && (
             <span
-              className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+              className="inline-flex min-w-0 max-w-[16rem] items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
               title={`This terminal runs on ${activeBoardIdentity.ideaTitle ?? "another board"} — not the board you're viewing`}
             >
               <span aria-hidden="true">●</span>
-              {activeBoardIdentity.ideaTitle ?? "Other board"}
+              <span className="min-w-0 truncate">{activeBoardIdentity.ideaTitle ?? "Other board"}</span>
             </span>
           )}
           {/* Mockup A1: header count pills, only while the chooser is the
@@ -3259,7 +3268,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               label moves to the bar (same look as the "running here" chip). */}
           {!expanded && shownMessageSet.size > 0 && (
             <span
-              className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/50 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300"
+              className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-sky-500/50 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300"
               title="Another session sent a message. Open the panel and the tab to clear it."
             >
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-sky-400" />
@@ -3272,7 +3281,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               <span
                 key={chip.label}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-bold",
+                  "inline-flex flex-none items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10.5px] font-bold",
                   chip.tone === "ok" && "border-emerald-500/50 bg-emerald-500/10 text-emerald-400",
                   chip.tone === "info" && "border-sky-500/50 bg-sky-500/10 text-sky-400",
                   chip.tone === "warn" && "border-amber-500/50 bg-amber-500/10 text-amber-400",
@@ -3286,7 +3295,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               </span>
             ))}
           {sessions.length > 0 && !multi && soleIsPoppedOut && (
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-violet-500/50 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-300">
+            <span className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-violet-500/50 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-300">
               <span aria-hidden="true">⧉</span> Popped out
             </span>
           )}
@@ -3302,7 +3311,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           ref={panelToggleRef}
           variant="ghost"
           size="xs"
-          className="text-zinc-300 hover:text-zinc-100"
+          className="shrink-0 text-zinc-300 hover:text-zinc-100"
           onClick={togglePanelFromButton}
           aria-label={expanded ? "Collapse terminal panel" : showingChooser ? "Open terminal sessions" : "Expand terminal panel"}
           aria-expanded={expanded}
