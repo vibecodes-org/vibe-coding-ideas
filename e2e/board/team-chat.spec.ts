@@ -33,8 +33,6 @@ async function signedInClient(email: string, password: string): Promise<Supabase
 
 const userBEmail = process.env.TEST_USER_B_EMAIL ?? "test-user-b@vibecodes-test.local";
 const userBPassword = process.env.TEST_USER_B_PASSWORD ?? "TestPassword123!";
-const userAEmail = process.env.TEST_USER_A_EMAIL ?? "test-user-a@vibecodes-test.local";
-const userAPassword = process.env.TEST_USER_A_PASSWORD ?? "TestPassword123!";
 
 function panel(page: Page) {
   return page.getByRole("complementary", { name: "Team chat" });
