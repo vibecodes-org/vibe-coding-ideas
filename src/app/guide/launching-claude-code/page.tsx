@@ -513,9 +513,19 @@ export default function LaunchingClaudeCodePage() {
             if you send it back it shows{" "}
             <strong className="text-foreground">&quot;Sent back&quot;</strong> with{" "}
             <strong className="text-foreground">&quot;Tell it to redo&quot;</strong>.
-            Those two buttons type one fixed sentence into the session for you
-            (naming only the card number), and nothing is typed until you
-            click. A tab you are not looking at shows an amber lock{" "}
+            When you approve or send back a step yourself on the web page and
+            the run still has more steps, the session carries on by itself:
+            the Mac app types one fixed sentence (naming only the card
+            number) as soon as the session is free, and never over a message
+            you are half-way through typing. Until then the bar shows why it
+            is waiting, with a{" "}
+            <strong className="text-foreground">&quot;Cancel&quot;</strong>{" "}
+            button; after Cancel, the{" "}
+            <strong className="text-foreground">&quot;Carry on&quot;</strong> button is
+            back. It works the same in a popped-out window. If someone else
+            approved it, it was the last step, the approval is more than 12
+            hours old, or your Mac app is older than 0.4.15, nothing is typed
+            until you click the button yourself. A tab you are not looking at shows an amber lock{" "}
             <strong className="text-foreground">&quot;approve&quot;</strong> label, and the
             folded terminal bar shows how many tabs are waiting.
           </p>

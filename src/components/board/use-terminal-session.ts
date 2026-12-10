@@ -150,6 +150,14 @@ import { matchFocusMoveChord } from "@/lib/terminal/split-view";
 import { claudeEffortForLaunch } from "@/lib/terminal/claude-effort";
 import { remoteControlForLaunch, shouldShowRemoteControlEarlyExitHint } from "@/lib/terminal/remote-control-mode";
 import { recordSessionEvent } from "@/lib/terminal/session-events-client";
+import {
+  encodeCarryOnRequest,
+  isCarryOnStatusFrame,
+  parseCarryOnStatusFrame,
+  type CarryOnRequest,
+  type CarryOnStatusMessage,
+} from "@/lib/terminal/carry-on";
+import { helperCanCarryOn } from "@/lib/terminal/helper-version";
 
 // How long we wait for the helper to attach after firing the deep link before
 // dropping to the calm fallback (~8s, per the approved UX). This is the safety net
@@ -581,6 +589,14 @@ export interface TerminalSessionActions {
    */
   typeLine: (text: string) => boolean;
   /**
+   * Card 1145: ask the Mac app to carry the session on (or redo, or cancel a
+   * held request) by itself. ONE whole binary frame in a private envelope; the
+   * Mac app builds the sentence from the card number, so the page can never send
+   * text. Returns false, sending nothing, when the tab is not connected, is
+   * read-only, or the Mac app is older than `CARRY_ON_MIN_HELPER_VERSION`.
+   */
+  sendCarryOn: (req: CarryOnRequest) => boolean;
+  /**
    * Scrollback transfer (card 35cffc10, design §7): serialize THIS
    * session's live terminal right now, capped at 1 MiB — the dock calls this
    * fresh inside its pop-out payload builder on every send (including
@@ -642,6 +658,12 @@ export interface UseTerminalSessionResult {
   cwd: string | null;
   /** Card 8d85be83: messages from other sessions that have reached this session (a count only; 0 before any). */
   messagesReached?: number;
+  /** Card 1145: the Mac app's last report per carry-on request ("<step>@<round>"), cleared on each socket open. */
+  carryOnStatus?: Record<string, CarryOnStatusMessage>;
+  /** Card 1145: bumps on every socket open (a request sent on an older connection must be sent again). */
+  carryOnEpoch?: number;
+  /** Card 1145: the Mac app can be asked to carry on by itself (new enough, tab not read-only). */
+  canCarryOn?: boolean;
   /**
    * Card cbe60db5 rework 9 (Bug A): the id of the claude conversation this
    * tab's current/just-ended session is running, once known. See the
@@ -797,6 +819,13 @@ export function useTerminalSession(
   // that reached this session (a count only). Kept with the session id it
   // belongs to, so a new session on the same tab starts again from 0.
   const [reachedCount, setReachedCount] = useState<{ sid: string; n: number } | null>(null);
+  // Card 1145: what the Mac app last said about each carry-on request this
+  // connection, keyed "<step>@<round>". Cleared on every socket open: the Mac
+  // app re-announces anything it is still holding right after it re-attaches.
+  const [carryOnStatus, setCarryOnStatus] = useState<Record<string, CarryOnStatusMessage>>({});
+  // Counts socket opens, so the dock can tell a request sent on an old
+  // connection from one sent on this connection.
+  const [carryOnEpoch, setCarryOnEpoch] = useState(0);
   const [claudeSessionId, setClaudeSessionId] = useState<string | null>(null);
   // Same-machine auto-launch UI (the vibecodes:// deep-link path). "idle" = the
   // manual cross-machine flow (copy a command); "opening" = we fired a deep link and
@@ -2137,6 +2166,8 @@ export function useTerminalSession(
         if (ws !== wsRef.current) return;
         clearConnectTimer();
         recordSessionEvent(sessionId, "socket.open", { reconnect, helper: helperVersionRef.current });
+        setCarryOnStatus({});
+        setCarryOnEpoch((e) => e + 1);
         dispatch({ type: "relay-open" });
         // No sendResize() retry here (fix/terminal-dock-cold-launch-resize): OPEN
         // means the socket reached the relay, but the bridge/peer may not be
@@ -2292,6 +2323,14 @@ export function useTerminalSession(
             // Resume and the header. No PATCH needed.
             const cwd = parseBridgeCwdFrame(ev.data);
             if (cwd) setSessionCwd(cwd);
+            return;
+          }
+          if (isCarryOnStatusFrame(ev.data)) {
+            // Card 1145: the Mac app's report on a carry-on request (held /
+            // delivered / ...). Never written to the terminal. A forged one can
+            // only show or hide a bar; it can never type anything.
+            const m = parseCarryOnStatusFrame(ev.data);
+            if (m) setCarryOnStatus((prev) => ({ ...prev, [`${m.stepId}@${m.at}`]: m }));
             return;
           }
           if (isMsgCountFrame(ev.data)) {
@@ -3527,6 +3566,40 @@ export function useTerminalSession(
     return true;
   }, []);
 
+  // Card 1145: send ONE whole carry-on request frame (never through xterm, never
+  // split). It goes the same way a typed key does: encrypted when the session has
+  // a key. Returns false, and sends nothing, when the tab is not connected, is
+  // read-only, or the Mac app is too old to understand it (it would type the
+  // envelope into the terminal).
+  const sendCarryOn = useCallback((req: CarryOnRequest): boolean => {
+    if (!helperCanCarryOn(helperVersionRef.current)) return false;
+    const frame = encodeCarryOnRequest(req);
+    if (frame === null) return false;
+    if (statusRef.current !== "connected" || readOnlyRef.current) return false;
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    // A fresh request starts from nothing: forget the last report for this round.
+    if (req.kind !== "cancel") {
+      const key = `${req.stepId}@${req.at}`;
+      setCarryOnStatus((prev) => {
+        if (!(key in prev)) return prev;
+        const { [key]: _dropped, ...rest } = prev;
+        void _dropped;
+        return rest;
+      });
+    }
+    const bytes = new TextEncoder().encode(frame);
+    const enc = e2eeEncRef.current;
+    if (enc) {
+      void enc.encrypt(bytes).then((out) => {
+        if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) ws.send(out);
+      });
+      return true;
+    }
+    ws.send(bytes);
+    return true;
+  }, []);
+
   // Scrollback transfer (card 35cffc10, design §7). See TerminalSessionActions'
   // doc on both for the full contract — these are thin, stable-identity
   // wrappers around the pure scrollback-transfer.ts functions, reading
@@ -3596,6 +3669,9 @@ export function useTerminalSession(
     pair,
     cwd: sessionCwd,
     messagesReached: reachedCount && reachedCount.sid === pair?.sessionId ? reachedCount.n : 0,
+    carryOnStatus,
+    carryOnEpoch,
+    canCarryOn: helperCanCarryOn(helperVersion) && !readOnly,
     claudeSessionId,
     readOnly,
     autoAccept,
@@ -3621,6 +3697,7 @@ export function useTerminalSession(
       copyBridgeCommand,
       refreshView,
       typeLine,
+      sendCarryOn,
       serializeNow,
       restoreBuffer,
     },

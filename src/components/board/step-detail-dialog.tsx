@@ -509,6 +509,35 @@ export function StepDetailDialog({
       });
   }, [open, step.task_id]);
 
+  // Card 1145 (D6): tell the approver that a session is waiting on this step and
+  // will carry on by itself. One look-up; the table only lets a person read
+  // their own rows. A failed look-up just leaves the line out (it is only a hint).
+  const [sessionWaiting, setSessionWaiting] = useState(false);
+  useEffect(() => {
+    if (!open || step.status !== "awaiting_approval") {
+      setSessionWaiting(false);
+      return;
+    }
+    let cancelled = false;
+    supabaseRef.current
+      .from("terminal_session_approvals")
+      .select("step_id")
+      .eq("step_id", step.id)
+      .eq("status", "waiting")
+      .limit(1)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        setSessionWaiting(!error && (data?.length ?? 0) > 0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, step.id, step.status]);
+  // On the last step of a run there is nothing to carry on with, so no promise.
+  const moreStepsToDo =
+    allSteps.length === 0 ||
+    allSteps.some((s) => s.id !== step.id && s.status !== "completed" && s.status !== "skipped");
+
   // Earlier completed/in_progress steps that can be targeted for cascade rejection
   const earlierSteps = allSteps.filter(
     (s) =>
@@ -1143,6 +1172,11 @@ export function StepDetailDialog({
                       <X className="h-3 w-3" />
                       Request Changes
                     </Button>
+                  )}
+                  {sessionWaiting && moreStepsToDo && activeAction !== "reject" && (
+                    <p className="w-full text-[11px] text-zinc-400" data-testid="session-waiting-note">
+                      The session waiting on this step will carry on by itself when you approve.
+                    </p>
                   )}
                 </>
               )}

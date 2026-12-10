@@ -9,10 +9,14 @@
 // card, a step or any other board field is ever typed.
 
 export type ApprovalStatus = "waiting" | "approved" | "sent_back";
-export type ApprovalAction = "dismiss" | "open" | "carryOn" | "redo";
+export type ApprovalAction = "dismiss" | "open" | "carryOn" | "redo" | "cancel";
+/** Why a request to carry on is being held (card 1145). */
+export type QueuedReason = "draft" | "busy" | "asking" | "reconnecting";
 
 export interface ApprovalStripInput {
   status: ApprovalStatus;
+  /** Set while the session will be told by itself once it is free: shows the queued bar. */
+  queuedReason?: QueuedReason;
   stepTitle: string;
   taskNumber: number | null;
   cardTitle: string;
@@ -31,6 +35,8 @@ export interface ApprovalActionSpec {
 
 export interface ApprovalStripCopy {
   variant: ApprovalStatus;
+  /** True for the queued bar (a spinner, one Cancel button). */
+  queued: boolean;
   /** Bold-less lead text, e.g. "Waiting for your approval:". */
   title: string;
   stepTitle: string;
@@ -58,8 +64,16 @@ export function redoLine(taskNumber: number | null | undefined): string | null {
   return `I sent the waiting step on card #${taskNumber} back on the board with a note. Read my note there and redo it.`;
 }
 
+// The grey line on the queued bar. Wording is the approved mock's, word for word.
+export const QUEUED_DETAIL: Record<QueuedReason, string> = {
+  draft: "You have unsent text in this session. It'll carry on after you send or clear it.",
+  busy: "It's busy. It'll carry on when it finishes what it's doing.",
+  asking: "It's asking you something. Answer it, then it'll carry on.",
+  reconnecting: "Reconnecting. It'll carry on once it's back.",
+};
+
 export function approvalStripCopy(input: ApprovalStripInput): ApprovalStripCopy {
-  const { status, stepTitle, taskNumber, cardTitle, moreCount = 0, connected } = input;
+  const { status, stepTitle, taskNumber, cardTitle, moreCount = 0, connected, queuedReason } = input;
   const cardText = validNumber(taskNumber) ? `#${taskNumber} ${cardTitle}` : cardTitle;
   const more = moreCount > 0 ? ` and ${moreCount} more waiting.` : "";
   const base = { stepTitle, cardText };
@@ -69,9 +83,20 @@ export function approvalStripCopy(input: ApprovalStripInput): ApprovalStripCopy 
     return [{ action, label, ...(connected ? {} : { disabledReason: RECONNECT_FIRST }) }];
   };
 
+  if (queuedReason && (status === "approved" || status === "sent_back")) {
+    return {
+      ...base,
+      variant: status,
+      queued: true,
+      title: status === "approved" ? "Approved:" : "Sent back:",
+      detail: QUEUED_DETAIL[queuedReason],
+      actions: [{ action: "cancel", label: "Cancel" }],
+    };
+  }
   if (status === "approved") {
     return {
       ...base,
+      queued: false,
       variant: "approved",
       title: "Approved:",
       detail: `The session is still waiting. Tell it to carry on.${more}`,
@@ -81,6 +106,7 @@ export function approvalStripCopy(input: ApprovalStripInput): ApprovalStripCopy 
   if (status === "sent_back") {
     return {
       ...base,
+      queued: false,
       variant: "sent_back",
       title: "Sent back:",
       detail: `Your note is on the card. Tell the session to redo it.${more}`,
@@ -89,6 +115,7 @@ export function approvalStripCopy(input: ApprovalStripInput): ApprovalStripCopy 
   }
   return {
     ...base,
+    queued: false,
     variant: "waiting",
     title: "Waiting for your approval:",
     detail: `Read it in full and approve it, or send it back with a note.${more}`,

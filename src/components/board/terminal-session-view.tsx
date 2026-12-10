@@ -61,6 +61,7 @@ import { cn } from "@/lib/utils";
 import { isSameOwnerPreemptedClose } from "@/lib/terminal/connection";
 import type { TerminalConnectionState, TerminalStatus } from "@/lib/terminal/connection";
 import type { TerminalPlatform } from "@/lib/terminal/platform";
+import type { CarryOnStatusMessage } from "@/lib/terminal/carry-on";
 import { shouldShowHelperUpdateNudge } from "@/lib/terminal/helper-version";
 import { homeShortPath } from "@/lib/terminal/home-short-path";
 import { useHelperUpdateFlow } from "@/lib/terminal/use-helper-update-flow";
@@ -148,6 +149,10 @@ export interface SessionSummary {
   autoAccept: boolean;
   /** Card 8d85be83: messages from other sessions that have reached this session (a count only). */
   messagesReached?: number;
+  /** Card 1145: the Mac app's last report per carry-on request, the connection count, and whether it can be asked. */
+  carryOnStatus?: Record<string, CarryOnStatusMessage>;
+  carryOnEpoch?: number;
+  canCarryOn?: boolean;
 }
 
 interface TerminalSessionViewProps {
@@ -430,6 +435,9 @@ export function TerminalSessionView({
     pair,
     cwd: sessionCwd,
     messagesReached,
+    carryOnStatus,
+    carryOnEpoch,
+    canCarryOn,
     claudeSessionId,
     readOnly,
     autoAccept,
@@ -498,6 +506,9 @@ export function TerminalSessionView({
       peerDegraded,
       autoAccept,
       messagesReached: messagesReached ?? 0,
+      carryOnStatus,
+      carryOnEpoch,
+      canCarryOn,
     });
     if (shouldAnnounceAttention(prevStatusRef.current, state.status, isActive)) {
       onAnnounce(formatAttentionAnnouncement(label, state.status));
@@ -518,6 +529,9 @@ export function TerminalSessionView({
     peerDegraded,
     autoAccept,
     messagesReached,
+    carryOnStatus,
+    carryOnEpoch,
+    canCarryOn,
   ]);
 
   // Keep the dock's action registry current so a tab strip close (×) — which

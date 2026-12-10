@@ -1,0 +1,17 @@
+{
+  "title": "Approving a step now carries the waiting session on by itself",
+  "items": [
+    {
+      "type": "feature",
+      "description": "When you approve a step, or send it back, and a terminal session is waiting on it, the session now carries on by itself. If it is busy or you are typing, the bar under the tab says why and types the message once it is free. A Cancel button stops it. It needs the newest Mac app; with an older one you still get the Carry on button."
+    },
+    {
+      "type": "improvement",
+      "description": "The approval bars now also appear in popped-out terminal windows, and the step window tells you when a waiting session will carry on by itself."
+    },
+    {
+      "type": "improvement",
+      "description": "On phones the bar buttons are bigger, and the reason a button is greyed out (such as \"Reconnect first\") is shown in plain text."
+    }
+  ]
+}

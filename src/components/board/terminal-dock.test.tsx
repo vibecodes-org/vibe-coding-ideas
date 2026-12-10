@@ -96,6 +96,7 @@ type MockTerminalSessionActions = {
   copyBridgeCommand: ReturnType<typeof vi.fn>;
   refreshView: ReturnType<typeof vi.fn>;
   typeLine: ReturnType<typeof vi.fn>;
+  sendCarryOn: ReturnType<typeof vi.fn>;
   serializeNow: ReturnType<typeof vi.fn>;
   restoreBuffer: ReturnType<typeof vi.fn>;
 };
@@ -141,6 +142,12 @@ vi.mock("@/actions/launch-path", () => ({
 // `afterEach` below.
 const { reportConnectedSidOverride } = vi.hoisted(() => ({
   reportConnectedSidOverride: { current: null as string | null },
+}));
+
+// Card 1145: extra summary fields (canCarryOn, carryOnStatus, ...) the connected
+// stub reports, so a test can drive the carry-on-by-itself path. Reset in afterEach.
+const { carryOnSummary } = vi.hoisted(() => ({
+  carryOnSummary: { current: {} as Record<string, unknown> },
 }));
 
 const { resumeEndedConvOverride } = vi.hoisted(() => ({
@@ -267,6 +274,7 @@ vi.mock("./terminal-session-view", () => ({
         typeLine: vi.fn(() => true),
         serializeNow: vi.fn(),
         restoreBuffer: vi.fn(),
+        sendCarryOn: vi.fn(() => true),
       };
       registeredActionsByKey.set(entry.key, actions);
       onRegisterActions(entry.key, actions);
@@ -427,6 +435,7 @@ vi.mock("./terminal-session-view", () => ({
               sessionKey: `key-for-${entry.key}`,
               readOnly: false,
               autoAccept: false,
+              ...carryOnSummary.current,
             })
           }
         >
@@ -750,6 +759,7 @@ afterEach(() => {
   window.sessionStorage.clear();
   reportEndedSidOverride.current = null;
   reportConnectedSidOverride.current = null;
+  carryOnSummary.current = {};
   offersMock.current = new Map();
   approvalsMock.current = new Map();
   resumeEndedConvOverride.current = undefined;
@@ -3888,6 +3898,115 @@ describe("TerminalDock - approval bar (card 688)", () => {
     approvalsMock.current = new Map([["sid-for-other", [approvalFor("sid-for-other")]]]);
     await connectedTab();
     expect(screen.queryByTestId("approval-strip")).not.toBeInTheDocument();
+  });
+
+  // Card 1145: approving carries the session on by itself.
+  describe("carry on by itself (card 1145)", () => {
+    const fresh = () => new Date().toISOString();
+    const ready = { canCarryOn: true, carryOnStatus: {}, carryOnEpoch: 0 };
+
+    it("sends one request for an approval the owner made and shows the queued bar", async () => {
+      const key = await connectedTab();
+      carryOnSummary.current = ready;
+      approvalsMock.current = new Map([
+        [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: true, updated_at: fresh() })]],
+      ]);
+      fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+      await waitFor(() => expect(registeredActionsByKey.get(key)!.sendCarryOn).toHaveBeenCalledTimes(1));
+      expect(registeredActionsByKey.get(key)!.sendCarryOn.mock.calls[0][0]).toMatchObject({
+        kind: "carry-on",
+        taskNumber: 688,
+        mode: "auto",
+      });
+      expect(registeredActionsByKey.get(key)!.typeLine).not.toHaveBeenCalled();
+      expect(await screen.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Carry on" })).toBeNull();
+    });
+
+    it("a held request shows why, and is not sent again", async () => {
+      const key = await connectedTab();
+      const updated_at = fresh();
+      carryOnSummary.current = {
+        ...ready,
+        carryOnStatus: {
+          [`step-1@${Math.floor(Date.parse(updated_at) / 1000)}`]: {
+            stepId: "step-1",
+            at: Math.floor(Date.parse(updated_at) / 1000),
+            s: "held",
+            why: "draft",
+          },
+        },
+      };
+      approvalsMock.current = new Map([
+        [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: true, updated_at })]],
+      ]);
+      fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+      expect(await screen.findByTestId("approval-strip")).toHaveTextContent("You have unsent text");
+      expect(registeredActionsByKey.get(key)!.sendCarryOn).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Carry on" })).toBeNull();
+    });
+
+    it("an old Mac app falls back to today's Carry on button and sends nothing", async () => {
+      const key = await connectedTab();
+      carryOnSummary.current = { canCarryOn: false };
+      approvalsMock.current = new Map([
+        [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: true, updated_at: fresh() })]],
+      ]);
+      fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+      expect(await screen.findByRole("button", { name: "Carry on" })).toBeInTheDocument();
+      expect(registeredActionsByKey.get(key)!.sendCarryOn).not.toHaveBeenCalled();
+    });
+
+    it("an approval someone else made, or the last step, falls back and sends nothing", async () => {
+      const key = await connectedTab();
+      carryOnSummary.current = ready;
+      approvalsMock.current = new Map([
+        [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: false, updated_at: fresh() })]],
+      ]);
+      fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+      expect(await screen.findByRole("button", { name: "Carry on" })).toBeInTheDocument();
+      expect(registeredActionsByKey.get(key)!.sendCarryOn).not.toHaveBeenCalled();
+    });
+
+    it("an old approval (over 12 hours) is not carried on by itself", async () => {
+      const key = await connectedTab();
+      carryOnSummary.current = ready;
+      const old = new Date(Date.now() - 13 * 3600 * 1000).toISOString();
+      approvalsMock.current = new Map([
+        [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: true, updated_at: old })]],
+      ]);
+      fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+      expect(await screen.findByRole("button", { name: "Carry on" })).toBeInTheDocument();
+      expect(registeredActionsByKey.get(key)!.sendCarryOn).not.toHaveBeenCalled();
+    });
+
+    it("Cancel stops it, tells the Mac app, and brings back today's Carry on button", async () => {
+      const key = await connectedTab();
+      carryOnSummary.current = ready;
+      approvalsMock.current = new Map([
+        [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: true, updated_at: fresh() })]],
+      ]);
+      fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+      expect(registeredActionsByKey.get(key)!.sendCarryOn.mock.calls.some((c) => c[0].kind === "cancel")).toBe(true);
+      expect(await screen.findByRole("button", { name: "Carry on" })).toBeInTheDocument();
+    });
+
+    it("a delivered carry-on removes the bar and marks the notice done", async () => {
+      const key = await connectedTab();
+      const updated_at = fresh();
+      const at = Math.floor(Date.parse(updated_at) / 1000);
+      carryOnSummary.current = {
+        ...ready,
+        carryOnStatus: { [`step-1@${at}`]: { stepId: "step-1", at, s: "delivered" } },
+      };
+      approvalsMock.current = new Map([
+        [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: true, updated_at })]],
+      ]);
+      fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+      await waitFor(() => expect(setApprovalStatusMock).toHaveBeenCalledWith("step-1", "done"));
+      expect(screen.queryByTestId("approval-strip")).toBeNull();
+    });
   });
 
   it("the folded bar shows the amber waiting chip", async () => {

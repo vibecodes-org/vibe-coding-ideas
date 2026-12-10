@@ -31,6 +31,11 @@ import { resolveDockView, type DockView } from "@/lib/terminal/first-run-flow";
 import type { TerminalConnectionState } from "@/lib/terminal/connection";
 import { isPreemptedClose, startBroughtBackAutoClose, type PopoutPayload } from "@/lib/terminal/popout-channel";
 import { dockStatusMeta, type StatusMeta } from "./terminal-session-view";
+import { toast } from "sonner";
+import { carryOnLine, redoLine } from "@/lib/terminal/approval-copy";
+import { TerminalApprovalStrip } from "./terminal-approval-strip";
+import { useCarryOnDriver } from "./use-carry-on-driver";
+import { useSessionApprovals } from "./use-session-approvals";
 import { MSG_SEEN_STORAGE_PREFIX, parseStoredSeen } from "./terminal-tabs";
 import {
   useTerminalSession,
@@ -115,6 +120,52 @@ export function TerminalPopoutView({ payload, onSessionActions }: TerminalPopout
       /* storage unavailable: best effort */
     }
   }, [messagesReached, payload.sid]);
+
+  // Card 1145 (D5): a popped-out session gets the same "waiting for your
+  // approval" bars as its dock tab, and carries on by itself the same way. The
+  // dock leaves a popped-out tab to this window, so exactly one of them acts.
+  const { approvalsBySid, setStatus: setApprovalStatus } = useSessionApprovals();
+  const approval = (approvalsBySid.get(payload.sid) ?? [])[0];
+  const carryOn = useCarryOnDriver(
+    [
+      {
+        key: "popout",
+        approval,
+        handle: {
+          status: state.status,
+          peerDegraded,
+          canCarryOn: session.canCarryOn === true,
+          carryOnStatus: session.carryOnStatus ?? {},
+          carryOnEpoch: session.carryOnEpoch ?? 0,
+          sendCarryOn: (r) => actions.sendCarryOn(r),
+        },
+      },
+    ],
+    (stepId) => void setApprovalStatus(stepId, "done"),
+  );
+  const carryOnDecision = carryOn.decisions.get("popout");
+  const handleApprovalAction = (action: "open" | "carryOn" | "redo" | "cancel") => {
+    if (!approval) return;
+    if (action === "open") {
+      window.open(
+        `/ideas/${approval.idea_id}/board?taskId=${encodeURIComponent(approval.task_id)}&stepId=${encodeURIComponent(approval.step_id)}&open=${Date.now()}`,
+        "_blank",
+        "noopener",
+      );
+      return;
+    }
+    if (action === "cancel") {
+      carryOn.cancel("popout");
+      return;
+    }
+    if (carryOn.manual("popout")) return;
+    const line = action === "carryOn" ? carryOnLine(approval.task_number) : redoLine(approval.task_number);
+    if (!line || !actions.typeLine(line)) {
+      toast.error("Couldn't type that into the terminal. Reconnect and try again.");
+      return;
+    }
+    void setApprovalStatus(approval.step_id, "done");
+  };
 
   // Keep the parent's action registry current — same "every render, no deps"
   // pattern as terminal-session-view.tsx's onRegisterActions, since `actions`
@@ -276,6 +327,19 @@ export function TerminalPopoutView({ payload, onSessionActions }: TerminalPopout
           </div>
         )}
       </div>
+
+      {approval && !broughtBack && carryOnDecision?.kind !== "done" && (
+        <TerminalApprovalStrip
+          status={approval.status === "approved" || approval.status === "sent_back" ? approval.status : "waiting"}
+          queuedReason={carryOnDecision?.kind === "queued" ? carryOnDecision.reason : carryOnDecision?.kind === "send" ? "busy" : undefined}
+          stepTitle={approval.step_title}
+          taskNumber={approval.task_number}
+          cardTitle={approval.card_title}
+          connected={state.status === "connected"}
+          onAction={handleApprovalAction}
+          onDismiss={() => void setApprovalStatus(approval.step_id, "dismissed")}
+        />
+      )}
 
       {state.status === "connected" &&
         (inputEnabled ? (

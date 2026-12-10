@@ -48,6 +48,27 @@ describe("approvalStripCopy", () => {
     expect(c.actions.map((a) => a.action)).toEqual(["dismiss"]);
     expect(c.cardText).toBe("Talk back");
   });
+  it("queued bar: the mock's four grey lines, one Cancel button, no Dismiss", () => {
+    const lines = {
+      draft: "You have unsent text in this session. It'll carry on after you send or clear it.",
+      busy: "It's busy. It'll carry on when it finishes what it's doing.",
+      asking: "It's asking you something. Answer it, then it'll carry on.",
+      reconnecting: "Reconnecting. It'll carry on once it's back.",
+    } as const;
+    for (const [reason, text] of Object.entries(lines)) {
+      const c = approvalStripCopy({ ...base, status: "approved", queuedReason: reason as keyof typeof lines });
+      expect(c.queued).toBe(true);
+      expect(c.title).toBe("Approved:");
+      expect(c.detail).toBe(text);
+      expect(c.actions).toEqual([{ action: "cancel", label: "Cancel" }]);
+    }
+  });
+  it("queued bar after a send-back says 'Sent back:'; a waiting notice is never queued", () => {
+    expect(approvalStripCopy({ ...base, status: "sent_back", queuedReason: "busy" }).title).toBe("Sent back:");
+    const w = approvalStripCopy({ ...base, status: "waiting", queuedReason: "busy" });
+    expect(w.queued).toBe(false);
+    expect(w.title).toBe("Waiting for your approval:");
+  });
   it("says how many more are waiting", () => {
     expect(approvalStripCopy({ ...base, status: "waiting", moreCount: 2 }).detail).toContain("and 2 more waiting.");
   });
