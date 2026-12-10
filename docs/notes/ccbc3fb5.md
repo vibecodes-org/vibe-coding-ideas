@@ -49,3 +49,11 @@
 ## Not done / owed
 - Mock not checked in a browser in this step (starting a local server was refused); it is static HTML.
 - These notes and the mock were written in the planning worktree, not the main checkout: writing to the main checkout was refused by the session's worktree isolation.
+
+## Rework after review (10 Dec 2026)
+- Limit-screen Reconnect: `performReattach` now returns true/false; the same-board path closes the failed limit tab only on true (and only if that tab still has no session). The old wait-a-tick-then-read-a-ref guess is gone.
+- Folded bar on a phone: the note renders both wordings (`responsive` variant): long text from `sm` up, short "N more here" below it; screen readers keep the long text (hidden at `sm`+ where the long text is visible).
+- The note's list now closes itself when the count reaches 0.
+- Changelog title reworded.
+- Tests added: limit Reconnect (same board, other board, failed re-attach), End from the note's list, short/compact/responsive wording.
+- Not checked in a real browser at 375px (needs a signed-in board); the short form is narrower than the old long text, so the bar only gets narrower.

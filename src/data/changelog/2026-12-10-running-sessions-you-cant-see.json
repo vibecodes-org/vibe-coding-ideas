@@ -1,5 +1,5 @@
 {
-  "title": "See the terminal sessions you can't see",
+  "title": "See every running terminal, even ones not in this window",
   "items": [
     {
       "type": "improvement",

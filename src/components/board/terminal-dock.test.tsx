@@ -175,6 +175,7 @@ vi.mock("./terminal-session-view", () => ({
     agent,
     onResumeEndedSession,
     onBrowseSessions,
+    capList,
     onReportSummary,
     onPopOut,
     onBringBack,
@@ -202,6 +203,11 @@ vi.mock("./terminal-session-view", () => ({
       sid: string | null,
     ) => void;
     onBrowseSessions?: () => void;
+    // Card 1142: the limit screen's list, as the dock hands it down.
+    capList?: {
+      groups: { rows: { sid: string }[] }[];
+      onReconnect: (sid: string, ideaId: string) => void;
+    } | null;
     onReportSummary: (key: string, summary: Record<string, unknown>) => void;
     onPopOut?: () => void;
     // Bug a9c37241 (Nick's field report, 2 Sep 2026): a popped-out session in
@@ -318,6 +324,38 @@ vi.mock("./terminal-session-view", () => ({
           <button data-testid="view-my-other-sessions" onClick={onBrowseSessions}>
             View my other sessions
           </button>
+        )}
+        {/* Card 1142: lets a test put this tab on the limit screen (no session
+            of its own), and stands in for the limit list's Reconnect buttons. */}
+        <button
+          data-testid={`report-cap-${entry.key}`}
+          onClick={() =>
+            onReportSummary(entry.key, {
+              status: "error",
+              sessionId: null,
+              errorKind: "cap-reached",
+              launchPhase: "idle",
+              platformSupported: true,
+              paired: false,
+              browserToken: null,
+              sessionKey: null,
+              readOnly: false,
+              autoAccept: false,
+            })
+          }
+        >
+          report cap
+        </button>
+        {capList?.groups.flatMap((g) =>
+          g.rows.map((r) => (
+            <button
+              key={r.sid}
+              data-testid={`cap-reconnect-${r.sid}`}
+              onClick={() => capList.onReconnect(r.sid, (r as { ideaId?: string }).ideaId ?? "")}
+            >
+              cap reconnect
+            </button>
+          )),
         )}
         {/* Lets a test drive this tab to a real ENDED status. Without it every
             stubbed tab reports nothing and the dock defaults it to "idle" —
@@ -1424,6 +1462,151 @@ describe("TerminalDock — another-session-here badge (card eaa55290)", () => {
     fireEvent.click(screen.getByTestId("chooser-reconnect-here-own-sid"));
 
     await waitFor(() => expect(screen.getByText("1 more running here, not in this window")).toBeInTheDocument());
+  });
+});
+
+// Card 1142 — Reconnect from the limit screen re-attaches, never creates, and
+// the failed limit tab goes away only when the re-attach worked.
+describe("TerminalDock — limit screen Reconnect (card 1142)", () => {
+  async function openLimitTab() {
+    await waitFor(() => expect(screen.getByTestId("chooser")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("chooser-start-new"));
+    await waitFor(() => expect(screen.getByTestId("session-view")).toBeInTheDocument());
+    const failedKey = screen.getByTestId("session-view").getAttribute("data-key")!;
+    fireEvent.click(screen.getByTestId(`report-cap-${failedKey}`));
+    return failedKey;
+  }
+  const calls = (url: string) => vi.mocked(globalThis.fetch).mock.calls.filter(([u]) => u === url);
+
+  it("same board: re-attaches, never creates, focuses the new tab and removes the failed one", async () => {
+    stubFetch(Promise.resolve([liveHereRow()]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    const failedKey = await openLimitTab();
+    fireEvent.click(await screen.findByTestId("cap-reconnect-sid-live-here"));
+    await waitFor(() => expect(calls("/api/terminal/session/reattach")).toHaveLength(1));
+    await waitFor(() => {
+      const views = screen.getAllByTestId("session-view");
+      expect(views).toHaveLength(1);
+      expect(views[0].getAttribute("data-key")).not.toBe(failedKey);
+      expect(views[0].getAttribute("data-active")).toBe("true");
+    });
+    expect(calls("/api/terminal/session")).toHaveLength(0);
+  });
+
+  it("other board: routes to that board's ?reconnect= link", async () => {
+    mockRouterPush.mockClear();
+    stubFetch(Promise.resolve([liveElsewhereRow()]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    await openLimitTab();
+    fireEvent.click(await screen.findByTestId("cap-reconnect-sid-live-elsewhere"));
+    await waitFor(() =>
+      expect(mockRouterPush).toHaveBeenCalledWith("/ideas/idea-OTHER/board?reconnect=sid-live-elsewhere"),
+    );
+    expect(calls("/api/terminal/session")).toHaveLength(0);
+  });
+
+  it("a failed re-attach leaves the failed tab where it is", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url === "/api/terminal/session/list")
+          return Promise.resolve({ ok: true, json: async () => ({ sessions: [liveHereRow()] }) });
+        if (url === "/api/terminal/session/reattach")
+          return Promise.resolve({ ok: false, json: async () => ({ error: "Session ended" }) });
+        return Promise.resolve({ ok: false, json: async () => ({}) });
+      }),
+    );
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    const failedKey = await openLimitTab();
+    fireEvent.click(await screen.findByTestId("cap-reconnect-sid-live-here"));
+    await waitFor(() => expect(calls("/api/terminal/session/reattach")).toHaveLength(1));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    const views = screen.getAllByTestId("session-view");
+    expect(views).toHaveLength(1);
+    expect(views[0].getAttribute("data-key")).toBe(failedKey);
+  });
+});
+
+// Card 1142 — the board note's list and its three wordings.
+describe("TerminalDock — hidden sessions note: End and wording (card 1142)", () => {
+  const rows3 = () => [
+    { ...liveHereRow(), sid: "own-sid" },
+    { ...liveHereRow(), sid: "other-sid-1" },
+    { ...liveHereRow(), sid: "other-sid-2" },
+  ];
+
+  it("End in the list posts once to the end route with that sid, and the row goes after the refresh", async () => {
+    rememberLastTabSid("own-sid");
+    let live = rows3();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url === "/api/terminal/session/list")
+          return Promise.resolve({ ok: true, json: async () => ({ sessions: live }) });
+        if (url === "/api/terminal/session/end") {
+          live = live.filter((r) => r.sid !== "other-sid-1");
+          return Promise.resolve({ ok: true, json: async () => ({}) });
+        }
+        return Promise.resolve({ ok: false, json: async () => ({}) });
+      }),
+    );
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    fireEvent.click(await screen.findByTestId("hidden-here-note"));
+    expect(screen.getAllByRole("button", { name: /^End session:/ })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: /^End session:/ })[0]);
+    const endCalls = () =>
+      vi.mocked(globalThis.fetch).mock.calls.filter(([u]) => u === "/api/terminal/session/end");
+    await waitFor(() => expect(endCalls()).toHaveLength(1));
+    expect(JSON.parse(String((endCalls()[0][1] as RequestInit).body)).sid).toBe("other-sid-1");
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^End session:/ })).toHaveLength(1));
+    expect(endCalls()).toHaveLength(1);
+  });
+
+  it("the open tab row shows the short note; on a phone width it shrinks to the number with the long text for screen readers", async () => {
+    stubFetch(
+      Promise.resolve([
+        { ...liveHereRow(), sid: "other-sid-1" },
+        { ...liveHereRow(), sid: "other-sid-2" },
+      ]),
+    );
+    const visibleText = (el: HTMLElement) => {
+      const c = el.cloneNode(true) as HTMLElement;
+      c.querySelectorAll(".sr-only").forEach((x) => x.remove());
+      return (c.textContent ?? "").trim();
+    };
+    const original = window.innerWidth;
+    try {
+      render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+      await waitFor(() => expect(screen.getByTestId("chooser")).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId("chooser-start-new"));
+      await waitFor(() => expect(screen.getByTestId("session-view")).toBeInTheDocument());
+      const expandBtn = screen.queryByRole("button", { name: "Expand terminal panel" });
+      if (expandBtn) fireEvent.click(expandBtn);
+      const note = await screen.findByTestId("hidden-here-note");
+      expect(visibleText(note)).toBe("⚠2 more here");
+
+      window.innerWidth = 375;
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      await waitFor(() => expect(visibleText(screen.getByTestId("hidden-here-note"))).toBe("⚠2"));
+      const n = screen.getByTestId("hidden-here-note");
+      expect(n.querySelector(".sr-only")?.textContent).toContain("2 more running here, not in this window");
+    } finally {
+      window.innerWidth = original;
+    }
+  });
+
+  it("the folded bar shows the short wording on a phone and the long one from sm up; screen readers get the long one", async () => {
+    rememberLastTabSid("own-sid");
+    stubFetch(Promise.resolve(rows3()));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    const note = await screen.findByTestId("hidden-here-note");
+    const long = within(note).getByText("2 more running here, not in this window");
+    const short = within(note).getByText("2 more here");
+    expect(long.className).toContain("hidden sm:inline");
+    expect(short.className).toContain("sm:hidden");
+    expect(note.textContent).toContain("(2 more running here, not in this window)");
   });
 });
 

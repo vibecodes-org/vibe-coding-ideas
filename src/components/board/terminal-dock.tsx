@@ -2224,7 +2224,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // stays collapsed (instant-continue — attach quietly, reopening feels
   // instant, design's veto-note wording: "the refresher never even notices
   // the reload").
-  const performReattach = useCallback(async (sid: string, opts: { focus: boolean }) => {
+  const performReattach = useCallback(async (sid: string, opts: { focus: boolean }): Promise<boolean> => {
     setChooserBusy(true);
     try {
       const res = await fetch("/api/terminal/session/reattach", {
@@ -2244,7 +2244,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           action: { label: "Retry", onClick: () => void performReattach(sid, opts) },
         });
         void refreshRegistry(); // the row may have just ended/expired — let the chooser reflect that
-        return;
+        return false;
       }
       const data = (await res.json()) as {
         sessionId: string;
@@ -2340,9 +2340,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       setActiveKey(entry.key);
       if (opts.focus) setExpanded(true);
       posthogRef.current?.capture("terminal_session_reconnected", { instant: !opts.focus });
+      return true;
     } catch (err) {
       logger.error("Terminal reattach failed", { sid, error: err instanceof Error ? err.message : String(err) });
       toast.error("Couldn't reconnect — check your connection and try again.");
+      return false;
     } finally {
       setChooserBusy(false);
     }
@@ -2779,10 +2781,10 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     async (sid: string, targetIdeaId: string, failedKey: string) => {
       const failedHasNoSession = () => !summariesRef.current[failedKey]?.sessionId;
       if (targetIdeaId === ideaId) {
-        await performReattach(sid, { focus: true });
-        await new Promise((r) => setTimeout(r, 0));
-        const attached = sessionsRef.current.some((s) => s.key !== failedKey && s.attach?.sessionId === sid);
-        if (attached && failedHasNoSession()) removeEntry(failedKey);
+        const ok = await performReattach(sid, { focus: true });
+        // Success is the return value, not a guess about when state settles.
+        // The guard keeps a tab that has a session from ever being closed.
+        if (ok && failedHasNoSession()) removeEntry(failedKey);
       } else {
         if (failedHasNoSession()) removeEntry(failedKey);
         handleMySessionsReconnect(sid, targetIdeaId);
@@ -3273,7 +3275,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             </span>
           )}
           <HiddenHereNote
-            variant="long"
+            variant="responsive"
             rows={hiddenHereRows}
             onReconnect={(sid, targetIdeaId) => handleMySessionsReconnect(sid, targetIdeaId)}
             onEnd={endSessionFromList}

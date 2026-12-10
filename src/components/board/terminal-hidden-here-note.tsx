@@ -18,7 +18,7 @@ import {
 } from "@/lib/terminal/hidden-sessions";
 import { TerminalSessionRows } from "./terminal-session-row";
 
-export type HiddenHereVariant = "long" | "short" | "compact";
+export type HiddenHereVariant = "long" | "short" | "compact" | "responsive";
 
 export function HiddenHereNote({
   variant,
@@ -33,6 +33,8 @@ export function HiddenHereNote({
 }) {
   const [open, setOpen] = useState(false);
   const n = rows.length;
+  // Don't let the list pop open by itself the next time sessions appear.
+  if (n === 0 && open) setOpen(false);
   // Nothing left out of view → the note and its list go away.
   if (n === 0) return null;
 
@@ -52,8 +54,21 @@ export function HiddenHereNote({
           )}
         >
           <span aria-hidden="true">⚠</span>
-          {variant === "long" ? longText : variant === "short" ? hiddenHereShort(n) : n}
-          {variant !== "long" && <span className="sr-only"> ({longText})</span>}
+          {variant === "responsive" ? (
+            <>
+              <span className="hidden sm:inline">{longText}</span>
+              <span className="sm:hidden">{hiddenHereShort(n)}</span>
+            </>
+          ) : variant === "long" ? (
+            longText
+          ) : variant === "short" ? (
+            hiddenHereShort(n)
+          ) : (
+            n
+          )}
+          {variant !== "long" && (
+            <span className={variant === "responsive" ? "sr-only sm:hidden" : "sr-only"}> ({longText})</span>
+          )}
           <ChevronDown aria-hidden="true" className="h-3 w-3" />
         </button>
       </PopoverTrigger>
