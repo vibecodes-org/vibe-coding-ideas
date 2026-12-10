@@ -331,6 +331,7 @@ function renderErrorView(
     onBrowseSessions?: () => void;
     onResumeEndedSession?: (payload: BrowserLaunchPayload, sid: string | null) => void;
     wakeResume?: { cwd: string; claudeSessionId: string | null } | null;
+    capList?: import("./terminal-session-view").CapListProps | null;
   } = {},
 ) {
   return render(
@@ -347,6 +348,7 @@ function renderErrorView(
       onAnnounce={vi.fn()}
       onReconnectTakenOver={onReconnectTakenOver}
       onCapExceeded={onCapExceeded}
+      capList={extra.capList}
       onBrowseSessions={extra.onBrowseSessions}
       onResumeEndedSession={extra.onResumeEndedSession}
       wakeResume={extra.wakeResume}
@@ -587,6 +589,66 @@ describe("TerminalSessionView — same-owner takeover state", () => {
     const button = screen.getByRole("button", { name: "View my sessions" });
     fireEvent.click(button);
     expect(onCapExceeded).toHaveBeenCalled();
+  });
+
+  // Card 1142: the limit screen lists the running sessions it is counting.
+  describe("limit screen session list (card 1142)", () => {
+    const mk = (sid: string, ideaId: string, ideaTitle: string, openHere: boolean) => ({
+      sid,
+      ideaId,
+      ideaTitle,
+      taskId: null,
+      taskTitle: null,
+      machineLabel: "Mac",
+      cwd: "/p/x",
+      claudeSessionId: null,
+      createdAt: new Date().toISOString(),
+      status: "active" as const,
+      endedAt: null,
+      displayName: null,
+      openHere,
+    });
+    const groups = [
+      { ideaId: "idea-1", ideaTitle: "Board A", isCurrent: true, rows: [mk("s1", "idea-1", "Board A", true), mk("s2", "idea-1", "Board A", false)] },
+      { ideaId: "idea-2", ideaTitle: "Board B", isCurrent: false, rows: [mk("s3", "idea-2", "Board B", false)] },
+    ];
+
+    it("shows the not-open count, board headers, open-here rows and Reconnect buttons", () => {
+      installMockErrorSession({ errorKind: "cap-reached", closeCode: null, closeReason: null });
+      renderErrorView(vi.fn(), vi.fn(), {
+        capList: { groups, notOpenHereCount: 2, roomAvailable: false, onReconnect: vi.fn(), onEnd: vi.fn(async () => {}) },
+      });
+      expect(screen.getByText("2 of them aren't open in this window.")).toBeInTheDocument();
+      expect(screen.getByText("Board B")).toBeInTheDocument();
+      expect(screen.getByText(/this board/)).toBeInTheDocument();
+      expect(screen.getAllByText("open in this window")).toHaveLength(1);
+      expect(screen.getAllByRole("button", { name: /^Reconnect:/ })).toHaveLength(2);
+      expect(screen.getAllByText("No card")).toHaveLength(3);
+      expect(screen.queryByText(/There's room now/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/End one from My sessions/)).not.toBeInTheDocument();
+    });
+
+    it("End calls onEnd for that session only; room-now line makes Try again primary", () => {
+      installMockErrorSession({ errorKind: "cap-reached", closeCode: null, closeReason: null });
+      const onEnd = vi.fn(async () => {});
+      renderErrorView(vi.fn(), vi.fn(), {
+        capList: { groups, notOpenHereCount: 2, roomAvailable: true, onReconnect: vi.fn(), onEnd },
+      });
+      fireEvent.click(screen.getAllByRole("button", { name: /^End session:/ })[2]);
+      expect(onEnd).toHaveBeenCalledWith("s3");
+      expect(onEnd).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/There's room now/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Try again/ }).className).toContain("bg-emerald-500");
+    });
+
+    it("falls back to the old wording and View my sessions button with an empty list", () => {
+      installMockErrorSession({ errorKind: "cap-reached", closeCode: null, closeReason: null });
+      renderErrorView(vi.fn(), vi.fn(), {
+        capList: { groups: [], notOpenHereCount: 0, roomAvailable: false, onReconnect: vi.fn(), onEnd: vi.fn(async () => {}) },
+      });
+      expect(screen.getByText(/End one from My sessions/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "View my sessions" })).toBeInTheDocument();
+    });
   });
 
   it("renders no 'View my sessions' button without a handler, or on non-cap errors", () => {

@@ -86,6 +86,13 @@ import {
 } from "./use-terminal-session";
 import { paneAccessibleName, paneFocusWord } from "@/lib/terminal/split-view";
 import { capRefusalMessage } from "@/lib/terminal/session-cap";
+import {
+  CAP_ROOM_NOW_LINE,
+  SESSION_TAKEOVER_LINE,
+  capNotOpenHereLine,
+  type HiddenSessionGroup,
+} from "@/lib/terminal/hidden-sessions";
+import { TerminalSessionGroups } from "./terminal-session-row";
 import { E2EE_COPY, e2eeCopyFor, notEncryptedCopy } from "@/lib/terminal/e2ee-copy";
 import { REMOTE_CONTROL_EARLY_EXIT_HINT } from "@/lib/terminal/remote-control-mode";
 import { endedCopy, endedReasonAllowsResume, type EndedCopy } from "@/lib/terminal/ended-copy";
@@ -164,6 +171,8 @@ interface TerminalSessionViewProps {
   onAnnounce: (text: string) => void;
   /** Opens the dock's "My sessions" panel on a cap refusal (E1, design §7b). */
   onCapExceeded?: () => void;
+  /** Card 1142: the limit screen's list of running sessions (null/omitted → the plain pane with "View my sessions"). */
+  capList?: CapListProps | null;
   /** Card 0301fe8e: reconnects to the live session already running a conversation this tab tried to Resume (the mint route's `conversation_live` refusal). */
   onConversationLive?: (liveSid: string, liveIdeaId: string) => void;
   /**
@@ -365,6 +374,7 @@ export function TerminalSessionView({
   onRegisterActions,
   onAnnounce,
   onCapExceeded,
+  capList,
   onConversationLive,
   poppedOut = false,
   onPopOut,
@@ -1221,6 +1231,7 @@ export function TerminalSessionView({
               }}
               onBrowseSessions={onBrowseSessions}
               onCapExceeded={onCapExceeded}
+              capList={capList}
             />
           )}
           {endedDetailsShown && (
@@ -1405,6 +1416,7 @@ function StateOverlay({
   onReconnectTakenOver,
   onBrowseSessions,
   onCapExceeded,
+  capList,
   onDownloadHelper,
   agent,
   onAgentChange,
@@ -1461,6 +1473,8 @@ function StateOverlay({
    * pane so the fix is one click away even after the toast has gone.
    */
   onCapExceeded?: () => void;
+  /** Card 1142: see TerminalSessionViewProps' same-named prop. */
+  capList?: CapListProps | null;
   /** Every download affordance runs the shared stand-down-first flow. */
   onDownloadHelper: () => void;
   /** Codex support (docs/codex-terminal-ux-design.html §1b, implementation slice 2) — see TerminalSessionViewProps' same-named prop. */
@@ -1738,19 +1752,30 @@ function StateOverlay({
         <>
           <CircleAlert className="h-7 w-7 text-rose-400" />
           <div className="text-base font-semibold text-rose-400">{errorTitle(state)}</div>
-          <p className="max-w-md text-[13px] text-zinc-400">{errorMessage(state)}</p>
-          {state.errorKind === "cap-reached" && onCapExceeded && (
-            // Card 695c2c54: the pane's copy names the fix (end a session in
-            // My sessions) — this button IS that fix, same handler as the
-            // cap-refusal toast's action, still here after the toast is gone.
-            <Button
-              size="sm"
-              className="bg-emerald-500 text-sm font-semibold text-emerald-950 hover:bg-emerald-400"
-              onClick={onCapExceeded}
-            >
-              View my sessions
-            </Button>
-          )}
+          {(() => {
+            const showCapList = state.errorKind === "cap-reached" && !!capList && capList.groups.length > 0;
+            const message = errorMessage(state);
+            return (
+              <>
+                <p className="max-w-md text-[13px] text-zinc-400">
+                  {showCapList ? message.replace(" End one from My sessions.", "") : message}
+                </p>
+                {showCapList && capList && <CapSessionList capList={capList} />}
+                {state.errorKind === "cap-reached" && onCapExceeded && !showCapList && (
+                  // Card 695c2c54: the pane's copy names the fix (end a session in
+                  // My sessions) — this button IS that fix, same handler as the
+                  // cap-refusal toast's action, still here after the toast is gone.
+                  <Button
+                    size="sm"
+                    className="bg-emerald-500 text-sm font-semibold text-emerald-950 hover:bg-emerald-400"
+                    onClick={onCapExceeded}
+                  >
+                    View my sessions
+                  </Button>
+                )}
+              </>
+            );
+          })()}
           {/* Card dccd6c95 (sleep/resume routing): a generic error ("This
               session is already open elsewhere", a relay hiccup, etc.) used
               to be a dead end whose only action mints an unrelated fresh
@@ -1768,7 +1793,11 @@ function StateOverlay({
             <Button
               variant="outline"
               size="sm"
-              className="border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:bg-zinc-700"
+              className={
+                state.errorKind === "cap-reached" && capList?.roomAvailable && capList.groups.length > 0
+                  ? "border-transparent bg-emerald-500 font-semibold text-emerald-950 hover:bg-emerald-400"
+                  : "border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:bg-zinc-700"
+              }
               onClick={onLaunchAgain}
             >
               <RotateCw className="h-3.5 w-3.5" /> Try again
@@ -1782,14 +1811,25 @@ function StateOverlay({
               skipped on cap-reached when the dedicated "View my sessions"
               button above is rendering — that button already covers what
               this link promises here, and showing both is redundant. */}
-          {onBrowseSessions && !(state.errorKind === "cap-reached" && onCapExceeded) && (
+          {state.errorKind === "cap-reached" && onCapExceeded && capList && capList.groups.length > 0 ? (
             <button
               type="button"
               className="text-[11px] text-zinc-500 underline hover:text-zinc-300"
-              onClick={onBrowseSessions}
+              onClick={onCapExceeded}
             >
-              View my other sessions
+              View my sessions
             </button>
+          ) : (
+            onBrowseSessions &&
+            !(state.errorKind === "cap-reached" && onCapExceeded) && (
+              <button
+                type="button"
+                className="text-[11px] text-zinc-500 underline hover:text-zinc-300"
+                onClick={onBrowseSessions}
+              >
+                View my other sessions
+              </button>
+            )
           )}
         </>
       )}
@@ -2024,6 +2064,38 @@ function errorTitle(state: TerminalConnectionState): string {
     default:
       return "Something went wrong";
   }
+}
+
+/** Card 1142: what the limit screen needs to list the running sessions. */
+export interface CapListProps {
+  groups: HiddenSessionGroup[];
+  notOpenHereCount: number;
+  /** The active count is now below the limit — Try again becomes the primary button. */
+  roomAvailable: boolean;
+  onReconnect: (sid: string, ideaId: string) => void;
+  /** Ends the session, then refreshes the list. */
+  onEnd: (sid: string) => Promise<void>;
+}
+
+function CapSessionList({ capList }: { capList: CapListProps }) {
+  return (
+    <div className="flex w-full max-w-xl flex-col gap-2 text-left">
+      {capList.notOpenHereCount > 0 && (
+        <p className="text-center text-[12px] font-semibold text-amber-300">
+          {capNotOpenHereLine(capList.notOpenHereCount)}
+        </p>
+      )}
+      <div className="max-h-[min(300px,45vh)] overflow-y-auto rounded-md border border-zinc-800 bg-zinc-900/60">
+        <TerminalSessionGroups groups={capList.groups} onReconnect={capList.onReconnect} onEnd={capList.onEnd} />
+      </div>
+      <p className="text-center text-[11px] text-zinc-500">{SESSION_TAKEOVER_LINE}</p>
+      {capList.roomAvailable && (
+        <p role="status" className="text-center text-[12px] font-semibold text-emerald-400">
+          {CAP_ROOM_NOW_LINE}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function errorMessage(state: TerminalConnectionState): string {

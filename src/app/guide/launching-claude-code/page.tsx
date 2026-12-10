@@ -293,8 +293,20 @@ export default function LaunchingClaudeCodePage() {
               <strong className="text-foreground">&quot;+&quot;</strong>)
               opens a new tab rather than replacing what&apos;s already
               running. The dock shows how many in-browser sessions you can
-              have running at once, and explains what to do if you&apos;re at
-              that limit.
+              have running at once. If you&apos;re at that limit, the screen
+              lists every session that is running, grouped by board, with
+              Reconnect and End buttons so you can free a slot there and then
+              press Try again.
+            </li>
+            <li>
+              <strong className="text-foreground">
+                Sessions running out of view
+              </strong>{" "}
+              — a session keeps running if you close or reload the browser tab
+              that started it. The terminal bar then shows an amber note such
+              as &quot;2 more running here, not in this window&quot;. Press it
+              to see those sessions and bring each one back as a tab with
+              Reconnect, or stop it with End.
             </li>
             <li>
               <strong className="text-foreground">

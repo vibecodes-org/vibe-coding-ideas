@@ -1,0 +1,13 @@
+{
+  "title": "See the terminal sessions you can't see",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "When you reach the terminal limit, the screen now lists every session that is running, grouped by board, with Reconnect and End buttons. End one, then press Try again to start the terminal you wanted."
+    },
+    {
+      "type": "improvement",
+      "description": "If a session is still running but its tab is gone from your window (for example you closed or reloaded the browser tab that started it), the terminal bar now says \"2 more running here, not in this window\". Press it to bring them back as tabs, or end them."
+    }
+  ]
+}

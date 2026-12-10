@@ -37,6 +37,15 @@
 - Changelog entry in src/data/changelog/.
 - Tests with old wording: terminal-session-view.test.tsx, terminal-dock.test.tsx, use-terminal-session.test.ts, chooser-data.test.ts.
 
+## Build decisions (10 Dec 2026)
+- Nick approved all 7 decisions as recommended.
+- Built as one change: shared row (terminal-session-row.tsx), pure helper (hidden-sessions.ts), board note (terminal-hidden-here-note.tsx).
+- Deviation: My sessions' own row markup was NOT refactored onto the shared row. Its rows carry the rename field and a different fallback label; touching it risked changing its look. The new row copies its button classes exactly. Worth a later tidy-up.
+- Deviation: "room now" uses the client cap number (getTerminalSessionCap), because the tab summary does not carry the refusal's own cap.
+- Reconnect from the limit list waits one tick after re-attach and only closes the failed limit tab if the re-attached tab exists and the failed tab has no session of its own.
+- The My sessions badge is decremented locally after End (it otherwise only updates when the panel loads).
+- 375px not browser-checked: rows use flex-wrap so buttons drop under the name; the list scrolls inside max-h-[min(300px,45vh)].
+
 ## Not done / owed
 - Mock not checked in a browser in this step (starting a local server was refused); it is static HTML.
 - These notes and the mock were written in the planning worktree, not the main checkout: writing to the main checkout was refused by the session's worktree isolation.

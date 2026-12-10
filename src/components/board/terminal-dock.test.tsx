@@ -1329,7 +1329,7 @@ describe("TerminalDock — another-session-here badge (card eaa55290)", () => {
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
 
     await waitFor(() => expect(screen.getByTestId("session-view")).toBeInTheDocument());
-    expect(screen.queryByText(/sessions? (?:is|are) live here/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/running here, not in this window/)).not.toBeInTheDocument();
   });
 
   it("stays hidden when the only live session here is this tab's own", async () => {
@@ -1338,7 +1338,7 @@ describe("TerminalDock — another-session-here badge (card eaa55290)", () => {
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
 
     await waitFor(() => expect(screen.getByTestId("chooser")).toBeInTheDocument());
-    expect(screen.queryByText(/sessions? (?:is|are) live here/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/running here, not in this window/)).not.toBeInTheDocument();
   });
 
   it("shows singular copy for exactly one other live session on this board", async () => {
@@ -1351,7 +1351,7 @@ describe("TerminalDock — another-session-here badge (card eaa55290)", () => {
     );
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
 
-    await waitFor(() => expect(screen.getByText("Another session is live here")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("1 more running here, not in this window")).toBeInTheDocument());
     // Never worded as a stranger's session — Phase 1 is same-user-only (the
     // investigation step confirmed terminal_sessions RLS is owner-only).
     expect(screen.queryByText(/someone else/i)).not.toBeInTheDocument();
@@ -1368,7 +1368,32 @@ describe("TerminalDock — another-session-here badge (card eaa55290)", () => {
     );
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
 
-    await waitFor(() => expect(screen.getByText("2 other sessions are live here")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("2 more running here, not in this window")).toBeInTheDocument());
+  });
+
+  it("the note opens a list of the hidden sessions with Reconnect (re-attach, never create) and End (card 1142)", async () => {
+    rememberLastTabSid("own-sid");
+    stubFetch(
+      Promise.resolve([
+        { ...liveHereRow(), sid: "own-sid" },
+        { ...liveHereRow(), sid: "other-sid-1" },
+        { ...liveHereRow(), sid: "other-sid-2" },
+      ]),
+    );
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+
+    const note = await screen.findByTestId("hidden-here-note");
+    fireEvent.click(note);
+    expect(await screen.findByText("Running on this board, not in this window")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Reconnect:/ })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^End session:/ })).toHaveLength(2);
+
+    fireEvent.click(screen.getAllByRole("button", { name: /^Reconnect:/ })[0]);
+    const fetchMock = vi.mocked(globalThis.fetch);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([u]) => u === "/api/terminal/session/reattach")).toBe(true),
+    );
+    expect(fetchMock.mock.calls.some(([u]) => u === "/api/terminal/session")).toBe(false);
   });
 
   it("never counts a live session on a DIFFERENT board", async () => {
@@ -1377,7 +1402,7 @@ describe("TerminalDock — another-session-here badge (card eaa55290)", () => {
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
 
     await waitFor(() => expect(screen.getByTestId("chooser")).toBeInTheDocument());
-    expect(screen.queryByText(/sessions? (?:is|are) live here/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/running here, not in this window/)).not.toBeInTheDocument();
   });
 
   it("updates reactively — appears once a registry refresh reveals a 2nd live session here", async () => {
@@ -1389,7 +1414,7 @@ describe("TerminalDock — another-session-here badge (card eaa55290)", () => {
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
 
     await waitFor(() => expect(screen.getByTestId("chooser")).toBeInTheDocument());
-    expect(screen.queryByText(/sessions? (?:is|are) live here/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/running here, not in this window/)).not.toBeInTheDocument();
 
     // Force a registry refresh via the same fallback `performReattach`'s
     // failure path already triggers (see the Bug A retry tests above) —
@@ -1398,7 +1423,7 @@ describe("TerminalDock — another-session-here badge (card eaa55290)", () => {
     // runs and picks up the 2nd row.
     fireEvent.click(screen.getByTestId("chooser-reconnect-here-own-sid"));
 
-    await waitFor(() => expect(screen.getByText("Another session is live here")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("1 more running here, not in this window")).toBeInTheDocument());
   });
 });
 
@@ -3084,7 +3109,7 @@ describe("TerminalDock — multi-terminal reload restore", () => {
 
     await waitFor(() => expect(screen.getAllByTestId("session-view")).toHaveLength(2));
     expect(reattached.sort()).toEqual(["own-sid-1", "own-sid-2"]);
-    expect(screen.queryByText(/sessions? (?:is|are) live here/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/running here, not in this window/)).not.toBeInTheDocument();
     expect(screen.queryByTestId("chooser")).not.toBeInTheDocument();
   });
 
