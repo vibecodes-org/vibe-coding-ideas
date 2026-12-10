@@ -254,6 +254,11 @@ interface TerminalSessionViewProps {
    */
   onBrowseSessions?: () => void;
   /**
+   * Card #1121: open Claude in a Terminal window instead (the backup). Passed by
+   * the dock only; omitted in the pop-out and for a tab on another board.
+   */
+  onOpenInTerminal?: () => void;
+  /**
    * Codex support (docs/codex-terminal-ux-design.html §1b, implementation
    * slice 2) — the picker's current value/handler for the "Ready when you
    * are" panel (a paired, idle Mac with nothing to reattach to). Omitted →
@@ -383,6 +388,7 @@ export function TerminalSessionView({
   onRetryReconnect,
   onResumeEndedSession,
   onBrowseSessions,
+  onOpenInTerminal,
   agent,
   onAgentChange,
   liveSessionCount,
@@ -1230,6 +1236,7 @@ export function TerminalSessionView({
                 if (pair) onReconnectTakenOver?.(pair.sessionId);
               }}
               onBrowseSessions={onBrowseSessions}
+              onOpenInTerminal={onOpenInTerminal}
               onCapExceeded={onCapExceeded}
               capList={capList}
             />
@@ -1415,6 +1422,7 @@ function StateOverlay({
   onCopyBridge,
   onReconnectTakenOver,
   onBrowseSessions,
+  onOpenInTerminal,
   onCapExceeded,
   capList,
   onDownloadHelper,
@@ -1467,6 +1475,8 @@ function StateOverlay({
   onReconnectTakenOver: () => void;
   /** See TerminalSessionViewProps' same-named prop. */
   onBrowseSessions?: () => void;
+  /** Card #1121: opens Claude in a Terminal window. Shown on screens where the browser session can't start. */
+  onOpenInTerminal?: () => void;
   /**
    * Card 695c2c54: opens the dock's "My sessions" panel — the same handler
    * the cap-refusal toast fires. Rendered as a button on the cap-reached
@@ -1492,7 +1502,14 @@ function StateOverlay({
     <div className="absolute inset-0 flex flex-col items-center justify-center-safe gap-3 overflow-y-auto bg-[#0c0c0e]/95 px-6 py-6 text-center">
       {view === "coming-soon" && <ComingSoonPanel />}
 
-      {view === "setup" && <SetupPanel platform={platform} onConnect={onConnectSetup} onDownload={onDownloadHelper} />}
+      {view === "setup" && (
+        <SetupPanel
+          platform={platform}
+          onConnect={onConnectSetup}
+          onDownload={onDownloadHelper}
+          onOpenInTerminal={onOpenInTerminal}
+        />
+      )}
 
       {view === "ready" && (
         <ReadyPanel
@@ -1509,14 +1526,14 @@ function StateOverlay({
       )}
 
       {view === "timeout-new" && (
-        <TimeoutPanel copy={copy} variant="new" onRetry={onRetry} onDownload={onDownloadHelper} />
+        <TimeoutPanel copy={copy} variant="new" onRetry={onRetry} onDownload={onDownloadHelper} onOpenInTerminal={onOpenInTerminal} />
       )}
       {view === "timeout-returning" && (
-        <TimeoutPanel copy={copy} variant="returning" onRetry={onRetry} onDownload={onDownloadHelper} />
+        <TimeoutPanel copy={copy} variant="returning" onRetry={onRetry} onDownload={onDownloadHelper} onOpenInTerminal={onOpenInTerminal} />
       )}
 
       {view === "legacy-waiting" && pairingTimedOut && (
-        <TimeoutPanel copy={copy} variant="returning" onRetry={onRetry} onDownload={onDownloadHelper} />
+        <TimeoutPanel copy={copy} variant="returning" onRetry={onRetry} onDownload={onDownloadHelper} onOpenInTerminal={onOpenInTerminal} />
       )}
 
       {view === "legacy-waiting" && !pairingTimedOut && (
@@ -1617,6 +1634,7 @@ function StateOverlay({
               >
                 <TerminalIcon className="h-4 w-4" /> Start again
               </Button>
+              <TerminalBackupBlock copy={copy.backup} onOpen={onOpenInTerminal} />
             </div>
           ) : ended.primary === "resume" && canResume ? (
             <div className="flex flex-wrap justify-center gap-2.5">
@@ -1712,6 +1730,7 @@ function StateOverlay({
             </Button>
           </div>
           <p className="max-w-md text-[11px] text-zinc-500">{e2ee.required.fine}</p>
+          <TerminalBackupBlock copy={copy.backup} onOpen={onOpenInTerminal} />
         </>
       )}
 
@@ -1831,8 +1850,58 @@ function StateOverlay({
               </button>
             )
           )}
+          {errorOffersTerminalBackup(state.errorKind) && (
+            <TerminalBackupBlock copy={copy.backup} onOpen={onOpenInTerminal} />
+          )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Card #1121: which error screens offer "Open Claude Code in a terminal
+ * instead". An allow-list: only the failures a Terminal window gets around (the
+ * helper or the secure link not coming up). A session limit, another account's
+ * session or an already-open session are not fixed by it.
+ */
+export function errorOffersTerminalBackup(kind: TerminalConnectionState["errorKind"]): boolean {
+  return (
+    kind === "connect-timeout" ||
+    kind === "relay-unreachable" ||
+    kind === "session-mint-failed" ||
+    kind === "unknown" ||
+    kind === null ||
+    kind === undefined
+  );
+}
+
+/** The backup under a screen where the browser session can't start. Renders nothing without a handler. */
+function TerminalBackupBlock({
+  copy,
+  onOpen,
+  setup = false,
+}: {
+  copy: FirstRunCopy["backup"];
+  onOpen?: () => void;
+  setup?: boolean;
+}) {
+  if (!onOpen) return null;
+  return (
+    <div
+      className="mt-1 flex w-full max-w-md flex-col items-center gap-1.5 border-t border-zinc-800 pt-3"
+      data-testid="terminal-backup"
+    >
+      <p className="text-[12px] text-zinc-400">{setup ? copy.setupQuestion : copy.question}</p>
+      <Button
+        variant="outline"
+        size="sm"
+        className="border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:bg-zinc-700"
+        onClick={onOpen}
+      >
+        <TerminalIcon className="h-3.5 w-3.5" /> {copy.button}
+      </Button>
+      <p className="text-[11px] text-zinc-500">{copy.fine}</p>
     </div>
   );
 }
@@ -1886,10 +1955,12 @@ function SetupPanel({
   platform,
   onConnect,
   onDownload,
+  onOpenInTerminal,
 }: {
   platform: TerminalPlatform;
   onConnect: () => void;
   onDownload: () => void;
+  onOpenInTerminal?: () => void;
 }) {
   const copy = firstRunCopyFor(platform.os).setup;
   const alt = platform.altDownload;
@@ -1961,6 +2032,7 @@ function SetupPanel({
         </Button>
         <p className="mt-2 text-center text-[11.5px] text-zinc-500">{copy.alreadyInstalled}</p>
       </SetupStep>
+      <TerminalBackupBlock copy={firstRunCopyFor(platform.os).backup} onOpen={onOpenInTerminal} setup />
     </div>
   );
 }
@@ -1998,11 +2070,13 @@ function TimeoutPanel({
   variant,
   onRetry,
   onDownload,
+  onOpenInTerminal,
 }: {
   copy: FirstRunCopy;
   variant: "new" | "returning";
   onRetry: () => void;
   onDownload: () => void;
+  onOpenInTerminal?: () => void;
 }) {
   const copy = variant === "new" ? all.timeoutNew : all.timeoutReturning;
   const secondaryLabel = variant === "new" ? all.timeoutNew.download : all.timeoutReturning.reinstall;
@@ -2024,6 +2098,7 @@ function TimeoutPanel({
         </button>
       </div>
       <p className="text-[11.5px] text-zinc-500">{footer}</p>
+      <TerminalBackupBlock copy={all.backup} onOpen={onOpenInTerminal} />
     </>
   );
 }

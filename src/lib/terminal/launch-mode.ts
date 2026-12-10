@@ -1,3 +1,9 @@
+// BACKUP PATH NOTE (card #1121): launching in a Terminal window (the claude-cli://
+// link, and Codex's terminal window) is a tucked-away backup now that browser
+// sessions are the normal route. It stays because Claude's needs neither the
+// helper nor the relay. FIXES ONLY: do not build new features on it. Future
+// launch features target browser sessions.
+//
 // In-app terminal — launch-mode selection + cross-component launch bus (SLICE 4).
 //
 // "Launch Claude Code" is a PICK-ONE-PER-CLICK control: each launch starts Claude in

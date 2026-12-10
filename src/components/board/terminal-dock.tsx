@@ -51,6 +51,7 @@
 // AnnounceBoardIdea); there is no feature flag any more.
 
 import { leadingCardNumber } from "@/lib/card-number";
+import { launchClaudeInTerminalWindow } from "@/lib/terminal/claude-window-launch";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { ChevronUp, ChevronDown, ChevronLeft, Circle, ListTree, Loader2, Lock, Pencil, Plus, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
@@ -4156,6 +4157,21 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             }
             onConversationLive={reconnectToLiveSession}
             onBrowseSessions={() => openChooserToBrowse(entry.key)}
+            onOpenInTerminal={
+              // Card #1121: the backup is offered for this dock's own board only
+              // (the folder rule reads this board's recorded folders) and never in
+              // the pop-out window.
+              !poppedOutKeys.has(entry.key) && !resolveTabBoardIdentity(entry, ideaId, ideaTitle).isOtherBoard
+                ? () =>
+                    void launchClaudeInTerminalWindow({
+                      ideaId,
+                      ideaTitle,
+                      ideaGithubUrl,
+                      recordedProjectPaths,
+                      task: entry.taskId && entry.taskTitle ? { id: entry.taskId, title: entry.taskTitle } : undefined,
+                    })
+                : undefined
+            }
             agent={chooserAgent}
             onAgentChange={handleAgentPickerChange}
             liveSessionCount={liveSessionCount}

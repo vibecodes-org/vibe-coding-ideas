@@ -50,6 +50,14 @@ export const FIRST_RUN_COPY = {
     reinstall: "Re-install the helper",
     reassure: "Your work on your Mac is safe.",
   },
+  // Card #1121: the backup shown under a screen where the browser session can't
+  // start. Claude only, because it is the one agent that runs without the helper.
+  backup: {
+    question: "Need to keep working now?",
+    setupQuestion: "Not ready to install it?",
+    button: "Open Claude Code in a terminal instead",
+    fine: "Opens a Terminal window on your computer. Works without the helper.",
+  },
   // Linux, phones and tablets — calm "coming soon", no deep link (criterion
   // #10). Windows left this panel in release 1b (Nick, 24 Nov 2026: the greyed
   // Windows button and its hint went with it).

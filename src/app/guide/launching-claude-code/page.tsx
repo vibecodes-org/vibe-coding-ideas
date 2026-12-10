@@ -75,7 +75,15 @@ export default function LaunchingClaudeCodePage() {
             <li>
               <strong className="text-foreground">Task card menu</strong> (the{" "}
               <strong className="text-foreground">...</strong> on a card) —
-              five launch choices:{" "}
+              on a Mac or Windows PC, three browser choices:{" "}
+              <strong className="text-foreground">&quot;Launch in browser terminal&quot;</strong>,{" "}
+              <strong className="text-foreground">&quot;Launch Codex in browser terminal&quot;</strong>{" "}
+              and{" "}
+              <strong className="text-foreground">&quot;Launch Antigravity in browser terminal&quot;</strong>,
+              then one tucked-away{" "}
+              <strong className="text-foreground">&quot;Open in a terminal instead&quot;</strong>{" "}
+              item that opens a short list (Claude Code, and Codex on a Mac) for a Terminal window.
+              On other devices the card menu keeps its five choices:{" "}
               <strong className="text-foreground">&quot;Launch in Claude Code&quot;</strong>,{" "}
               <strong className="text-foreground">&quot;Launch in browser terminal&quot;</strong>,{" "}
               <strong className="text-foreground">&quot;Launch in Codex&quot;</strong>,{" "}
@@ -102,18 +110,35 @@ export default function LaunchingClaudeCodePage() {
         </section>
 
         <section>
+          <h2 className="mb-4 text-2xl font-semibold">When the browser terminal can&apos;t start</h2>
+          <p className="text-muted-foreground">
+            If the helper isn&apos;t installed, isn&apos;t answering or is out of
+            date, or the secure link can&apos;t come up, the terminal panel shows
+            an{" "}
+            <strong className="text-foreground">&quot;Open Claude Code in a terminal instead&quot;</strong>{" "}
+            button. It opens Claude Code in a Terminal window for the same card
+            and project folder, and it works without the helper. The failed tab
+            stays put, so you can still hit Retry.
+          </p>
+        </section>
+
+        <section>
           <h2 className="mb-4 text-2xl font-semibold">The Launch Options Dropdown</h2>
           <p className="mb-4 text-muted-foreground">
             The chevron next to the launch button opens a menu with three
             agent groups (Claude Code, Codex and Antigravity) — your remembered agent&apos;s group listed first
             with a <strong className="text-foreground">&quot;Your default&quot;</strong>{" "}
             tag on its heading, then the other two agents&apos; groups. Each group
-            has an <strong className="text-foreground">&quot;In the browser&quot;</strong>{" "}
-            item and an <strong className="text-foreground">&quot;In a terminal window&quot;</strong>{" "}
-            item (the one the main button uses is listed first: the browser on
-            a Mac or Windows PC, the terminal window elsewhere). On Windows,
-            Codex is offered in the browser only for now: its terminal window
-            is coming next. Each item launches exactly
+            has one <strong className="text-foreground">&quot;In the browser&quot;</strong>{" "}
+            item on a Mac or Windows PC. Terminal windows are a backup, tucked
+            into a single{" "}
+            <strong className="text-foreground">&quot;Open in a terminal instead&quot;</strong>{" "}
+            item further down: it opens a short list with Claude Code (a Terminal
+            window that works even when the helper is down) and, on a Mac, Codex
+            (which still needs the helper). On other devices each group keeps
+            an <strong className="text-foreground">&quot;In a terminal window&quot;</strong>{" "}
+            item, listed first. Codex&apos;s terminal window
+            is not offered on Windows yet. Each item launches exactly
             the agent and destination it names and never changes your default.
             The rest of the menu:
           </p>
@@ -194,10 +219,12 @@ export default function LaunchingClaudeCodePage() {
         <section>
           <h2 className="mb-4 text-2xl font-semibold">Launching Codex</h2>
           <p className="mb-4 text-muted-foreground">
-            Codex opens in a Terminal window on your Mac through the
-            VibeCodes helper — the same helper the in-browser terminal uses.
-            On a Windows PC, Codex runs in the browser terminal for now; the
-            Terminal window is coming next.
+            Codex normally opens in the browser terminal. A Terminal window on
+            your Mac is a backup, under{" "}
+            <strong className="text-foreground">&quot;Open in a terminal instead&quot;</strong>;
+            it goes through the VibeCodes helper, the same helper the in-browser
+            terminal uses. On a Windows PC, Codex runs in the browser terminal
+            for now; the Terminal window is coming next.
             It needs:
           </p>
           <ul className="list-inside list-disc space-y-2 text-muted-foreground">

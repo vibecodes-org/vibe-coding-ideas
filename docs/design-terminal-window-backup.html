@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal window becomes the backup</title>
+<style>
+  /* Tokens copied from docs/design-launch-default-in-app.html, which took them from
+     the board toolbar's own classes, so this mock matches the live look. */
+  :root {
+    --bg: #0c0c0e; --panel: #141417; --pop: #09090b; --line: #27272a; --line-2: #3f3f46;
+    --z100: #f4f4f5; --z200: #e4e4e7; --z300: #d4d4d8; --z400: #a1a1aa; --z500: #71717a; --z600: #52525b;
+    --emerald: #10b981; --emerald-300: #6ee7b7; --emerald-400: #34d399; --emerald-950: #022c22;
+    --sky: #0ea5e9; --sky-300: #7dd3fc; --sky-400: #38bdf8; --sky-950: #082f49;
+    --amber-500: #f59e0b; --rose-400: #fb7185;
+  }
+  * { box-sizing: border-box; }
+  html, body { overflow-x: hidden; }
+  body { margin: 0; background: var(--bg); color: var(--z300); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 90px; }
+  h1 { color: var(--z100); font-size: 26px; line-height: 1.2; margin: 0 0 6px; }
+  h2 { color: var(--z100); font-size: 19px; margin: 44px 0 12px; padding-top: 18px; border-top: 1px solid var(--line); }
+  h3 { color: var(--z100); font-size: 15px; margin-top: 26px; }
+  p, li { max-width: 82ch; }
+  .meta { color: var(--z500); font-size: 13px; margin-bottom: 20px; }
+  .callout { border-left: 3px solid var(--sky); background: rgba(14,165,233,.06); padding: 10px 14px; margin: 14px 0; border-radius: 0 6px 6px 0; }
+  .callout.amber { border-color: var(--amber-500); background: rgba(245,158,11,.06); }
+  .mock { margin: 14px 0 6px; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; background: var(--panel); font-size: 12.5px; }
+  .mock-title { background: #1c1c21; color: var(--z500); font-size: 11px; padding: 5px 12px; border-bottom: 1px solid var(--line); }
+  .mock-title b { color: var(--z300); font-weight: 600; }
+  .mock-body { padding: 16px; }
+  .states { display: flex; flex-wrap: wrap; gap: 22px 32px; align-items: flex-start; }
+  .state { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 100%; }
+  .state .lbl { color: var(--z500); font-size: 11px; }
+  .ico { width: 14px; height: 14px; flex: none; }
+  .ico16 { width: 16px; height: 16px; flex: none; color: var(--z400); margin-right: 2px; }
+  .menuwrap { display: flex; align-items: flex-start; gap: 4px; flex-wrap: wrap; }
+  .menu { width: 288px; max-width: 100%; background: var(--pop); border: 1px solid var(--line); border-radius: 6px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: 14px; color: var(--z200); }
+  .menu.narrow { width: 260px; }
+  .menu .hd { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: rgba(161,161,170,.7); }
+  .chip { border-radius: 4px; padding: 1px 5px; font-size: 10.5px; font-weight: 600; text-transform: none; letter-spacing: 0; line-height: 1.3; background: rgba(16,185,129,.15); color: var(--emerald-300); }
+  .menu .it { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; }
+  .menu .it.focus { background: #18181b; }
+  .menu .it .t { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .menu .it .t .s { font-size: 11px; color: var(--z400); }
+  .menu .it .caret { color: var(--z400); margin-left: auto; }
+  .menu .sep { height: 1px; background: var(--line); margin: 4px -4px; }
+  .menu .rest { padding: 6px 8px; font-size: 12px; color: var(--z500); font-style: italic; }
+  .menu .foot { padding: 6px 8px; font-size: 12px; color: var(--z400); }
+  .menu .foot b { color: var(--z200); }
+  .menu .foot u { color: var(--sky-300); }
+  .gone { text-decoration: line-through; opacity: .45; }
+  .chg { outline: 1px dashed var(--amber-500); outline-offset: 1px; }
+  .dock { width: 560px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #0c0c0e; }
+  .dock .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: #111113; font-size: 12px; color: var(--z400); }
+  .pill { display: inline-flex; align-items: center; gap: 4px; border: 1px solid; border-radius: 999px; padding: 0 8px; font-size: 11px; line-height: 20px; }
+  .pill.grey { border-color: var(--z600); background: rgba(39,39,42,.6); color: var(--z300); }
+  .pill.rose { border-color: rgba(244,63,94,.55); background: rgba(244,63,94,.10); color: var(--rose-400); }
+  .ov { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 24px; text-align: center; min-height: 300px; justify-content: center; }
+  .ov .big { width: 28px; height: 28px; }
+  .ov .title { font-size: 16px; font-weight: 600; color: var(--z200); }
+  .ov .title.rose { color: var(--rose-400); }
+  .ov .body { max-width: 28rem; font-size: 13px; color: var(--z400); margin: 0; }
+  .btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 6px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .btn.sm { min-height: 32px; padding: 0 12px; font-size: 13px; font-weight: 500; }
+  .btn.sky { background: var(--sky); color: var(--sky-950); }
+  .btn.out { border: 1px solid #3f3f46; background: rgba(39,39,42,.6); color: var(--z200); }
+  .fine { font-size: 11.5px; color: var(--z500); margin: 0; }
+  .link { font-size: 11px; color: var(--z500); text-decoration: underline; }
+  .fallback { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); width: 100%; max-width: 28rem; }
+  .fallback .q { font-size: 12px; color: var(--z400); margin: 0; }
+  .setup { width: 100%; max-width: 32rem; text-align: left; }
+  .step { display: flex; gap: 14px; border-top: 1px solid var(--line); padding: 12px 0; }
+  .step:first-child { border-top: 0; }
+  .num { width: 28px; height: 28px; flex: none; border-radius: 999px; border: 1px solid rgba(16,185,129,.4); background: rgba(16,185,129,.12); color: var(--emerald-400); font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .step .st { font-size: 14px; font-weight: 600; color: var(--z200); }
+  .step .sd { font-size: 12.5px; color: var(--z400); }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--z400); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tablewrap { overflow-x: auto; }
+  .yes { color: var(--emerald-400); font-weight: 600; } .no { color: var(--z500); }
+  @media (max-width: 480px) { .menu, .menu.narrow { width: 100%; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Running Claude in a Terminal window becomes the backup</h1>
+  <div class="meta">Card #1121 · Plan step, 10 Dec 2026 · drawn from the live code on master. Dashed amber outlines mark what changes; struck-through items go away.</div>
+
+  <div class="callout">
+    <p><b>What changes, in one line:</b> on a Mac or Windows PC you are no longer asked "browser or Terminal window?" Every launch item runs in the browser.
+    The Terminal-window launch moves into one small <b>"Open in a terminal instead"</b> item, and it is offered clearly on the screens you see when a browser session can't start.</p>
+    <p>On a computer the browser terminal doesn't support yet (Linux, for example), and on phones, nothing changes.</p>
+  </div>
+
+  <h2>1. The green Launch button's menu (board toolbar)</h2>
+  <p>The green button itself is unchanged: it already starts your default agent in the browser. Only its ▾ menu changes.</p>
+  <div class="mock">
+    <div class="mock-title"><b>Board toolbar</b>, Mac, ▾ menu open: today vs. new</div>
+    <div class="mock-body">
+      <div class="states">
+        <div class="state">
+          <span class="lbl">Today</span>
+          <div class="menu">
+            <div class="hd">Claude <span class="chip">Your default</span></div>
+            <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>In the browser</span><span class="s">A live terminal docked on this board</span></div></div>
+            <div class="it gone"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>In a terminal window</span><span class="s">Opens a Terminal window on your computer</span></div></div>
+            <div class="sep"></div>
+            <div class="hd">Codex</div>
+            <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>In the browser</span><span class="s">A live terminal docked on this board</span></div></div>
+            <div class="it gone"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>In a terminal window</span><span class="s">Opens Terminal on this Mac — needs the VibeCodes helper</span></div></div>
+            <div class="hd">Antigravity</div>
+            <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>In the browser</span><span class="s">A live terminal docked on this board</span></div></div>
+            <div class="sep"></div>
+            <div class="foot">Default agent: <b>Claude</b> · <u>Switch to Codex</u> <u>Switch to Antigravity</u></div>
+            <div class="sep"></div>
+            <div class="rest">Folder line, Start a new project…</div>
+            <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><div class="t"><span>Copy launch command</span><span class="s">For Claude</span></div></div>
+            <div class="rest">Set exact folder (advanced)…, Install guide</div>
+          </div>
+        </div>
+
+        <div class="state">
+          <span class="lbl">New, with "Open in a terminal instead" pointed at</span>
+          <div class="menuwrap">
+            <div class="menu">
+              <div class="hd">Claude <span class="chip">Your default</span></div>
+              <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>In the browser</span><span class="s">A live terminal docked on this board</span></div></div>
+              <div class="sep"></div>
+              <div class="hd">Codex</div>
+              <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>In the browser</span><span class="s">A live terminal docked on this board</span></div></div>
+              <div class="hd">Antigravity</div>
+              <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>In the browser</span><span class="s">A live terminal docked on this board</span></div></div>
+              <div class="sep"></div>
+              <div class="foot">Default agent: <b>Claude</b> · <u>Switch to Codex</u> <u>Switch to Antigravity</u></div>
+              <div class="sep"></div>
+              <div class="rest">Folder line, Start a new project…</div>
+              <div class="it focus chg"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>Open in a terminal instead</span><span class="s">Backup if the browser can't start</span></div><span class="caret">›</span></div>
+              <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><div class="t"><span>Copy launch command</span><span class="s">For Claude</span></div></div>
+              <div class="rest">Set exact folder (advanced)…, Install guide</div>
+            </div>
+            <div class="menu narrow chg" style="margin-top:250px">
+              <div class="it focus"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>Claude Code</span><span class="s">Opens a Terminal window on your computer. Works without the helper.</span></div></div>
+              <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>Codex</span><span class="s">Opens Terminal on this Mac — needs the VibeCodes helper</span></div></div>
+            </div>
+          </div>
+          <span class="lbl">The small side menu lists the agents that can open in a Terminal window. Antigravity can't, so it isn't there.<br>On a Windows PC only "Claude Code" is listed (Codex's Terminal window isn't on Windows, same as today).</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>2. A card's "…" menu</h2>
+  <p>This is where most launches start. Today it lists the Terminal-window launch first, so a plain "Launch in Claude Code" click opens Terminal, not the browser.</p>
+  <div class="mock">
+    <div class="mock-title"><b>Card "…" menu</b>, Mac, launch section: today vs. new</div>
+    <div class="mock-body">
+      <div class="states">
+        <div class="state">
+          <span class="lbl">Today</span>
+          <div class="menu narrow">
+            <div class="rest">Move to top, Move to bottom</div>
+            <div class="sep"></div>
+            <div class="it gone"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>Launch in Claude Code</span></div></div>
+            <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>Launch in browser terminal</span></div></div>
+            <div class="sep"></div>
+            <div class="it gone"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>Launch in Codex</span><span class="s">Opens Terminal on this Mac — needs the VibeCodes helper</span></div></div>
+            <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>Launch Codex in browser terminal</span></div></div>
+            <div class="sep"></div>
+            <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>Launch Antigravity in browser terminal</span></div></div>
+            <div class="sep"></div>
+            <div class="rest">Convert to conversation, Archive, Delete…</div>
+          </div>
+        </div>
+        <div class="state">
+          <span class="lbl">New</span>
+          <div class="menuwrap">
+            <div class="menu narrow">
+              <div class="rest">Move to top, Move to bottom</div>
+              <div class="sep"></div>
+              <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>Launch in browser terminal</span></div></div>
+              <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>Launch Codex in browser terminal</span></div></div>
+              <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><div class="t"><span>Launch Antigravity in browser terminal</span></div></div>
+              <div class="it focus chg"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>Open in a terminal instead</span></div><span class="caret">›</span></div>
+              <div class="sep"></div>
+              <div class="rest">Convert to conversation, Archive, Delete…</div>
+            </div>
+            <div class="menu narrow chg" style="margin-top:118px">
+              <div class="it focus"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>Claude Code</span><span class="s">Opens a Terminal window on your computer. Works without the helper.</span></div></div>
+              <div class="it"><svg class="ico16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><div class="t"><span>Codex</span><span class="s">Opens Terminal on this Mac — needs the VibeCodes helper</span></div></div>
+            </div>
+          </div>
+          <span class="lbl">The three browser items keep their names and order; the separators between them go, so they read as one group.<br>The two Terminal-window items move into the side menu. The card window's own <b>&gt;_</b> icon already starts in the browser, so it doesn't change.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>3. When a browser session can't start, the backup is offered right there</h2>
+  <p>The same new block is added to the bottom of each "couldn't start" screen in the terminal panel. Everything already on those screens stays as it is.
+  It always offers <b>Claude Code</b>, because Claude is the only agent that runs in a Terminal window without the helper. It opens the same card (or the board) the failed session was for, in the same project folder.</p>
+
+  <div class="mock">
+    <div class="mock-title"><b>Terminal panel</b>: the helper didn't answer (left) and the secure link couldn't be set up (right)</div>
+    <div class="mock-body">
+      <div class="states">
+        <div class="state">
+          <div class="dock">
+            <div class="bar"><span class="pill grey">◌ Not connected yet</span><span>#1121 Make "launch in a terminal" a tucked-away backup</span></div>
+            <div class="ov">
+              <svg class="big" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="3 3"><circle cx="12" cy="12" r="10"/></svg>
+              <div class="title">Couldn’t reach the helper on this Mac</div>
+              <p class="body">It may not be running. Try again — or re-install the helper if it keeps happening.</p>
+              <div class="btns"><span class="btn sky">↻ Retry</span><span class="btn out">⬇ Re-install the helper</span></div>
+              <p class="fine">Your work on your Mac is safe.</p>
+              <div class="fallback chg">
+                <p class="q">Need to keep working now?</p>
+                <span class="btn out sm"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Open Claude Code in a terminal instead</span>
+                <p class="fine">Opens a Terminal window on your computer. Works without the helper.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="state">
+          <div class="dock">
+            <div class="bar"><span class="pill rose">⊘ Error</span><span>Board session</span></div>
+            <div class="ov">
+              <svg class="big" viewBox="0 0 24 24" fill="none" stroke="#fb7185" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <div class="title rose">Couldn't reach your machine</div>
+              <p class="body">We couldn't set up the secure link. Check your connection, then try again.</p>
+              <span class="btn out sm">↻ Try again</span>
+              <span class="link">View my other sessions</span>
+              <div class="fallback chg">
+                <p class="q">Need to keep working now?</p>
+                <span class="btn out sm"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Open Claude Code in a terminal instead</span>
+                <p class="fine">Opens a Terminal window on your computer. Works without the helper.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mock">
+    <div class="mock-title"><b>Terminal panel</b>: helper not installed on this computer (one-time setup screen)</div>
+    <div class="mock-body">
+      <div class="dock" style="width:620px">
+        <div class="bar"><span class="pill grey">○ One-time setup</span></div>
+        <div class="ov">
+          <div class="setup">
+            <div class="step"><span class="num">1</span><div><div class="st">Download the VibeCodes helper</div><div class="sd">… unchanged …</div></div></div>
+            <div class="step"><span class="num">2</span><div><div class="st">Open the file and drag VibeCodes to Applications</div><div class="sd">… unchanged …</div></div></div>
+            <div class="step"><span class="num">3</span><div><div class="st">Connect this board to the helper</div><div class="sd">… Connect button and "Already installed it? Just click Connect." unchanged …</div></div></div>
+          </div>
+          <div class="fallback chg">
+            <p class="q">Not ready to install it?</p>
+            <span class="btn out sm"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Open Claude Code in a terminal instead</span>
+            <p class="fine">Opens a Terminal window on your computer. Works without the helper.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3>Which screens get the block</h3>
+  <div class="tablewrap">
+  <table>
+    <tr><th>Screen in the terminal panel</th><th>Why it appears</th><th>Backup offered?</th></tr>
+    <tr><td>One-time setup</td><td>Helper not installed on this computer</td><td class="yes">Yes ("Not ready to install it?")</td></tr>
+    <tr><td>"Didn't connect yet" / "Couldn't reach the helper on this Mac"</td><td>Helper not answering</td><td class="yes">Yes</td></tr>
+    <tr><td>"Couldn't reach your machine" / "Couldn't start a session" / "Something went wrong"</td><td>Secure link down, or the start request didn't go through</td><td class="yes">Yes</td></tr>
+    <tr><td>"Update the helper to reconnect"</td><td>Helper too old to connect</td><td class="yes">Yes</td></tr>
+    <tr><td>"… stopped straight away" with "Update now" (helper out of date)</td><td>Helper too old to start the agent</td><td class="yes">Yes</td></tr>
+    <tr><td>Session limit reached, already open in another tab, taken over, belongs to another account</td><td>Not a broken helper or link; a Terminal window wouldn't fix it</td><td class="no">No</td></tr>
+    <tr><td>Any other ended session (you ended it, idle, time limit, the agent stopped, folder problems)</td><td>The session did start; Resume / Start again is the fix</td><td class="no">No</td></tr>
+    <tr><td>The popped-out terminal window, or a tab for a different board</td><td>No board here to launch the right card from</td><td class="no">No</td></tr>
+  </table>
+  </div>
+
+  <div class="callout amber">
+    <p><b>Clicking it</b> opens Claude Code in a Terminal window for the same card (or the board, if the session wasn't for a card), in the same project folder, exactly like "Open in a terminal instead → Claude Code" in the menus.
+    Your Mac may ask "Open Claude Code?" first, as it does today. The failed tab stays put, so Retry still works later. If nothing seems to open, the usual "Didn't open? Copy the command" note appears.</p>
+  </div>
+
+  <h2>4. What does not change</h2>
+  <ul>
+    <li>The green Launch button and the card window's <b>&gt;_</b> icon: they already start in the browser.</li>
+    <li>Computers the browser terminal doesn't support yet: the Terminal window stays the main choice there.</li>
+    <li>Phones: the card menu keeps its "Copy command" item and note.</li>
+    <li>"Copy launch command", "Start a new project…", "Set exact folder (advanced)…" and "Install guide".</li>
+    <li>How the Terminal window itself works: same link, same instructions to the agent, same folder rules. Nothing new is built on it.</li>
+  </ul>
+</main>
+</body>
+</html>
