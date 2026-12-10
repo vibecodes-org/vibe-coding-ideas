@@ -46,6 +46,18 @@ test("ordinary keystrokes are typed and counted as input", () => {
   assert.deepEqual(o.input, ["ls\r"]);
 });
 
+test("everything that is not a whole carry-on frame reaches the terminal unchanged and in order, with or without a peer bridge", () => {
+  const good = encodeCarryOnRequest({ kind: "carry-on", taskNumber: 5, stepId: ID, mode: "auto", at: 100 });
+  const chunks = ["", "l", "s", "\r", "\x1b[A", "\x1b", "\x1b_vibecodes", "café \u{1F600}", "a" + good, "\x03", "x".repeat(5000)];
+  for (const withBridge of [true, false]) {
+    const { o, run } = rig(withBridge);
+    for (const c of chunks) assert.equal(run(c), "typed");
+    assert.deepEqual(o.term, chunks);
+    assert.equal(o.req.length, 0);
+    assert.deepEqual(o.status, []);
+  }
+});
+
 test("a session with no peer bridge refuses", () => {
   const { o, run } = rig(false);
   run(encodeCarryOnRequest({ kind: "carry-on", taskNumber: 5, stepId: ID, mode: "auto", at: 100 }));
