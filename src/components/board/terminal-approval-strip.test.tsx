@@ -51,9 +51,43 @@ describe("TerminalApprovalStrip", () => {
     const { rerender } = render(<TerminalApprovalStrip {...base} connected={false} status="approved" onAction={onAction} onDismiss={() => {}} />);
     const b = screen.getByRole("button", { name: /Carry on/ });
     expect((b as HTMLButtonElement).disabled).toBe(true);
-    expect(b.getAttribute("title")).toBe("Reconnect first");
+    // D2: the reason is visible text, not a hover hint.
+    expect(screen.getByTestId("approval-strip-reason").textContent).toBe("Reconnect first");
     rerender(<TerminalApprovalStrip {...base} connected={false} status="waiting" onAction={onAction} onDismiss={() => {}} />);
     expect((screen.getByRole("button", { name: "Open to review" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("queued: spinner, the reason line, and Cancel instead of the green button", () => {
+    const onAction = vi.fn();
+    render(
+      <TerminalApprovalStrip {...base} status="approved" queuedReason="draft" onAction={onAction} onDismiss={() => {}} />,
+    );
+    const strip = screen.getByRole("status");
+    expect(strip.getAttribute("data-variant")).toBe("queued");
+    expect(strip.textContent).toContain("Approved:");
+    expect(strip.textContent).toContain("You have unsent text in this session. It'll carry on after you send or clear it.");
+    expect(screen.getByTestId("approval-strip-spinner").getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByRole("button", { name: /Carry on/ })).toBeNull();
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel.className).toContain("max-sm:h-8");
+    fireEvent.click(cancel);
+    expect(onAction).toHaveBeenCalledWith("cancel");
+  });
+
+  it("queued on a send-back says Sent back and uses the matching reason", () => {
+    render(
+      <TerminalApprovalStrip {...base} status="sent_back" queuedReason="asking" onAction={() => {}} onDismiss={() => {}} />,
+    );
+    expect(screen.getByRole("status").textContent).toContain("Sent back:");
+    expect(screen.getByRole("status").textContent).toContain("It's asking you something.");
+  });
+
+  it("a waiting step is never shown as queued", () => {
+    render(
+      <TerminalApprovalStrip {...base} status="waiting" queuedReason="busy" onAction={() => {}} onDismiss={() => {}} />,
+    );
+    expect(screen.getByRole("status").getAttribute("data-variant")).not.toBe("queued");
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
   it("Dismiss calls onDismiss", () => {

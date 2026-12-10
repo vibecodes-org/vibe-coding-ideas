@@ -175,6 +175,8 @@ import { useSessionOffers, type SessionOffer } from "./use-session-offers";
 import { TerminalApprovalStrip } from "./terminal-approval-strip";
 import { useSessionApprovals, type SessionApproval } from "./use-session-approvals";
 import { carryOnLine, redoLine } from "@/lib/terminal/approval-copy";
+import type { CarryOnRequest } from "@/lib/terminal/carry-on";
+import { useCarryOnDriver } from "./use-carry-on-driver";
 import { fetchHelperStatus, type HelperStatus } from "@/lib/terminal/helper-row";
 import {
   DISPLAY_NAME_COUNTER_THRESHOLD,
@@ -2179,12 +2181,43 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     [router],
   );
 
+  // Card 1145: approving (or sending back) a step carries the waiting session on
+  // by itself. The driver decides per tab, asks the Mac app once per round and
+  // connection, and marks the notice done once the session has been told. A
+  // popped-out tab is handled by its own window, so it is left out here.
+  const carryOnItems = sessions.map((entry) => {
+    const sum = summaries[entry.key];
+    const sid = sum?.sessionId ?? null;
+    return {
+      key: entry.key,
+      approval: !poppedOutKeys.has(entry.key) && sid ? (approvalsBySid.get(sid) ?? [])[0] : undefined,
+      handle: sum
+        ? {
+            status: sum.status,
+            peerDegraded: sum.peerDegraded,
+            canCarryOn: sum.canCarryOn === true,
+            carryOnStatus: sum.carryOnStatus ?? {},
+            carryOnEpoch: sum.carryOnEpoch ?? 0,
+            sendCarryOn: (r: CarryOnRequest) => actionsMapRef.current.get(entry.key)?.sendCarryOn(r) === true,
+          }
+        : null,
+    };
+  });
+  const carryOn = useCarryOnDriver(carryOnItems, (stepId) => void setApprovalStatus(stepId, "done"));
+
   const handleApprovalAction = useCallback(
-    (entryKey: string, a: SessionApproval, action: "open" | "carryOn" | "redo") => {
+    (entryKey: string, a: SessionApproval, action: "open" | "carryOn" | "redo" | "cancel") => {
       if (action === "open") {
         openApprovalForReview(a);
         return;
       }
+      if (action === "cancel") {
+        carryOn.cancel(entryKey);
+        return;
+      }
+      // Ask the Mac app to type it when it can (it waits until the session is
+      // free). Otherwise type the same fixed line from here, as before.
+      if (carryOn.manual(entryKey)) return;
       const line = action === "carryOn" ? carryOnLine(a.task_number) : redoLine(a.task_number);
       const sent = line ? actionsMapRef.current.get(entryKey)?.typeLine(line) === true : false;
       if (!sent) {
@@ -2193,7 +2226,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       }
       void setApprovalStatus(a.step_id, "done");
     },
-    [openApprovalForReview, setApprovalStatus],
+    [openApprovalForReview, setApprovalStatus, carryOn],
   );
 
   // How many tabs have a step waiting (shown on the folded bar).
@@ -4090,10 +4123,18 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           // When the approved step was the card's last one, the next-card bar for
           // THAT card takes over (nothing left to carry on with). A bar left
           // from an earlier card does not hide it.
+          const carryOnDecision = carryOn.decisions.get(entry.key);
           const approvalStrip =
-            approval && !(offer && approval.status === "approved" && offer.finished_task_id === approval.task_id) ? (
+            approval &&
+            carryOnDecision?.kind !== "done" &&
+            carryOnDecision?.kind !== "pending" &&
+            carryOnDecision?.kind !== "send" &&
+            !(offer && approval.status === "approved" && offer.finished_task_id === approval.task_id) ? (
             <TerminalApprovalStrip
               status={approval.status === "approved" || approval.status === "sent_back" ? approval.status : "waiting"}
+              queuedReason={
+                poppedOutKeys.has(entry.key) ? undefined : carryOnDecision?.kind === "queued" ? carryOnDecision.reason : undefined
+              }
               stepTitle={approval.step_title}
               taskNumber={approval.task_number}
               cardTitle={approval.card_title}

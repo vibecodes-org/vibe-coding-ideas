@@ -9,7 +9,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { tomlEscapedString } from "./session-agents.js";
 import { cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
 import { appendScreen, readScreen } from "./screen-reader.js";
-import { antigravityHookEvent, createPeerState, endTyping, joinHeld, onHook, onInput, onMessage, onTick, safeToSubmit, takeHeld } from "./peer-delivery.js";
+import { antigravityHookEvent, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
+import { carryOnSentence } from "../../shared/carry-on-frames.mjs";
 
 // The board tools that need to know which session is calling get the session's
 // proof filled in, so the agent never has to look it up: offer_next_card, and
@@ -36,6 +37,9 @@ const MAX_HOOK_BODY = 256 * 1024;
 // prompt visibly last on screen and no choice showing (screen-reader.js), it is
 // treated as idle. Silence alone is never enough: a choice screen is silent too.
 export const QUIET_IDLE_MS = 10_000;
+// Card 1145: a held carry-on is typed once the session has been idle and the
+// screen quiet for this long (right after Stop, and on each tick).
+export const CARRY_ON_QUIET_MS = 1_500;
 
 /**
  * The `--settings` JSON for a Claude launch: http hooks to this bridge's own
@@ -316,6 +320,50 @@ export function createPeerBridge(deps) {
     notifyReached(r.texts.length);
   }
 
+  // ── card 1145: carry-on requests ──────────────────────────────────────────
+  /** @type {Map<string, string>} stepId -> the last reason reported while held */
+  const reportedWhy = new Map();
+  // A request is told apart by step AND round (`at`, see carry-on-frames.mjs): the key is "<step>@<at>".
+  const carryOnKey = (stepId, at) => `${stepId}@${at}`;
+  function reportCarryOn(key, s, why) {
+    const [stepId, at] = key.split("@");
+    try { deps.sendCarryOnStatus?.({ stepId, at: Number(at), s, ...(why ? { why } : {}) }); } catch { /* best effort */ }
+  }
+  // Re-report a held request when its reason changed (busy -> asking, ...).
+  function refreshCarryOnReasons() {
+    if (state.carryOn.length === 0) return;
+    const why = holdReason(state);
+    for (const i of state.carryOn) {
+      if (reportedWhy.get(i.stepId) !== why) {
+        reportedWhy.set(i.stepId, why);
+        reportCarryOn(i.stepId, "held", why);
+      }
+    }
+  }
+  async function typeCarryOn(item) {
+    reportedWhy.delete(item.stepId);
+    const sentence = carryOnSentence(item.kind, item.taskNumber);
+    if (!sentence) {
+      reportCarryOn(item.stepId, "refused");
+      state = endTyping(state, { pasted: false, submitted: false });
+      return;
+    }
+    const outcome = await typeNow(`carry-on`, sentence);
+    log("info", "carry-on typed in", { kind: item.kind, outcome });
+    reportCarryOn(item.stepId, outcome === "delivered" ? "delivered" : "unconfirmed");
+  }
+  // Held requests go in once the session is idle and the screen has been quiet a moment.
+  async function releaseCarryOnIfIdle() {
+    if (state.carryOn.length === 0) return;
+    settleIfQuiet();
+    if (now() - (lastOutputAt ?? createdAt) < CARRY_ON_QUIET_MS) return;
+    const r = takeCarryOn(state);
+    if (!r) return;
+    state = r.state;
+    await typeCarryOn(r.item);
+    refreshCarryOnReasons();
+  }
+
   function handleAntigravityHook(json) {
     deps.attestAgy?.(json);
     const hookName = typeof json?.hookEventName === "string" ? json.hookEventName : "";
@@ -340,8 +388,57 @@ export function createPeerBridge(deps) {
     return {};
   }
 
-  return {
+  const api = {
     canReceive,
+
+    /**
+     * Card 1145: the page asked this session to carry on (or redo) after a step
+     * was approved (or sent back). Typed only by the safe-typing rules, else held
+     * and typed once the session is free. The sentence is built here from the
+     * card number; no text ever comes from the page. Progress goes back through
+     * deps.sendCarryOnStatus.
+     * @param {{ kind: "carry-on"|"redo", taskNumber: number, stepId: string, mode: "auto"|"manual" }} req
+     */
+    async requestCarryOn(req) {
+      const key = carryOnKey(req.stepId, req.at);
+      if (!canReceive) {
+        reportCarryOn(key, "refused");
+        return;
+      }
+      settleIfQuiet();
+      const r = onCarryOn(state, { ...req, stepId: key });
+      state = r.state;
+      if (r.decision === "already") {
+        log("info", "carry-on repeat ignored", { how: r.how });
+        reportCarryOn(key, r.how === "cancelled" ? "cancelled" : "delivered");
+        return;
+      }
+      if (r.decision === "duplicate" || r.decision === "hold") {
+        const why = r.why ?? "busy";
+        log("info", "carry-on held until the session is free", { kind: req.kind, why });
+        reportedWhy.set(key, why);
+        reportCarryOn(key, "held", why);
+        return;
+      }
+      reportedWhy.delete(key);
+      await typeCarryOn({ stepId: key, kind: req.kind, taskNumber: req.taskNumber });
+    },
+
+    /** The page cancelled a held carry-on. @param {string} stepId @param {number} at */
+    cancelCarryOn(stepId, at) {
+      const key = carryOnKey(stepId, at);
+      const r = onCarryOnCancel(state, key);
+      state = r.state;
+      reportedWhy.delete(key);
+      log("info", "carry-on cancel", { result: r.result });
+      reportCarryOn(key, r.result === "cancelled" ? "cancelled" : "delivered");
+    },
+
+    /** A browser attached (or re-attached): say again what is still held. */
+    reannounceCarryOn() {
+      reportedWhy.clear();
+      refreshCarryOnReasons();
+    },
 
     /** The terminal printed something (the text, when known): the screen is not quiet. */
     noteOutput(data) {
@@ -355,6 +452,7 @@ export function createPeerBridge(deps) {
     /** The person's keystrokes (after decryption). */
     handleInput(bytes) {
       state = onInput(state, bytes);
+      refreshCarryOnReasons();
     },
 
     /**
@@ -392,6 +490,18 @@ export function createPeerBridge(deps) {
 
     /** A hook event from Claude, Codex or Antigravity; returns the JSON answer for the agent. */
     handleHook(json) {
+      const out = api.handleHookInner(json);
+      refreshCarryOnReasons();
+      // The hook answer goes out first; a held carry-on is typed a moment after the turn ends.
+      if (state.carryOn.length > 0 && state.phase === "idle") {
+        delay(CARRY_ON_QUIET_MS)
+          .then(() => releaseCarryOnIfIdle())
+          .catch((e) => log("warn", "typing held carry-on failed", { err: String(e?.message || e) }));
+      }
+      return out;
+    },
+
+    handleHookInner(json) {
       if (agent === "antigravity") return handleAntigravityHook(json);
       const name = typeof json?.hook_event_name === "string" ? json.hook_event_name : "";
       quietIdle = false;
@@ -439,7 +549,10 @@ export function createPeerBridge(deps) {
       const r = onTick(state, now());
       state = r.state;
       if (r.dropped.length) log("info", "held peer messages expired", { count: r.dropped.length });
-      return releaseHeldIfQuiet().catch((e) => log("warn", "typing held peer messages failed", { err: String(e?.message || e) }));
+      refreshCarryOnReasons();
+      return releaseHeldIfQuiet()
+        .then(() => releaseCarryOnIfIdle())
+        .catch((e) => log("warn", "typing held peer messages failed", { err: String(e?.message || e) }));
     },
 
     /** For tests. */
@@ -447,4 +560,5 @@ export function createPeerBridge(deps) {
       return state;
     },
   };
+  return api;
 }

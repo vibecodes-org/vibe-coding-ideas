@@ -226,6 +226,22 @@ export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.14";
  */
 export const SETUP_MIN_HELPER_VERSION = "0.3.33";
 
+/**
+ * The first helper whose bridge understands the private carry-on request (card
+ * 1145: approving a step carries the waiting session on by itself). An older
+ * helper would TYPE that request into the terminal, so the page only sends it
+ * to this version or newer and otherwise shows today's Carry on bar. The helper
+ * release that carries this change must have this exact number.
+ */
+export const CARRY_ON_MIN_HELPER_VERSION = "0.4.15";
+
+/** True when a connected helper (its reported version) can take a carry-on request. */
+export function helperCanCarryOn(raw: string | null | undefined): boolean {
+  const have = parseHelperVersion(raw);
+  const min = parseHelperVersion(CARRY_ON_MIN_HELPER_VERSION);
+  return have !== null && min !== null && compareHelperVersions(have, min) >= 0;
+}
+
 export type HelperVersionParts = readonly [number, number, number];
 
 /**

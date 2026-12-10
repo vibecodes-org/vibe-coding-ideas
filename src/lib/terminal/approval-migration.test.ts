@@ -41,3 +41,43 @@ describe("migration 00221 access rules", () => {
     expect(sql).not.toMatch(/for all/);
   });
 });
+
+// Card 1145: the auto_continue fact, pinned in the migration text. The real
+// database run (including auth.uid() inside the trigger) is still owed at the
+// production approval gate.
+const carry = readFileSync(
+  join(process.cwd(), "supabase/migrations/00225_terminal_approval_auto_continue.sql"),
+  "utf8",
+);
+
+describe("migration 00225 auto_continue", () => {
+  it("adds the column, off by default", () => {
+    expect(carry).toMatch(/add column auto_continue boolean not null default false/);
+  });
+
+  it("keeps the function security definer with an empty search_path", () => {
+    expect(carry).toMatch(/security definer/);
+    expect(carry).toMatch(/set search_path = ''/);
+  });
+
+  it("is true only for the row owner answering themselves", () => {
+    expect(carry).toContain("(select auth.uid()) = t.user_id");
+  });
+
+  it("is never null: nobody signed in (service role, SQL fixes) gives false, not a failed update", () => {
+    expect(carry).toMatch(/auto_continue = coalesce\(/);
+    expect(carry).toMatch(/\),\s*false\s*\),\s*updated_at/);
+  });
+
+  it("is true for a send-back, and for an approval only while other steps remain", () => {
+    expect(carry).toContain("new.status = 'failed'");
+    expect(carry).toContain("new.status = 'completed'");
+    expect(carry).toContain("o.run_id = new.run_id");
+    expect(carry).toContain("o.id <> new.id");
+    expect(carry).toContain("not in ('completed', 'skipped')");
+  });
+
+  it("still only touches waiting rows", () => {
+    expect(carry).toContain("t.status = 'waiting'");
+  });
+});

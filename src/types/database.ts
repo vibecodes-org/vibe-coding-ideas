@@ -3403,6 +3403,7 @@ export type Database = {
           status: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
           created_at: string;
           updated_at: string;
+          auto_continue: boolean;
         };
         Insert: {
           step_id: string;
@@ -3416,6 +3417,7 @@ export type Database = {
           status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
           created_at?: string;
           updated_at?: string;
+          auto_continue?: boolean;
         };
         Update: {
           step_id?: string;
@@ -3429,6 +3431,7 @@ export type Database = {
           status?: "waiting" | "approved" | "sent_back" | "done" | "dismissed" | "gone";
           created_at?: string;
           updated_at?: string;
+          auto_continue?: boolean;
         };
         Relationships: [
           {

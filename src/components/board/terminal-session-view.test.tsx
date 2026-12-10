@@ -61,6 +61,7 @@ function mockActions(): TerminalSessionActions {
     typeLine: vi.fn(() => true),
     serializeNow: vi.fn(),
     restoreBuffer: vi.fn(),
+    sendCarryOn: vi.fn(() => true),
   };
 }
 

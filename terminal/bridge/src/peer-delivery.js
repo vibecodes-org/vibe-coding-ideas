@@ -33,11 +33,21 @@
 
 import { PEER_HOLD_MAX_COUNT, PEER_HOLD_MAX_MS } from "../../shared/peer-message.mjs";
 
-/** @typedef {{ phase: "unknown"|"busy"|"asking"|"idle"|"typing", draft: boolean, inbox: Array<{ id: string, text: string, at: number }> }} PeerState */
+// Card 1145: "carry on" requests (approving or sending back a step on the
+// website) ride the same safe-typing rules, but are a separate list: they have
+// no 30-minute expiry (a held one that vanished silently would leave the
+// session stuck with no bar), peer messages go first, and they are never put
+// into the Stop hook's "block" answer: they are typed as one normal line once
+// the session is idle (card 1145, decision D4).
+
+/** @typedef {{ stepId: string, kind: "carry-on"|"redo", taskNumber: number }} CarryOnItem */
+/** @typedef {{ phase: "unknown"|"busy"|"asking"|"idle"|"typing", draft: boolean, inbox: Array<{ id: string, text: string, at: number }>, carryOn: CarryOnItem[], carryOnDone: Array<{ stepId: string, how: "delivered"|"cancelled" }> }} PeerState */
+
+const CARRY_ON_DONE_MAX = 50;
 
 /** @returns {PeerState} */
 export function createPeerState() {
-  return { phase: "unknown", draft: false, inbox: [] };
+  return { phase: "unknown", draft: false, inbox: [], carryOn: [], carryOnDone: [] };
 }
 
 /**
@@ -218,4 +228,75 @@ export function endTyping(state, r) {
 /** The reason text a Stop hook hands to Claude for the held messages. */
 export function joinHeld(texts) {
   return texts.join("\n\n");
+}
+
+// ── carry-on requests (card 1145) ───────────────────────────────────────────
+
+/**
+ * Why a request cannot be typed right now, in the words the bar uses.
+ * A question on screen wins, then the person's own unsent text, then busy
+ * (an unknown phase counts as busy, as everywhere else in this file).
+ * @param {PeerState} state @returns {"asking"|"draft"|"busy"}
+ */
+export function holdReason(state) {
+  if (state.phase === "asking") return "asking";
+  if (state.draft) return "draft";
+  return "busy";
+}
+
+function canTypeCarryOn(state) {
+  return state.phase === "idle" && !state.draft && state.inbox.length === 0;
+}
+
+function remember(done, stepId, how) {
+  return [...done.filter((d) => d.stepId !== stepId), { stepId, how }].slice(-CARRY_ON_DONE_MAX);
+}
+
+/**
+ * A carry-on or redo request from the page.
+ * @param {PeerState} state
+ * @param {{ kind: "carry-on"|"redo", taskNumber: number, stepId: string, mode: "auto"|"manual" }} req
+ * @returns {{ state: PeerState, decision: "type-now" | "hold" | "duplicate" | "already", why?: "asking"|"draft"|"busy", how?: "delivered"|"cancelled" }}
+ *   `already`: this step was already delivered or cancelled and the request is automatic, so nothing happens
+ *   (`how` says which, so the page can be told again). A manual request (the Carry on button after a Cancel) starts afresh.
+ */
+export function onCarryOn(state, req) {
+  let s = state;
+  const seen = s.carryOnDone.find((d) => d.stepId === req.stepId);
+  if (seen) {
+    if (req.mode === "auto") return { state: s, decision: "already", how: seen.how };
+    s = { ...s, carryOnDone: s.carryOnDone.filter((d) => d.stepId !== req.stepId) };
+  }
+  if (s.carryOn.some((i) => i.stepId === req.stepId)) return { state: s, decision: "duplicate", why: holdReason(s) };
+  const item = { stepId: req.stepId, kind: req.kind, taskNumber: req.taskNumber };
+  if (canTypeCarryOn(s) && s.carryOn.length === 0) {
+    return { state: { ...s, phase: "typing", carryOnDone: remember(s.carryOnDone, req.stepId, "delivered") }, decision: "type-now" };
+  }
+  return { state: { ...s, carryOn: [...s.carryOn, item] }, decision: "hold", why: holdReason(s) };
+}
+
+/**
+ * Cancel a held request. A step that is not waiting is remembered as cancelled
+ * (so an automatic request that arrives late is ignored), unless it was
+ * already delivered.
+ * @param {PeerState} state @param {string} stepId
+ * @returns {{ state: PeerState, result: "cancelled" | "already-delivered" }}
+ */
+export function onCarryOnCancel(state, stepId) {
+  if (state.carryOnDone.some((d) => d.stepId === stepId && d.how === "delivered")) return { state, result: "already-delivered" };
+  return {
+    state: { ...state, carryOn: state.carryOn.filter((i) => i.stepId !== stepId), carryOnDone: remember(state.carryOnDone, stepId, "cancelled") },
+    result: "cancelled",
+  };
+}
+
+/**
+ * The session is free: take the first waiting request, if any. Peer messages
+ * go first (their order is kept), so nothing is taken while one is waiting.
+ * @param {PeerState} state @returns {{ state: PeerState, item: CarryOnItem } | null}
+ */
+export function takeCarryOn(state) {
+  if (state.carryOn.length === 0 || !canTypeCarryOn(state)) return null;
+  const [item, ...rest] = state.carryOn;
+  return { state: { ...state, phase: "typing", carryOn: rest, carryOnDone: remember(state.carryOnDone, item.stepId, "delivered") }, item };
 }
