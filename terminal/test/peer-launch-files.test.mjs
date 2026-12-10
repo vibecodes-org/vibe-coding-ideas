@@ -72,6 +72,7 @@ async function launchViaHelperFork(t, agent, { prompt } = {}) {
   writeFakeAgent(fakeBin, agent, AGENT_SCRIPT, { version: agent === "claude" ? "2.1.332 (Claude Code)" : "codex-cli 0.169.0" });
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "vc-pl-cwd-"));
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vc-pl-tmp-")));
+  const fakeHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vc-pl-home-"))); // the fixed-address command goes under HOME
   const session = `pl-${Math.random().toString(36).slice(2, 8)}`;
   const tokens = await mintSessionTokens({ sub: "user-PL", idea: "idea-PL", sid: session, secret: SECRET });
   const relay = await startStandinRelay({ port: 0, secret: SECRET });
@@ -83,7 +84,7 @@ async function launchViaHelperFork(t, agent, { prompt } = {}) {
   let parentOut = "";
   const parent = spawn(process.execPath, [MINI_PARENT, BRIDGE_ENTRY, ...(prompt ? [] : ["--launch-url", launchUrl])], {
     // With a prompt the link travels in the environment, exactly as the helper hands it over.
-    env: { ...(prompt ? { BRIDGE_LAUNCH_URL: launchUrl } : {}), PATH: [fakeBin, process.env.PATH].join(path.delimiter), HOME: process.env.HOME, SHELL: "/usr/bin/false", TMPDIR: tmp, BRIDGE_MAX_SECONDS: "60", TERMINAL_APP_URL: app.url },
+    env: { ...(prompt ? { BRIDGE_LAUNCH_URL: launchUrl } : {}), PATH: [fakeBin, process.env.PATH].join(path.delimiter), HOME: fakeHome, SHELL: "/usr/bin/false", TMPDIR: tmp, BRIDGE_MAX_SECONDS: "60", TERMINAL_APP_URL: app.url },
     stdio: ["ignore", "pipe", "ignore"],
   });
   parent.stdout.on("data", (d) => (parentOut += d));
@@ -95,7 +96,7 @@ async function launchViaHelperFork(t, agent, { prompt } = {}) {
     killBridge(parent);
     await relay.close();
     await app.close();
-    rmDir(fakeBin); rmDir(cwd); rmDir(tmp);
+    rmDir(fakeBin); rmDir(cwd); rmDir(tmp); rmDir(fakeHome);
   });
   await waitForText(() => buf, "ENV_END", 20000);
   const argv = JSON.parse(buf.match(/ARGV_BEGIN(.*?)ARGV_END/s)[1]);
@@ -106,7 +107,7 @@ async function launchViaHelperFork(t, agent, { prompt } = {}) {
   // The launch line as `ps` shows it to every account on the Mac.
   const psLine = execFileSync("ps", ["-ww", "-o", "args=", "-p", String(agentPid)], { encoding: "utf8" });
   const bridgePsLine = execFileSync("ps", ["-ww", "-o", "args=", "-p", String(bridgePid)], { encoding: "utf8" });
-  return { argv, env, psLine, bridgePsLine, launchUrl, tmp, bridgePid, parent };
+  return { argv, env, psLine, bridgePsLine, launchUrl, tmp, fakeHome, bridgePid, parent };
 }
 
 const agentFolders = (tmp) => fs.readdirSync(tmp).filter((n) => n.startsWith("vibecodes-agents-"));
@@ -154,9 +155,12 @@ test("Claude: a resumed launch's note names a working command and says earlier c
   assert.ok(h.argv.includes("99999999-8888-7777-6666-555555555555"), `should be a resume: ${JSON.stringify(h.argv)}`);
   const note = fs.readFileSync(h.argv[h.argv.indexOf("--append-system-prompt-file") + 1], "utf8");
   assert.match(note, /replaces any earlier note about messaging other sessions/);
-  assert.match(note, /out of date and its folder no longer exists/);
+  assert.match(note, /is out of date and that folder no longer exists/);
   const cmd = /run: (\S+) list/.exec(note)?.[1];
   assert.ok(cmd && fs.existsSync(cmd), `the command the note names should exist right now: ${cmd}`);
+  // The command's address is fixed (the same on every run); the agent's environment says which session's folder it uses.
+  assert.equal(cmd, path.join(h.fakeHome, ".vibecodes", "bin", "vibecodes-msg"));
+  assert.ok(h.env.mailDir && path.dirname(h.env.mailDir) === h.tmp && fs.existsSync(path.join(h.env.mailDir, "out")), `the agent's environment should name this session's mailbox: ${h.env.mailDir}`);
   await endAndCheckFolderGone(h);
 });
 

@@ -1,0 +1,6 @@
+{
+  "title": "A reopened terminal tab can still message other sessions",
+  "items": [
+    { "type": "fix", "description": "The command a terminal session uses to list and message other sessions now keeps the same address every time you open or resume the tab. Before, a resumed tab still remembered the old address, which no longer worked, so it could not message anyone until it was told to look for the new one. Tabs started before this release still need one fresh start." }
+  ]
+}

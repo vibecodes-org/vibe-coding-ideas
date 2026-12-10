@@ -1706,7 +1706,10 @@ async function main() {
   };
   if (process.send && process.channel && !term && sameMachineMessagesSupported() && wantsSessionAgents({ agent: AGENT, explicitCmd })) {
     try {
-      mailbox = createMailbox({ send: toApp, log });
+      // The command keeps one address across resumes (card 94302f0c); the agent finds this session's
+      // folder in its own environment, set here before it starts.
+      mailbox = createMailbox({ send: toApp, log, stableDir: path.join(os.homedir(), ".vibecodes", "bin") });
+      cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), ...mailbox.env };
     } catch (e) {
       log("warn", "session mailbox unavailable — this session cannot send messages", { err: String(e?.message || e) });
     }
