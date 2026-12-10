@@ -3687,3 +3687,51 @@ describe("TerminalDock - approval bar next to the next-card bar (card 688)", () 
     expect(await screen.findByTestId("approval-strip")).toBeInTheDocument();
   });
 });
+
+// Card 1140: while the panel is open, its top bar's controls move into the
+// tab row (one row fewer above the terminals); folded, the bar is unchanged.
+describe("TerminalDock - top bar merged into the tab row when open (card 1140)", () => {
+  async function openTab() {
+    stubFetch(Promise.resolve([]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    await waitFor(() => expect(screen.getByTestId("session-view")).toBeInTheDocument());
+  }
+
+  it("folded: shows the bar with Expand, and no panel title in a tab row", async () => {
+    await openTab();
+    expect(screen.getByRole("button", { name: "Expand terminal panel" })).toBeInTheDocument();
+    expect(screen.queryByTestId("terminal-panel-title")).not.toBeInTheDocument();
+  });
+
+  it("open: the title and Collapse sit in the same row as the tabs, and the bar is gone", async () => {
+    await openTab();
+    fireEvent.click(screen.getByRole("button", { name: "Expand terminal panel" }));
+    const tablist = screen.getByRole("tablist", { name: "Terminal sessions" });
+    const row = tablist.parentElement as HTMLElement;
+    expect(within(row).getByTestId("terminal-panel-title")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Collapse terminal panel" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.queryByRole("button", { name: "Expand terminal panel" })).not.toBeInTheDocument();
+  });
+
+  it("keeps exactly one My sessions control whether open or folded", async () => {
+    await openTab();
+    expect(screen.getAllByRole("button", { name: /my (terminal )?sessions/i })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Expand terminal panel" }));
+    expect(screen.getAllByRole("button", { name: /my (terminal )?sessions/i })).toHaveLength(1);
+  });
+
+  it("Collapse folds the panel and moves keyboard focus to Expand, and back again", async () => {
+    await openTab();
+    fireEvent.click(screen.getByRole("button", { name: "Expand terminal panel" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Collapse terminal panel" })).toHaveFocus(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Collapse terminal panel" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Expand terminal panel" })).toHaveFocus(),
+    );
+  });
+});

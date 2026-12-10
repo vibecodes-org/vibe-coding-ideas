@@ -312,3 +312,38 @@
     background: transparent;
   }
 }
+/* ── Terminal session strip: one line, shrinks in a fixed order (card 1140) ──
+   `useHeaderFit` (src/components/board/use-header-fit.ts) writes the shrink
+   steps it needed into `data-fit` on `.vc-term-hdr`; the order itself lives in
+   src/lib/terminal/header-fit.ts. A word that turns into its icon stays in the
+   page for screen readers (visually hidden, not removed). */
+.vc-term-hdr[data-fit~="grey-off"] [data-hdr="grey"],
+.vc-term-hdr[data-fit~="name-off"] [data-hdr="name"] {
+  display: none;
+}
+.vc-term-hdr[data-fit~="enc-icon"] [data-hdr="enc"],
+.vc-term-hdr[data-fit~="status-icon"] [data-hdr="status"],
+.vc-term-hdr[data-fit~="ro-icon"] [data-hdr="ro"] {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.vc-term-hdr[data-fit~="btn-icon"] [data-hdr="btn"] {
+  width: 24px;
+  padding-left: 0;
+  padding-right: 0;
+  justify-content: center;
+}
+.vc-term-hdr[data-fit~="enc-icon"] [data-hdr="enc"] [data-hdr-lbl],
+.vc-term-hdr[data-fit~="status-icon"] [data-hdr="status"] [data-hdr-lbl],
+.vc-term-hdr[data-fit~="ro-icon"] [data-hdr="ro"] [data-hdr-lbl],
+.vc-term-hdr[data-fit~="btn-icon"] [data-hdr="btn"] [data-hdr-lbl] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}

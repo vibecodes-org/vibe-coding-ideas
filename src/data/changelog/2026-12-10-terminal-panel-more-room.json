@@ -1,0 +1,13 @@
+{
+  "title": "The terminal panel takes less space above the conversation",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "While the terminal panel is open, its top bar now sits in the same row as the tabs, so there is one row fewer above your terminals. \"My sessions\", \"Collapse\" and the approval and \"live here\" warnings are all still there. When the row runs short of room they show as icons; hover over one, or move to it with the keyboard, to see its words."
+    },
+    {
+      "type": "improvement",
+      "description": "The strip above each terminal now always stays on one line, including side by side. When it runs short of room, the long grey board and folder line is cut short with \"…\" (hover to see all of it), and then labels turn into their icons one at a time. Nothing is removed."
+    }
+  ]
+}

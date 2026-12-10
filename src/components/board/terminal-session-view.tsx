@@ -65,6 +65,7 @@ import { shouldShowHelperUpdateNudge } from "@/lib/terminal/helper-version";
 import { homeShortPath } from "@/lib/terminal/home-short-path";
 import { useHelperUpdateFlow } from "@/lib/terminal/use-helper-update-flow";
 import { HelperUpdateButton, HelperUpdateFlowNotice } from "./terminal-helper-update-button";
+import { useHeaderFit } from "./use-header-fit";
 import type { BrowserLaunchPayload } from "@/lib/terminal/launch-mode";
 import type { LaunchAgent } from "@/lib/terminal/agent-launch";
 import { AGENT_LABEL } from "@/lib/terminal/agent-copy";
@@ -787,6 +788,11 @@ export function TerminalSessionView({
   // every bit of pane-only chrome below (border/glow wrapper, the header's
   // extra focus chip, the click-to-focus handler, tabpanel labelling).
   const inPane = paneFocused !== undefined;
+  // Card 1140 (approved Decision 2): the strip stays on one line, shrinking
+  // in a fixed order measured against its OWN width (a pane's), never the
+  // window's. See use-header-fit.ts and the `.vc-term-hdr` rules in globals.css.
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  useHeaderFit(headerRef, { inPane });
   const handlePaneClick = () => {
     if (inPane && !paneFocused) onFocusPane?.();
   };
@@ -866,10 +872,19 @@ export function TerminalSessionView({
             (the SAME string `deriveTabLabel` gave the tab, via this view's
             existing `label` prop; never re-derived, per the design's binding
             note). Header background steps one shade darker on the unfocused
-            pane via an explicit token swap (never opacity — Requirements §4). */}
+            pane via an explicit token swap (never opacity — Requirements §4).
+            Card 1140 (docs/design-terminal-compact-header.html): ONE line at
+            every width — no wrapping. Chips left, buttons right; when it runs
+            out of room `useHeaderFit` applies the approved shrink steps one at
+            a time (grey line → "Not encrypted" icon → button icons → name left
+            out in panes → status icon → Read-only icon). The focus chip and
+            the agent name never shrink. */}
         <div
+          ref={headerRef}
+          data-testid="terminal-session-header"
           className={cn(
-            "flex flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-2",
+            "vc-term-hdr flex flex-nowrap items-center gap-1.5 overflow-hidden border-b border-zinc-800 py-2",
+            inPane ? "px-2.5" : "px-3",
             inPane && !paneFocused ? "bg-[#101012]" : "bg-[#141417]",
           )}
         >
@@ -877,7 +892,7 @@ export function TerminalSessionView({
             <>
               <span
                 className={cn(
-                  "inline-flex flex-none items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-bold",
+                  "inline-flex flex-none items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-bold leading-[14px] whitespace-nowrap",
                   paneFocused
                     ? "border-sky-500/40 bg-sky-500/10 text-sky-300"
                     : "border-zinc-700 bg-transparent font-semibold text-zinc-400",
@@ -887,8 +902,9 @@ export function TerminalSessionView({
                 {paneFocusWord(!!paneFocused)}
               </span>
               <span
+                data-hdr="name"
                 className={cn(
-                  "min-w-0 max-w-[180px] truncate text-[12px]",
+                  "min-w-[72px] max-w-[180px] flex-[0_1_auto] truncate text-[12px]",
                   paneFocused ? "font-semibold text-zinc-100" : "font-normal text-zinc-400",
                 )}
                 title={label}
@@ -909,23 +925,33 @@ export function TerminalSessionView({
               focusable element via tabIndex). */}
           {notEncryptedYet && (
             <span
-              className="inline-flex flex-none items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] font-semibold text-zinc-300"
+              data-hdr="enc"
+              className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] leading-[14px] font-semibold text-zinc-300 max-sm:px-1.5"
               title={notEncrypted.chipTooltip}
               tabIndex={0}
             >
               <LockOpen className="h-3 w-3" aria-hidden="true" />
-              <span className="hidden sm:inline">{e2eeCopy.chip.notE2ee}</span>
+              {/* Phones keep today's icon-only chip; the words stay for screen readers. */}
+              <span data-hdr-lbl="" className="max-sm:sr-only">
+                {e2eeCopy.chip.notE2ee}
+              </span>
             </span>
           )}
           <span
-            className={cn("inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold", meta.className)}
+            data-hdr="status"
+            className={cn(
+              "inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-semibold leading-[14px]",
+              meta.className,
+            )}
             // Terminal P2 (E2EE) design §5 — the positive indicator lives
             // ONLY here, one hover/focus away, never as a permanent chip.
-            title={view === "connected" && e2eeActive ? e2eeCopy.connected.tooltip : undefined}
+            // Card 1140: otherwise its own words, so the icon-only form (shrink
+            // step "status-icon") still says what it means on hover.
+            title={view === "connected" && e2eeActive ? e2eeCopy.connected.tooltip : meta.label}
             tabIndex={view === "connected" && e2eeActive ? 0 : undefined}
           >
-            <meta.Icon className={cn("h-3 w-3", meta.spin && "animate-spin")} />
-            {meta.label}
+            <meta.Icon className={cn("h-3 w-3", meta.spin && "animate-spin")} aria-hidden="true" />
+            <span data-hdr-lbl="">{meta.label}</span>
           </span>
           {/* Agent chip (Nick, 7 Sep 2026) — every in-browser session names
               its agent here, Claude Code as well as Codex. Consolidated: the
@@ -936,7 +962,7 @@ export function TerminalSessionView({
               collapses to an icon (no glyph reads "Claude Code"/"Codex" to a
               non-coder). */}
           <span
-            className="inline-flex flex-none items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] font-semibold text-zinc-300"
+            className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] leading-[14px] font-semibold text-zinc-300"
             title={
               entry.agent === "antigravity"
                 ? "This session runs Antigravity (Google). Model and permissions are Antigravity's own settings; workflow steps run on the model the session started with."
@@ -953,11 +979,27 @@ export function TerminalSessionView({
               body itself already prints "auto mode on", so a second indicator
               here is redundant. */}
           {readOnly && state.status === "connected" && (
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-violet-500/55 bg-violet-500/10 px-2 py-1 text-[11px] font-bold text-violet-300">
-              <Lock className="h-3 w-3" /> Read-only
+            <span
+              data-hdr="ro"
+              className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-violet-500/55 bg-violet-500/10 px-2 py-1 text-[11px] leading-[14px] font-bold text-violet-300"
+              title="Read-only is on: your typing isn't sent"
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" /> <span data-hdr-lbl="">Read-only</span>
             </span>
           )}
-          <span className="hidden font-mono text-xs text-zinc-500 sm:inline">
+          {/* Card 1140 (Decision 1): cut short with "…" instead of wrapping;
+              the full text is its hover text, and it takes keyboard focus so
+              that text is reachable without a mouse. First thing to go when
+              the strip runs short (under 80px it's hidden). Still hidden on
+              phones, as before (hover text doesn't work on a touchscreen). */}
+          <span
+            data-hdr="grey"
+            className="hidden min-w-0 flex-[1_1_0%] truncate rounded-[3px] font-mono text-xs text-zinc-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-400 sm:block"
+            title={[ownBoardLabel, sessionCwd, pair ? `session ${pair.sessionId.slice(0, 8)}` : null]
+              .filter(Boolean)
+              .join(" · ")}
+            tabIndex={0}
+          >
             {ownBoardLabel}
             {/* Legacy fallback (design item 5): a session with no recorded
                 board shows its folder alongside "Board not recorded" so
@@ -967,7 +1009,7 @@ export function TerminalSessionView({
             {sessionCwd && <span className="text-zinc-600"> · {sessionCwd}</span>}
             {pair && <span className="text-zinc-600"> · session {pair.sessionId.slice(0, 8)}</span>}
           </span>
-          <span className="ml-auto inline-flex items-center gap-1.5">
+          <span className="ml-auto inline-flex flex-none items-center gap-1.5">
             {/* Pop out (D1/D2, design §4 "one new header control, in the old
                 header") — left of Read-only/End, per the design's control
                 cluster ordering (safest → most destructive). Gated on
@@ -985,13 +1027,15 @@ export function TerminalSessionView({
                 variant="outline"
                 size="xs"
                 className="border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:bg-zinc-700"
+                data-hdr="btn"
                 onClick={(e) => {
                   e.stopPropagation();
                   onPopOut();
                 }}
                 aria-label="Pop this session out into its own window"
+                title="Pop out into its own window"
               >
-                <ExternalLink className="h-3 w-3" /> Pop out
+                <ExternalLink className="h-3 w-3" aria-hidden="true" /> <span data-hdr-lbl="">Pop out</span>
               </Button>
             )}
             {showStream && (
@@ -1003,11 +1047,13 @@ export function TerminalSessionView({
                   e.stopPropagation();
                   actions.setReadOnly((r) => !r);
                 }}
+                data-hdr="btn"
                 aria-pressed={readOnly}
                 aria-label={readOnly ? "Read-only is on — click to allow input" : "Switch to read-only"}
+                title={readOnly ? "Read-only is on: click to allow typing" : "Read-only: stop your typing reaching the session"}
               >
-                {readOnly ? <Lock className="h-3 w-3" /> : <LockOpen className="h-3 w-3" />}
-                {readOnly ? "Read-only · on" : "Read-only"}
+                {readOnly ? <Lock className="h-3 w-3" aria-hidden="true" /> : <LockOpen className="h-3 w-3" aria-hidden="true" />}
+                <span data-hdr-lbl="">{readOnly ? "Read-only · on" : "Read-only"}</span>
               </Button>
             )}
             {showEnd && (
@@ -1019,9 +1065,11 @@ export function TerminalSessionView({
                   e.stopPropagation();
                   actions.end();
                 }}
+                data-hdr="btn"
                 aria-label="End session"
+                title="End session"
               >
-                <Power className="h-3 w-3" /> End
+                <Power className="h-3 w-3" aria-hidden="true" /> <span data-hdr-lbl="">End</span>
               </Button>
             )}
           </span>

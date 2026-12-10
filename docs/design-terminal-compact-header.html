@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design: terminal panel takes less space above the conversation</title>
+<style>
+:root{
+  --bg:#09090b; --panel:#0c0c0e; --panel2:#111114; --panel3:#141417; --dim-hdr:#101012;
+  --z100:#f4f4f5; --z200:#e4e4e7; --z300:#d4d4d8; --z400:#a1a1aa; --z500:#71717a; --z600:#52525b; --z700:#3f3f46; --z800:#27272a;
+  --em:#34d399; --em-bd:rgba(16,185,129,.5); --em-bg:rgba(16,185,129,.1);
+  --amb3:#fcd34d; --amb4:#fbbf24; --amb-bd:rgba(245,158,11,.5); --amb-bg:rgba(245,158,11,.1);
+  --sky3:#7dd3fc; --sky4:#38bdf8; --sky-bd:rgba(14,165,233,.5); --sky-bg:rgba(14,165,233,.1);
+  --rose4:#fb7185; --rose-bd:rgba(244,63,94,.45); --rose-bg:rgba(244,63,94,.1);
+  --vio3:#c4b5fd; --vio4:#a78bfa; --vio-bd:rgba(139,92,246,.55); --vio-bg:rgba(139,92,246,.1);
+  --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--z200);font:14px/1.6 var(--sans);padding:36px 20px 90px}
+.wrap{max-width:1500px;margin:0 auto}
+.prose{max-width:960px}
+h1{font-size:24px;margin-bottom:4px}
+h2{font-size:19px;margin:56px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--z800)}
+h3{font-size:14.5px;margin:26px 0 8px}
+p{margin:8px 0;color:var(--z400)} strong{color:var(--z200)}
+ul,ol{margin:8px 0 8px 22px;color:var(--z400)} li{margin:4px 0}
+.sub{color:var(--z500);font-size:13px;margin-bottom:18px}
+.box{background:var(--panel);border:1px solid var(--z800);border-radius:10px;padding:14px 18px;margin:14px 0}
+.rec{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:1px 8px;border-radius:999px;border:1px solid var(--em-bd);background:var(--em-bg);color:var(--em);vertical-align:1px}
+.dtag{display:inline-block;font-size:10.5px;font-weight:700;padding:0 7px;border-radius:999px;border:1px solid var(--amb-bd);background:var(--amb-bg);color:var(--amb3);vertical-align:1px;white-space:nowrap}
+.same{display:inline-block;font-size:10.5px;font-weight:700;padding:0 7px;border-radius:999px;border:1px solid var(--z600);color:var(--z400);vertical-align:1px}
+table.dec{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+table.dec th{text-align:left;color:var(--z500);font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:6px 10px;border-bottom:1px solid var(--z700)}
+table.dec td{padding:9px 10px;border-bottom:1px solid var(--z800);color:var(--z400);vertical-align:top}
+table.dec td:first-child{color:var(--z200);font-weight:700;white-space:nowrap}
+table.dec td b{color:var(--z200)}
+.case{margin:18px 0 6px}
+.lab{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:16px 0 6px;font-size:12.5px;color:var(--z400)}
+.lab .t{font-weight:700;color:var(--z200);font-size:13px}
+.lab .before{color:var(--rose4)} .lab .after{color:var(--em)}
+.h{font-family:var(--mono);font-size:11.5px;padding:1px 7px;border-radius:5px;background:var(--panel2);border:1px solid var(--z700);color:var(--z300)}
+.h.good{border-color:var(--em-bd);color:var(--em)}
+.h.bad{border-color:var(--rose-bd);color:var(--rose4)}
+.steps{font-size:12px;color:var(--z500);margin:4px 0 0}
+.steps b{color:var(--z300);font-weight:600}
+.scroller{overflow-x:auto;padding-bottom:6px}
+.note{font-size:12.5px;color:var(--z400);margin:8px 0}
+.why{border-left:3px solid var(--em);padding:2px 0 2px 12px;margin:10px 0}
+.warn{border-left:3px solid var(--amb4);padding:2px 0 2px 12px;margin:10px 0}
+
+/* ---------- the terminal panel, matched to the real one ---------- */
+.dock{background:var(--panel3);border:1px solid var(--z700);border-bottom:0;border-radius:6px 6px 0 0;color:var(--z200);font:12px/1.3 var(--sans);overflow:hidden;box-shadow:0 -8px 30px rgba(0,0,0,.4)}
+.ic{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic.s12{width:12px;height:12px} .ic.s10{width:10px;height:10px} .ic.s16{width:16px;height:16px}
+/* folded bar / today's top bar */
+.bar{display:flex;align-items:center;gap:10px;padding:6px 12px}
+.bar .ttl{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:600;white-space:nowrap}
+.bar .ttl .sid{font-family:var(--mono);font-size:11px;font-weight:400;color:var(--z500)}
+.bar .rt{margin-left:auto;display:inline-flex;align-items:center;gap:6px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.cb{display:inline-flex;align-items:center;gap:6px;border:1px solid;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;white-space:nowrap;line-height:16px;flex:none}
+.cs{display:inline-flex;align-items:center;gap:4px;border:1px solid;border-radius:6px;padding:2px 6px;font-size:10.5px;font-weight:700;white-space:nowrap;line-height:15px;flex:none}
+.t-em{border-color:var(--em-bd);background:var(--em-bg);color:var(--em)}
+.t-amb{border-color:var(--amb-bd);background:var(--amb-bg);color:var(--amb3)}
+.t-amb4{border-color:var(--amb-bd);background:var(--amb-bg);color:var(--amb4)}
+.t-sky{border-color:var(--sky-bd);background:var(--sky-bg);color:var(--sky3)}
+.t-rose{border-color:var(--rose-bd);background:var(--rose-bg);color:var(--rose4)}
+.t-vio{border-color:var(--vio-bd);background:var(--vio-bg);color:var(--vio3)}
+.t-zn{border-color:var(--z600);background:rgba(39,39,42,.6);color:var(--z300)}
+.t-zn7{border-color:var(--z700);background:rgba(39,39,42,.6);color:var(--z300)}
+.gb{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px;border-radius:6px;font:500 12px/1 var(--sans);color:var(--z300);background:none;border:0;white-space:nowrap;flex:none;cursor:pointer}
+.gb:hover{background:var(--z800);color:var(--z100)}
+.gb.ico{width:28px;justify-content:center;padding:0}
+.cnt{border:1px solid var(--z600);background:var(--z800);border-radius:999px;padding:0 6px;font-size:10px;font-weight:700;color:var(--sky3);line-height:15px}
+.bodywrap{border-top:1px solid var(--z800);background:var(--panel)}
+.notice{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:11.5px;border-bottom:1px solid}
+.notice.sky{border-color:rgba(14,165,233,.3);background:rgba(14,165,233,.1);color:var(--sky3)}
+.notice .f{flex:1}
+/* tabs row */
+.tabs{display:flex;align-items:stretch;border-bottom:1px solid var(--z800);background:var(--panel3);height:38px}
+.tscroll{display:flex;flex:1 1 0;min-width:0;overflow-x:auto;align-items:stretch;scrollbar-width:thin;scrollbar-color:var(--z700) transparent}
+.col{display:flex;flex:1 1 0;min-width:0;overflow-x:auto;align-items:stretch;scrollbar-width:thin;scrollbar-color:var(--z700) transparent}
+.col+.col{border-left:1px solid var(--z800)}
+.ctl{margin-left:auto;display:flex;flex:none;align-items:stretch}
+.tab{display:flex;flex:none;align-items:center;gap:6px;border-right:1px solid var(--z800);border-top:2px solid transparent;padding:0 10px;font-size:12.5px;color:var(--z400);min-width:110px;max-width:190px;cursor:pointer;white-space:nowrap}
+.tab.p1{min-width:190px;max-width:270px} .tab.p2{min-width:270px;max-width:350px}
+.tab.on{border-top-color:var(--sky4);background:var(--panel);font-weight:600;color:var(--z100)}
+.tab .tn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tab .g{flex:none;font-size:11px}
+.tp{display:inline-flex;flex:none;align-items:center;gap:4px;border:1px solid;border-radius:999px;padding:0 8px;font-size:10px;font-weight:700;letter-spacing:.025em;line-height:15px}
+.tp.amb{border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.13);color:var(--amb3)}
+.tp.sky{border-color:rgba(14,165,233,.45);background:rgba(14,165,233,.13);color:var(--sky3)}
+.tp .pd{width:6px;height:6px;border-radius:50%}
+.sq{width:18px;height:18px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--z500);border-radius:4px}
+.sbtn{width:38px;height:38px;flex:none;display:flex;align-items:center;justify-content:center;border:0;border-left:1px solid var(--z800);background:none;color:var(--z400);font-size:16px;cursor:pointer}
+.sbtn.on{background:rgba(14,165,233,.1);color:var(--sky3)}
+.pob{height:38px;flex:none;display:flex;align-items:center;gap:4px;border:0;border-left:1px solid var(--z800);background:none;padding:0 8px;font-size:11px;font-weight:700;color:var(--vio4)}
+/* merged row additions */
+.mttl{display:flex;flex:none;align-items:center;gap:6px;padding:0 10px 0 12px;font-size:12px;font-weight:600;color:var(--z200);white-space:nowrap;border-right:1px solid var(--z800)}
+.mttl.ico{padding:0 9px}
+.mttl .ic{color:var(--z400)}
+.pctl{display:flex;flex:none;align-items:center;gap:4px;padding:0 6px;border-left:1px solid var(--z800)}
+/* panes */
+.panes{display:flex}
+.pane{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
+.pane+.pane{border-left:1px solid var(--z800)}
+/* session header */
+.hdr{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--z800);padding:8px 12px;background:var(--panel3)}
+.hdr.wrap{flex-wrap:wrap}
+.hdr.fit{overflow:hidden;gap:6px}
+.hdr.fit.pn{padding:8px 10px}
+.hdr.dim{background:var(--dim-hdr)}
+.ch{display:inline-flex;flex:none;align-items:center;gap:6px;border:1px solid;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;white-space:nowrap;line-height:14px}
+.ch.foc{font-weight:700}
+.ch.foc.on{border-color:rgba(14,165,233,.4);background:var(--sky-bg);color:var(--sky3)}
+.ch.foc.off{border-color:var(--z700);background:transparent;color:var(--z400);font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;white-space:nowrap;line-height:14px;flex:none}
+.rob{font-weight:700}
+.nm{min-width:0;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.hdr.fit .nm{flex:0 1 auto;min-width:72px}
+.nm.on{font-weight:600;color:var(--z100)} .nm.off{color:var(--z400)}
+.grey{font-family:var(--mono);font-size:12px;color:var(--z500)}
+.grey .g6{color:var(--z600)}
+.hdr.fit .grey{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:3px}
+.grey:focus-visible{outline:2px solid var(--sky4);outline-offset:1px}
+.btns{margin-left:auto;display:inline-flex;align-items:center;gap:6px;flex:none}
+.ob{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px;border:1px solid var(--z700);background:rgba(39,39,42,.6);color:var(--z200);border-radius:6px;font:500 12px/1 var(--sans);white-space:nowrap;flex:none;cursor:pointer}
+.ob:hover{background:var(--z700)}
+.ob.end{border-color:var(--rose-bd);background:transparent;color:var(--rose4)}
+.ob.end:hover{background:var(--rose-bg)}
+/* shrink steps (applied one at a time, only when needed) */
+.hdr.g-off .grey{display:none}
+.hdr.ne-ic .ne .lbl{display:none} .hdr.ne-ic .ne{padding:4px 6px}
+.hdr.b-ic .ob .lbl{display:none} .hdr.b-ic .ob{width:24px;padding:0;justify-content:center}
+.hdr.n-off .nm{display:none}
+.hdr.st-ic .pill .lbl{display:none} .hdr.st-ic .pill{padding:4px 6px}
+.hdr.ro-ic .rob .lbl{display:none} .hdr.ro-ic .rob{padding:4px 6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* terminal body */
+.tb{background:var(--panel);font:12px/1.55 var(--mono);color:var(--z400);padding:8px 12px;height:84px;overflow:hidden;white-space:nowrap}
+.tb .p{color:var(--z200)} .tb .a{color:var(--em)}
+/* tooltip preview */
+[title]{cursor:help}
+button[title],.tab[title]{cursor:pointer}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-term" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+  <symbol id="i-cdot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-wifioff" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/></symbol>
+</svg>
+
+<div class="wrap">
+<div class="prose">
+<h1>Terminal panel: less space above the conversation</h1>
+<p class="sub">Mockups for Nick's choice "A + C". Card #1140 · 10 Dec 2026 · Nothing here is built yet.</p>
+
+<div class="box">
+  <p style="margin-top:0"><strong>What changes, in one sentence:</strong> the panel's top bar joins the row of tabs whenever the panel is open (C), and the strip above each conversation always stays on one line, shrinking things in a fixed order instead of wrapping onto new lines (A).</p>
+  <p><strong>Nothing is removed.</strong> Every label and button is still there. When space is tight, words become their icon (hover over it, or tab to it with the keyboard, to see the full words), and long text is cut short with "…" (hover shows all of it). Four status labels that already appear elsewhere on screen show only on the folded bar; that is decision 5 below, and you can say no to it.</p>
+  <p><strong>How to read this page:</strong> each example shows <span style="color:var(--rose4);font-weight:700">Today</span> and then <span style="color:var(--em);font-weight:700">Proposed</span> at its real width in pixels. The space figure next to each one is measured on this page, not guessed. Hover anything in the mockups to see its hover text. Wide examples scroll sideways.</p>
+</div>
+
+<h2 id="decisions">Six things for you to decide</h2>
+<p>Each mockup below already shows my recommendation, tagged with its number like <span class="dtag">Decision 3</span>. Approve each one, or pick the other option.</p>
+<table class="dec">
+<tr><th>#</th><th>Question</th><th>My recommendation <span class="rec">shown below</span></th><th>The other option</th></tr>
+<tr><td>1</td><td>The grey "board · folder · session" line inside side-by-side terminals</td><td><b>Show it, cut short with "…"</b> when there's room; the full text appears on hover or keyboard focus. It's the first thing to go when there isn't room.</td><td>Never show it inside side-by-side terminals (the August side-by-side plan).</td></tr>
+<tr><td>2</td><td>What shrinks first when a terminal's strip runs out of room</td><td><b>1</b> grey line goes · <b>2</b> session name gets shorter · <b>3</b> "Not encrypted end-to-end" becomes its lock icon (as phones already do) · <b>4</b> Pop out / Read-only / End become icon buttons · <b>5</b> session name is left out, side by side only, because the tab directly above shows it · <b>6</b> status ("Connected") becomes its icon · <b>7</b> the purple "Read-only" label becomes its lock icon. <b>Never shrink:</b> "Typing here / Watching" and the agent's name ("Claude Code").</td><td>The August order: buttons become icons before "Not encrypted" does, the name never leaves, and the status turns into an icon sooner. That means a two-terminal screen shows "Connected" as an icon most of the time.</td></tr>
+<tr><td>3</td><td>Side by side: where the panel's own buttons go</td><td><b>In the last terminal's column</b>, after its tab. Each tab still sits exactly over its own terminal; the last tab gets narrower.</td><td>A separate block at the far right. Tabs would then no longer line up with their terminals.</td></tr>
+<tr><td>4</td><td>Words on the merged row: "Terminals", "My sessions", "Collapse"</td><td><b>Words while all the tabs fit</b> (the usual case on a laptop or desktop). <b>As soon as the tabs would have to scroll, in side by side, and on phones:</b> "Terminals" shows just its icon, "My sessions" shows its icon and count, and "Collapse" shows just its arrow. All three keep hover text.</td><td>Always words (tabs get squeezed and scroll sooner), or always icons.</td></tr>
+<tr><td>5</td><td>Labels that would appear twice once the rows merge</td><td><b>Show these only on the folded bar:</b> the status label(s) ("Connected", "● 2 connected"…), "· session 1a2b3c4d", and the amber other-board name. When the panel is open, each is already on screen (the terminal's own status, the tabs' status marks, the grey line, the tab's "other board" label). <b>Keep on the open row, in short form:</b> "🔒 2 to approve" and "⚠ 1 more live here". Hover shows the full sentence. These two have no other place on screen.</td><td>Keep every label on the open row in short form. Tabs get less room and start scrolling sooner.</td></tr>
+<tr><td>6</td><td>Notices like "Side-by-side fits up to 3 terminals…"</td><td><b>Below the merged row</b>, directly above the terminals. The top row never jumps down when a notice appears, and the notice sits under the side-by-side button it's about.</td><td>Above the merged row, at the very top of the panel.</td></tr>
+</table>
+</div>
+
+<!-- ======================================================= -->
+<h2 id="s1">1. One terminal, full width</h2>
+<p class="prose">Like your second screenshot: one session, plus the blue notice. Shown on a 1280-wide screen and a 1024-wide laptop. The long board name is deliberate.</p>
+<div id="c1a"></div>
+<div id="c1b"></div>
+
+<h2 id="s2">2. Side by side, two terminals</h2>
+<p class="prose">First at the narrowest it allows (each terminal 480 wide, on a 961-wide panel), which is close to your first screenshot. Then on a big 1920-wide monitor, where there's room for the grey line too. (On a 1440 screen each terminal is 720 wide. The strip fits on one line, but there's no room left for the grey line, so it's hidden.)</p>
+<div id="c2a"></div>
+<div id="c2b"></div>
+
+<h2 id="s3">3. Side by side, three terminals</h2>
+<p class="prose">Three terminals at the narrowest they're allowed (480 each, on a 1442-wide panel).</p>
+<div id="c3"></div>
+
+<h2 id="s4">4. Worst case for one terminal's strip</h2>
+<p class="prose">Read-only on, not encrypted yet, longest agent name, long session name. The same strip at 720, 600, 540 and 480 wide, so you can see each shrink step take effect. Below each one is what was shrunk to make it fit.</p>
+<p class="prose note"><strong>Worth knowing:</strong> "Reconnecting…" can't appear together with "Not encrypted" or the purple "Read-only" label. Those two only show while connected. So the real worst case is the "Connected" one; the "Reconnecting…" one is shown separately at the end.</p>
+<div id="c4"></div>
+
+<h2 id="s5">5. The merged row with many tabs and warnings</h2>
+<p class="prose">Six sessions, two waiting for approval, another session live on this board, and the open one belongs to a different board. Shown with tabs on a 1280 screen, then side by side on the same screen.</p>
+<div id="c5a"></div>
+<div id="c5b"></div>
+
+<h2 id="s6">6. Panel folded away: unchanged</h2>
+<p class="prose">When the panel is folded, the bar is the only thing on screen, so it keeps everything: full sentences, the status summary, the board name. <span class="same">Exactly as today</span></p>
+<div id="c6"></div>
+<div class="prose">
+<p class="why"><strong>Keyboard:</strong> the Collapse button on the merged row and the Expand button on the folded bar sit in the same place (far right), so clicking twice puts the panel back. When you press Collapse, the keyboard moves straight to Expand, and back again when you press Expand, so it never gets lost on the page. "My sessions" works the same way: if its list is open when the panel folds, the list closes.</p>
+<p class="why"><strong>No tabs, no merge:</strong> while the panel is loading, showing the "pick a session" screen, or browsing "Your sessions", there's no tab row to merge into. In those states the top bar stays exactly as it is today.</p>
+</div>
+
+<h2 id="s7">7. Phone (375 wide)</h2>
+<p class="prose">One session (phones never go side by side). The grey line is already hidden on phones today, because hover text doesn't work on a touchscreen, and it stays hidden.</p>
+<div id="c7"></div>
+
+<h2 id="builder">For the builder (Nick can skip this)</h2>
+<div class="prose">
+<ul>
+<li><strong>Files:</strong> <code>src/components/board/terminal-dock.tsx</code> (top bar ~3038–3210, tab strip ~3315–3790) and <code>src/components/board/terminal-session-view.tsx</code> (header ~870–1030). The pop-out window has its own copy of the header (<code>terminal-popout-view.tsx</code>); it is out of scope, so leave it as it is and mention it in the hand-off.</li>
+<li><strong>Measure the pane, not the window.</strong> Every shrink step in decision 2 must respond to the width of that terminal's own strip (a container query on the header, or a resize observer), never to the window size. Today's <code>sm:</code> rules look at the window, which is why the grey line and "Not encrypted end-to-end" show inside narrow panes on a wide monitor. Keep the phone rules (grey line hidden, "Not encrypted" as an icon) as they are.</li>
+<li><strong>Header layout after:</strong> <code>flex-nowrap</code>, gap 6px, pane padding 10px. Chips and buttons are <code>flex-none</code>. The name is <code>flex 0 1 auto; min-width 72px; max-width 180px</code>. The grey line is <code>flex 1 1 0; min-width 0; truncate</code>, gets <code>tabIndex=0</code> with its full text as hover text, and hides once it would be under about 80px. This page's mockup does exactly this: see the <code>fit()</code> function at the bottom.</li>
+<li><strong>Icon-only buttons</strong> keep their existing spoken names (<code>aria-label</code> unchanged), get the visible word as hover text, and are 24×24 (the existing <code>icon-xs</code> size). End stays red and rightmost. Icon-only status and labels keep their words for screen readers (visually hidden text) and as hover text. The status icons already differ in shape (dot, crossed-out wifi, square…), so colour is never the only signal.</li>
+<li><strong>Merged row:</strong> the panel buttons sit <em>beside</em> the tab list, not inside it (today the toggle and + are inside the tab list, which is a small existing slip; fix it while you're there). Keep the existing spoken names ("Collapse terminal panel", "My terminal sessions — …") and the <code>folded-approval-chip</code> test id so the unit tests keep finding them. Tab order becomes: tabs → side-by-side → + → warnings → My sessions → Collapse.</li>
+<li><strong>Tab widths must not move</strong> while a close is armed or a rename is open (cards 9f30ae15, 824). Short-form warnings on the open row only change when a session's state changes, and the tab strip scrolls rather than squeezing tabs.</li>
+<li><strong>Resize handle:</strong> it covers the top 4px of the first row, which is now the tabs. Check that grabbing a tab by its top edge to drag it doesn't resize the panel instead. If it does, move the handle up by 2px or give the merged row 2px of top padding.</li>
+<li><strong>Guide pages:</strong> search them for wording about the panel's "top bar" and update it. Tests that look for the bar's buttons by their spoken names must still pass unchanged.</li>
+<li>Earlier decisions still in force: focus chip first; agent name always in words; no "auto mode" chip in the header; button order Pop out → Read-only → End; pressing those in a Watching pane doesn't move typing; the tab "other board" pill keeps its approved look; tabs never wrap and "+" is never hidden; tab edges line up with pane edges.</li>
+</ul>
+</div>
+</div>
+
+<script>
+/* ----------------------------------------------------------------------------
+   Mockup builder. Every example is real HTML/CSS at its real pixel width; the
+   "space above the conversation" numbers are measured from the rendered page.
+   Invented example data only (no real boards).
+---------------------------------------------------------------------------- */
+const BOARD = "Garden Planner — Spring Allotment Programme 2027";
+const FOLDER = "/Users/you/projects/garden-planner";
+const svg = (id, cls = "") => `<svg class="ic ${cls}"><use href="#i-${id}"/></svg>`;
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+const STATUS = {
+  connected: { label: "Connected", icon: "cdot", cls: "t-em", glyph: "●", col: "var(--em)" },
+  reconnecting: { label: "Reconnecting…", icon: "wifioff", cls: "t-zn", glyph: "↻", col: "var(--amb4)" },
+  attention: { glyph: "▲", col: "var(--rose4)" },
+};
+
+/* ---------- session header (one per visible terminal) ---------- */
+function hdr(o) {
+  const after = o.mode === "after";
+  const st = STATUS[o.status || "connected"];
+  const cls = ["hdr"];
+  if (!after) cls.push("wrap"); else { cls.push("fit"); if (o.pane) cls.push("pn"); }
+  if (o.pane && !o.focused) cls.push("dim");
+  if (o.phone && after) cls.push("g-off", "ne-ic");
+  let h = `<div class="${cls.join(" ")}" data-pane="${o.pane ? 1 : 0}" data-phone="${o.phone ? 1 : 0}">`;
+  if (o.pane) {
+    h += `<span class="ch foc ${o.focused ? "on" : "off"}"><span aria-hidden="true">${o.focused ? "⌨" : "◇"}</span>${o.focused ? "Typing here" : "Watching"}</span>`;
+    h += `<span class="nm ${o.focused ? "on" : "off"}" title="${esc(o.name)}">${esc(o.name)}</span>`;
+  }
+  if (o.notEnc) {
+    const hideWord = o.phone && !after; // phones already show icon only today
+    h += `<span class="ch ne t-zn7" tabindex="0" title="Not encrypted end-to-end. Your helper app needs an update before this session can be encrypted.">${svg("unlock", "s12")}<span class="lbl"${hideWord ? ' style="display:none"' : ""}>Not encrypted end-to-end</span>${hideWord || after ? '<span class="sr">Not encrypted end-to-end</span>' : ""}</span>`;
+    if (hideWord) h = h.replace('class="ch ne t-zn7"', 'class="ch ne t-zn7" style="padding:4px 6px"');
+  }
+  h += `<span class="pill ${st.cls}" title="${st.label}">${svg(st.icon, "s12")}<span class="lbl">${st.label}</span></span>`;
+  h += `<span class="ch t-zn7" tabindex="0" title="This session runs ${o.agent || "Claude Code"}.">${o.agent || "Claude Code"}</span>`;
+  if (o.roOn && (o.status || "connected") === "connected") {
+    h += `<span class="ch rob t-vio" title="Read-only is on: your typing isn't sent">${svg("lock", "s12")}<span class="lbl">Read-only</span></span>`;
+  }
+  if (!(o.phone && !after)) {
+    const sid = o.sid || "1a2b3c4d";
+    const full = `${BOARD} · ${FOLDER} · session ${sid}`;
+    h += `<span class="grey"${after ? ` tabindex="0" title="${esc(full)}"` : ""}>${esc(BOARD)}<span class="g6"> · ${FOLDER}</span><span class="g6"> · session ${sid}</span></span>`;
+  }
+  h += `<span class="btns">`;
+  h += `<button class="ob" title="Pop out into its own window" aria-label="Pop this session out into its own window">${svg("ext", "s12")}<span class="lbl">Pop out</span></button>`;
+  h += `<button class="ob" title="${o.roOn ? "Read-only is on: click to allow typing" : "Read-only: stop your typing reaching the session"}" aria-pressed="${!!o.roOn}">${svg(o.roOn ? "lock" : "unlock", "s12")}<span class="lbl">${o.roOn ? "Read-only · on" : "Read-only"}</span></button>`;
+  h += `<button class="ob end" title="End session" aria-label="End session">${svg("power", "s12")}<span class="lbl">End</span></button>`;
+  h += `</span></div>`;
+  return h;
+}
+
+const TB = `<div class="tb"><div><span class="p">&gt;</span> Read the card and the earlier steps</div><div>&nbsp;&nbsp;⎿&nbsp; Found 4 steps, 1 complete</div><div><span class="a">●</span> Working on the header layout…</div><div>&nbsp;</div></div>`;
+
+/* ---------- one tab ---------- */
+function tab(t) {
+  const st = STATUS[t.status || "connected"];
+  const pills = (t.approve ? 1 : 0) + (t.other ? 1 : 0);
+  let h = `<div class="tab ${t.on ? "on" : ""} ${pills >= 2 ? "p2" : pills === 1 ? "p1" : ""}" title="${esc(t.name)}" role="tab">`;
+  h += `<span class="g" style="color:${st.col}" aria-hidden="true">${st.glyph}</span><span class="tn">${esc(t.name)}</span>`;
+  if (t.approve) h += `<span class="tp amb" title="A step in this tab is waiting for your approval">${svg("lock", "s10")}approve</span>`;
+  if (t.other) h += `<span class="tp amb" title="This terminal belongs to ${esc(BOARD)}, not the board you're viewing"><span class="pd" style="background:var(--amb4)"></span>other board</span>`;
+  h += t.on ? `<span class="sq" title="Rename">${svg("pen", "s12")}</span>` : `<span class="sq"></span>`;
+  h += `<span class="sq" title="Close">${svg("x", "s12")}</span></div>`;
+  return h;
+}
+const stripBtns = (split) =>
+  `<button class="sbtn ${split ? "on" : ""}" title="Side by side" aria-pressed="${!!split}">◫</button><button class="sbtn" title="New terminal session">${svg("plus", "s16")}</button>`;
+
+/* ---------- today's top bar / the folded bar (unchanged) ---------- */
+function bar(o) {
+  let h = `<div class="bar"><span class="ttl">`;
+  if (!o.multi && o.status) h += `<span class="dot" style="background:${STATUS[o.status].col}"></span>`;
+  h += `<span style="color:var(--z400);display:inline-flex">${svg("term")}</span>`;
+  if (!o.phone) h += `<span>${o.multi ? "Terminals" : "Terminal"}</span>`;
+  if (!o.multi && !o.phone && o.wide) h += `<span class="sid">· session 1a2b3c4d</span>`;
+  h += `</span><span class="rt">`;
+  if (o.approve) h += `<span class="cb t-amb">${svg("lock", "s12")}${o.approve} tabs waiting for approval</span>`;
+  if (o.live) h += `<span class="cb t-amb" title="Also live on this board: Weekly seed order"><span aria-hidden="true">⚠</span>Another session is live here</span>`;
+  if (o.other) h += `<span class="cb t-amb" title="This terminal runs on ${esc(BOARD)}, not the board you're viewing"><span aria-hidden="true">●</span>${esc(BOARD)}</span>`;
+  if (o.message) h += `<span class="cb t-sky"><span class="dot" style="width:6px;height:6px;background:var(--sky4)"></span>1 tab has a message</span>`;
+  (o.sum || []).forEach(([tone, glyph, label]) => (h += `<span class="cs ${tone}"><span aria-hidden="true">${glyph}</span>${label}</span>`));
+  if (!o.multi && o.status) {
+    const st = STATUS[o.status];
+    h += `<span class="cb ${st.cls}">${svg(st.icon, "s12")}${st.label}</span>`;
+  }
+  h += `</span>`;
+  h += `<button class="gb" title="My terminal sessions">${svg("list")}${o.phone ? "" : "<span>My sessions</span>"}<span class="cnt">${o.my || 2}</span></button>`;
+  h += `<button class="gb" title="${o.folded ? "Expand terminal panel" : "Collapse terminal panel"}">${svg(o.folded ? "up" : "down")}${o.phone ? "" : `<span>${o.folded ? "Expand" : "Collapse"}</span>`}</button>`;
+  return h + `</div>`;
+}
+
+const NOTICE = `<div class="notice sky"><span class="f">Side-by-side fits up to 3 terminals — switched to tabs. Closing a terminal brings side by side back.</span><span title="Dismiss" style="display:inline-flex">${svg("x", "s12")}</span></div>`;
+
+/* ---------- today's separate tab row ---------- */
+function tabsBefore(o) {
+  if (!o.split) return `<div class="tabs"><div class="tscroll">${o.tabs.map(tab).join("")}</div>${stripBtns(false)}</div>`;
+  return `<div class="tabs">${o.tabs
+    .map((t, i) => `<div class="col">${tab(t)}${i === o.tabs.length - 1 ? `<div class="ctl">${stripBtns(true)}</div>` : ""}</div>`)
+    .join("")}</div>`;
+}
+
+/* ---------- proposed merged row ---------- */
+function panelCtl(o) {
+  let h = `<div class="pctl">`;
+  if (o.approve) h += `<span class="cb t-amb" data-testid="folded-approval-chip" title="${o.approve} tabs waiting for approval">${svg("lock", "s12")}${o.approve} to approve<span class="sr"> (${o.approve} tabs waiting for approval)</span></span>`;
+  if (o.live) h += `<span class="cb t-amb" title="Another session is live here: Weekly seed order"><span aria-hidden="true">⚠</span>1 more live here<span class="sr"> (another session is live here)</span></span>`;
+  h += o.compact
+    ? `<button class="gb" title="My sessions" aria-label="My terminal sessions">${svg("list")}<span class="cnt">${o.my || 2}</span></button><button class="gb ico" title="Collapse" aria-label="Collapse terminal panel">${svg("down")}</button>`
+    : `<button class="gb" title="My terminal sessions">${svg("list")}<span>My sessions</span><span class="cnt">${o.my || 2}</span></button><button class="gb" title="Collapse terminal panel">${svg("down")}<span>Collapse</span></button>`;
+  return h + `</div>`;
+}
+function mTitle(o) {
+  const dots = !o.multi && o.status ? `<span class="dot" style="background:${STATUS[o.status].col}"></span>` : "";
+  const word = o.multi ? "Terminals" : "Terminal";
+  return o.compact
+    ? `<span class="mttl ico" title="${word}">${dots}${svg("term")}<span class="sr">${word}</span></span>`
+    : `<span class="mttl">${dots}${svg("term")}<span>${word}</span></span>`;
+}
+function merged(o) {
+  if (!o.split) return `<div class="tabs">${mTitle(o)}<div class="tscroll">${o.tabs.map(tab).join("")}</div>${stripBtns(false)}${panelCtl(o)}</div>`;
+  return `<div class="tabs">${o.tabs
+    .map((t, i) => {
+      const first = i === 0, last = i === o.tabs.length - 1;
+      return `<div class="col">${first ? mTitle(o) : ""}${tab(t)}${last ? `<div class="ctl">${stripBtns(true)}${panelCtl(o)}</div>` : ""}</div>`;
+    })
+    .join("")}</div>`;
+}
+
+function panes(list) {
+  return `<div class="panes">${list.map((h) => `<div class="pane">${hdr(h)}${TB}</div>`).join("")}</div>`;
+}
+function dock(width, inner) {
+  return `<div class="scroller"><div class="dock" style="width:${width}px">${inner}</div></div>`;
+}
+function pair(id, title, width, beforeInner, afterInner, notes) {
+  const el = document.getElementById(id);
+  el.innerHTML =
+    `<div class="case">` +
+    `<div class="lab"><span class="t">${title}</span><span class="h">${width} wide</span></div>` +
+    `<div class="lab"><span class="before t">Today</span><span class="h bad" data-m="b"></span></div>${dock(width, beforeInner)}<div class="steps" data-s="b"></div>` +
+    `<div class="lab"><span class="after t">Proposed</span><span class="h good" data-m="a"></span></div>${dock(width, afterInner)}<div class="steps" data-s="a"></div>` +
+    (notes ? `<ul class="prose note">${notes.map((n) => `<li>${n}</li>`).join("")}</ul>` : "") +
+    `</div>`;
+}
+
+/* ---------- examples ---------- */
+const T1 = { name: "Tidy the seed catalogue", on: true };
+const T2 = { name: "Rewrite the onboarding emails for spring" };
+const T3 = { name: "Fix the watering reminders" };
+
+// 1. one terminal, full width
+[["c1a", 1280], ["c1b", 1024]].forEach(([id, w]) => {
+  pair(id, "One terminal", w,
+    bar({ status: "connected", wide: w >= 768 }) + `<div class="bodywrap">` + NOTICE + tabsBefore({ tabs: [T1] }) + hdr({ mode: "before" }) + TB + `</div>`,
+    `<div class="bodywrap" style="border-top:0">` + merged({ tabs: [T1], status: "connected" }) + NOTICE + hdr({ mode: "after" }) + TB + `</div>`,
+    id === "c1a" ? [
+      `The top bar joins the tab row. "Terminal", "My sessions" and "Collapse" keep their words here <span class="dtag">Decision 4</span>.`,
+      `"Connected" and "· session 1a2b3c4d" now show only on the folded bar; the strip above the conversation already shows both <span class="dtag">Decision 5</span>.`,
+      `The blue notice sits under the merged row, above the terminal <span class="dtag">Decision 6</span>.`,
+      `When the grey line is too long, it now ends with "…" instead of pushing the buttons onto another line (see the 1024 example next). Hover it, or tab to it, to see all of it.`,
+    ] : [`On a smaller laptop today, the long board name pushes Pop out / Read-only / End onto a second line even with one terminal. Proposed: it's cut short instead.`]);
+});
+
+// 2. side by side, two
+const P2 = (mode, focusFirst = true) => [
+  { mode, pane: true, focused: focusFirst, name: T1.name, sid: "1a2b3c4d" },
+  { mode, pane: true, focused: !focusFirst, name: T2.name, sid: "9f8e7d6c" },
+];
+pair("c2a", "Two terminals side by side, narrowest", 961,
+  bar({ multi: true, sum: [["t-em", "●", "2 connected"]] }) + `<div class="bodywrap">` + tabsBefore({ split: true, tabs: [T1, { ...T2 }] }) + panes(P2("before")) + `</div>`,
+  `<div class="bodywrap" style="border-top:0">` + merged({ split: true, multi: true, compact: true, tabs: [T1, T2] }) + panes(P2("after")) + `</div>`,
+  [
+    `Five rows become two. Each terminal's strip stays on one line; what was shrunk is listed under it <span class="dtag">Decision 2</span>.`,
+    `The panel's buttons sit in the right-hand column, after the second tab, so each tab still sits over its own terminal <span class="dtag">Decision 3</span>.`,
+    `They show as icons here: the terminal icon, My sessions with its count, and the Collapse arrow. Hover each one for its words <span class="dtag">Decision 4</span>.`,
+    `"● 2 connected" shows only on the folded bar: each terminal shows its own status right below <span class="dtag">Decision 5</span>.`,
+  ]);
+pair("c2b", "Two terminals side by side, big monitor", 1920,
+  bar({ multi: true, sum: [["t-em", "●", "2 connected"]] }) + `<div class="bodywrap">` + tabsBefore({ split: true, tabs: [T1, T2] }) + panes(P2("before")) + `</div>`,
+  `<div class="bodywrap" style="border-top:0">` + merged({ split: true, multi: true, compact: false, tabs: [T1, T2] }) + panes(P2("after")) + `</div>`,
+  [
+    `With 960 per terminal, the grey board · folder · session line fits, cut short with "…". Hover it or tab to it for the full text <span class="dtag">Decision 1</span>.`,
+    `There's room for the words "Terminals", "My sessions" and "Collapse" here, so they stay <span class="dtag">Decision 4</span>.`,
+  ]);
+
+// 3. three
+const P3 = (mode) => [
+  { mode, pane: true, focused: false, name: T1.name },
+  { mode, pane: true, focused: true, name: T2.name, sid: "9f8e7d6c" },
+  { mode, pane: true, focused: false, name: T3.name, status: "reconnecting", sid: "5b4a3c2d" },
+];
+pair("c3", "Three terminals side by side, narrowest", 1442,
+  bar({ multi: true, sum: [["t-em", "●", "2 connected"], ["t-amb4", "↻", "1 reconnecting"]] }) + `<div class="bodywrap">` + tabsBefore({ split: true, tabs: [{ ...T1, on: false }, { ...T2, on: true }, { ...T3, status: "reconnecting" }] }) + panes(P3("before")) + `</div>`,
+  `<div class="bodywrap" style="border-top:0">` + merged({ split: true, multi: true, compact: true, tabs: [{ ...T1, on: false }, { ...T2, on: true }, { ...T3, status: "reconnecting" }] }) + panes(P3("after")) + `</div>`,
+  [`The right-hand tab is the narrowest because the panel's buttons share its column <span class="dtag">Decision 3</span>.`]);
+
+// 4. worst-case strip ladder
+(function () {
+  const el = document.getElementById("c4");
+  const worst = (mode) => ({ mode, pane: true, focused: true, name: T2.name, notEnc: true, roOn: true, agent: "Claude Code" });
+  let html = `<div class="lab"><span class="before t">Today, 480 wide</span><span class="h bad" data-m="lad-b"></span></div>` +
+    `<div class="scroller"><div class="dock" style="width:480px" data-lad="b">${hdr(worst("before"))}</div></div>`;
+  [720, 600, 540, 480].forEach((w) => {
+    html += `<div class="lab"><span class="after t">Proposed, ${w} wide</span><span class="h good" data-m="lad-${w}"></span></div>` +
+      `<div class="scroller"><div class="dock" style="width:${w}px" data-lad="${w}">${hdr(worst("after"))}</div></div><div class="steps" data-s="lad-${w}"></div>`;
+  });
+  const rec = (mode) => ({ mode, pane: true, focused: false, name: T3.name, status: "reconnecting", roOn: true, agent: "Antigravity" });
+  html += `<div class="lab"><span class="after t">Proposed, "Reconnecting…", 480 wide</span><span class="h good" data-m="lad-r"></span></div>` +
+    `<div class="scroller"><div class="dock" style="width:480px" data-lad="r">${hdr(rec("after"))}</div></div><div class="steps" data-s="lad-r"></div>`;
+  html += `<ul class="prose note">
+    <li>The shrink steps run in a fixed order and stop as soon as everything fits <span class="dtag">Decision 2</span>. "Typing here" and "Claude Code" never shrink.</li>
+    <li>When the session name is left out (side by side only), it's still on the tab directly above this terminal.</li>
+    <li>Icon buttons are 24×24, keep their hover words, and are read out by screen readers exactly as today. End stays red and on the far right.</li>
+    <li>Every icon is a different shape (open lock, dot, crossed-out wifi, closed lock, power), so nothing relies on colour alone.</li>
+  </ul>`;
+  el.innerHTML = html;
+})();
+
+// 5. many tabs + warnings
+const SIX = [
+  { name: "Tidy the seed catalogue", on: true, other: true },
+  { name: "Rewrite the onboarding emails for spring", approve: true },
+  { name: "Fix the watering reminders", status: "reconnecting" },
+  { name: "Harvest log export", approve: true },
+  { name: "Plot map colours" },
+  { name: "Frost alert wording", status: "attention" },
+];
+const sum6 = [["t-rose", "▲", "1 needs attention"], ["t-amb4", "↻", "1 reconnecting"], ["t-em", "●", "4 connected"]];
+pair("c5a", "Six sessions as tabs, with warnings", 1280,
+  bar({ multi: true, approve: 2, live: true, other: true, sum: sum6, my: 7 }) + `<div class="bodywrap">` + tabsBefore({ tabs: SIX }) + hdr({ mode: "before" }) + TB + `</div>`,
+  `<div class="bodywrap" style="border-top:0">` + merged({ multi: true, compact: true, tabs: SIX, approve: 2, live: true, my: 7 }) + hdr({ mode: "after" }) + TB + `</div>`,
+  [
+    `"2 to approve" and "1 more live here" stay on the open row, in short form (hover for the full sentence) <span class="dtag">Decision 5</span>.`,
+    `The status summary (▲ ↻ ●) and the amber board name show only on the folded bar. Each tab already shows its own status mark, and the "other board" tab label plus the grey line name the board <span class="dtag">Decision 5</span>.`,
+    `Six tabs don't all fit, so "Terminals", "My sessions" and "Collapse" switch to their icons to give the tabs more room <span class="dtag">Decision 4</span>.`,
+    `The tabs still never wrap and "+" is never hidden. But this row now fits about 3½ tabs where today's fits about 5½, and you scroll sideways for the rest. That's the cost of one row instead of two, and it only bites with lots of tabs open.`,
+    `Worth knowing: today, with all these warnings at once, the top bar runs out of room and pushes "My sessions" and "Collapse" off the right-hand edge (the same layout rules do it here). The folded bar has the same problem in this extreme case. This card leaves the folded bar alone; it could be a small follow-up.`,
+  ]);
+pair("c5b", "Two side by side, with warnings", 1280,
+  bar({ multi: true, approve: 2, live: true, other: true, sum: [["t-em", "●", "2 connected"]], my: 7 }) + `<div class="bodywrap">` + tabsBefore({ split: true, tabs: [SIX[0], SIX[1]] }) + panes([{ mode: "before", pane: true, focused: true, name: SIX[0].name }, { mode: "before", pane: true, focused: false, name: SIX[1].name, sid: "9f8e7d6c" }]) + `</div>`,
+  `<div class="bodywrap" style="border-top:0">` + merged({ split: true, multi: true, compact: true, tabs: [SIX[0], SIX[1]], approve: 2, live: true, my: 7 }) + panes([{ mode: "after", pane: true, focused: true, name: SIX[0].name }, { mode: "after", pane: true, focused: false, name: SIX[1].name, sid: "9f8e7d6c" }]) + `</div>`,
+  [`The two warnings sit in the right-hand column with the panel buttons <span class="dtag">Decision 3</span> <span class="dtag">Decision 5</span>.`]);
+
+// 6. folded (unchanged)
+(function () {
+  const el = document.getElementById("c6");
+  const one = bar({ folded: true, status: "connected", wide: true });
+  const many = bar({ folded: true, multi: true, approve: 2, live: true, other: true, message: true, sum: sum6, my: 7 });
+  el.innerHTML =
+    `<div class="lab"><span class="t">One session, folded</span><span class="same">Today = Proposed</span></div>${dock(1280, one)}` +
+    `<div class="lab"><span class="t">Six sessions with warnings, folded</span><span class="same">Today = Proposed</span></div>${dock(1280, many)}`;
+})();
+
+// 7. phone
+pair("c7", "Phone, one session", 375,
+  bar({ status: "connected", phone: true }) + `<div class="bodywrap">` + tabsBefore({ tabs: [T1] }) + hdr({ mode: "before", phone: true, notEnc: true }) + TB + `</div>`,
+  `<div class="bodywrap" style="border-top:0">` + merged({ tabs: [T1], status: "connected", compact: true }) + hdr({ mode: "after", phone: true, notEnc: true }) + TB + `</div>`,
+  [
+    `Phones already show "Terminal", "My sessions" and "Collapse" as icons today, so nothing changes there <span class="dtag">Decision 4</span>.`,
+    `Today the three buttons wrap onto a second line. Proposed: they become icon buttons, so the strip fits on one line <span class="dtag">Decision 2</span>.`,
+  ]);
+
+/* ---------- shrink steps: apply one at a time until the strip fits ---------- */
+const STEPS = [
+  ["g-off", "grey line hidden"],
+  ["ne-ic", "“Not encrypted” shown as its icon"],
+  ["b-ic", "button words → icons"],
+  ["n-off", "session name left out (on the tab above)"],
+  ["st-ic", "status shown as its icon"],
+  ["ro-ic", "“Read-only” label shown as its icon"],
+];
+function overflows(h) {
+  if (h.scrollWidth > h.clientWidth + 0.5) return true;
+  const g = h.querySelector(".grey");
+  if (g && getComputedStyle(g).display !== "none" && g.getBoundingClientRect().width < 80) return true;
+  return false;
+}
+function fit(h) {
+  for (const [c] of STEPS) {
+    if (!overflows(h)) break;
+    if (c === "n-off" && h.dataset.pane !== "1") continue;
+    if (c === "ne-ic" && !h.querySelector(".ne")) continue;
+    if (c === "ro-ic" && !h.querySelector(".rob")) continue;
+    h.classList.add(c);
+  }
+  const used = [];
+  const g = h.querySelector(".grey");
+  if (g && getComputedStyle(g).display !== "none" && g.scrollWidth > g.clientWidth) used.push("grey line cut short with “…”");
+  const nm = h.querySelector(".nm");
+  const nameShort = nm && getComputedStyle(nm).display !== "none" && nm.scrollWidth > nm.clientWidth;
+  STEPS.forEach(([c, label]) => {
+    if (h.classList.contains(c) && !(h.dataset.phone === "1" && (c === "g-off" || c === "ne-ic"))) used.push(label);
+    if (c === "g-off" && nameShort) used.push("session name shortened");
+  });
+  return { used, ok: !overflows(h) };
+}
+function chrome(dockEl) {
+  const top = dockEl.getBoundingClientRect().top;
+  const bodies = [...dockEl.querySelectorAll(".tb")];
+  if (!bodies.length) return Math.round(dockEl.getBoundingClientRect().height);
+  return Math.round(Math.max(...bodies.map((b) => b.getBoundingClientRect().top)) - top);
+}
+document.querySelectorAll(".case").forEach((c) => {
+  const docks = c.querySelectorAll(".dock");
+  const labs = { b: c.querySelector('[data-m="b"]'), a: c.querySelector('[data-m="a"]') };
+  const stepsEl = { b: c.querySelector('[data-s="b"]'), a: c.querySelector('[data-s="a"]') };
+  const results = [];
+  docks[1].querySelectorAll(".hdr.fit").forEach((h) => results.push(fit(h)));
+  const hb = chrome(docks[0]), ha = chrome(docks[1]);
+  labs.b.textContent = `space above the conversation: ${hb}px`;
+  labs.a.textContent = `space above the conversation: ${ha}px (saves ${hb - ha}px)`;
+  const lines = results.map((r, i) => {
+    const who = results.length > 1 ? `<b>Terminal ${i + 1}:</b> ` : "";
+    return who + (r.used.length ? `shrunk to fit: ${r.used.join(" · ")}` : "nothing needed shrinking") + (r.ok ? "" : " <b style='color:var(--rose4)'>STILL TOO WIDE</b>");
+  });
+  stepsEl.a.innerHTML = lines.join("<br>");
+  const lineCount = (h) => {
+    // count distinct visual lines: every text line of every item in the strip
+    const tops = new Set();
+    h.querySelectorAll(":scope > *, .btns > *").forEach((el) => {
+      if (el.classList.contains("btns")) return;
+      [...el.getClientRects()].forEach((r) => { if (r.height) tops.add(Math.round(r.top / 6)); });
+    });
+    return tops.size;
+  };
+  const wraps = [...docks[0].querySelectorAll(".hdr")].map(lineCount);
+  const most = Math.max(...wraps);
+  stepsEl.b.innerHTML = most > 1 ? `The strip above the conversation wraps onto ${most} lines.` : "";
+});
+document.querySelectorAll("[data-lad]").forEach((d) => {
+  const key = d.dataset.lad;
+  const h = d.querySelector(".hdr");
+  const height = Math.round(h.getBoundingClientRect().height);
+  const m = document.querySelector(`[data-m="lad-${key}"]`);
+  if (key === "b") { m.textContent = `strip height: ${height}px (wraps)`; return; }
+  const r = fit(h);
+  m.textContent = `strip height: ${Math.round(h.getBoundingClientRect().height)}px, one line`;
+  document.querySelector(`[data-s="lad-${key}"]`).innerHTML =
+    (r.used.length ? `shrunk to fit: ${r.used.join(" · ")}` : "nothing needed shrinking") + (r.ok ? "" : " <b style='color:var(--rose4)'>STILL TOO WIDE</b>");
+});
+</script>
+</body>
+</html>
