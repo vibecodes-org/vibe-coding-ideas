@@ -956,6 +956,30 @@ describe("TerminalDock — chooser overlay when a tab is already open (rework 11
     expect(sessionViewUnmountSpy).not.toHaveBeenCalled();
   });
 
+  // Card 1141: a newly added tab must be scrolled into view in the tab row.
+  it("scrolls the newly added, selected tab into view (card 1141)", async () => {
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+    try {
+      stubFetch(Promise.resolve([liveElsewhereRow()]));
+      render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+      await openFirstTabViaChooser();
+      act(() => {
+        requestBrowserLaunch();
+      });
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+      scrollSpy.mockClear();
+      fireEvent.click(screen.getByTestId("chooser-start-new"));
+      await waitFor(() => expect(screen.getAllByTestId("session-view")).toHaveLength(2));
+
+      const selected = screen.getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true");
+      expect(selected).toBeTruthy();
+      await waitFor(() => expect(scrollSpy.mock.contexts).toContain(selected));
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it("Reconnect inside the overlay performs a non-destructive reattach (appends a tab) and closes the overlay, leaving the first tab untouched", async () => {
     stubFetch(Promise.resolve([liveHereRow()]));
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
@@ -1355,6 +1379,29 @@ describe("TerminalDock — another-session-here badge (card eaa55290)", () => {
     // Never worded as a stranger's session — Phase 1 is same-user-only (the
     // investigation step confirmed terminal_sessions RLS is owner-only).
     expect(screen.queryByText(/someone else/i)).not.toBeInTheDocument();
+  });
+
+  // Card 1141: with every warning showing, the folded bar used to push "My
+  // sessions" and "Expand" off the right edge. jsdom has no layout, so this
+  // pins the classes that make the warnings give way instead.
+  it("keeps the My sessions and Expand buttons from being pushed out by the warning chips (card 1141)", async () => {
+    rememberLastTabSid("own-sid");
+    stubFetch(
+      Promise.resolve([
+        { ...liveHereRow(), sid: "own-sid" },
+        { ...liveHereRow(), sid: "other-sid" },
+      ]),
+    );
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+
+    const chip = await screen.findByText("Another session is live here");
+    const chipGroup = chip.parentElement as HTMLElement;
+    expect(chipGroup.className).toMatch(/\bmin-w-0\b/);
+    expect(chipGroup.className).toMatch(/\boverflow-hidden\b/);
+    const my = screen.getByRole("button", { name: /^My terminal sessions/ });
+    expect(my.className).toMatch(/\bshrink-0\b/);
+    const toggle = screen.getByRole("button", { name: /^(Open terminal sessions|Expand terminal panel)$/ });
+    expect(toggle.className).toMatch(/\bshrink-0\b/);
   });
 
   it("shows a count for 2+ other live sessions on this board", async () => {
