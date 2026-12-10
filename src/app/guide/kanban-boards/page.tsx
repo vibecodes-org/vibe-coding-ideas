@@ -326,9 +326,10 @@ export default function KanbanBoardsPage() {
             button (and each task card and detail view has a launch option) that
             starts Claude Code, Codex or Antigravity already connected to this board, ready
             to pick up the top unstarted task — or the specific task you
-            launched from. The agent can run in the browser terminal,
-            docked under your cards, or in a terminal window on your computer;
-            the arrow beside the button offers every way.
+            launched from. The agent runs in the browser terminal, docked
+            under your cards. If that can&apos;t start, a terminal window on
+            your computer is there as a backup, under &quot;Open in a terminal
+            instead&quot; in the arrow menu beside the button.
           </p>
           <p className="text-muted-foreground">
             <Link

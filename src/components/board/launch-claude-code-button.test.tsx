@@ -92,6 +92,8 @@ import {
   BOARD_PRIMARY_TITLE_BROWSER,
   BOARD_PRIMARY_TITLE_WINDOW,
   CLAUDE_WINDOW_SUBLINE,
+  BACKUP_SUBMENU_SUBLINE,
+  CLAUDE_BACKUP_SUBLINE,
   CODEX_INSTALL_GUIDE_URL,
   CODEX_WINDOW_SUBLINE,
   TASK_ICON_LABEL_BROWSER,
@@ -189,6 +191,26 @@ describe("LaunchClaudeCodeButton — task-menu-item variant (browser launch item
     expect(screen.queryByRole("menuitem", { name: /^Launch in Antigravity/i })).toBeNull();
     // Same Codex sub-line as the board menu (it used to say "Opens a Terminal window on this Mac").
     expect(items[2]).toHaveTextContent(CODEX_WINDOW_SUBLINE);
+  });
+
+  it("supported Mac: three browser items first, then one backup submenu; no terminal-window items", async () => {
+    mockPlatformSupported.mockReturnValue(true);
+    const location = stubLocationAssign();
+    renderMenuItem();
+    const items = screen.getAllByRole("menuitem");
+    expect(items).toHaveLength(4);
+    expect(items[0]).toHaveTextContent("Launch in browser terminal");
+    expect(items[1]).toHaveTextContent("Launch Codex in browser terminal");
+    expect(items[2]).toHaveTextContent("Launch Antigravity in browser terminal");
+    expect(items[3]).toHaveTextContent("Open in a terminal instead");
+    expect(screen.queryByRole("menuitem", { name: /^Launch in Claude Code/ })).toBeNull();
+    fireEvent.keyDown(items[3], { key: "ArrowRight" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Claude Code\s*Opens a Terminal window/ }));
+    await waitFor(() => expect(location.assign).toHaveBeenCalledTimes(1));
+    // The link names this card.
+    expect(decodeURIComponent(String(location.assign.mock.calls[0][0]))).toContain("task-123");
+    expect(mockRequestBrowserLaunch).not.toHaveBeenCalled();
+    location.restore();
   });
 
   it("on a Windows PC drops only the Codex window item (release 1c brings it back)", () => {
@@ -632,6 +654,11 @@ describe("LaunchClaudeCodeButton — desktop Codex (\"Launch in Codex\")", () =>
 });
 
 // ── Card c4c27987 (Option A) + 5a24479e (default destination) ──
+async function openBackupSubmenu() {
+  const trigger = screen.getByRole("menuitem", { name: /Open in a terminal instead/ });
+  fireEvent.keyDown(trigger, { key: "ArrowRight" });
+}
+
 function openBoardMenu() {
   const trigger = screen.getByRole("button", { name: "More ways to launch" });
   fireEvent.pointerDown(trigger, { button: 0, pointerId: 1 });
@@ -1061,33 +1088,47 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     expect(mockRequestBrowserLaunch).toHaveBeenCalledTimes(1);
   });
 
-  it("menu on a supported Mac: browser item first in each agent group, Claude window sub-line reworded", () => {
+  it("menu on a supported Mac: only browser items in each agent group; terminal windows sit in one backup submenu", async () => {
     mockPlatformSupported.mockReturnValue(true);
     renderBoardButton();
     openBoardMenu();
     const items = screen.getAllByRole("menuitem").map((i) => i.textContent ?? "");
     const idx = (re: RegExp) => items.findIndex((t) => re.test(t));
-    expect(idx(/Claude Code, In the browser/)).toBeLessThan(idx(/Claude Code, In a terminal window/));
-    expect(idx(/Codex, In the browser/)).toBeLessThan(idx(/Codex, In a terminal window/));
-    expect(idx(/Claude Code, In a terminal window/)).toBeLessThan(idx(/Codex, In the browser/));
-    expect(screen.getByText(CLAUDE_WINDOW_SUBLINE)).toBeInTheDocument();
-    expect(screen.queryByText(/how it works today/)).toBeNull();
+    expect(idx(/Claude Code, In the browser/)).toBeGreaterThan(-1);
+    expect(idx(/Codex, In the browser/)).toBeGreaterThan(idx(/Claude Code, In the browser/));
     expect(idx(/Antigravity, In the browser/)).toBeGreaterThan(idx(/Codex, In the browser/));
-    expect(idx(/Antigravity, In a terminal window/)).toBe(-1);
+    expect(items.some((t) => /In a terminal window/.test(t))).toBe(false);
+    // The one backup item sits just above "Copy launch command".
+    expect(idx(/Open in a terminal instead/)).toBeGreaterThan(idx(/Start a new project/));
+    expect(idx(/Open in a terminal instead/)).toBeLessThan(idx(/Copy launch command/));
+    expect(screen.getByText(BACKUP_SUBMENU_SUBLINE)).toBeInTheDocument();
     expect(screen.queryByText("Beta")).toBeNull();
+  });
+
+  it("backup submenu on a supported Mac lists Claude Code then Codex, never Antigravity", async () => {
+    mockPlatformSupported.mockReturnValue(true);
+    renderBoardButton();
+    openBoardMenu();
+    await openBackupSubmenu();
+    expect(await screen.findByRole("menuitem", { name: /^Claude Code\s*Opens a Terminal window/ })).toBeInTheDocument();
+    expect(screen.getByText(CLAUDE_BACKUP_SUBLINE)).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /^Codex\s*Opens Terminal/ })).toBeInTheDocument();
+    expect(screen.getByText(CODEX_WINDOW_SUBLINE)).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /^Antigravity\s*Opens/ })).toBeNull();
   });
 
   // Card 51d424f7 (Nick, 24 Nov 2026): the Codex desktop window is the Mac's
   // Terminal app; Windows gets it in release 1c, so a PC doesn't see it yet.
-  it("menu on a Windows PC: no Codex terminal-window item; Claude keeps both", () => {
+  it("backup submenu on a Windows PC: Claude Code only", async () => {
     mockPlatformSupported.mockReturnValue(true);
     mockPlatformOs.mockReturnValue("windows");
     renderBoardButton();
     openBoardMenu();
     const items = screen.getAllByRole("menuitem").map((i) => i.textContent ?? "");
     expect(items.some((t) => /Codex, In the browser/.test(t))).toBe(true);
-    expect(items.some((t) => /Codex, In a terminal window/.test(t))).toBe(false);
-    expect(items.some((t) => /Claude Code, In a terminal window/.test(t))).toBe(true);
+    await openBackupSubmenu();
+    expect(await screen.findByRole("menuitem", { name: /^Claude Code\s*Opens a Terminal window/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /^Codex\s*Opens Terminal/ })).toBeNull();
     expect(screen.queryByText(CODEX_WINDOW_SUBLINE)).toBeNull();
   });
 
@@ -1101,12 +1142,13 @@ describe("LaunchClaudeCodeButton — board primary defaults to the in-app termin
     expect(screen.getByText(CLAUDE_WINDOW_SUBLINE)).toBeInTheDocument();
   });
 
-  it("menu: the terminal-window item still launches via claude-cli:// on a supported Mac", async () => {
+  it("menu: backup submenu's Claude Code item still launches via claude-cli:// on a supported Mac", async () => {
     mockPlatformSupported.mockReturnValue(true);
     const location = stubLocationAssign();
     renderBoardButton();
     openBoardMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: /Claude Code.*terminal window/ }));
+    await openBackupSubmenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Claude Code\s*Opens a Terminal window/ }));
     await waitFor(() => expect(location.assign).toHaveBeenCalledTimes(1));
     expect(mockRequestBrowserLaunch).not.toHaveBeenCalled();
     location.restore();

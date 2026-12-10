@@ -1,0 +1,13 @@
+{
+  "title": "Launching always opens in the browser, with a Terminal window as the backup",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "On a Mac or Windows PC, every launch option now starts the agent in the browser, so you are no longer asked to choose between the browser and a Terminal window. The Terminal window options moved into one small \"Open in a terminal instead\" item in the launch menu and a card's \"...\" menu."
+    },
+    {
+      "type": "feature",
+      "description": "If a browser session can't start (the helper isn't installed, isn't answering or needs updating, or the secure link won't come up), that screen now has an \"Open Claude Code in a terminal instead\" button. It opens a Terminal window for the same card and project folder."
+    }
+  ]
+}
