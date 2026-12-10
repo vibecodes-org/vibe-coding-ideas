@@ -15,7 +15,9 @@
 //
 // Phases:
 //   unknown  nothing heard from Claude yet (it may be idle at a fresh prompt,
-//            but we can't tell). Treated as busy.
+//            but we can't tell). Treated as busy by this table; the bridge
+//            (peer-bridge.js) makes it "idle" after a quiet spell with no
+//            output, because a reopened Codex tab sends no hook until typed in (card 1139).
 //   busy     a turn is running (UserPromptSubmit, a tool call, a tool result).
 //   asking   a permission prompt is open. Never typed into.
 //   idle     the turn ended (Stop). The "waiting for you" notice (idle_prompt)

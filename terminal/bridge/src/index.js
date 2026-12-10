@@ -1430,6 +1430,11 @@ async function main() {
    * The prompt is one argv element in `spawnArgs`; it is deliberately NOT
    * logged (only its length is).
    */
+  // Declared before spawnPty() on purpose: the pty output handler reads it, and
+  // a promptless launch calls spawnPty() before the message helper below is built
+  // (a `let` further down would throw "before initialization" and lose that output).
+  /** @type {ReturnType<typeof createPeerBridge> | null} */
+  let peerBridge = null;
   function spawnPty(cwd = CWD) {
     if (term || shuttingDown || agentMissing || folderFailure) return;
     if (!cwd) {
@@ -1516,6 +1521,7 @@ async function main() {
       const buf = Buffer.from(data, "utf8");
       bytesOut += buf.length;
       busyTracker.output(Date.now());
+      peerBridge?.noteOutput(data);
       outputBatcher.queueBinary(buf);
     });
 
@@ -1686,8 +1692,7 @@ async function main() {
   // and Codex get hooks that report their state (so a message is never typed
   // into a yes/no prompt; Codex's arrive pre-approved, see codexHookArgs), a
   // mailbox command for sending, and a launch note saying how to use it.
-  /** @type {ReturnType<typeof createPeerBridge> | null} */
-  let peerBridge = null;
+  // (`peerBridge` itself is declared above spawnPty: output can arrive before this point.)
   // Card 8d85be83: how many messages from other sessions have reached this
   // session. Sent to the browser as a count only (never the text), so its tab
   // can show a "message" label while it is not the one being viewed.
@@ -1815,7 +1820,7 @@ async function main() {
       }
     });
     sayPeerHello();
-    const peerTick = setInterval(() => peerBridge?.tick(), 60_000);
+    const peerTick = setInterval(() => peerBridge?.tick(), 5_000);
     peerTick.unref?.();
   }
   if (MODE === "direct" && WANTS_AGENTS && !term) spawnPty();

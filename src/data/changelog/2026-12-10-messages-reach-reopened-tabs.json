@@ -1,0 +1,6 @@
+{
+  "title": "Messages now reach a reopened tab that is sitting quietly",
+  "items": [
+    { "type": "fix", "description": "When you reopen a Claude or Codex tab and leave it idle at its prompt, messages from your other sessions used to wait until you typed something. They now go in on their own once the tab has been quiet for a few seconds and is plainly waiting at its empty prompt. Nothing is typed over a half-written message of yours, a question the agent is asking, or a menu such as a folder-trust or update screen. Needs the next Mac helper release." }
+  ]
+}
