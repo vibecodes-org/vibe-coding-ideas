@@ -100,6 +100,13 @@ test.describe("Team chat", () => {
   test.describe.configure({ mode: "serial" });
 
   test("a message shows up live in a second signed-in page", async ({ userAPage: a, userBPage: b }) => {
+    const logs: string[] = [];
+    a.on("console", (m) => logs.push(`A ${m.type()}: ${m.text()}`));
+    a.on("websocket", (ws) => {
+      logs.push(`A ws open ${ws.url().slice(0, 60)}`);
+      ws.on("framereceived", (f) => logs.push(`A ws recv ${String(f.payload).slice(0, 220)}`));
+      ws.on("framesent", (f) => logs.push(`A ws sent ${String(f.payload).slice(0, 220)}`));
+    });
     await openChat(a, memberIdeaId);
     await openChat(b, memberIdeaId);
 
@@ -111,7 +118,7 @@ test.describe("Team chat", () => {
     const reply = `reply from B ${Date.now()}`;
     await send(b, reply);
     await expect(row(b, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(row(a, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(row(a, reply), logs.join("\n")).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("an author can edit and then delete their own message, and others see both", async ({
