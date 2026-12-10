@@ -204,7 +204,8 @@ test.describe("Team chat", () => {
       .single();
     expect(still!.deleted_at).toBeNull();
     expect(still!.body).toBe(fromA);
-    await clientB.auth.signOut();
+    // Local scope only: a global sign-out would end the browser sessions other tests use for this user.
+    await clientB.auth.signOut({ scope: "local" });
   });
 
   test("deleted text no longer turns up in search", async ({ userAPage: a }) => {
@@ -236,7 +237,7 @@ test.describe("Team chat", () => {
     await openChat(a, memberIdeaId);
     const note = `please look ${Date.now()}`;
     const box = a.getByLabel("Message the team");
-    await box.fill("@Test User B");
+    await box.fill("@Test");
     // Pick the person from the @ list, then finish the sentence.
     await panel(a).getByRole("button", { name: /Test User B/ }).click({ timeout: EXPECT_TIMEOUT });
     await box.pressSequentially(note);
@@ -326,6 +327,7 @@ test.describe("Team chat", () => {
     expect(anonRead.data ?? []).toEqual([]);
 
     // Live pushes follow the same row rule as reading, so what the select above refuses is not pushed either.
-    await clientB.auth.signOut();
+    // Local scope only: a global sign-out would end the browser sessions other tests use for this user.
+    await clientB.auth.signOut({ scope: "local" });
   });
 });
