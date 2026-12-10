@@ -9,6 +9,8 @@ interface NotificationUrlParams {
   taskId: string | null;
   discussionId: string | null;
   replyId: string | null;
+  /** Team chat message that triggered a team_chat_mention. */
+  teamChatMessageId?: string | null;
   appUrl: string;
 }
 
@@ -23,11 +25,19 @@ export function buildNotificationUrl({
   taskId,
   discussionId,
   replyId,
+  teamChatMessageId,
   appUrl,
 }: NotificationUrlParams): string {
   if (!ideaId) return appUrl;
 
   const base = `${appUrl}/ideas/${ideaId}`;
+
+  // Team chat mention: open the board with the chat open at that message
+  if (type === "team_chat_mention") {
+    return teamChatMessageId
+      ? `${base}/board?chat=open&message=${teamChatMessageId}`
+      : `${base}/board?chat=open`;
+  }
 
   // Task-related types
   if (taskId) {

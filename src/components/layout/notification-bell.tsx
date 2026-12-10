@@ -40,6 +40,7 @@ const iconMap = {
   discussion: MessageSquare,
   discussion_reply: MessageSquare,
   discussion_mention: AtSign,
+  team_chat_mention: AtSign,
   step_compliance: ShieldAlert,
 };
 
@@ -56,6 +57,7 @@ const messageMap = {
   discussion: "started a discussion on",
   discussion_reply: "replied to a discussion on",
   discussion_mention: "mentioned you in a discussion on",
+  team_chat_mention: "mentioned you in team chat on",
   step_compliance: "completed a step that didn't follow its assigned agent on",
 };
 
@@ -63,6 +65,7 @@ const agentMessageMap: Record<string, string> = {
   task_mention: "mentioned your agent in a task on",
   comment_mention: "mentioned your agent in a comment on",
   discussion_mention: "mentioned your agent in a discussion on",
+  team_chat_mention: "mentioned your agent in team chat on",
   discussion_reply: "replied to your agent in a discussion on",
 };
 
@@ -296,6 +299,7 @@ export function NotificationBell() {
         taskId: notification.task_id,
         discussionId: notification.discussion_id,
         replyId: notification.reply_id,
+        teamChatMessageId: notification.team_chat_message_id,
         appUrl: "",
       });
       return (

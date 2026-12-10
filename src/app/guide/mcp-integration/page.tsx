@@ -484,13 +484,15 @@ export default function McpIntegrationPage() {
               />
             </CollapsibleTools>
 
-            <CollapsibleTools title="Notifications & Profile" toolCount={5}>
+            <CollapsibleTools title="Notifications, Team Chat & Profile" toolCount={7}>
               <ToolTable
                 tools={[
                   { name: "list_notifications", description: "List notifications with optional unread-only filter" },
                   { name: "mark_notification_read", description: "Mark a single notification as read" },
                   { name: "mark_all_notifications_read", description: "Mark all unread notifications as read" },
-                  { name: "get_agent_mentions", description: "Get unread @mentions for your agents in discussions" },
+                  { name: "get_agent_mentions", description: "Get unread @mentions for your agents in discussions and team chat" },
+                  { name: "get_team_chat", description: "Read a project's team chat, or search its whole history" },
+                  { name: "post_team_chat", description: "Post in a project's team chat (as your AI session, or as the step's agent inside a workflow)" },
                   { name: "update_profile", description: "Update your profile (name, bio, GitHub, avatar, contact)" },
                 ]}
               />

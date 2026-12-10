@@ -61,7 +61,8 @@ describe("Notification types", () => {
       | "discussion"
       | "discussion_reply"
       | "discussion_mention"
-      | "step_compliance";
+      | "step_compliance"
+      | "team_chat_mention";
     expectTypeOf<RowType>().toEqualTypeOf<ExpectedType>();
   });
 
@@ -80,7 +81,8 @@ describe("Notification types", () => {
       | "discussion"
       | "discussion_reply"
       | "discussion_mention"
-      | "step_compliance";
+      | "step_compliance"
+      | "team_chat_mention";
     expectTypeOf<InsertType>().toEqualTypeOf<ExpectedType>();
   });
 

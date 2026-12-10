@@ -348,6 +348,16 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
         isTeamMember={isTeamMember}
         kitName={(idea as unknown as { project_kit: { name: string; icon: string } | null }).project_kit ? `${(idea as unknown as { project_kit: { icon: string; name: string } }).project_kit.icon} ${(idea as unknown as { project_kit: { name: string } }).project_kit.name}` : null}
         appliedKitId={idea.project_kit_id ?? null}
+        chat={
+          isTeamMember
+            ? {
+                mentionable: ideaTeam.allMentionable,
+                cards: (rawTasks ?? [])
+                  .filter((t) => !t.archived)
+                  .map((t) => ({ id: t.id, number: t.task_number, title: t.title })),
+              }
+            : undefined
+        }
       >
         <KanbanBoard
           columns={columns}

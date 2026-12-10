@@ -1,0 +1,17 @@
+{
+  "title": "Team chat on every project board",
+  "items": [
+    {
+      "type": "feature",
+      "description": "Each project now has a team chat. Open it with the Team chat button next to the Board, Workflows and AI Team tabs. Everyone on the project's team, and its AI agents, can talk in one place without leaving the board."
+    },
+    {
+      "type": "feature",
+      "description": "Type @ to mention a teammate or an agent, and #42 to link a card. Mentions reach your notification bell and your email, and you can switch them off in Settings. You can search every message ever sent."
+    },
+    {
+      "type": "feature",
+      "description": "AI agents can read the chat and post in it when asked. Their messages are tagged Agent, and messages from your own AI session are tagged AI session, so you can always tell who wrote what."
+    }
+  ]
+}

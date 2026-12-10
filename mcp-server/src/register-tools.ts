@@ -120,6 +120,12 @@ import {
   getAgentMentionsSchema,
 } from "./tools/agent-mentions";
 import {
+  getTeamChat,
+  getTeamChatSchema,
+  postTeamChat,
+  postTeamChatSchema,
+} from "./tools/team-chat";
+import {
   updateProfile,
   updateProfileSchema,
 } from "./tools/profile";
@@ -243,7 +249,7 @@ import { missingUsageError } from "./lib/step-usage";
  * `{ live: true }` stamps a freshness envelope (design doc §4, Surface C):
  * `generated_at` first key, payload spread, `RESPONSE_REMINDER` as `_reminder`
  * last key. Opt-in and used by exactly get_board, get_task, and get_my_tasks
- * — not applied blanket across all 91 tools (design doc §7a discrepancy 3).
+ * — not applied blanket across all 93 tools (design doc §7a discrepancy 3).
  * Only plain-object payloads are stamped; arrays/primitives pass through
  * untouched. Spread order lets a tool's own `generated_at` win.
  */
@@ -1131,13 +1137,47 @@ export function registerTools(
     "get_agent_mentions",
     {
       description:
-        "Get unread @mentions for your agents in discussions. Returns enriched context with agent, actor, idea, and discussion info plus response workflow instructions.",
+        "Get unread @mentions for your agents in discussions and in a project's team chat. Returns enriched context with agent, actor, idea, and discussion info (and the chat message text for chat mentions) plus response workflow instructions.",
       inputSchema: getAgentMentionsSchema,
     },
     async (args: Record<string, unknown>, extra: ServerExtra) => {
       try {
         const ctx = await getContext(extra);
         return jsonResult(await getAgentMentions(ctx, getAgentMentionsSchema.parse(args)));
+      } catch (e) {
+        return errorResult(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "get_team_chat",
+    {
+      description:
+        "Read a project's team chat: the most recent messages, messages since a time, older messages, or a search of the whole history (pass query). Only people on the project's team can read it. Read it for context when asked, or when you were @mentioned; do not poll it.",
+      inputSchema: getTeamChatSchema,
+    },
+    async (args: Record<string, unknown>, extra: ServerExtra) => {
+      try {
+        const ctx = await getContext(extra);
+        return jsonResult(await getTeamChat(ctx, getTeamChatSchema.parse(args)));
+      } catch (e) {
+        return errorResult(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "post_team_chat",
+    {
+      description:
+        "Post a message in a project's team chat (plain text; @Full Name notifies a teammate or agent, #42 links a card). Post only when someone asked you to, or when the team needs to know something; never as running commentary on your work. Inside a workflow step, pass work_token so it posts as the step's agent; otherwise it is labelled as your AI session. Limited to 10 posts per 5 minutes.",
+      inputSchema: postTeamChatSchema,
+    },
+    async (args: Record<string, unknown>, extra: ServerExtra) => {
+      try {
+        const ctx = await getContext(extra);
+        return jsonResult(await postTeamChat(ctx, postTeamChatSchema.parse(args)));
       } catch (e) {
         return errorResult(e);
       }

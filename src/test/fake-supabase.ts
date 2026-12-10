@@ -42,7 +42,7 @@ export function fakeSupabase(opts: {
         return chain;
       };
     }
-    for (const filter of ["eq", "neq", "in", "ilike", "is", "not", "order", "limit", "or", "lt", "gte", "range"]) {
+    for (const filter of ["eq", "neq", "in", "ilike", "is", "not", "order", "limit", "or", "lt", "gt", "gte", "range"]) {
       chain[filter] = (...args: unknown[]) => {
         call.filters.push([filter, args.length > 1 ? args : args[0]]);
         return chain;

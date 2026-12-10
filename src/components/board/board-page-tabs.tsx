@@ -8,6 +8,10 @@ import { WorkflowsTab } from "./workflows-tab";
 import { AgentsTab } from "./agents-tab";
 import { HelpLink } from "@/components/shared/help-link";
 import { KitSummaryStrip } from "@/components/kits/kit-summary-strip";
+import { TeamChatProvider, type ChatCard } from "./team-chat/team-chat-provider";
+import { TeamChatButton } from "./team-chat/team-chat-button";
+import { TeamChatPanel } from "./team-chat/team-chat-panel";
+import type { User } from "@/types";
 import type { BoardLabel, IdeaAgentWithDetails, BotProfile } from "@/types";
 
 interface BoardPageTabsProps {
@@ -22,6 +26,8 @@ interface BoardPageTabsProps {
   kitName?: string | null;
   /** Card #443: the kit this board was last set up with (for "Applied here"). */
   appliedKitId?: string | null;
+  /** Team chat (card 1144 part 1): shown to team members only. */
+  chat?: { mentionable: User[]; cards: ChatCard[] };
   /** The kanban board content rendered as children */
   children: React.ReactNode;
 }
@@ -37,6 +43,7 @@ export function BoardPageTabs({
   isTeamMember,
   kitName,
   appliedKitId = null,
+  chat,
   children,
 }: BoardPageTabsProps) {
   const searchParams = useSearchParams();
@@ -95,7 +102,7 @@ export function BoardPageTabs({
     [ideaAgentDetails]
   );
 
-  return (
+  const tabs = (
     <Tabs
       value={activeTab}
       onValueChange={setActiveTab}
@@ -132,6 +139,7 @@ export function BoardPageTabs({
                 : "How boards work"
           }
         />
+        {chat && isTeamMember && <TeamChatButton />}
       </div>
       {/* Card #443: what a kit set up, on every tab until it is closed. */}
       {!isReadOnly && <KitSummaryStrip ideaId={ideaId} />}
@@ -180,5 +188,19 @@ export function BoardPageTabs({
         )}
       </TabsContent>
     </Tabs>
+  );
+
+  if (!chat || !isTeamMember) return tabs;
+  return (
+    <TeamChatProvider
+      ideaId={ideaId}
+      currentUserId={currentUserId}
+      isOwner={isAuthor}
+      mentionable={chat.mentionable}
+      cards={chat.cards}
+    >
+      {tabs}
+      <TeamChatPanel />
+    </TeamChatProvider>
   );
 }

@@ -1,0 +1,145 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database";
+import { logger } from "@/lib/logger";
+import { teamChatBodySchema, extractMentions, type ChatRosterMember } from "./validate";
+
+type Client = SupabaseClient<Database>;
+
+export type TeamChatPostedVia = "board" | "ai_session" | "agent";
+
+/** AI posts allowed per author per project in the window. */
+export const AI_POST_LIMIT = 10;
+export const AI_POST_WINDOW_MS = 5 * 60 * 1000;
+export const AI_RATE_LIMIT_MESSAGE =
+  "Too many AI posts, try again in a few minutes. (Limit: 10 per 5 minutes in a project.)";
+
+export interface TeamChatMessageRow {
+  id: string;
+  idea_id: string;
+  author_id: string;
+  body: string;
+  posted_via: Database["public"]["Tables"]["team_chat_messages"]["Row"]["posted_via"];
+  mentions: string[];
+  edited_at: string | null;
+  deleted_at: string | null;
+  created_at: string;
+}
+
+export const TEAM_CHAT_COLUMNS =
+  "id, idea_id, author_id, body, posted_via, mentions, edited_at, deleted_at, created_at";
+
+const ROSTER_COLUMNS = "id, full_name, is_bot, notification_preferences";
+
+/** The people and agents who are on a project's team (owner, collaborators, project agents). */
+export async function fetchChatRoster(client: Client, ideaId: string): Promise<ChatRosterMember[]> {
+  const [idea, collabs, agents] = await Promise.all([
+    client.from("ideas").select("author_id").eq("id", ideaId).maybeSingle(),
+    client.from("collaborators").select("user_id").eq("idea_id", ideaId),
+    client.from("idea_agents").select("bot_id").eq("idea_id", ideaId),
+  ]);
+  const err = idea.error ?? collabs.error ?? agents.error;
+  if (err) throw new Error(`Could not read the project team: ${err.message}`);
+  if (!idea.data) throw new Error("Project not found");
+  const ids = new Set<string>([idea.data.author_id]);
+  for (const c of collabs.data ?? []) ids.add(c.user_id);
+  for (const a of agents.data ?? []) ids.add(a.bot_id);
+  const { data: users, error } = await client.from("users").select(ROSTER_COLUMNS).in("id", [...ids]);
+  if (error) throw new Error(`Could not read the project team: ${error.message}`);
+  return (users ?? []) as ChatRosterMember[];
+}
+
+/** Is this user on the project's team? Checked in code because the local agent connection skips row rules. */
+export async function isChatTeamMember(client: Client, ideaId: string, userId: string): Promise<boolean> {
+  const [idea, collab, agent] = await Promise.all([
+    client.from("ideas").select("id").eq("id", ideaId).eq("author_id", userId).maybeSingle(),
+    client.from("collaborators").select("id").eq("idea_id", ideaId).eq("user_id", userId).maybeSingle(),
+    client.from("idea_agents").select("id").eq("idea_id", ideaId).eq("bot_id", userId).maybeSingle(),
+  ]);
+  return !!(idea.data || collab.data || agent.data);
+}
+
+export interface PostTeamChatInput {
+  ideaId: string;
+  /** Who the message is from (a person, or an agent's user id). */
+  authorId: string;
+  /** Who is making the call. Must be on the team. Defaults to authorId. */
+  callerId?: string;
+  body: string;
+  postedVia: TeamChatPostedVia;
+}
+
+export interface PostTeamChatResult {
+  message: TeamChatMessageRow;
+  mentionedCount: number;
+  /** True when the message posted but a mention notification could not be created. */
+  notifyFailed: boolean;
+}
+
+export async function postTeamChatMessage(client: Client, input: PostTeamChatInput): Promise<PostTeamChatResult> {
+  const parsed = teamChatBodySchema.safeParse(input.body);
+  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  const body = parsed.data;
+
+  const callerId = input.callerId ?? input.authorId;
+  if (!(await isChatTeamMember(client, input.ideaId, callerId))) {
+    throw new Error("Only the project team can use this chat");
+  }
+
+  if (input.postedVia !== "board") {
+    const since = new Date(Date.now() - AI_POST_WINDOW_MS).toISOString();
+    const { count, error } = await client
+      .from("team_chat_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("idea_id", input.ideaId)
+      .eq("author_id", input.authorId)
+      .in("posted_via", ["ai_session", "agent"])
+      .gte("created_at", since);
+    if (error) throw new Error(`Could not check the AI post limit: ${error.message}`);
+    if ((count ?? 0) >= AI_POST_LIMIT) throw new Error(AI_RATE_LIMIT_MESSAGE);
+  }
+
+  const roster = await fetchChatRoster(client, input.ideaId);
+  const mentioned = extractMentions(body, roster).filter((id) => id !== input.authorId);
+
+  const { data: message, error } = await client
+    .from("team_chat_messages")
+    .insert({
+      idea_id: input.ideaId,
+      author_id: input.authorId,
+      body,
+      posted_via: input.postedVia,
+      mentions: mentioned,
+    })
+    .select(TEAM_CHAT_COLUMNS)
+    .single();
+  if (error || !message) throw new Error(`Could not send the message: ${error?.message ?? "no row returned"}`);
+
+  // Only people (and agents) on the team, never the author, and not anyone who
+  // switched team chat mentions off. Agents have no preferences, so they always get theirs.
+  const targets = mentioned.filter((id) => {
+    const m = roster.find((r) => r.id === id);
+    return !!m && m.notification_preferences?.team_chat_mentions !== false;
+  });
+  let notifyFailed = false;
+  if (targets.length > 0) {
+    const { error: notifError } = await client.from("notifications").insert(
+      targets.map((userId) => ({
+        user_id: userId,
+        actor_id: input.authorId,
+        type: "team_chat_mention" as const,
+        idea_id: input.ideaId,
+        team_chat_message_id: message.id,
+      }))
+    );
+    if (notifError) {
+      notifyFailed = true;
+      logger.error("Failed to create team chat mention notifications", {
+        error: notifError.message,
+        ideaId: input.ideaId,
+        messageId: message.id,
+      });
+    }
+  }
+
+  return { message: message as TeamChatMessageRow, mentionedCount: targets.length, notifyFailed };
+}

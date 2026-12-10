@@ -51,7 +51,7 @@ export const WORK_TOKEN_IN_COMPLETION_TOOL_MESSAGE =
   "requires the claim_token (ct_…) that the orchestrator kept from claim_next_step. If you are the subagent: " +
   "you don't complete steps — save your write-up with save_step_output and return a short summary to the orchestrator instead.";
 
-export type WorkTokenTool = "add_task_comment" | "add_step_comment" | "save_step_output";
+export type WorkTokenTool = "add_task_comment" | "add_step_comment" | "save_step_output" | "post_team_chat";
 
 function rejectWorkToken(
   ctx: McpContext,
@@ -285,4 +285,59 @@ export async function resolveTaskCommentAuthor(
   }
 
   return { authorId: step.bot_id, stepId: step.id };
+}
+
+/**
+ * post_team_chat path (card 1144): the chat belongs to a project, not a card,
+ * so the step is found by the token's own hash (still in progress) and then
+ * checked to sit on a card of THIS project. A token from another project's
+ * step can therefore never post here. Returns null when no token was given,
+ * so the caller posts as the signed-in person's AI session instead.
+ */
+export async function resolveChatAuthor(
+  ctx: McpContext,
+  ideaId: string,
+  workToken: string | undefined
+): Promise<WorkTokenAttribution | null> {
+  if (!workToken) return null;
+  const tool: WorkTokenTool = "post_team_chat";
+  rejectIfClaimToken(ctx, tool, workToken, {});
+
+  const { data: step, error } = await ctx.supabase
+    .from("task_workflow_steps")
+    .select("id, bot_id, task_id")
+    .eq("work_token_hash", hashClaimToken(workToken))
+    .eq("status", "in_progress")
+    .maybeSingle();
+  if (error) throw new Error(`Failed to verify work token: ${error.message}`);
+
+  const noMatch =
+    "This work token doesn't match any in-progress workflow step on this project. Either the step finished, " +
+    "failed, or was reset (tokens retire with the claim), or it was re-claimed with a fresh token, or the " +
+    "token belongs to a different project. If you are the working subagent, report back to your orchestrator. " +
+    "To post as the human's AI session instead, resend without work_token.";
+
+  if (!step) rejectWorkToken(ctx, tool, "no_matching_step", noMatch, {});
+
+  const { data: task, error: taskError } = await ctx.supabase
+    .from("board_tasks")
+    .select("idea_id")
+    .eq("id", step.task_id)
+    .maybeSingle();
+  if (taskError) throw new Error(`Failed to verify work token: ${taskError.message}`);
+  if (!task || task.idea_id !== ideaId) {
+    rejectWorkToken(ctx, tool, "wrong_project", noMatch, { taskId: step.task_id, stepId: step.id });
+  }
+
+  if (!step.bot_id) {
+    rejectWorkToken(
+      ctx,
+      tool,
+      "no_assigned_agent",
+      "This step has no assigned agent, so there is no agent voice to post in. Resend without work_token " +
+        "to post as the human's AI session.",
+      { taskId: step.task_id, stepId: step.id }
+    );
+  }
+  return { authorId: step.bot_id, stepId: step.id, taskId: step.task_id };
 }

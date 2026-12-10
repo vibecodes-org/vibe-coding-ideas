@@ -22,6 +22,7 @@ const EMAIL_WORTHY_TYPES: NotificationType[] = [
   "discussion",
   "discussion_reply",
   "discussion_mention",
+  "team_chat_mention",
 ];
 
 function jsonResponse(data: unknown, status = 200) {
@@ -63,6 +64,7 @@ export async function POST(request: Request) {
       task_id: string | null;
       discussion_id: string | null;
       reply_id: string | null;
+      team_chat_message_id?: string | null;
     };
   };
 
@@ -95,7 +97,7 @@ export async function POST(request: Request) {
   // class of bug impossible rather than merely fixed once.
   const { data: fresh } = await supabase
     .from("notifications")
-    .select("id, user_id, actor_id, type, idea_id, comment_id, task_comment_id, task_id, discussion_id, reply_id")
+    .select("id, user_id, actor_id, type, idea_id, comment_id, task_comment_id, task_id, discussion_id, reply_id, team_chat_message_id")
     .eq("id", payload.record.id)
     .maybeSingle();
 
@@ -203,6 +205,17 @@ export async function POST(request: Request) {
     commentBody = data?.content ?? null;
   }
 
+  let teamChatBody: string | null = null;
+  if (notification.type === "team_chat_mention" && notification.team_chat_message_id) {
+    const { data } = await supabase
+      .from("team_chat_messages")
+      .select("body")
+      .eq("id", notification.team_chat_message_id)
+      .is("deleted_at", null)
+      .maybeSingle();
+    teamChatBody = data?.body ?? null;
+  }
+
   let replyBody: string | null = null;
   if (notification.reply_id) {
     const { data } = await supabase
@@ -241,6 +254,7 @@ export async function POST(request: Request) {
     replyBody,
     taskDescription,
     discussionBody,
+    teamChatBody,
   });
   const snippet = buildSnippet(snippetRaw);
 
@@ -253,6 +267,7 @@ export async function POST(request: Request) {
     taskId: notification.task_id,
     discussionId: notification.discussion_id,
     replyId: notification.reply_id,
+    teamChatMessageId: notification.team_chat_message_id,
     appUrl,
   });
   const email = buildNotificationEmail({
