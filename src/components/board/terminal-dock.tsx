@@ -77,7 +77,11 @@ import { relayBaseUrl, type TerminalStatus } from "@/lib/terminal/connection";
 import { subscribeBrowserLaunch, type BrowserLaunchPayload } from "@/lib/terminal/launch-mode";
 import { resolveDockView } from "@/lib/terminal/first-run-flow";
 import type { RecordedProjectPath } from "@/lib/launch-claude-code";
-import { newSessionTooltip } from "@/lib/terminal/session-cap";
+import { getTerminalSessionCap, newSessionTooltip } from "@/lib/terminal/session-cap";
+import { groupActiveSessionsByBoard, type HiddenSessionRow } from "@/lib/terminal/hidden-sessions";
+import { endTerminalSession } from "./terminal-session-row";
+import { HiddenHereNote } from "./terminal-hidden-here-note";
+import type { CapListProps } from "./terminal-session-view";
 import {
   resolveEffectiveTerminalModel,
   resolveTerminalModelSource,
@@ -922,6 +926,20 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     () => liveSessionsElsewhereOnThisBoard(chooserSections, ownSessionIds),
     [chooserSections, ownSessionIds],
   );
+  // Card 1142: every active session of this user, grouped by board, for the
+  // limit screen's list; and the rows behind the "N more running here" note
+  // (the SAME `otherLiveHere` sessions, with their full registry details).
+  const capGroups = useMemo(
+    () => groupActiveSessionsByBoard(registryRows ?? [], { currentIdeaId: ideaId, openSids: ownSessionIds }),
+    [registryRows, ideaId, ownSessionIds],
+  );
+  const hiddenHereRows = useMemo<HiddenSessionRow[]>(() => {
+    const full = new Map<string, HiddenSessionRow>();
+    for (const g of capGroups.groups) for (const r of g.rows) full.set(r.sid, r);
+    return otherLiveHere.map(
+      (r) => full.get(r.sid) ?? { ...r, claudeSessionId: null, status: "active" as const, endedAt: null, openHere: false },
+    );
+  }, [capGroups, otherLiveHere]);
   // Task-launch-skip-chooser: `deliverLaunch` needs a synchronous,
   // always-current read of `chooserSections` (to check whether THIS exact
   // task already has a match) without becoming a dependency that would force
@@ -2206,7 +2224,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // stays collapsed (instant-continue — attach quietly, reopening feels
   // instant, design's veto-note wording: "the refresher never even notices
   // the reload").
-  const performReattach = useCallback(async (sid: string, opts: { focus: boolean }) => {
+  const performReattach = useCallback(async (sid: string, opts: { focus: boolean }): Promise<boolean> => {
     setChooserBusy(true);
     try {
       const res = await fetch("/api/terminal/session/reattach", {
@@ -2226,7 +2244,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           action: { label: "Retry", onClick: () => void performReattach(sid, opts) },
         });
         void refreshRegistry(); // the row may have just ended/expired — let the chooser reflect that
-        return;
+        return false;
       }
       const data = (await res.json()) as {
         sessionId: string;
@@ -2322,9 +2340,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       setActiveKey(entry.key);
       if (opts.focus) setExpanded(true);
       posthogRef.current?.capture("terminal_session_reconnected", { instant: !opts.focus });
+      return true;
     } catch (err) {
       logger.error("Terminal reattach failed", { sid, error: err instanceof Error ? err.message : String(err) });
       toast.error("Couldn't reconnect — check your connection and try again.");
+      return false;
     } finally {
       setChooserBusy(false);
     }
@@ -2741,6 +2761,51 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     },
     [ideaId, performReattach, router],
   );
+
+  // Card 1142: End from the limit screen's list or the board note's list —
+  // only ever after the user pressed End. Then refresh, so the row goes and
+  // the My sessions badge follows.
+  const endSessionFromList = useCallback(
+    async (sid: string) => {
+      const ok = await endTerminalSession(sid);
+      if (ok) setMySessionsCount((c) => (c === null ? c : Math.max(0, c - 1)));
+      await refreshRegistry();
+    },
+    [refreshRegistry],
+  );
+
+  // Card 1142: Reconnect from the limit screen. Re-attach never creates a
+  // session. The failed limit tab (no session of its own) is closed once the
+  // re-attached tab exists; it is never closed if the re-attach failed.
+  const handleCapReconnect = useCallback(
+    async (sid: string, targetIdeaId: string, failedKey: string) => {
+      const failedHasNoSession = () => !summariesRef.current[failedKey]?.sessionId;
+      if (targetIdeaId === ideaId) {
+        const ok = await performReattach(sid, { focus: true });
+        // Success is the return value, not a guess about when state settles.
+        // The guard keeps a tab that has a session from ever being closed.
+        if (ok && failedHasNoSession()) removeEntry(failedKey);
+      } else {
+        if (failedHasNoSession()) removeEntry(failedKey);
+        handleMySessionsReconnect(sid, targetIdeaId);
+      }
+    },
+    [ideaId, performReattach, removeEntry, handleMySessionsReconnect],
+  );
+
+  // Refresh the list the moment any tab hits the limit (once per transition).
+  const capRefreshedKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const s of sessions) {
+      const hit = summaries[s.key]?.errorKind === "cap-reached";
+      if (hit && !capRefreshedKeysRef.current.has(s.key)) {
+        capRefreshedKeysRef.current.add(s.key);
+        void refreshRegistry();
+      } else if (!hit) {
+        capRefreshedKeysRef.current.delete(s.key);
+      }
+    }
+  }, [sessions, summaries, refreshRegistry]);
 
   const handleTabKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>, index: number, key: string) => {
@@ -3218,17 +3283,12 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               {waitingTabCount === 1 ? "1 tab waiting for approval" : `${waitingTabCount} tabs waiting for approval`}
             </span>
           )}
-          {otherLiveHere.length > 0 && (
-            <span
-              className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
-              title={`Also live on this board: ${otherLiveHere.map((r) => r.taskTitle ?? r.cwd ?? "another folder").join(", ")}`}
-            >
-              <span aria-hidden="true">⚠</span>
-              {otherLiveHere.length === 1
-                ? "Another session is live here"
-                : `${otherLiveHere.length} other sessions are live here`}
-            </span>
-          )}
+          <HiddenHereNote
+            variant="responsive"
+            rows={hiddenHereRows}
+            onReconnect={(sid, targetIdeaId) => handleMySessionsReconnect(sid, targetIdeaId)}
+            onEnd={endSessionFromList}
+          />
           {/* Card b70bcbeb: same amber "other board" marker as the tab strip,
               surfaced in the collapsed bar too — this is the state most
               people are actually looking at while they've navigated to a
@@ -3848,21 +3908,12 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                       </span>
                     </span>
                   )}
-                  {otherLiveHere.length > 0 && (
-                    <span
-                      className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
-                      title={`${otherLiveHere.length === 1 ? "Another session is" : `${otherLiveHere.length} other sessions are`} live here: ${otherLiveHere.map((r) => r.taskTitle ?? r.cwd ?? "another folder").join(", ")}`}
-                    >
-                      <span aria-hidden="true">⚠</span>
-                      {otherLiveHere.length} more live here
-                      <span className="sr-only">
-                        {" "}
-                        ({otherLiveHere.length === 1
-                          ? "another session is live here"
-                          : `${otherLiveHere.length} other sessions are live here`})
-                      </span>
-                    </span>
-                  )}
+                  <HiddenHereNote
+                    variant={compactRow ? "compact" : "short"}
+                    rows={hiddenHereRows}
+                    onReconnect={(sid, targetIdeaId) => handleMySessionsReconnect(sid, targetIdeaId)}
+                    onEnd={endSessionFromList}
+                  />
                   <span ref={setMergedMySessionsSlot} className="contents" />
                   <Button
                     ref={panelToggleRef}
@@ -4092,6 +4143,17 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             onRegisterActions={registerActions}
             onAnnounce={announce}
             onCapExceeded={openMySessions}
+            capList={
+              summaries[entry.key]?.errorKind === "cap-reached" && capGroups.groups.length > 0
+                ? ({
+                    groups: capGroups.groups,
+                    notOpenHereCount: capGroups.notOpenHereCount,
+                    roomAvailable: capGroups.activeCount < getTerminalSessionCap(),
+                    onReconnect: (sid, targetIdeaId) => void handleCapReconnect(sid, targetIdeaId, entry.key),
+                    onEnd: endSessionFromList,
+                  } satisfies CapListProps)
+                : null
+            }
             onConversationLive={reconnectToLiveSession}
             onBrowseSessions={() => openChooserToBrowse(entry.key)}
             agent={chooserAgent}

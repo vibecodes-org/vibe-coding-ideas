@@ -1,0 +1,259 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>See the terminals you can't see</title><style>
+  /* Page chrome (same family as the other docs/*.html mocks). */
+  :root {
+    --bg: #0f1115; --surface: #171a21; --line: #2a313d; --text: #e6e9ef; --muted: #9aa3b2; --accent: #5eead4; --warn: #fbbf24;
+    /* Tailwind values the real terminal panel uses. */
+    --z100: #f4f4f5; --z200: #e4e4e7; --z300: #d4d4d8; --z400: #a1a1aa; --z500: #71717a; --z600: #52525b; --z700: #3f3f46; --z800: #27272a;
+    --em400: #34d399; --em500: #10b981; --em950: #022c22;
+    --am300: #fcd34d; --am500: #f59e0b;
+    --sky300: #7dd3fc; --sky400: #38bdf8; --sky500: #0ea5e9; --sky950: #082f49;
+    --rose400: #fb7185; --rose500: #f43f5e;
+    --dock: #141417; --term: #0c0c0e; --sect: #111114;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.6 -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 2rem 16px 5rem; }
+  main { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 1.6rem; margin: 0 0 .3rem; line-height: 1.25; }
+  h2 { font-size: 1.15rem; margin: 2.6rem 0 .6rem; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: .4rem; }
+  h3 { font-size: .98rem; margin: 1.6rem 0 .3rem; }
+  .meta { color: var(--muted); font-size: .85rem; margin-bottom: 1.2rem; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .9rem 1.1rem; margin: .8rem 0; font-size: .9rem; }
+  .card.decision { border-color: var(--warn); }
+  .card ol, .card ul { margin: .3rem 0; padding-left: 1.2rem; }
+  .card li { margin: .35rem 0; }
+  .rec { color: var(--em400); font-weight: 600; }
+  .tag { display: inline-block; font-size: .7rem; font-weight: 700; border: 1px solid var(--line); border-radius: 999px; padding: 0 .55rem; color: var(--muted); margin-left: .35rem; vertical-align: 1px; }
+  .tag.changed { color: var(--sky300); border-color: rgba(14,165,233,.4); }
+  .note { color: var(--muted); font-size: .84rem; margin: .3rem 0 .8rem; }
+
+  /* ── Dock (terminal-dock.tsx root: fixed bar #141417, zinc-700 top border) ── */
+  .dock { background: var(--dock); border: 1px solid var(--z700); border-radius: 8px; color: var(--z200); font-size: 12px; position: relative; }
+  .bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; flex-wrap: nowrap; }
+  .bar .title { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+  .spacer { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid; border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .chip.amber { border-color: rgba(245,158,11,.5); background: rgba(245,158,11,.1); color: var(--am300); }
+  .chip.ok { border-color: rgba(16,185,129,.5); background: rgba(16,185,129,.1); color: var(--em400); font-size: 10.5px; font-weight: 700; padding: 2px 6px; }
+  button.chip { cursor: pointer; font-family: inherit; }
+  button.chip:hover { background: rgba(245,158,11,.18); }
+  .ghost { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--z300); font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
+  .badge { border: 1px solid var(--z600); background: var(--z800); color: var(--sky300); border-radius: 999px; padding: 0 6px; font-size: 10px; font-weight: 700; }
+  .tabs { display: flex; align-items: stretch; border-bottom: 1px solid var(--z800); }
+  .tab { padding: 6px 12px; border-right: 1px solid var(--z800); color: var(--z400); white-space: nowrap; }
+  .tab.on { color: var(--z100); background: var(--term); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--em400); }
+
+  /* ── Popover (shadcn Popover, w-96, zinc) ── */
+  .pop { position: absolute; right: 90px; bottom: 38px; width: 384px; background: #18181b; border: 1px solid var(--z800); border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.55); z-index: 2; }
+  .pop.static { position: static; }
+  .pop .ph { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--z800); padding: 10px 14px; font-size: 13px; font-weight: 700; color: var(--z200); }
+  .pop .ph span { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--z500); }
+  .takeover { border-bottom: 1px solid var(--z800); padding: 6px 14px; font-size: 11px; color: var(--z500); }
+
+  /* ── Session rows (copied from terminal-my-sessions-panel.tsx row classes) ── */
+  .row { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--z800); padding: 10px 14px; text-align: left; }
+  .row:first-child { border-top: 0; }
+  .row .who { min-width: 0; flex: 1; }
+  .row .name { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--z100); white-space: nowrap; overflow: hidden; }
+  .row .name .t { overflow: hidden; text-overflow: ellipsis; }
+  .row .name .nocard { color: var(--z400); font-weight: 600; font-style: italic; }
+  .agent { flex: none; border: 1px solid var(--z700); background: rgba(39,39,42,.6); border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 400; color: var(--z300); }
+  .ident { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; color: var(--z500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .age { flex: none; font-size: 11.5px; color: var(--z500); }
+  .btns { display: inline-flex; gap: 6px; flex: none; align-items: center; }
+  .xs { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; background: transparent; border: 1px solid; font-family: inherit; cursor: pointer; }
+  .xs.recon { border-color: rgba(14,165,233,.45); color: var(--sky400); }
+  .xs.end { border-color: rgba(244,63,94,.45); color: var(--rose400); }
+  .here { flex: none; font-size: 11px; color: var(--z500); border: 1px dashed var(--z700); border-radius: 6px; padding: 2px 8px; white-space: nowrap; }
+  .grp { border-top: 1px solid var(--z800); background: var(--sect); padding: 6px 14px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--z500); text-align: left; }
+  .grp:first-child { border-top: 0; }
+  .grp b { color: var(--z300); }
+
+  /* ── Limit screen (terminal-session-view.tsx overlay: bg #0c0c0e/95, centred) ── */
+  .pane { background: rgba(12,12,14,.95); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px; text-align: center; min-height: 420px; }
+  .pane .icon { color: var(--rose400); font-size: 24px; line-height: 1; }
+  .pane .ttl { font-size: 16px; font-weight: 600; color: var(--rose400); }
+  .pane p { margin: 0; max-width: 448px; font-size: 13px; color: var(--z400); }
+  .pane .hidden-line { font-size: 12.5px; color: var(--am300); }
+  .list { width: 100%; max-width: 560px; border: 1px solid var(--z800); border-radius: 8px; background: #111113; max-height: 300px; overflow-y: auto; }
+  .bigbtn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer; }
+  .bigbtn.outline { background: rgba(39,39,42,.6); border: 1px solid var(--z700); color: var(--z200); }
+  .bigbtn.primary { background: var(--em500); border: 0; color: var(--em950); }
+  .link { font-size: 11px; color: var(--z500); text-decoration: underline; background: none; border: 0; cursor: pointer; }
+  .room { font-size: 13px; color: var(--em400); font-weight: 600; }
+  .removed { opacity: .35; text-decoration: line-through; }
+
+  /* Phone frame */
+  .phone { width: 375px; max-width: 100%; border: 1px solid var(--line); border-radius: 18px; padding: 10px 0; background: #0b0d10; overflow: hidden; }
+  .phone .dock { border-radius: 0; border-left: 0; border-right: 0; }
+  .phone .pane { padding: 16px 12px; }
+  .phone .row { flex-wrap: wrap; }
+  .phone .row .who { flex-basis: calc(100% - 60px); }
+  .phone .row .btns { flex-basis: 100%; justify-content: flex-end; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+</style></head><body><main>
+
+<h1>See the terminals you can't see</h1>
+<div class="meta">Card #1142 · design mock for Nick · 10 Dec 2026 · board and card names below are made-up examples</div>
+
+<div class="card">
+  <b>What this fixes.</b> You hit "You already have 10 terminals running" but could only see 6 tabs. The other 4 really were running on your Mac. They just had no tab in the window you were looking at, because their browser tab had been closed or reloaded. This adds two things:
+  <ol>
+    <li><b>The limit screen lists all 10</b>, grouped by board, and says how many aren't open in this window. Each one has the same <b>Reconnect</b> and <b>End</b> buttons as My sessions.</li>
+    <li><b>Each board says what's running out of view.</b> The amber "other sessions are live here" note becomes a button. Press it to see those sessions and bring any of them back as a tab.</li>
+  </ol>
+  Nothing is ever ended unless you press End. Nothing starts on its own.
+</div>
+
+<h2>1. The limit screen <span class="tag changed">changed</span></h2>
+<p class="note">Shown in the tab that tried to start. Today this screen only says "End one from My sessions". The list below uses the same rows as My sessions: name, Claude Code or Codex label, computer and folder, how long it's been running, Reconnect, End.</p>
+
+<h3>1a. When you hit the limit</h3>
+<div class="dock">
+  <div class="tabs"><div class="tab">Fix the login redirect</div><div class="tab">Add dark mode</div><div class="tab">Write the help page</div><div class="tab on">New terminal</div></div>
+  <div class="pane">
+    <div class="icon">&#9888;</div>
+    <div class="ttl">You're at your session limit</div>
+    <p>You already have 10 terminals running — end one to start another.</p>
+    <div class="hidden-line">7 of them aren't open in this window.</div>
+    <div class="list">
+      <div class="grp"><b>Recipe app</b> · this board</div>
+      <div class="row"><div class="who"><div class="name"><span class="t">Fix the login redirect</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · 3f9a21c0</div></div><span class="age">2h 5m</span><div class="btns"><span class="here">open in this window</span><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="row"><div class="who"><div class="name"><span class="t">Add dark mode</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · 81bd04e2</div></div><span class="age">8m</span><div class="btns"><span class="here">open in this window</span><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="row"><div class="who"><div class="name"><span class="t">Write the help page</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · 2d6f8a17</div></div><span class="age">20m</span><div class="btns"><span class="here">open in this window</span><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="row"><div class="who"><div class="name"><span class="nocard">No card</span><span class="agent">Codex</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · c0e7712a</div></div><span class="age">1h 52m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="grp"><b>Garden planner</b></div>
+      <div class="row"><div class="who"><div class="name"><span class="t">Watering reminders</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/garden · 9e02c4b1</div></div><span class="age">1h 39m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="row"><div class="who"><div class="name"><span class="t">Plant photo upload</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/garden · 44c8d0aa</div></div><span class="age">1h 37m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="row"><div class="who"><div class="name"><span class="t">Seasonal planting calendar</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/garden · 1b7e93f0</div></div><span class="age">1h 35m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="grp"><b>Budget tracker</b></div>
+      <div class="row"><div class="who"><div class="name"><span class="nocard">No card</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/budget · e6f1b289</div></div><span class="age">1m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="row"><div class="who"><div class="name"><span class="nocard">No card</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/budget · 7d3a5c21</div></div><span class="age">2h 0m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="row"><div class="who"><div class="name"><span class="t">Monthly report export</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/budget · 0c95e7d4</div></div><span class="age">3h 12m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+    </div>
+    <p style="font-size:11px;color:var(--z500)">Reconnecting takes over if a session is open in another window or browser — that view stops receiving output.</p>
+    <button class="bigbtn outline">&#x21BB; Try again</button>
+    <button class="link">View my sessions</button>
+  </div>
+</div>
+<p class="note">Sessions already showing as a tab in this window say "open in this window" instead of Reconnect (you can just click their tab). Reconnect on another board's session takes you to that board and opens it there, the same as My sessions does today. This failed tab then closes, since nothing ever started in it.</p>
+
+<h3>1b. After you press End on one</h3>
+<div class="dock">
+  <div class="pane" style="min-height:0">
+    <div class="icon">&#9888;</div>
+    <div class="ttl">You're at your session limit</div>
+    <div class="room">There's room now. Press Try again to start your new terminal.</div>
+    <div class="list" style="max-height:170px">
+      <div class="grp"><b>Budget tracker</b></div>
+      <div class="row removed"><div class="who"><div class="name"><span class="t">Monthly report export</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/budget · 0c95e7d4</div></div><span class="age">3h 12m</span></div>
+      <div class="row"><div class="who"><div class="name"><span class="nocard">No card</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/budget · 7d3a5c21</div></div><span class="age">2h 0m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+    </div>
+    <button class="bigbtn primary">&#x21BB; Try again</button>
+    <button class="link">View my sessions</button>
+  </div>
+</div>
+<p class="note">The ended row disappears from the list (shown faded here only to point at it). Try again turns green and starts exactly what you first asked for: the same card, the same agent. It does not start by itself.</p>
+
+<h2>2. Each board says what's running out of view <span class="tag changed">changed</span></h2>
+<p class="note">Today the terminal bar already shows an amber "⚠ 2 other sessions are live here" note, but you can't do anything with it. It becomes a button with clearer words. Pressing it opens a small list of just those sessions, using the same rows as My sessions.</p>
+
+<h3>2a. Panel folded: the note and its list</h3>
+<div class="dock" style="margin-top:300px">
+  <div class="pop">
+    <div class="ph">Running on this board, not in this window<span>2</span></div>
+    <div class="takeover">Reconnecting takes over if a session is open in another window or browser — that view stops receiving output.</div>
+    <div>
+      <div class="row"><div class="who"><div class="name"><span class="nocard">No card</span><span class="agent">Codex</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · c0e7712a</div></div><span class="age">1h 52m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+      <div class="row"><div class="who"><div class="name"><span class="t">Tidy the settings page</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · 5a10f9d3</div></div><span class="age">4m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+    </div>
+  </div>
+  <div class="bar">
+    <span class="title">&#x25A3; Terminals</span>
+    <span class="spacer">
+      <button class="chip amber" aria-expanded="true">⚠ 2 more running here, not in this window &#x25BE;</button>
+      <span class="chip ok">● 3 connected</span>
+      <span class="ghost">&#x2630; My sessions <span class="badge">10</span></span>
+      <span class="ghost">&#x25B4; Expand</span>
+    </span>
+  </div>
+</div>
+<p class="note">Reconnect adds that session back as a tab in this window and opens the panel. End stops it (one press, no "are you sure", same as My sessions). When none are left out of view, the note goes away.</p>
+
+<h3>2b. Panel open with tabs (short form, same list)</h3>
+<div class="dock">
+  <div class="tabs" style="border-bottom:0">
+    <div class="tab on"><span class="dot"></span> Fix the login redirect</div><div class="tab"><span class="dot"></span> Add dark mode</div><div class="tab">+</div>
+    <span class="spacer" style="padding:0 6px; gap:4px; border-left:1px solid var(--z800)">
+      <button class="chip amber">⚠ 2 more here &#x25BE;</button>
+      <span class="ghost">&#x2630; My sessions <span class="badge">10</span></span>
+      <span class="ghost">&#x25BE; Collapse</span>
+    </span>
+  </div>
+</div>
+<p class="note">Same short words as today's "2 more live here", now saying "running" like the rest of the panel. When the row is crowded it shrinks to the icon and number, exactly as it does today; hovering shows the full words.</p>
+
+<h2>3. On a phone (375 wide)</h2>
+<div class="grid2">
+  <div class="phone">
+    <div class="dock">
+      <div class="pane" style="min-height:0">
+        <div class="icon">&#9888;</div>
+        <div class="ttl">You're at your session limit</div>
+        <p>You already have 10 terminals running — end one to start another.</p>
+        <div class="hidden-line">7 of them aren't open in this window.</div>
+        <div class="list" style="max-height:280px">
+          <div class="grp"><b>Recipe app</b> · this board</div>
+          <div class="row"><div class="who"><div class="name"><span class="t">Fix the login redirect</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · 3f9a21c0</div></div><span class="age">2h 5m</span><div class="btns"><span class="here">open in this window</span><button class="xs end">&#x23FB; End</button></div></div>
+          <div class="row"><div class="who"><div class="name"><span class="nocard">No card</span><span class="agent">Codex</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · c0e7712a</div></div><span class="age">1h 52m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+          <div class="grp"><b>Garden planner</b></div>
+          <div class="row"><div class="who"><div class="name"><span class="t">Watering reminders</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/garden · 9e02c4b1</div></div><span class="age">1h 39m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+        </div>
+        <button class="bigbtn outline">&#x21BB; Try again</button>
+        <button class="link">View my sessions</button>
+      </div>
+    </div>
+  </div>
+  <div class="phone">
+    <div class="dock">
+      <div class="bar">
+        <span class="title">&#x25A3;</span>
+        <span class="spacer">
+          <button class="chip amber">⚠ 2 more here &#x25BE;</button>
+          <span class="ghost">&#x2630; <span class="badge">10</span></span>
+          <span class="ghost">&#x25B4;</span>
+        </span>
+      </div>
+    </div>
+    <div class="pop static" style="margin:8px 10px 0">
+      <div class="ph">Running on this board, not in this window<span>2</span></div>
+      <div class="takeover">Reconnecting takes over if a session is open in another window or browser — that view stops receiving output.</div>
+      <div class="phone" style="border:0;padding:0;width:auto;background:none;border-radius:0">
+        <div class="row"><div class="who"><div class="name"><span class="nocard">No card</span><span class="agent">Codex</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · c0e7712a</div></div><span class="age">1h 52m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+        <div class="row"><div class="who"><div class="name"><span class="t">Tidy the settings page</span><span class="agent">Claude Code</span></div><div class="ident">MacBook-Pro · ~/projects/recipe-app · 5a10f9d3</div></div><span class="age">4m</span><div class="btns"><button class="xs recon">&#x21BB; Reconnect</button><button class="xs end">&#x23FB; End</button></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="note">On a phone the buttons drop under the name so nothing scrolls sideways. The bar always uses the short "2 more here".</p>
+
+<h2>4. Your decisions</h2>
+<div class="card decision"><ol>
+  <li><b>After you press End on the limit screen, does the new terminal start by itself?</b> <span class="rec">Recommend: no, one press of Try again</span> (it turns green). You may want to end two, or change your mind and reconnect instead.</li>
+  <li><b>"No card" for sessions with no card.</b> My sessions currently names these "Board name · 1a2b". In a list already grouped by board that repeats the board name, so the new lists say "No card" plus Claude Code or Codex, as you asked. <span class="rec">Recommend: yes, only in the two new lists</span> (My sessions unchanged).</li>
+  <li><b>Sessions already showing in this window</b> say "open in this window" instead of a Reconnect button. <span class="rec">Recommend: yes.</span> Reconnecting one you can already see would just knock its own tab off.</li>
+  <li><b>Button word for another board's session: "Reconnect"</b> (what My sessions says) rather than "Open board &amp; reconnect" (what the start-a-terminal chooser says). Both take you to that board. <span class="rec">Recommend: "Reconnect", matching My sessions</span>; the board's name sits right above it.</li>
+  <li><b>New words on the board note:</b> "2 more running here, not in this window" (short form "2 more here"), replacing "2 other sessions are live here" / "2 more live here". <span class="rec">Recommend: yes.</span></li>
+  <li><b>End in the board note's list too</b>, not just Reconnect. <span class="rec">Recommend: yes</span>, same pair of buttons as My sessions.</li>
+  <li><b>A "Reconnect all" button.</b> <span class="rec">Recommend: not now.</span> A session hidden from this window might be open in another browser tab, and reconnecting would take it away from there; one at a time keeps that a choice.</li>
+</ol></div>
+
+<h3>Differences from My sessions that stay (all on purpose)</h3>
+<div class="card"><ul>
+  <li>Grouped under board names (My sessions is one flat list).</li>
+  <li>"No card" label, and "open in this window" in place of Reconnect (decisions 2 and 3).</li>
+  <li>No rename pencil, no "End all sessions" and no helper row. Those stay in My sessions, which is one click away.</li>
+</ul></div>
+
+</main></body></html>
