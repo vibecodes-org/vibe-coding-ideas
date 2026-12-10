@@ -36,9 +36,9 @@ test("the launch note says messages are not from the person, and points Claude a
   assert.match(agentInstructions("/x/vibecodes-msg", "claude"), /SendMessage/);
 });
 
-function run(script, args, input) {
+function run(script, args, input, env) {
   return new Promise((resolve) => {
-    const child = execFile("/bin/sh", [script, ...args], (err, stdout, stderr) =>
+    const child = execFile("/bin/sh", [script, ...args], env ? { env: { ...process.env, ...env } } : {}, (err, stdout, stderr) =>
       resolve({ code: err ? err.code : 0, stdout, stderr }),
     );
     if (input != null) child.stdin.end(input);
@@ -157,7 +157,74 @@ test("the launch note names all three agents; Antigravity's replaces any earlier
   for (const a of ["claude", "codex", "antigravity"]) {
     const note = agentInstructions("/x/vibecodes-msg", a);
     assert.ok(note.startsWith("This note replaces any earlier note about messaging other sessions."), a);
-    assert.match(note, /any messaging command quoted earlier in it is out of date and its folder no longer exists: use only the command below/, a);
+    assert.match(note, /a messaging command quoted earlier in it that names a vibecodes-mail-… folder is out of date and that folder no longer exists: use the command below instead/, a);
   }
   assert.match(agentInstructions("/x/vibecodes-msg", "claude"), /use the command above for Codex and Antigravity sessions/);
+});
+
+// Card 94302f0c (rework): a resume starts a NEW bridge with a new session id and a new mailbox folder, but the
+// agent keeps the command quoted in its old conversation (Claude Code reuses the saved prompt on --resume). So
+// the command's address must not change between runs: it reads its mailbox from the agent's own environment.
+const skipWin = { skip: process.platform === "win32" && "the same-Mac message command is a shell script; Windows messaging is release 1c" };
+
+test("a resume (new helper process, new mailbox) keeps the old command working", skipWin, async () => {
+  const stableDir = path.join(tmpRoot(), "bin");
+  const sentA = [];
+  const sentB = [];
+  let boxA;
+  let boxB;
+  boxA = createMailbox({ tmpRoot: tmpRoot(), stableDir, pollMs: 20, send: (m) => { sentA.push(m); setTimeout(() => boxA.handleResult({ reqId: m.reqId, status: "ok", body: "A" }), 5); return true; } });
+  const quoted = boxA.scriptPath; // what the first launch note told the agent, kept in its conversation
+  const first = await run(quoted, ["list"], null, boxA.env);
+  assert.equal(first.code, 0, first.stderr);
+  assert.equal(sentA.length, 1);
+  boxA.close(); // the tab is closed: its mailbox folder goes away
+
+  boxB = createMailbox({ tmpRoot: tmpRoot(), stableDir, pollMs: 20, send: (m) => { sentB.push(m); setTimeout(() => boxB.handleResult({ reqId: m.reqId, status: "ok", body: "B" }), 5); return true; } });
+  try {
+    assert.notEqual(boxB.dir, boxA.dir, "a resume still gets its own private folder");
+    assert.equal(boxB.scriptPath, quoted, "but the command the agent was given before keeps its address");
+    const again = await run(quoted, ["list"], null, boxB.env); // the resumed agent's shell has the NEW environment
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(again.stdout, "B\n");
+    assert.equal(sentB.length, 1);
+    assert.equal(sentA.length, 1, "the old mailbox was not used");
+  } finally {
+    boxB.close();
+  }
+});
+
+test("the stable command refuses to run without a live mailbox folder of the caller's own", skipWin, async () => {
+  const stableDir = path.join(tmpRoot(), "bin");
+  const box = createMailbox({ tmpRoot: tmpRoot(), stableDir, pollMs: 20, send: () => true });
+  try {
+    const none = await run(box.scriptPath, ["list"], null, { VIBECODES_MAIL_DIR: "" });
+    assert.equal(none.code, 1);
+    assert.match(none.stderr, /isn't connected to a VibeCodes session/);
+    const gone = await run(box.scriptPath, ["list"], null, { VIBECODES_MAIL_DIR: path.join(tmpRoot(), "nope") });
+    assert.equal(gone.code, 1);
+    assert.match(gone.stderr, /isn't connected to a VibeCodes session/);
+    const plain = await run(box.scriptPath, ["list"], null, { VIBECODES_MAIL_DIR: tmpRoot() }); // a folder that is not a mailbox
+    assert.equal(plain.code, 1);
+  } finally {
+    box.close();
+  }
+});
+
+test("the stable command folder is private and the command is replaced without editing it in place", skipWin, () => {
+  const stableDir = path.join(tmpRoot(), "a", "bin");
+  const a = createMailbox({ tmpRoot: tmpRoot(), stableDir, send: () => true });
+  const inode1 = fs.statSync(a.scriptPath).ino;
+  const b = createMailbox({ tmpRoot: tmpRoot(), stableDir, send: () => true });
+  try {
+    assert.equal(fs.statSync(stableDir).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(a.scriptPath).mode & 0o777, 0o755);
+    // A running shell reads its script as it goes, so a new copy must be a new file, never a rewrite in place.
+    assert.notEqual(fs.statSync(b.scriptPath).ino, inode1);
+    assert.deepEqual(fs.readdirSync(stableDir), ["vibecodes-msg"]);
+    assert.deepEqual(a.env, { VIBECODES_MAIL_DIR: a.dir });
+  } finally {
+    a.close();
+    b.close();
+  }
 });

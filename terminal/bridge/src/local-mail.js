@@ -17,6 +17,8 @@ const REQUEST_ID = /^[0-9]+-[0-9]+-[0-9a-f]{1,16}$/;
 const TARGET = /^[A-Za-z0-9-]{1,64}$/;
 const MAX_REQUEST_BYTES = 16 * 1024;
 export const MAIL_SCRIPT_NAME = "vibecodes-msg";
+/** The setting, in the agent's own environment, that names its session's mailbox folder. */
+export const MAIL_DIR_ENV = "VIBECODES_MAIL_DIR";
 
 /**
  * A request file: line 1 is `list` or `send`, line 2 the target session id
@@ -51,14 +53,22 @@ export function shellPath(p) {
 
 /**
  * The command the agent runs. Plain sh; waits up to 20 seconds for the answer.
- * @param {string} dir the mailbox folder (must not contain a single quote)
+ * @param {string | null} dir the mailbox folder (must not contain a single quote), or null for the
+ *   fixed-address copy, which finds the folder in VIBECODES_MAIL_DIR (set in the agent's own environment)
  */
 export function buildMailScript(dir) {
-  if (dir.includes("'") || dir.includes("\n")) throw new Error("mailbox folder name not usable");
+  if (dir && (dir.includes("'") || dir.includes("\n"))) throw new Error("mailbox folder name not usable");
+  const folder = dir
+    ? `D='${dir}'\n`
+    : `D="\${${MAIL_DIR_ENV}:-}"
+if [ -z "$D" ] || [ ! -O "$D" ] || [ ! -d "$D/out" ] || [ ! -d "$D/in" ]; then
+  echo "This command isn't connected to a VibeCodes session (it finds its session through the ${MAIL_DIR_ENV} setting, which this shell doesn't have). Restart the tab from VibeCodes." >&2
+  exit 1
+fi
+`;
   return `#!/bin/sh
 # VibeCodes: message the other Claude Code, Codex or Antigravity sessions the VibeCodes app runs on this Mac.
-D='${dir}'
-usage() {
+${folder}usage() {
   echo "Usage: $0 list" >&2
   echo "       $0 send <session id> \\"your message\\"   (or the message on standard input)" >&2
   exit 2
@@ -123,7 +133,7 @@ export function agentInstructions(scriptPath, agent) {
   // A resumed tab gets a new session id and so a new mailbox folder (card 94302f0c), but its
   // conversation still holds earlier runs' notes and commands. Say so, for every agent.
   lines.unshift(
-    "This note replaces any earlier note about messaging other sessions. If this conversation was resumed, any messaging command quoted earlier in it is out of date and its folder no longer exists: use only the command below.",
+    "This note replaces any earlier note about messaging other sessions. If this conversation was resumed, a messaging command quoted earlier in it that names a vibecodes-mail-… folder is out of date and that folder no longer exists: use the command below instead. (The command below keeps working across resumes.)",
   );
   if (agent === "claude") {
     lines.push("To message another Claude Code session, use your built-in SendMessage tool instead; use the command above for Codex and Antigravity sessions.");
@@ -132,10 +142,38 @@ export function agentInstructions(scriptPath, agent) {
 }
 
 /**
+ * Put the fixed-address copy of the command in `stableDir` (owner-only), replacing any earlier copy with a
+ * new file (a shell running the old one reads it as it goes, so it is never rewritten in place).
+ * @param {string} stableDir @returns {string} the command's path
+ */
+function installStableCommand(stableDir) {
+  fs.mkdirSync(stableDir, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(stableDir);
+  if (!st.isDirectory() || (typeof process.getuid === "function" && st.uid !== process.getuid())) {
+    throw new Error("the folder for the message command isn't a folder of yours");
+  }
+  fs.chmodSync(stableDir, 0o700);
+  const target = path.join(stableDir, MAIL_SCRIPT_NAME);
+  const tmp = path.join(stableDir, `.${MAIL_SCRIPT_NAME}.${process.pid}.${Math.random().toString(36).slice(2, 8)}`);
+  try {
+    fs.writeFileSync(tmp, buildMailScript(null), { mode: 0o755 });
+    fs.renameSync(tmp, target);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  return target;
+}
+
+/**
  * The mailbox. `send` passes a request to the Mac app; the answer comes back
  * through `handleResult`.
+ * `stableDir` (the helper passes ~/.vibecodes/bin): where the fixed-address copy of the command lives.
+ * A resumed tab gets a new session id and so a new mailbox folder, but its agent keeps the command quoted
+ * in its old conversation (Claude Code reuses the saved prompt on resume; card 94302f0c). So the command
+ * the agent is told to run has the same address on every run and finds its folder in the agent's own
+ * environment (`env`, set when the agent starts). The folder itself stays random, 0700 and per session.
  * @param {{
- *   send: (msg: object) => boolean, log?: Function, tmpRoot?: string,
+ *   send: (msg: object) => boolean, log?: Function, tmpRoot?: string, stableDir?: string,
  *   pollMs?: number, answerTimeoutMs?: number,
  * }} opts
  */
@@ -149,8 +187,16 @@ export function createMailbox(opts) {
   const inDir = path.join(dir, "in");
   const binDir = path.join(dir, "bin");
   for (const d of [outDir, inDir, binDir]) fs.mkdirSync(d, { mode: 0o700 });
-  const scriptPath = path.join(binDir, MAIL_SCRIPT_NAME);
+  let scriptPath = path.join(binDir, MAIL_SCRIPT_NAME);
   fs.writeFileSync(scriptPath, buildMailScript(dir), { mode: 0o755 });
+  if (opts.stableDir) {
+    try {
+      scriptPath = installStableCommand(opts.stableDir);
+    } catch (e) {
+      // Keep the per-session command: it works for this run, just not after a resume.
+      log("warn", "fixed-address message command unavailable", { err: String(e?.message || e) });
+    }
+  }
 
   /** @type {Map<string, NodeJS.Timeout>} */
   const pending = new Map();
@@ -226,6 +272,8 @@ export function createMailbox(opts) {
   return {
     dir,
     scriptPath,
+    /** Set in the agent's environment when it starts, so the fixed-address command finds this folder. */
+    env: { [MAIL_DIR_ENV]: dir },
     poll,
     /** The Mac app's answer to a request. @param {{ reqId?: unknown, status?: unknown, body?: unknown }} msg */
     handleResult(msg) {
