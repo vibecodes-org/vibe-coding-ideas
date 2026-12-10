@@ -12,6 +12,7 @@
 
 import { useTerminalOs } from "@/lib/terminal/use-terminal-os";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { usePostHog } from "posthog-js/react";
 import { Loader2, Power, RefreshCw, Terminal as TerminalIcon, X } from "lucide-react";
 import { toast } from "sonner";
@@ -129,6 +130,14 @@ interface TerminalMySessionsPanelProps {
    * (keeps the panel usable standalone, e.g. in tests).
    */
   onRenameSession?: (sid: string, next: string | null) => Promise<{ ok: boolean; displayName?: string | null }>;
+  /**
+   * Card 1140: where the trigger button (`children`) is drawn. Omitted → in
+   * place, as before. An element → placed into it (the dock moves the button
+   * between its folded bar and the merged tab row while this panel, its list
+   * and any helper update in progress, stay mounted). `null` → not drawn
+   * (the slot isn't on screen yet).
+   */
+  triggerContainer?: HTMLElement | null;
   children: ReactNode;
 }
 
@@ -138,6 +147,7 @@ export function TerminalMySessionsPanel({
   onOpenChange,
   onReconnect,
   onRenameSession,
+  triggerContainer,
   children,
 }: TerminalMySessionsPanelProps) {
   const os = useTerminalOs();
@@ -382,7 +392,11 @@ export function TerminalMySessionsPanel({
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      {triggerContainer === undefined ? (
+        <PopoverTrigger asChild>{children}</PopoverTrigger>
+      ) : (
+        triggerContainer && createPortal(<PopoverTrigger asChild>{children}</PopoverTrigger>, triggerContainer)
+      )}
       <PopoverContent
         align="end"
         className="w-96 p-0"

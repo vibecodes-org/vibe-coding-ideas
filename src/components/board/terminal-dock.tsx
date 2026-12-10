@@ -51,7 +51,7 @@
 // AnnounceBoardIdea); there is no feature flag any more.
 
 import { leadingCardNumber } from "@/lib/card-number";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { ChevronUp, ChevronDown, ChevronLeft, Circle, ListTree, Loader2, Lock, Pencil, Plus, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
 import { usePostHog } from "posthog-js/react";
@@ -210,6 +210,7 @@ import {
 import { TerminalSessionChooser } from "./terminal-session-chooser";
 import { TerminalTaskLaunchChoice } from "./terminal-task-launch-choice";
 import { TerminalMySessionsPanel } from "./terminal-my-sessions-panel";
+import { shouldCompactMergedRow } from "@/lib/terminal/header-fit";
 import type { AttachExistingPair, TerminalSessionActions, TerminalSessionDescriptor } from "./use-terminal-session";
 
 interface TerminalDockProps {
@@ -503,6 +504,17 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   const [mySessionsOpen, setMySessionsOpen] = useState(false);
   const [mySessionsCount, setMySessionsCount] = useState<number | null>(null);
   const openMySessions = useCallback(() => setMySessionsOpen(true), []);
+  // Card 1140: the My sessions button lives in the folded bar OR, while the
+  // panel is open with tabs, in the merged tab row. The panel itself (its
+  // list, its helper-update progress) is mounted ONCE and only its button is
+  // placed into whichever slot is on screen, so opening/folding the panel
+  // never reloads or resets it.
+  const [barMySessionsSlot, setBarMySessionsSlot] = useState<HTMLElement | null>(null);
+  const [mergedMySessionsSlot, setMergedMySessionsSlot] = useState<HTMLElement | null>(null);
+  // Collapse (merged row) and Expand (folded bar) are different buttons, so a
+  // click on one must hand keyboard focus to the other or it drops to the page.
+  const panelToggleRef = useRef<HTMLButtonElement | null>(null);
+  const focusPanelToggleRef = useRef(false);
   const actionsMapRef = useRef<Map<string, TerminalSessionActions>>(new Map());
   // Multi-session stage 4 (D1-D3, popout-channel.ts): which tabs are CURRENTLY
   // popped out. Purely a dock-tracked fact — the underlying session's real
@@ -3009,6 +3021,85 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     : "setup";
   const singleMeta = dockStatusMeta(singleView, activeSummary?.errorKind ?? null, activeSummary?.peerDegraded ?? false);
 
+  // ── Card 1140 (docs/design-terminal-compact-header.html) ──────────────
+  // While the panel is open with tabs, its top bar joins the tab row: one row
+  // instead of two. Folded, loading, the chooser and "Your sessions" (no tab
+  // row on screen) keep today's bar unchanged.
+  const mergedRow = expanded && sessions.length > 0 && !inlineBrowse;
+  // The My sessions list closes whenever its button moves between the bar and
+  // the merged row (i.e. the panel folds or opens) — adjusting state during
+  // render, React's documented pattern for "reset when an input changes".
+  const [prevMergedRow, setPrevMergedRow] = useState(mergedRow);
+  if (prevMergedRow !== mergedRow) {
+    setPrevMergedRow(mergedRow);
+    if (mySessionsOpen) setMySessionsOpen(false);
+  }
+  // Decision 4: "Terminals", "My sessions" and "Collapse" keep their words
+  // while every tab fits; icons once the tabs would have to scroll, in side
+  // by side, and on phones.
+  const tabScrollRef = useRef<HTMLDivElement | null>(null);
+  const mergedTitleRef = useRef<HTMLSpanElement | null>(null);
+  const panelControlsRef = useRef<HTMLDivElement | null>(null);
+  const mergedCtlWidthRef = useRef<{ words: number | null; icons: number | null }>({ words: null, icons: null });
+  const [tabsCrowded, setTabsCrowded] = useState(false);
+  const [mergedRowMeasureTick, bumpMergedRowMeasure] = useReducer((n: number) => n + 1, 0);
+  const compactRow = mergedRow && (splitActive || mobileViewport || tabsCrowded);
+  useLayoutEffect(() => {
+    if (!mergedRow || splitActive || mobileViewport) return;
+    // Tab widths must not move between an armed close/rename and its second
+    // click (task 9f30ae15), so the row's form is frozen meanwhile.
+    if (confirmingKey || renamingKey) return;
+    const scroller = tabScrollRef.current;
+    if (!scroller || scroller.clientWidth === 0) return;
+    const ctlWidth = (mergedTitleRef.current?.offsetWidth ?? 0) + (panelControlsRef.current?.offsetWidth ?? 0);
+    const widths = mergedCtlWidthRef.current;
+    if (tabsCrowded) widths.icons = ctlWidth;
+    else widths.words = ctlWidth;
+    const next = shouldCompactMergedRow({
+      tabsContentWidth: scroller.scrollWidth,
+      tabsVisibleWidth: scroller.clientWidth,
+      compactNow: tabsCrowded,
+      wordsExtraWidth: widths.words !== null && widths.icons !== null ? widths.words - widths.icons : null,
+    });
+    // A layout measurement has to happen after the row is laid out; the
+    // decision is hysteresis-guarded (see shouldCompactMergedRow), so this
+    // settles in at most one extra render.
+    if (next !== tabsCrowded) setTabsCrowded(next);
+    // Re-measured when the row resizes (`mergedRowMeasureTick`) or anything
+    // that changes a tab's or a control's width does.
+  }, [
+    mergedRow,
+    splitActive,
+    mobileViewport,
+    confirmingKey,
+    renamingKey,
+    tabsCrowded,
+    mergedRowMeasureTick,
+    sessions,
+    shownMessageSet,
+    waitingTabCount,
+    otherLiveHere.length,
+    mySessionsCount,
+  ]);
+  useEffect(() => {
+    if (!mergedRow) return;
+    const el = tabStripRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => bumpMergedRowMeasure());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mergedRow]);
+  useEffect(() => {
+    if (!focusPanelToggleRef.current) return;
+    focusPanelToggleRef.current = false;
+    panelToggleRef.current?.focus();
+  }, [expanded]);
+  const togglePanelFromButton = () => {
+    focusPanelToggleRef.current = true;
+    setExpanded((e) => !e);
+  };
+  const panelWord = multi ? "Terminals" : "Terminal";
+
   return (
     <div
       // `dockInsetRef` measures this element and publishes its height as
@@ -3028,14 +3119,49 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           is the compact placeholder, which sizes itself to its content, not
           `--vc-term-dock-h` — there is nothing to resize, and a live handle
           sitting over a collapsed placeholder invites a confusing drag. */}
-      {expanded && sessions.length > 0 && !activeIsPoppedOut && <TerminalDockResizeHandle controller={dockHeight} />}
+      {expanded && sessions.length > 0 && !activeIsPoppedOut && (
+        // Card 1140: with the merged row the tabs start right at the top edge,
+        // so the handle moves up 2px to leave the tabs' top edge clickable.
+        <TerminalDockResizeHandle controller={dockHeight} className={mergedRow ? "-top-1.5" : undefined} />
+      )}
 
       {/* Shared aria-live region — background-tab attention only (a11y §14). */}
       <div aria-live="polite" role="status" className="sr-only">
         {announcement}
       </div>
 
-      {/* Collapsed dock bar — always visible */}
+      {/* Card 1140: the panel's ONE My sessions list, mounted once; its button
+          is placed into the bar's or the merged row's slot (see above). */}
+      <TerminalMySessionsPanel
+        open={mySessionsOpen}
+        onOpenChange={setMySessionsOpen}
+        onCountChange={setMySessionsCount}
+        onReconnect={handleMySessionsReconnect}
+        onRenameSession={renameSession}
+        triggerContainer={mergedRow ? mergedMySessionsSlot : barMySessionsSlot}
+      >
+        <Button
+          variant="ghost"
+          size="xs"
+          className="text-zinc-300 hover:text-zinc-100"
+          aria-label="My terminal sessions — every terminal running across your ideas"
+          aria-haspopup="dialog"
+          title={mergedRow ? (compactRow ? "My sessions" : "My terminal sessions") : undefined}
+        >
+          <ListTree className={mergedRow ? "size-3.5" : "h-3.5 w-3.5"} />
+          {!compactRow && <span className={mergedRow ? undefined : "hidden sm:inline"}>My sessions</span>}
+          {!!mySessionsCount && (
+            <span className="rounded-full border border-zinc-600 bg-zinc-800 px-1.5 text-[10px] font-bold text-sky-300">
+              {mySessionsCount}
+            </span>
+          )}
+        </Button>
+      </TerminalMySessionsPanel>
+
+      {/* Dock bar — visible while folded, and while open with no tab row
+          (loading / chooser / "Your sessions"). Open WITH tabs, everything it
+          carries moves into the merged tab row below (card 1140). */}
+      {!mergedRow && (
       <div className="flex items-center gap-2.5 px-3 py-1.5">
         <span className="inline-flex items-center gap-2 text-xs font-semibold">
           {!multi && sessions.length > 0 && (
@@ -3171,34 +3297,13 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             </span>
           )}
         </span>
-        <TerminalMySessionsPanel
-          open={mySessionsOpen}
-          onOpenChange={setMySessionsOpen}
-          onCountChange={setMySessionsCount}
-          onReconnect={handleMySessionsReconnect}
-          onRenameSession={renameSession}
-        >
-          <Button
-            variant="ghost"
-            size="xs"
-            className="text-zinc-300 hover:text-zinc-100"
-            aria-label="My terminal sessions — every terminal running across your ideas"
-            aria-haspopup="dialog"
-          >
-            <ListTree className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">My sessions</span>
-            {!!mySessionsCount && (
-              <span className="rounded-full border border-zinc-600 bg-zinc-800 px-1.5 text-[10px] font-bold text-sky-300">
-                {mySessionsCount}
-              </span>
-            )}
-          </Button>
-        </TerminalMySessionsPanel>
+        <span ref={setBarMySessionsSlot} className="contents" />
         <Button
+          ref={panelToggleRef}
           variant="ghost"
           size="xs"
           className="text-zinc-300 hover:text-zinc-100"
-          onClick={() => setExpanded((e) => !e)}
+          onClick={togglePanelFromButton}
           aria-label={expanded ? "Collapse terminal panel" : showingChooser ? "Open terminal sessions" : "Expand terminal panel"}
           aria-expanded={expanded}
         >
@@ -3206,11 +3311,12 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           <span className="hidden sm:inline">{expanded ? "Collapse" : showingChooser ? "Open" : "Expand"}</span>
         </Button>
       </div>
+      )}
 
       {/* Expanded body — kept mounted (hidden when collapsed) so every tab's xterm
           instance and its scrollback survive collapse/expand and live bytes are
           never lost. */}
-      <div className={cn("border-t border-zinc-800 bg-[#0c0c0e]", !expanded && "hidden")}>
+      <div className={cn("bg-[#0c0c0e]", !mergedRow && "border-t border-zinc-800", !expanded && "hidden")}>
         {sessions.length === 0 && registryRows === null && (
           <div className="flex items-center justify-center gap-2 px-4 py-10 text-[12.5px] text-zinc-500">
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking your sessions…
@@ -3273,54 +3379,12 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         >
           {sessions.length > 0 && !inlineBrowse && (
             <>
-            {/* Below-floor notice (design §5.8/§10.1, mockup D) — only while
-                split is the standing preference but the window's too narrow
-                for the CURRENT target pane count; dismissible, never blocks
-                the toggle from being pressed again. Text depends on which
-                pane count is being blocked (shipped 2-pane wording is
-                unchanged; the 3-pane entry-block vs shrink-fallback wording
-                differs per design §10.5). */}
-            {splitPreferred === true && belowWidthFloor && paneCount !== 0 && !mobileViewport && !floorNoticeDismissed && (
-              <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11.5px] text-amber-300">
-                <span aria-hidden="true">ⓘ</span>
-                <span className="flex-1">
-                  {paneCount === 2
-                    ? "Split view needs a wider window — it will come back automatically when there's room."
-                    : forcedTabsNotice === "width-entry"
-                      ? formatThirdPaneWidthBlockedAnnouncement()
-                      : formatWidthFallbackThreeAnnouncement()}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Dismiss"
-                  className="text-amber-400 hover:text-amber-200"
-                  onClick={() => setFloorNoticeDismissed(true)}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-            {/* D3's 4th-session cap (design §10.3 G-after) — sky, not amber:
-                informational (nothing is lost, just re-laid-out), distinct
-                from the width warning above. */}
-            {forcedTabsNotice === "count" && !forcedTabsNoticeDismissed && (
-              <div className="flex items-center gap-2 border-b border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-[11.5px] text-sky-300">
-                <span aria-hidden="true">ⓘ</span>
-                <span className="flex-1">{formatForcedTabsNoticeText()}</span>
-                <button
-                  type="button"
-                  aria-label="Dismiss"
-                  className="text-sky-400 hover:text-sky-200"
-                  onClick={() => setForcedTabsNoticeDismissed(true)}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            )}
+            {/* Card 1140: while the panel is open this row also carries the
+                panel's title (left) and its own controls (right) — the old
+                top bar merged in. The tab list itself is only the tabs, so
+                the panel's buttons sit beside it, not inside it. */}
             <div
               ref={tabStripRef}
-              role="tablist"
-              aria-label="Terminal sessions"
               className={cn(
                 "flex items-stretch border-b bg-[#141417]",
                 // Drag-to-dock (design §6.3 "Back to tabs" indicator): a
@@ -3727,11 +3791,99 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               </button>
                 </>
               );
+              // Card 1140: the folded bar's title and controls, merged in.
+              // Only while open — folded, the bar above carries them.
+              const mergedTitle = mergedRow && (
+                <span
+                  ref={mergedTitleRef}
+                  data-testid="terminal-panel-title"
+                  title={compactRow ? panelWord : undefined}
+                  className={cn(
+                    "flex flex-none items-center gap-1.5 whitespace-nowrap border-r border-zinc-800 text-xs font-semibold text-zinc-200",
+                    compactRow ? "px-[9px]" : "pl-3 pr-2.5",
+                  )}
+                >
+                  {!multi && (
+                    <Circle
+                      className={cn("h-2.5 w-2.5 flex-none fill-current", activeIsPoppedOut ? "text-violet-400" : dotClass(activeStatus))}
+                    />
+                  )}
+                  {!multi && activeSummary?.autoAccept && (
+                    <Circle className="h-2.5 w-2.5 flex-none fill-current text-amber-400" aria-label="Auto mode" />
+                  )}
+                  <TerminalIcon className="h-3.5 w-3.5 flex-none text-zinc-400" aria-hidden="true" />
+                  <span className={compactRow ? "sr-only" : undefined}>{panelWord}</span>
+                </span>
+              );
+              // Decision 5: only the two warnings stay on the open panel, in
+              // short form (full words for screen readers and on hover). The
+              // status summary, the single status chip, "· session id" and
+              // the other-board name show only on the folded bar — each tab
+              // and each terminal's own strip already shows them.
+              const panelControls = mergedRow && (
+                <div
+                  ref={panelControlsRef}
+                  className="flex flex-none items-center gap-1 border-l border-zinc-800 px-1.5"
+                >
+                  {waitingTabCount > 0 && (
+                    <span
+                      data-testid="folded-approval-chip"
+                      title={waitingTabCount === 1 ? "1 tab waiting for approval" : `${waitingTabCount} tabs waiting for approval`}
+                      className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+                    >
+                      <Lock aria-hidden="true" className="h-3 w-3" />
+                      {waitingTabCount} to approve
+                      <span className="sr-only">
+                        {" "}
+                        ({waitingTabCount === 1 ? "1 tab waiting for approval" : `${waitingTabCount} tabs waiting for approval`})
+                      </span>
+                    </span>
+                  )}
+                  {otherLiveHere.length > 0 && (
+                    <span
+                      className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-300"
+                      title={`${otherLiveHere.length === 1 ? "Another session is" : `${otherLiveHere.length} other sessions are`} live here: ${otherLiveHere.map((r) => r.taskTitle ?? r.cwd ?? "another folder").join(", ")}`}
+                    >
+                      <span aria-hidden="true">⚠</span>
+                      {otherLiveHere.length} more live here
+                      <span className="sr-only">
+                        {" "}
+                        ({otherLiveHere.length === 1
+                          ? "another session is live here"
+                          : `${otherLiveHere.length} other sessions are live here`})
+                      </span>
+                    </span>
+                  )}
+                  <span ref={setMergedMySessionsSlot} className="contents" />
+                  <Button
+                    ref={panelToggleRef}
+                    variant="ghost"
+                    size="xs"
+                    className={cn("text-zinc-300 hover:text-zinc-100", compactRow && "w-7 justify-center px-0 has-[>svg]:px-0")}
+                    onClick={togglePanelFromButton}
+                    aria-label="Collapse terminal panel"
+                    aria-expanded={true}
+                    title={compactRow ? "Collapse" : "Collapse terminal panel"}
+                  >
+                    <ChevronDown className="size-3.5" />
+                    {!compactRow && <span>Collapse</span>}
+                  </Button>
+                </div>
+              );
               if (!splitActive) {
                 return (
                   <>
-                    <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">{sessions.map(renderTab)}</div>
+                    {mergedTitle}
+                    <div
+                      ref={tabScrollRef}
+                      role="tablist"
+                      aria-label="Terminal sessions"
+                      className="flex min-w-0 flex-1 items-stretch overflow-x-auto"
+                    >
+                      {sessions.map(renderTab)}
+                    </div>
                     {stripControls}
+                    {panelControls}
                   </>
                 );
               }
@@ -3745,6 +3897,15 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               const byIndex = sessions.filter((entry) => paneKeys.includes(entry.key));
               return (
                 <>
+                  {/* The tabs live in separate columns here (each over its own
+                      pane), so the list that names them is a hidden element
+                      that claims them, keeping the panel's buttons outside. */}
+                  <div
+                    role="tablist"
+                    aria-label="Terminal sessions"
+                    aria-owns={paneKeys.map((k) => `terminal-tab-${k}`).join(" ")}
+                    className="sr-only"
+                  />
                   {paneKeys.map((key, colIndex) => {
                     const entry = byIndex.find((e) => e.key === key);
                     const originalIndex = sessions.findIndex((s) => s.key === key);
@@ -3757,6 +3918,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                           colIndex > 0 && "border-l border-zinc-800",
                         )}
                       >
+                        {colIndex === 0 && mergedTitle}
                         {entry && renderTab(entry, originalIndex)}
                         {/* Right-align the utility cluster inside the last
                             column (Nick, 7 Sep 2026): in single view the
@@ -3767,7 +3929,12 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                             that edge so both layouts read the same. When the
                             tab overflows there's no spare space, so `ml-auto`
                             collapses to 0 and the column scrolls as before. */}
-                        {isLast && <div className="ml-auto flex flex-none items-stretch">{stripControls}</div>}
+                        {isLast && (
+                          <div className="ml-auto flex flex-none items-stretch">
+                            {stripControls}
+                            {panelControls}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -3775,6 +3942,51 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
               );
               })()}
             </div>
+            {/* Decision 6: notices sit under the merged row, above the terminal. */}
+            {/* Below-floor notice (design §5.8/§10.1, mockup D) — only while
+                split is the standing preference but the window's too narrow
+                for the CURRENT target pane count; dismissible, never blocks
+                the toggle from being pressed again. Text depends on which
+                pane count is being blocked (shipped 2-pane wording is
+                unchanged; the 3-pane entry-block vs shrink-fallback wording
+                differs per design §10.5). */}
+            {splitPreferred === true && belowWidthFloor && paneCount !== 0 && !mobileViewport && !floorNoticeDismissed && (
+              <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11.5px] text-amber-300">
+                <span aria-hidden="true">ⓘ</span>
+                <span className="flex-1">
+                  {paneCount === 2
+                    ? "Split view needs a wider window — it will come back automatically when there's room."
+                    : forcedTabsNotice === "width-entry"
+                      ? formatThirdPaneWidthBlockedAnnouncement()
+                      : formatWidthFallbackThreeAnnouncement()}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Dismiss"
+                  className="text-amber-400 hover:text-amber-200"
+                  onClick={() => setFloorNoticeDismissed(true)}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+            {/* D3's 4th-session cap (design §10.3 G-after) — sky, not amber:
+                informational (nothing is lost, just re-laid-out), distinct
+                from the width warning above. */}
+            {forcedTabsNotice === "count" && !forcedTabsNoticeDismissed && (
+              <div className="flex items-center gap-2 border-b border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-[11.5px] text-sky-300">
+                <span aria-hidden="true">ⓘ</span>
+                <span className="flex-1">{formatForcedTabsNoticeText()}</span>
+                <button
+                  type="button"
+                  aria-label="Dismiss"
+                  className="text-sky-400 hover:text-sky-200"
+                  onClick={() => setForcedTabsNoticeDismissed(true)}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
             </>
           )}
 
