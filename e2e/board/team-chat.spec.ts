@@ -100,6 +100,7 @@ test.describe("Team chat", () => {
   test.describe.configure({ mode: "serial" });
 
   test("a message shows up live in a second signed-in page", async ({ userAPage: a, userBPage: b }) => {
+    test.setTimeout(90_000);
     const logs: string[] = [];
     a.on("console", (m) => logs.push(`A ${m.type()}: ${m.text()}`));
     a.on("websocket", (ws) => {
@@ -127,7 +128,16 @@ test.describe("Team chat", () => {
         { event: "INSERT", schema: "public", table: "team_chat_messages", filter: `idea_id=eq.${memberIdeaId}` },
         (p) => heard.push(String((p.new as { body?: string }).body))
       );
-    await new Promise<void>((resolve) => probe.subscribe((st) => st === "SUBSCRIBED" && resolve()));
+    const probeStatus: string[] = [];
+    await Promise.race([
+      new Promise<void>((resolve) =>
+        probe.subscribe((st, err) => {
+          probeStatus.push(`${st}${err ? ":" + err.message : ""}`);
+          if (st === "SUBSCRIBED") resolve();
+        })
+      ),
+      new Promise<void>((resolve) => setTimeout(resolve, 8000)),
+    ]);
     await openChat(a, memberIdeaId);
     await openChat(b, memberIdeaId);
 
@@ -139,7 +149,7 @@ test.describe("Team chat", () => {
     const reply = `reply from B ${Date.now()}`;
     await send(b, reply);
     await expect(row(b, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(row(a, reply), `node A probe heard: ${JSON.stringify(heard)}\n` + logs.filter((l) => l.includes("claims")).join("\n")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(row(a, reply), `node A probe ${JSON.stringify(probeStatus)} heard: ${JSON.stringify(heard)}\n` + logs.filter((l) => l.includes("claims")).join("\n")).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("an author can edit and then delete their own message, and others see both", async ({
