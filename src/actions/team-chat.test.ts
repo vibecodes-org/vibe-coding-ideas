@@ -78,24 +78,19 @@ describe("team chat actions", () => {
     await expect(touchTeamChat(IDEA, true)).rejects.toThrow(/Could not update chat status/);
   });
 
-  it("treats a first visit as nothing unread and creates the read row", async () => {
+  it("treats a first visit (no read row) as nothing unread, without counting the backlog", async () => {
     const fake = fakeSupabase({
       tables: {
         idea_agents: () => ({ data: null, count: 0 } as never),
         team_chat_messages: () => ({ data: null, count: 40 } as never),
-        team_chat_reads: (c) => (c.op === "upsert" ? { error: null } : ({ data: eq(c, "user_id") ? null : [] } as never)),
+        team_chat_reads: () => ({ data: null } as never),
       },
     });
     vi.mocked(requireAuth).mockResolvedValue({ user: { id: USER }, supabase: fake.client } as never);
     const s = await getTeamChatSummary(IDEA);
-    expect(s.lastReadAt).not.toBeNull();
-    const created = fake.calls.find((c) => c.table === "team_chat_reads" && c.op === "upsert");
-    expect(created?.payload).toMatchObject({ idea_id: IDEA, user_id: USER });
-    // The unread count is taken after the row exists, so later messages count.
-    const unreadQuery = fake.calls.find((c) => c.table === "team_chat_messages");
-    // (the fake database returns a fixed count; what matters is that only messages after the new row's time are counted)
-    const gt = unreadQuery?.filters.find(([f]) => f === "gt");
-    expect((gt?.[1] as unknown[])[1]).toBe(s.lastReadAt);
+    expect(s.unreadCount).toBe(0);
+    expect(s.lastReadAt).toBeNull();
+    expect(fake.calls.some((c) => c.table === "team_chat_messages")).toBe(false);
   });
 
   it("summarises unread messages and agents", async () => {

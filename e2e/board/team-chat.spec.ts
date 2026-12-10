@@ -110,6 +110,7 @@ test.describe("Team chat", () => {
 
     const reply = `reply from B ${Date.now()}`;
     await send(b, reply);
+    await expect(row(b, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await expect(row(a, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 

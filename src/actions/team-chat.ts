@@ -34,27 +34,19 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
     .eq("user_id", user.id)
     .maybeSingle();
   if (mineError) throw new Error(`Could not load chat status: ${mineError.message}`);
-  let lastReadAt = mine?.last_read_at ?? null;
-  if (!mine) {
-    // First visit: nothing is unread. Create the row now so messages that arrive later count.
-    const now = new Date().toISOString();
-    const { error: createError } = await supabase
-      .from("team_chat_reads")
-      .upsert(
-        { idea_id: ideaId, user_id: user.id, last_seen_at: now, last_read_at: now },
-        { onConflict: "idea_id,user_id", ignoreDuplicates: true }
-      );
-    if (createError) throw new Error(`Could not load chat status: ${createError.message}`);
-    lastReadAt = now;
-  }
+  const lastReadAt = mine?.last_read_at ?? null;
 
-  let unread = supabase
-    .from("team_chat_messages")
-    .select("id", { count: "exact", head: true })
-    .eq("idea_id", ideaId)
-    .is("deleted_at", null)
-    .neq("author_id", user.id);
-  if (lastReadAt) unread = unread.gt("created_at", lastReadAt);
+  // No read row yet is a first visit: nothing is unread. The provider creates the row on mount
+  // (touchTeamChat), so only messages that arrive after that count.
+  const unread = lastReadAt
+    ? supabase
+        .from("team_chat_messages")
+        .select("id", { count: "exact", head: true })
+        .eq("idea_id", ideaId)
+        .is("deleted_at", null)
+        .neq("author_id", user.id)
+        .gt("created_at", lastReadAt)
+    : Promise.resolve({ count: 0, error: null });
 
   const since = new Date(Date.now() - HERE_WINDOW_MS).toISOString();
   const [unreadRes, hereRes, agentsRes] = await Promise.all([

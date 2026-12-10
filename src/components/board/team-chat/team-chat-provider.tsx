@@ -111,6 +111,11 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
       setSummaryFailed(false);
       lastReadRef.current = s.lastReadAt;
       if (!openRef.current) setUnread(s.unreadCount);
+      if (!s.lastReadAt) {
+        // First visit: create the read row now so nothing already posted shows as unread.
+        lastReadRef.current = new Date().toISOString();
+        touchTeamChat(ideaId, true).catch(() => undefined);
+      }
     } catch {
       setSummaryFailed(true);
     }
