@@ -105,8 +105,29 @@ test.describe("Team chat", () => {
     a.on("websocket", (ws) => {
       logs.push(`A ws open ${ws.url().slice(0, 60)}`);
       ws.on("framereceived", (f) => logs.push(`A ws recv ${String(f.payload).slice(0, 220)}`));
-      ws.on("framesent", (f) => logs.push(`A ws sent ${String(f.payload).slice(0, 220)}`));
+      ws.on("framesent", (f) => {
+        const str = String(f.payload);
+        if (str.includes("team-chat") && str.includes("phx_join")) {
+          const tok = /"access_token":"([^"]+)"/.exec(str)?.[1];
+          let claims = "none";
+          if (tok) {
+            const c = JSON.parse(Buffer.from(tok.split(".")[1], "base64").toString());
+            claims = JSON.stringify({ role: c.role, sub: c.sub, exp: c.exp, now: Math.floor(Date.now() / 1000) });
+          }
+          logs.push(`A team-chat join claims ${claims}`);
+        }
+      });
     });
+    const heard: string[] = [];
+    const nodeA = await signedInClient(userAEmail, userAPassword);
+    const probe = nodeA
+      .channel(`probe-${Date.now()}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "team_chat_messages", filter: `idea_id=eq.${memberIdeaId}` },
+        (p) => heard.push(String((p.new as { body?: string }).body))
+      );
+    await new Promise<void>((resolve) => probe.subscribe((st) => st === "SUBSCRIBED" && resolve()));
     await openChat(a, memberIdeaId);
     await openChat(b, memberIdeaId);
 
@@ -118,7 +139,7 @@ test.describe("Team chat", () => {
     const reply = `reply from B ${Date.now()}`;
     await send(b, reply);
     await expect(row(b, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(row(a, reply), logs.join("\n")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(row(a, reply), `node A probe heard: ${JSON.stringify(heard)}\n` + logs.filter((l) => l.includes("claims")).join("\n")).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("an author can edit and then delete their own message, and others see both", async ({
