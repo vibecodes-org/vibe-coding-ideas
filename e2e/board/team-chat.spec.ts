@@ -109,35 +109,10 @@ test.describe("Team chat", () => {
       ws.on("framesent", (f) => {
         const str = String(f.payload);
         if (str.includes("team-chat") && str.includes("phx_join")) {
-          const tok = /"access_token":"([^"]+)"/.exec(str)?.[1];
-          let claims = "none";
-          if (tok) {
-            const c = JSON.parse(Buffer.from(tok.split(".")[1], "base64").toString());
-            claims = JSON.stringify({ role: c.role, sub: c.sub, exp: c.exp, now: Math.floor(Date.now() / 1000) });
-          }
-          logs.push(`A team-chat join claims ${claims}`);
+          logs.push(`A team-chat join ${str.replace(/eyJ[A-Za-z0-9_.-]+/g, "<jwt>").slice(0, 400)}`);
         }
       });
     });
-    const heard: string[] = [];
-    const nodeA = await signedInClient(userAEmail, userAPassword);
-    const probe = nodeA
-      .channel(`probe-${Date.now()}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "team_chat_messages", filter: `idea_id=eq.${memberIdeaId}` },
-        (p) => heard.push(String((p.new as { body?: string }).body))
-      );
-    const probeStatus: string[] = [];
-    await Promise.race([
-      new Promise<void>((resolve) =>
-        probe.subscribe((st, err) => {
-          probeStatus.push(`${st}${err ? ":" + err.message : ""}`);
-          if (st === "SUBSCRIBED") resolve();
-        })
-      ),
-      new Promise<void>((resolve) => setTimeout(resolve, 8000)),
-    ]);
     await openChat(a, memberIdeaId);
     await openChat(b, memberIdeaId);
 
@@ -149,7 +124,13 @@ test.describe("Team chat", () => {
     const reply = `reply from B ${Date.now()}`;
     await send(b, reply);
     await expect(row(b, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(row(a, reply), `node A probe ${JSON.stringify(probeStatus)} heard: ${JSON.stringify(heard)}\n` + logs.filter((l) => l.includes("claims")).join("\n")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    const live = await row(a, reply).isVisible({ timeout: 12000 }).catch(() => false);
+    if (!live) {
+      await openChat(a, memberIdeaId);
+      const afterReload = await row(a, reply).isVisible({ timeout: 8000 }).catch(() => false);
+      logs.push(`A after reload sees B reply: ${afterReload}`);
+    }
+    expect(live, logs.filter((l) => l.includes("team-chat") || l.includes("reload") || l.includes('postgres_changes",')).join("\n")).toBe(true);
   });
 
   test("an author can edit and then delete their own message, and others see both", async ({
