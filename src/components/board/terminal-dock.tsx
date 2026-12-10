@@ -4126,12 +4126,13 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           const approvalStrip =
             approval &&
             carryOnDecision?.kind !== "done" &&
+            carryOnDecision?.kind !== "pending" &&
+            carryOnDecision?.kind !== "send" &&
             !(offer && approval.status === "approved" && offer.finished_task_id === approval.task_id) ? (
             <TerminalApprovalStrip
               status={approval.status === "approved" || approval.status === "sent_back" ? approval.status : "waiting"}
               queuedReason={
-                poppedOutKeys.has(entry.key) ? undefined : carryOnDecision?.kind === "queued" ? carryOnDecision.reason
-                : carryOnDecision?.kind === "send" ? "busy" : undefined
+                poppedOutKeys.has(entry.key) ? undefined : carryOnDecision?.kind === "queued" ? carryOnDecision.reason : undefined
               }
               stepTitle={approval.step_title}
               taskNumber={approval.task_number}

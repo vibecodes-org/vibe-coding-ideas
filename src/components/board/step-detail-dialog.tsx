@@ -1174,7 +1174,7 @@ export function StepDetailDialog({
                     </Button>
                   )}
                   {sessionWaiting && moreStepsToDo && activeAction !== "reject" && (
-                    <p className="w-full text-[11px] text-zinc-400" data-testid="session-waiting-note">
+                    <p className="w-full text-xs text-zinc-500" data-testid="session-waiting-note">
                       The session waiting on this step will carry on by itself when you approve.
                     </p>
                   )}

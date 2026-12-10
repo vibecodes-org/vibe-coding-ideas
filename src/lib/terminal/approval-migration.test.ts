@@ -64,6 +64,11 @@ describe("migration 00225 auto_continue", () => {
     expect(carry).toContain("(select auth.uid()) = t.user_id");
   });
 
+  it("is never null: nobody signed in (service role, SQL fixes) gives false, not a failed update", () => {
+    expect(carry).toMatch(/auto_continue = coalesce\(/);
+    expect(carry).toMatch(/\),\s*false\s*\),\s*updated_at/);
+  });
+
   it("is true for a send-back, and for an approval only while other steps remain", () => {
     expect(carry).toContain("new.status = 'failed'");
     expect(carry).toContain("new.status = 'completed'");

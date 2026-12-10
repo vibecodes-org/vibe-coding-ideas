@@ -3905,7 +3905,7 @@ describe("TerminalDock - approval bar (card 688)", () => {
     const fresh = () => new Date().toISOString();
     const ready = { canCarryOn: true, carryOnStatus: {}, carryOnEpoch: 0 };
 
-    it("sends one request for an approval the owner made and shows the queued bar", async () => {
+    it("sends one request for an approval the owner made and shows no bar until the Mac app reports held", async () => {
       const key = await connectedTab();
       carryOnSummary.current = ready;
       approvalsMock.current = new Map([
@@ -3919,7 +3919,9 @@ describe("TerminalDock - approval bar (card 688)", () => {
         mode: "auto",
       });
       expect(registeredActionsByKey.get(key)!.typeLine).not.toHaveBeenCalled();
-      expect(await screen.findByRole("button", { name: "Cancel" })).toBeInTheDocument();
+      // No false "busy" bar and no Carry on button while the answer is on its way.
+      expect(screen.queryByTestId("approval-strip")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Carry on" })).toBeNull();
     });
 
@@ -3968,10 +3970,10 @@ describe("TerminalDock - approval bar (card 688)", () => {
       expect(registeredActionsByKey.get(key)!.sendCarryOn).not.toHaveBeenCalled();
     });
 
-    it("an old approval (over 12 hours) is not carried on by itself", async () => {
+    it("an old approval (over 48 hours) is not carried on by itself", async () => {
       const key = await connectedTab();
       carryOnSummary.current = ready;
-      const old = new Date(Date.now() - 13 * 3600 * 1000).toISOString();
+      const old = new Date(Date.now() - 49 * 3600 * 1000).toISOString();
       approvalsMock.current = new Map([
         [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: true, updated_at: old })]],
       ]);
@@ -3982,9 +3984,14 @@ describe("TerminalDock - approval bar (card 688)", () => {
 
     it("Cancel stops it, tells the Mac app, and brings back today's Carry on button", async () => {
       const key = await connectedTab();
-      carryOnSummary.current = ready;
+      const updated_at = fresh();
+      const at = Math.floor(Date.parse(updated_at) / 1000);
+      carryOnSummary.current = {
+        ...ready,
+        carryOnStatus: { [`step-1@${at}`]: { stepId: "step-1", at, s: "held", why: "busy" } },
+      };
       approvalsMock.current = new Map([
-        [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: true, updated_at: fresh() })]],
+        [`sid-for-${key}`, [approvalFor(`sid-for-${key}`, { status: "approved", auto_continue: true, updated_at })]],
       ]);
       fireEvent.click(screen.getByTestId(`report-connected-${key}`));
       fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));

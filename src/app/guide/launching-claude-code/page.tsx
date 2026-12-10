@@ -523,7 +523,7 @@ export default function LaunchingClaudeCodePage() {
             button; after Cancel, the{" "}
             <strong className="text-foreground">&quot;Carry on&quot;</strong> button is
             back. It works the same in a popped-out window. If someone else
-            approved it, it was the last step, the approval is more than 12
+            approved it, it was the last step, the approval is more than 48
             hours old, or your Mac app is older than 0.4.15, nothing is typed
             until you click the button yourself. A tab you are not looking at shows an amber lock{" "}
             <strong className="text-foreground">&quot;approve&quot;</strong> label, and the

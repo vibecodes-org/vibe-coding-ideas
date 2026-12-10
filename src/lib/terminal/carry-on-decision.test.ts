@@ -40,8 +40,8 @@ describe("decideCarryOn", () => {
     expect(d({ connected: true })).toEqual({ kind: "send", request: "carry-on" });
   });
 
-  it("after sending, waits as queued, then falls back if the Mac app never answers", () => {
-    expect(d({ sent: true })).toEqual({ kind: "queued", reason: "busy" });
+  it("after sending, shows nothing while it waits, then falls back if the Mac app never answers", () => {
+    expect(d({ sent: true })).toEqual({ kind: "pending" });
     expect(d({ sent: true, noAnswer: true })).toEqual({ kind: "fallback" });
   });
 
@@ -58,7 +58,7 @@ describe("decideCarryOn", () => {
   });
 
   it("a manual click is its own request, even after a cancel or on someone else's approval", () => {
-    expect(d({ manual: true, autoContinue: false, cancelledHere: true, sent: true })).toEqual({ kind: "queued", reason: "busy" });
+    expect(d({ manual: true, autoContinue: false, cancelledHere: true, sent: true })).toEqual({ kind: "pending" });
     expect(d({ manual: true, autoContinue: false, bridge: { s: "delivered", why: null } })).toEqual({ kind: "done" });
     expect(d({ manual: true, autoContinue: false, bridge: { s: "held", why: "draft" } })).toEqual({ kind: "queued", reason: "draft" });
   });

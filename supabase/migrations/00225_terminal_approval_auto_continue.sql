@@ -8,7 +8,8 @@
 -- It stays false for an approval made by someone else on the board, by the board
 -- tool (no signed-in user inside the trigger), and for the last step of a run
 -- (the "next card" bar takes over there). The page only carries a session on by
--- itself when this is true; otherwise it shows today's Carry on bar.
+-- itself when this is true (it is never null: with nobody signed in the
+-- comparison is null, and coalesce turns that into false); otherwise it shows today's Carry on bar.
 --
 -- The function below is the live one (read with pg_get_functiondef) plus the
 -- auto_continue column; nothing else about it changes.
@@ -29,7 +30,7 @@ begin
                     when 'failed' then 'sent_back'
                     else 'gone'
                   end,
-         auto_continue = (
+         auto_continue = coalesce(
            (select auth.uid()) = t.user_id
            and (
              new.status = 'failed'
@@ -42,7 +43,8 @@ begin
                     and o.status not in ('completed', 'skipped')
                )
              )
-           )
+           ),
+           false
          ),
          updated_at = now()
    where t.step_id = new.id

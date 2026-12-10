@@ -15,8 +15,8 @@ import { decideCarryOn, type CarryOnDecision } from "@/lib/terminal/carry-on-dec
 import type { TerminalStatus } from "@/lib/terminal/connection";
 import type { SessionApproval } from "./use-session-approvals";
 
-/** Only a recent approval is carried on by itself: an old one is left to the person. */
-export const CARRY_ON_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+/** Only a recent approval is carried on by itself: an old one is left to the person (the notices list itself stops at 48 hours too). */
+export const CARRY_ON_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 /** How long to wait for the Mac app to answer before showing today's bar instead. */
 export const CARRY_ON_NO_ANSWER_MS = 8_000;
 
@@ -125,8 +125,8 @@ export function useCarryOnDriver(
       const a = i.item.approval;
       const h = i.item.handle;
       if (!a || !h) continue;
-      if (i.decision.kind === "done" && !markedDone.current.has(a.step_id)) {
-        markedDone.current.add(a.step_id);
+      if (i.decision.kind === "done" && !markedDone.current.has(roundKey(a))) {
+        markedDone.current.add(roundKey(a));
         markDone(a.step_id);
       }
       if (i.decision.kind === "send" && i.request && wholeCard(a.task_number)) {

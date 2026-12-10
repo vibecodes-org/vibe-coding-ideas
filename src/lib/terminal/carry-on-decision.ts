@@ -2,6 +2,8 @@
 // dock only acts on the answer and a table test pins every case.
 //
 //   send      tell the Mac app to carry on (once for this round of the step)
+//   pending   sent, no answer yet: show no bar at all (a normal approval is
+//             delivered within a moment, so a "busy" bar would only flash)
 //   queued    the Mac app (or this page) is holding it; show the queued bar
 //   done      the session has been told; mark the notice done and show nothing
 //   fallback  today's bar (Dismiss and Carry on / Tell it to redo)
@@ -15,6 +17,7 @@ export type CarryOnDecision =
   | { kind: "none" }
   | { kind: "fallback" }
   | { kind: "send"; request: "carry-on" | "redo" }
+  | { kind: "pending" }
   | { kind: "queued"; reason: QueuedReason }
   | { kind: "done" };
 
@@ -65,6 +68,6 @@ export function decideCarryOn(i: CarryOnDecisionInput): CarryOnDecision {
   if (!i.canCarryOn) return { kind: "fallback" };
   if (!i.connected) return { kind: "queued", reason: "reconnecting" };
   if (!i.sent) return { kind: "send", request };
-  // Sent, and the Mac app has not answered: wait briefly, then give up to today's bar.
-  return i.noAnswer ? { kind: "fallback" } : { kind: "queued", reason: "busy" };
+  // Sent, and the Mac app has not answered: show nothing, wait briefly, then give up to today's bar.
+  return i.noAnswer ? { kind: "fallback" } : { kind: "pending" };
 }

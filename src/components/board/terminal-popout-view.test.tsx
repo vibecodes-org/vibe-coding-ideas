@@ -68,7 +68,7 @@ function mockActions(): TerminalSessionActions {
 }
 
 /** `status: "error"` + `closeCode: RELAY_CLOSE.DUP_BROWSER` is exactly `isPreemptedClose` — the "brought back to the dock" case. */
-function installMockSession(status: "connected" | "error", closeCode: number | null) {
+function installMockSession(status: "connected" | "error", closeCode: number | null, extra: Partial<UseTerminalSessionResult> = {}) {
   mockedUseTerminalSession.mockImplementation((): UseTerminalSessionResult => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     return {
@@ -91,6 +91,7 @@ function installMockSession(status: "connected" | "error", closeCode: number | n
       containerRef,
       pairingTimedOut: false,
       actions: mockActions(),
+      ...extra,
     };
   });
 }
@@ -136,6 +137,32 @@ describe("TerminalPopoutView — approval bar", () => {
     approvalState.rows = [row("approved", false)];
     render(<TerminalPopoutView payload={PAYLOAD} />);
     expect(screen.getByRole("button", { name: "Carry on" })).toBeInTheDocument();
+  });
+});
+
+describe("TerminalPopoutView — carry on by itself, no false busy bar", () => {
+  const owned = {
+    step_id: "11111111-1111-4111-8111-111111111111",
+    sid: "sid-1",
+    user_id: "u1",
+    idea_id: "idea-1",
+    task_id: "task-1",
+    task_number: 12,
+    card_title: "Talk back",
+    step_title: "Plan",
+    status: "approved",
+    auto_continue: true,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  it("sends one request and shows no bar until the Mac app reports", () => {
+    installMockSession("connected", null, { canCarryOn: true, carryOnStatus: {}, carryOnEpoch: 0 });
+    approvalState.rows = [owned];
+    render(<TerminalPopoutView payload={PAYLOAD} />);
+    expect(screen.queryByTestId("approval-strip")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Carry on" })).toBeNull();
   });
 });
 

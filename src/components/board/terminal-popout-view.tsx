@@ -328,10 +328,10 @@ export function TerminalPopoutView({ payload, onSessionActions }: TerminalPopout
         )}
       </div>
 
-      {approval && !broughtBack && carryOnDecision?.kind !== "done" && (
+      {approval && !broughtBack && carryOnDecision?.kind !== "done" && carryOnDecision?.kind !== "pending" && carryOnDecision?.kind !== "send" && (
         <TerminalApprovalStrip
           status={approval.status === "approved" || approval.status === "sent_back" ? approval.status : "waiting"}
-          queuedReason={carryOnDecision?.kind === "queued" ? carryOnDecision.reason : carryOnDecision?.kind === "send" ? "busy" : undefined}
+          queuedReason={carryOnDecision?.kind === "queued" ? carryOnDecision.reason : undefined}
           stepTitle={approval.step_title}
           taskNumber={approval.task_number}
           cardTitle={approval.card_title}
