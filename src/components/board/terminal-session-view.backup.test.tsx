@@ -35,6 +35,7 @@ function actions(): TerminalSessionActions {
     copyBridgeCommand: vi.fn(),
     refreshView: vi.fn(),
     typeLine: vi.fn(() => true),
+    sendCarryOn: vi.fn(() => true),
     serializeNow: vi.fn(),
     restoreBuffer: vi.fn(),
   };
