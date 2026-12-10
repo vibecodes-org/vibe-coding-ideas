@@ -126,7 +126,7 @@ test.describe("Team chat", () => {
     await expect(row(b, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
     const live = await row(a, reply).isVisible({ timeout: 12000 }).catch(() => false);
     if (!live) {
-      await openChat(a, memberIdeaId);
+      await a.reload();
       const afterReload = await row(a, reply).isVisible({ timeout: 8000 }).catch(() => false);
       logs.push(`A after reload sees B reply: ${afterReload}`);
     }
