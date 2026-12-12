@@ -48,7 +48,16 @@ export function TeamMembers({ ideaId, author, collaborators, isAuthor }: TeamMem
 
   return (
     <>
-      <div className={cn("flex items-center", isAuthor && visible.length > 0 && "pr-2")}>
+      <div
+        className={cn(
+          "flex items-center",
+          // Owner's view: pictures are spaced out (so each x is pressable), which makes the row long, so it
+          // wraps. The card around it cuts off overflow, so a row that can't wrap loses "+" and the last x's.
+          // gap-y-4 keeps one line's x out of the picture above.
+          isAuthor && "flex-wrap gap-y-4",
+          isAuthor && visible.length > 0 && "pr-2",
+        )}
+      >
         <Tooltip>
           <TooltipTrigger asChild>
             <Link href={`/profile/${author.id}`}>
@@ -94,7 +103,7 @@ export function TeamMembers({ ideaId, author, collaborators, isAuthor }: TeamMem
           );
         })}
       </div>
-      {total > 1 && <span className="text-xs text-muted-foreground">{total}</span>}
+      {total > 1 && <span className="shrink-0 text-xs text-muted-foreground">{total}</span>}
       {isAuthor && (
         <AddCollaboratorPopover
           ideaId={ideaId}

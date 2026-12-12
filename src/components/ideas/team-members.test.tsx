@@ -45,6 +45,16 @@ describe("TeamMembers", () => {
     expect(screen.queryAllByRole("button", { name: /^Remove / })).toHaveLength(0);
   });
 
+  // jsdom has no layout, so this only guards the class that stops the owner's longer row being cut off by the
+  // card on phones; the real behaviour (every x, picture and "+" reachable at 320/375/1280px) was measured in Chromium.
+  it("owner's picture row wraps (so + and the last x's are not cut off on phones); non-owner's does not", () => {
+    const owner = renderTeam(true);
+    expect(owner.container.querySelector("a")?.parentElement?.className).toContain("flex-wrap");
+    owner.unmount();
+    const other = renderTeam(false);
+    expect(other.container.querySelector("a")?.parentElement?.className).not.toContain("flex-wrap");
+  });
+
   it("hides the person and drops the count during the undo window, keeps them out of the + list, and restores on undo", () => {
     renderTeam(true);
     expect(screen.getByText("3")).toBeTruthy();
