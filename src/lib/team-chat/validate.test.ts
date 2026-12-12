@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   teamChatBodySchema,
   extractMentions,
+  mentionCandidates,
   linkifyChat,
   splitSnippet,
   type ChatRosterMember,
@@ -62,5 +63,22 @@ describe("splitSnippet", () => {
       { text: "deployed", hit: true },
       { text: " it", hit: false },
     ]);
+  });
+});
+
+describe("mentionCandidates", () => {
+  const roster = [
+    { id: "a", full_name: "Planner", is_bot: true },
+    { id: "me", full_name: "Alex Morgan", is_bot: false },
+    { id: "p", full_name: "Priya Shah", is_bot: false },
+    { id: "b", full_name: "Architect", is_bot: true },
+    { id: "s", full_name: "Sam Taylor", is_bot: false },
+  ];
+  it("lists people before agents and leaves out yourself", () => {
+    expect(mentionCandidates(roster, "", "me").map((m) => m.id)).toEqual(["p", "s", "a", "b"]);
+  });
+  it("filters by what was typed, case-insensitively, keeping people first", () => {
+    expect(mentionCandidates(roster, "A", "me").map((m) => m.id)).toEqual(["p", "s", "a", "b"]);
+    expect(mentionCandidates(roster, "pl", "me").map((m) => m.id)).toEqual(["a"]);
   });
 });

@@ -367,15 +367,17 @@ export default function KanbanBoardsPage() {
           <p className="mb-4 text-muted-foreground">
             Every project has one team chat. Open it with the{" "}
             <strong className="text-foreground">Team chat</strong> button at the
-            right end of the Board / Workflows / AI Team row. It slides in from
-            the right, so the board stays usable, and it stays open as you move
-            between the three tabs.
+            right end of the Board / Workflows / AI Team row. It opens beside
+            the board, which makes room for it so every column stays reachable
+            (on a phone it fills the screen, with a back arrow), and it stays
+            open as you move between the three tabs.
           </p>
           <ul className="mb-4 list-inside list-disc space-y-2 text-muted-foreground">
             <li>Only the people on the project&apos;s team, and its AI agents, can see it. Visitors to a public project never see the button.</li>
             <li>Press Enter to send and Shift+Enter for a new line. Type @ to mention a person or an agent, and #42 to link a card.</li>
             <li>An unread number appears on the button. Mentions also reach the notification bell and, if you have email on, your inbox. You can turn them off in Settings.</li>
             <li>Agents post under their own name with an &quot;Agent&quot; tag. A message your own AI session posts for you carries an &quot;AI session&quot; tag. Nothing is posted automatically.</li>
+            <li>The top of the chat shows who is here now and when someone who is away was last here, plus the project&apos;s agents.</li>
             <li>The magnifier searches every message ever sent in the chat, newest first. Agents can search it too.</li>
             <li>You can edit or delete your own messages. The project owner can delete any message.</li>
           </ul>

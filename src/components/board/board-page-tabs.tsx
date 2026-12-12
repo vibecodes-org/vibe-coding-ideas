@@ -27,7 +27,7 @@ interface BoardPageTabsProps {
   /** Card #443: the kit this board was last set up with (for "Applied here"). */
   appliedKitId?: string | null;
   /** Team chat (card 1144 part 1): shown to team members only. */
-  chat?: { mentionable: User[]; cards: ChatCard[] };
+  chat?: { mentionable: User[]; cards: ChatCard[]; ideaTitle: string };
   /** The kanban board content rendered as children */
   children: React.ReactNode;
 }
@@ -200,7 +200,7 @@ export function BoardPageTabs({
       cards={chat.cards}
     >
       {tabs}
-      <TeamChatPanel />
+      <TeamChatPanel ideaTitle={chat.ideaTitle} />
     </TeamChatProvider>
   );
 }

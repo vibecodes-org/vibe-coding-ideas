@@ -282,7 +282,12 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   const send = useCallback(
     async (body: string) => {
       try {
-        const { message, notifyFailed } = await sendTeamChatMessage(ideaId, body);
+        const res = await sendTeamChatMessage(ideaId, body);
+        if (!res.ok) {
+          toast.error(res.error);
+          return false;
+        }
+        const { message, notifyFailed } = res;
         setMessages((prev) => mergeMessages(prev, [message]));
         if (notifyFailed) {
           toast.warning("Sent, but the people you mentioned may not have been notified");
@@ -298,7 +303,11 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
 
   const edit = useCallback(async (id: string, body: string) => {
     try {
-      await editTeamChatMessage(id, body);
+      const res = await editTeamChatMessage(id, body);
+      if (!res.ok) {
+        toast.error(res.error);
+        return false;
+      }
       setMessages((prev) =>
         prev.map((m) => (m.id === id ? { ...m, body: body.trim(), edited_at: new Date().toISOString() } : m))
       );
@@ -311,7 +320,11 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
 
   const remove = useCallback(async (id: string) => {
     try {
-      await deleteTeamChatMessage(id);
+      const res = await deleteTeamChatMessage(id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return false;
+      }
       setMessages((prev) =>
         prev.map((m) => (m.id === id ? { ...m, body: "", mentions: [], deleted_at: new Date().toISOString() } : m))
       );

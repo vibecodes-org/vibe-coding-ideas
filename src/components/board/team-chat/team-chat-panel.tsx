@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { formatDistanceToNowStrict } from "date-fns";
 import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { MentionAutocomplete } from "@/components/board/mention-autocomplete";
 import { cn, getInitials } from "@/lib/utils";
-import { linkifyChat, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
+import { linkifyChat, mentionCandidates, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
 import { searchTeamChat, getTeamChatContext } from "@/actions/team-chat";
 import type { TeamChatMessageRow } from "@/lib/team-chat/post";
 import type { TeamChatSearchHit } from "@/lib/team-chat/read";
@@ -210,7 +211,9 @@ function MessageItem({
         )}
       </div>
       {(canEdit || canDelete) && !editing && (
-        <div className="absolute -top-2 right-2 hidden gap-1 rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs group-hover:flex group-focus-within:flex [@media(hover:none)]:flex">
+        // Sticky so the buttons stay in view while the reader is partway down a very tall message.
+        <div className="pointer-events-none sticky top-1 z-10 -mr-2 h-0 w-0 shrink-0 self-start">
+        <div className="pointer-events-auto absolute right-0 top-0 hidden gap-1 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs shadow-md group-hover:flex group-focus-within:flex [@media(hover:none)]:flex">
           {canEdit && (
             <button
               type="button"
@@ -229,6 +232,7 @@ function MessageItem({
               <Trash2 className="h-3 w-3" /> Delete
             </button>
           )}
+        </div>
         </div>
       )}
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
@@ -299,8 +303,7 @@ function Composer() {
 
   const filtered = useMemo(() => {
     if (mentionQuery === null) return [];
-    const q = mentionQuery.toLowerCase();
-    return mentionable.filter((m) => m.id !== currentUserId && m.full_name?.toLowerCase().includes(q));
+    return mentionCandidates(mentionable, mentionQuery, currentUserId);
   }, [mentionable, mentionQuery, currentUserId]);
 
   function detectMention(value: string, pos: number) {
@@ -373,7 +376,7 @@ function Composer() {
     <div className="shrink-0 border-t border-zinc-800 p-3">
       <div className="relative">
         {mentionQuery !== null && (
-          <MentionAutocomplete filteredMembers={filtered} selectedIndex={mentionIndex} onSelect={selectMention} />
+          <MentionAutocomplete filteredMembers={filtered} selectedIndex={mentionIndex} onSelect={selectMention} peopleFirst />
         )}
         <div className="flex items-end gap-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2">
           <textarea
@@ -410,9 +413,9 @@ function Composer() {
 type SearchView =
   | { kind: "none" }
   | { kind: "results" }
-  | { kind: "context"; id: string; rows: TeamChatMessageRow[] };
+  | { kind: "context"; id: string; rows: TeamChatMessageRow[] | null };
 
-function SearchPane({ onClose }: { onClose: () => void }) {
+export function SearchPane({ onClose }: { onClose: () => void }) {
   const { ideaId, people } = useTeamChat();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -444,10 +447,13 @@ function SearchPane({ onClose }: { onClose: () => void }) {
   }
 
   async function openContext(id: string) {
+    // Show the loading state at once: the lookup can take a couple of seconds.
+    setView({ kind: "context", id, rows: null });
     try {
       const rows = await getTeamChatContext(ideaId, id);
-      setView({ kind: "context", id, rows });
+      setView((cur) => (cur.kind === "context" && cur.id === id ? { kind: "context", id, rows } : cur));
     } catch (e) {
+      setView((cur) => (cur.kind === "context" && cur.id === id ? { kind: "results" } : cur));
       toast.error(errMsg(e, "Could not load that message"));
     }
   }
@@ -476,7 +482,13 @@ function SearchPane({ onClose }: { onClose: () => void }) {
             >
               <ArrowLeft className="h-3 w-3" /> Back to results
             </button>
-            <MessageList items={view.rows} highlightId={view.id} readOnly />
+            {view.rows === null ? (
+              <p role="status" className="flex items-center justify-center gap-2 px-4 py-6 text-sm text-zinc-400">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading the message...
+              </p>
+            ) : (
+              <MessageList items={view.rows} highlightId={view.id} readOnly />
+            )}
           </>
         ) : view.kind === "none" ? (
           <p className="px-4 py-6 text-center text-sm text-zinc-500">
@@ -539,15 +551,30 @@ function SearchPane({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function TeamChatPanel() {
+export const CHAT_PANEL_WIDTH_PX = 380;
+
+export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   const {
-    open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
+    currentUserId, open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
     newFromId, focusMessageId, setFocusMessageId, mentionable, people,
   } = useTeamChat();
   const [searching, setSearching] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const prevCount = useRef(0);
+
+  // From 768px up the panel sits beside the board, not over it: the board page reserves this
+  // much room on its right (see the board page's root) so columns, the Launch button and the
+  // Team chat button stay in view. Below 768px the panel fills the screen and the board page
+  // ignores the variable.
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement;
+    root.style.setProperty("--vc-chat-inset", `${CHAT_PANEL_WIDTH_PX}px`);
+    return () => {
+      root.style.removeProperty("--vc-chat-inset");
+    };
+  }, [open]);
 
   // Escape closes the panel (the composer's own Escape handling runs first).
   useEffect(() => {
@@ -586,8 +613,15 @@ export function TeamChatPanel() {
 
   const teamPeople = mentionable.filter((m) => !m.is_bot).length;
   const here = summary?.here ?? [];
-  const agentCount = summary?.agentCount ?? mentionable.filter((m) => m.is_bot).length;
+  const hereIds = new Set(here.map((u) => u.id));
+  const agents = mentionable.filter((m) => m.is_bot);
+  const agentCount = summary?.agentCount ?? agents.length;
   const onlyMe = teamPeople <= 1;
+  // The pile of faces is the whole team, people here now first, each with a green dot.
+  const pile = [...mentionable.filter((m) => !m.is_bot)].sort(
+    (a, b) => Number(hereIds.has(b.id)) - Number(hereIds.has(a.id))
+  );
+  const lastAway = summary?.away.find((u) => !hereIds.has(u.id) && u.id !== currentUserId);
 
   return (
     <aside
@@ -605,7 +639,15 @@ export function TeamChatPanel() {
             <ArrowLeft className="h-4 w-4" />
           </button>
           <MessageSquare className="hidden h-4 w-4 text-zinc-300 md:block" />
-          <h2 className="text-sm font-semibold text-zinc-100">Team chat</h2>
+          <h2 className="min-w-0 truncate text-sm font-semibold text-zinc-100">
+            Team chat
+            {ideaTitle && (
+              <span className="font-normal text-zinc-400 md:hidden">
+                {" "}
+                · {ideaTitle}
+              </span>
+            )}
+          </h2>
           <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
@@ -627,12 +669,14 @@ export function TeamChatPanel() {
           </div>
         </div>
         <div className="mt-1.5 flex items-center gap-2 text-xs text-zinc-400">
-          {here.length > 0 && (
-            <div className="flex -space-x-1.5">
-              {here.slice(0, 5).map((u) => (
+          {pile.length > 0 && (
+            <div className="flex -space-x-1.5" data-testid="chat-people-pile">
+              {pile.slice(0, 5).map((u) => (
                 <span key={u.id} className="relative" title={u.full_name ?? undefined}>
-                  <Person user={people.get(u.id) ?? ({ ...u, email: "", is_bot: false } as unknown as User)} size="h-5 w-5" />
-                  <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-zinc-950" />
+                  <Person user={u} size="h-5 w-5" />
+                  {hereIds.has(u.id) && (
+                    <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-zinc-950" />
+                  )}
                 </span>
               ))}
             </div>
@@ -643,13 +687,32 @@ export function TeamChatPanel() {
               : here.length > 0
                 ? `${here.length} here now`
                 : "Nobody else is here right now"}
+            {lastAway && summary && !summaryFailed && (
+              <span className="text-zinc-500">
+                {" · "}
+                {(lastAway.full_name ?? "Someone").split(" ")[0]} was here{" "}
+                {formatDistanceToNowStrict(new Date(lastAway.last_seen_at), { addSuffix: true })}
+              </span>
+            )}
           </span>
         </div>
-        <p className="mt-1 text-xs text-zinc-400">
-          {agentCount === 0
-            ? "No AI agents on this project yet."
-            : `${agentCount} AI ${agentCount === 1 ? "agent" : "agents"} on this project can read and post here.`}
-        </p>
+        <div className="mt-1 flex items-center gap-1.5 text-xs text-zinc-400">
+          {agents.length > 0 && (
+            <div className="flex -space-x-1" data-testid="chat-agents-pile">
+              {agents.slice(0, 3).map((a) => (
+                <span key={a.id} className="relative" title={a.full_name ?? undefined}>
+                  <Person user={a} size="h-4 w-4" />
+                  <span className="absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-1 ring-zinc-950" />
+                </span>
+              ))}
+            </div>
+          )}
+          <span>
+            {agentCount === 0
+              ? "No AI agents on this project yet."
+              : `${agentCount} AI ${agentCount === 1 ? "agent" : "agents"} on this project can read and post here.`}
+          </span>
+        </div>
         <p className="mt-1 flex items-center gap-1 text-[11px] text-zinc-500">
           <Lock className="h-3 w-3" /> Only the {teamPeople} {teamPeople === 1 ? "person" : "people"} on this project&apos;s team, and its agents, can see this chat.
         </p>

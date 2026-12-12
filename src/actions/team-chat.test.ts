@@ -48,6 +48,8 @@ describe("team chat actions", () => {
   it("sends as the signed-in person from the board", async () => {
     const fake = setup();
     const r = await sendTeamChatMessage(IDEA, "  hello  ");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
     expect(r.message.id).toBe(MSG);
     const insert = fake.calls.find((c) => c.table === "team_chat_messages" && c.op === "insert");
     expect(insert?.payload).toMatchObject({ idea_id: IDEA, author_id: USER, body: "hello", posted_via: "board" });
@@ -55,15 +57,36 @@ describe("team chat actions", () => {
 
   it("refuses an empty message and a bad project id before touching the database", async () => {
     const fake = setup();
-    await expect(sendTeamChatMessage(IDEA, "   ")).rejects.toThrow();
-    await expect(sendTeamChatMessage("not-an-id", "hi")).rejects.toThrow();
+    expect(await sendTeamChatMessage(IDEA, "   ")).toEqual({ ok: false, error: "Write a message first" });
+    expect(await sendTeamChatMessage("not-an-id", "hi")).toMatchObject({ ok: false });
     expect(fake.calls).toHaveLength(0);
+  });
+
+  it("returns (does not throw) a clear message for a 4,001-character send or edit", async () => {
+    const fake = setup();
+    const long = "a".repeat(4001);
+    const sent = await sendTeamChatMessage(IDEA, long);
+    expect(sent).toEqual({ ok: false, error: "Messages can be at most 4000 characters" });
+    const edited = await editTeamChatMessage(MSG, long);
+    expect(edited).toEqual({ ok: false, error: "Messages can be at most 4000 characters" });
+    expect(fake.calls).toHaveLength(0);
+    expect((await sendTeamChatMessage(IDEA, "a".repeat(4000))).ok).toBe(true);
+  });
+
+  it("returns the refusal when posting fails inside the database layer", async () => {
+    setup();
+    vi.mocked(requireAuth).mockResolvedValue({
+      user: { id: USER },
+      supabase: fakeSupabase({ tables: { ideas: () => ({ data: null, error: { message: "boom" } } as never) } }).client,
+    } as never);
+    const r = await sendTeamChatMessage(IDEA, "hi");
+    expect(r.ok).toBe(false);
   });
 
   it("shows the database's refusal when an edit or delete is not allowed", async () => {
     setup({ rpcError: "Only the author can edit this message" });
-    await expect(editTeamChatMessage(MSG, "new")).rejects.toThrow("Only the author can edit this message");
-    await expect(deleteTeamChatMessage(MSG)).rejects.toThrow("Only the author can edit this message");
+    expect(await editTeamChatMessage(MSG, "new")).toEqual({ ok: false, error: "Only the author can edit this message" });
+    expect(await deleteTeamChatMessage(MSG)).toEqual({ ok: false, error: "Only the author can edit this message" });
   });
 
   it("marks the chat read only when asked, and reports a failed update", async () => {

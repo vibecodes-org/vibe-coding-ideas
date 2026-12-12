@@ -11,12 +11,21 @@ interface MentionAutocompleteProps {
   filteredMembers: User[];
   selectedIndex: number;
   onSelect: (user: User) => void;
+  /**
+   * Team chat lists the project's people first, then its agents (the approved mock).
+   * Card comments keep agents first. The caller's list must already be in the shown
+   * order, because keyboard selection indexes into it.
+   */
+  peopleFirst?: boolean;
 }
+
+const groupHeading = "px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground";
 
 export function MentionAutocomplete({
   filteredMembers,
   selectedIndex,
   onSelect,
+  peopleFirst = false,
 }: MentionAutocompleteProps) {
   const botRoles = useBotRoles();
   const listRef = useRef<HTMLDivElement>(null);
@@ -53,7 +62,7 @@ export function MentionAutocomplete({
     );
   }
 
-  // Flat index: agents first, then members
+  // Flat index follows the shown order (agents first, or people first in team chat)
   let flatIndex = 0;
 
   function renderItem(user: User) {
@@ -97,20 +106,39 @@ export function MentionAutocomplete({
   return (
     <div className="absolute bottom-full left-0 z-50 mb-1 w-64 rounded-lg border bg-popover shadow-md">
       <div ref={listRef} className="max-h-48 overflow-y-auto p-1">
-        {agents.length > 0 && (
+        {peopleFirst ? (
           <>
-            <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              Your Agents
-            </div>
-            {agents.map((agent) => renderItem(agent))}
+            {members.length > 0 && (
+              <>
+                <div className={groupHeading}>People on this project</div>
+                {members.map((member) => renderItem(member))}
+              </>
+            )}
+            {agents.length > 0 && (
+              <>
+                <div className={`${groupHeading} ${members.length > 0 ? "mt-1 border-t border-border pt-2" : ""}`}>
+                  Agents on this project
+                </div>
+                {agents.map((agent) => renderItem(agent))}
+              </>
+            )}
           </>
-        )}
-        {members.length > 0 && (
+        ) : (
           <>
-            <div className={`px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground ${agents.length > 0 ? "mt-1 border-t border-border pt-2" : ""}`}>
-              Members
-            </div>
-            {members.map((member) => renderItem(member))}
+            {agents.length > 0 && (
+              <>
+                <div className={groupHeading}>Your Agents</div>
+                {agents.map((agent) => renderItem(agent))}
+              </>
+            )}
+            {members.length > 0 && (
+              <>
+                <div className={`${groupHeading} ${agents.length > 0 ? "mt-1 border-t border-border pt-2" : ""}`}>
+                  Members
+                </div>
+                {members.map((member) => renderItem(member))}
+              </>
+            )}
           </>
         )}
       </div>

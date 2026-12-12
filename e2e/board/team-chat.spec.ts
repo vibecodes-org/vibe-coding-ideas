@@ -127,6 +127,65 @@ test.describe("Team chat", () => {
     await expect(row(a, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
+  test("on a wide screen the board sits beside the chat: buttons stay clickable and the last column can be reached", async ({
+    userAPage: a,
+  }, testInfo) => {
+    test.skip(testInfo.project.name === "Mobile Chrome", "Beside-the-board layout is for 768px and wider");
+    await a.setViewportSize({ width: 1280, height: 800 });
+    await openChat(a, memberIdeaId);
+
+    const chatBtn = a.getByRole("button", { name: /^Team chat/ });
+    await expect(chatBtn).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(chatBtn).toHaveAttribute("aria-pressed", "true");
+    const launch = a.getByRole("main").getByRole("button", { name: /^Launch / }).first();
+    await expect(launch).toBeVisible({ timeout: EXPECT_TIMEOUT });
+
+    // Nothing covers either button: the topmost thing at each button's centre is the button itself.
+    for (const btn of [chatBtn, launch]) {
+      const box = await btn.boundingBox();
+      expect(box).not.toBeNull();
+      const covered = await a.evaluate(
+        ({ x, y }) => {
+          const el = document.elementFromPoint(x, y);
+          return !el?.closest("button");
+        },
+        { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }
+      );
+      expect(covered).toBe(false);
+    }
+
+    // Scroll the columns all the way across: the last one ends before the chat panel starts.
+    const container = a.getByTestId("board-scroll-container");
+    await container.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    const panelLeft = (await panel(a).boundingBox())!.x;
+    const lastRight = await container.evaluate((el) => {
+      const last = el.lastElementChild as HTMLElement | null;
+      return last ? last.getBoundingClientRect().right : el.getBoundingClientRect().right;
+    });
+    expect(lastRight).toBeLessThanOrEqual(panelLeft + 1);
+    const containerRight = (await container.boundingBox())!.x + (await container.boundingBox())!.width;
+    expect(containerRight).toBeLessThanOrEqual(panelLeft + 1);
+
+    // Closing the chat gives the room back.
+    await chatBtn.click();
+    await expect(panel(a)).toBeHidden({ timeout: EXPECT_TIMEOUT });
+    const widened = (await container.boundingBox())!.width;
+    expect(widened).toBeGreaterThan(1280 - 380 - 100);
+  });
+
+  test("a message over the limit is refused with a clear message", async ({ userAPage: a }) => {
+    await openChat(a, memberIdeaId);
+    // The box stops typing at 4,000 characters, so push 4,001 in past it the way a paste-and-edit could.
+    const box = a.getByLabel("Message the team");
+    await box.evaluate((el) => el.removeAttribute("maxlength"));
+    await box.fill("x".repeat(4001));
+    await box.press("Enter");
+    await expect(a.getByText("Messages can be at most 4000 characters")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(a.getByText(/Server Components render/)).toHaveCount(0);
+  });
+
   test("an author can edit and then delete their own message, and others see both", async ({
     userAPage: a,
     userBPage: b,

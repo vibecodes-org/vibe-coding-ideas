@@ -18,6 +18,8 @@ export interface TeamChatSummary {
   lastReadAt: string | null;
   unreadCount: number;
   here: { id: string; full_name: string | null; avatar_url: string | null }[];
+  /** People who have opened the chat before but not in the last 2 minutes, most recent first. */
+  away: { id: string; full_name: string | null; avatar_url: string | null; last_seen_at: string }[];
   agentCount: number;
 }
 
@@ -48,54 +50,81 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
         .gt("created_at", lastReadAt)
     : Promise.resolve({ count: 0, error: null });
 
-  const since = new Date(Date.now() - HERE_WINDOW_MS).toISOString();
+  const since = Date.now() - HERE_WINDOW_MS;
   const [unreadRes, hereRes, agentsRes] = await Promise.all([
     unread,
     supabase
       .from("team_chat_reads")
-      .select("user_id, user:users!team_chat_reads_user_id_fkey(id, full_name, avatar_url)")
+      .select("user_id, last_seen_at, user:users!team_chat_reads_user_id_fkey(id, full_name, avatar_url)")
       .eq("idea_id", ideaId)
-      .gte("last_seen_at", since),
+      .order("last_seen_at", { ascending: false })
+      .limit(100),
     supabase.from("idea_agents").select("id", { count: "exact", head: true }).eq("idea_id", ideaId),
   ]);
   const err = unreadRes.error ?? hereRes.error ?? agentsRes.error;
   if (err) throw new Error(`Could not load chat status: ${err.message}`);
 
-  const here = (hereRes.data ?? [])
-    .map((r) => (r as unknown as { user: { id: string; full_name: string | null; avatar_url: string | null } | null }).user)
-    .filter((u): u is { id: string; full_name: string | null; avatar_url: string | null } => !!u);
-  return { lastReadAt, unreadCount: unreadRes.count ?? 0, here, agentCount: agentsRes.count ?? 0 };
+  type Seen = { id: string; full_name: string | null; avatar_url: string | null };
+  const here: Seen[] = [];
+  const away: TeamChatSummary["away"] = [];
+  for (const r of hereRes.data ?? []) {
+    const row = r as unknown as { last_seen_at: string; user: Seen | null };
+    if (!row.user) continue;
+    if (new Date(row.last_seen_at).getTime() >= since) here.push(row.user);
+    else away.push({ ...row.user, last_seen_at: row.last_seen_at });
+  }
+  return { lastReadAt, unreadCount: unreadRes.count ?? 0, here, away, agentCount: agentsRes.count ?? 0 };
+}
+
+/**
+ * Chat actions that people trigger (send, edit, delete) return their refusal as a result
+ * instead of throwing: a thrown message from a server action is replaced by a generic
+ * "An error occurred in the Server Components render" in production, so the reader would
+ * never see why (for example "Messages can be at most 4000 characters").
+ */
+export type ChatActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+function refusal(e: unknown, fallback: string): { ok: false; error: string } {
+  return { ok: false, error: e instanceof Error && e.message ? e.message : fallback };
 }
 
 export async function sendTeamChatMessage(
   ideaId: string,
   body: string
-): Promise<{ message: TeamChatMessageRow; notifyFailed: boolean }> {
-  uuid.parse(ideaId);
-  teamChatBodySchema.parse(body);
+): Promise<ChatActionResult<{ message: TeamChatMessageRow; notifyFailed: boolean }>> {
   const { user, supabase } = await requireAuth();
-  const { message, notifyFailed } = await postTeamChatMessage(supabase, {
-    ideaId,
-    authorId: user.id,
-    body,
-    postedVia: "board",
-  });
-  return { message, notifyFailed };
+  if (!uuid.safeParse(ideaId).success) return { ok: false, error: "Could not find this project" };
+  const check = teamChatBodySchema.safeParse(body);
+  if (!check.success) return { ok: false, error: check.error.issues[0]?.message ?? "Write a message first" };
+  try {
+    const { message, notifyFailed } = await postTeamChatMessage(supabase, {
+      ideaId,
+      authorId: user.id,
+      body,
+      postedVia: "board",
+    });
+    return { ok: true, message, notifyFailed };
+  } catch (e) {
+    return refusal(e, "Could not send the message");
+  }
 }
 
-export async function editTeamChatMessage(messageId: string, body: string): Promise<void> {
-  uuid.parse(messageId);
-  const parsed = teamChatBodySchema.parse(body);
+export async function editTeamChatMessage(messageId: string, body: string): Promise<ChatActionResult> {
   const { supabase } = await requireAuth();
-  const { error } = await supabase.rpc("edit_team_chat_message", { p_id: messageId, p_body: parsed });
-  if (error) throw new Error(error.message);
+  if (!uuid.safeParse(messageId).success) return { ok: false, error: "Could not find this message" };
+  const check = teamChatBodySchema.safeParse(body);
+  if (!check.success) return { ok: false, error: check.error.issues[0]?.message ?? "Write a message first" };
+  const { error } = await supabase.rpc("edit_team_chat_message", { p_id: messageId, p_body: check.data });
+  if (error) return { ok: false, error: error.message || "Could not edit the message" };
+  return { ok: true };
 }
 
-export async function deleteTeamChatMessage(messageId: string): Promise<void> {
-  uuid.parse(messageId);
+export async function deleteTeamChatMessage(messageId: string): Promise<ChatActionResult> {
   const { supabase } = await requireAuth();
+  if (!uuid.safeParse(messageId).success) return { ok: false, error: "Could not find this message" };
   const { error } = await supabase.rpc("delete_team_chat_message", { p_id: messageId });
-  if (error) throw new Error(error.message);
+  if (error) return { ok: false, error: error.message || "Could not delete the message" };
+  return { ok: true };
 }
 
 export async function loadTeamChat(
