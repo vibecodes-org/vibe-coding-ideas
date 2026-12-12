@@ -45,7 +45,7 @@ describe("TeamMembers", () => {
     expect(screen.queryAllByRole("button", { name: /^Remove / })).toHaveLength(0);
   });
 
-  it("hides the person, drops the count and frees them in the + search during the undo window, and restores on undo", () => {
+  it("hides the person and drops the count during the undo window, keeps them out of the + list, and restores on undo", () => {
     renderTeam(true);
     expect(screen.getByText("3")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove Ann Lee from this project" }));
@@ -54,11 +54,34 @@ describe("TeamMembers", () => {
     expect(screen.queryByRole("button", { name: /Remove Ann Lee/ })).toBeNull();
     expect(screen.queryByText("Ann Lee", { selector: "a *" })).toBeNull();
     expect(screen.getByText("2")).toBeTruthy();
-    expect(screen.getByTestId("add").getAttribute("data-excluded")).toBe("u2");
+    // still excluded from "+": the row exists until the delayed delete runs
+    expect(screen.getByTestId("add").getAttribute("data-excluded")).toBe("u1,u2");
     act(() => opts.undo());
     expect(screen.getByRole("button", { name: "Remove Ann Lee from this project" })).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
     expect(screen.getByTestId("add").getAttribute("data-excluded")).toBe("u1,u2");
+  });
+});
+
+describe("TeamMembers add back", () => {
+  it("shows a person again when they are removed and then re-added as a new row", () => {
+    const wrap = (list: never) => (
+      <TooltipProvider>
+        <TeamMembers ideaId="i" author={author} collaborators={list} isAuthor={true} />
+      </TooltipProvider>
+    );
+    const { rerender } = render(wrap(collabs));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Ann Lee from this project" }));
+    // removal succeeded: the page refreshes without Ann
+    rerender(wrap([(collabs as unknown as unknown[])[1]] as never));
+    expect(screen.queryByRole("button", { name: /Remove Ann Lee/ })).toBeNull();
+    expect(screen.getByText("2")).toBeTruthy();
+    // Ann is added back: a new row (new id) for the same user
+    const back = { id: "c3", idea_id: "i", user_id: "u1", created_at: "", user: { id: "u1", full_name: "Ann Lee", avatar_url: null } };
+    rerender(wrap([(collabs as unknown as unknown[])[1], back] as never));
+    expect(screen.getByRole("button", { name: "Remove Ann Lee from this project" })).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByTestId("add").getAttribute("data-excluded")).toBe("u2,u1");
   });
 });
 
