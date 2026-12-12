@@ -299,7 +299,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
     // the bar would sit uselessly at the bottom of the full-height board.
     // Columns are full height and the page scrolls vertically by design; do
     // not bound this root to the viewport (that was a2035c9, reverted).
-    <div className="flex h-full flex-col px-4 pb-[var(--vc-term-dock-inset,0px)] sm:px-6 lg:px-8">
+    <div className="flex h-full flex-col px-4 pb-[var(--vc-term-dock-inset,0px)] sm:px-6 md:pr-[calc(var(--vc-chat-inset,0px)+1.5rem)] lg:px-8 lg:pr-[calc(var(--vc-chat-inset,0px)+2rem)]">
       <BoardRealtime ideaId={id} taskIds={(rawTasks ?? []).map((t) => t.id)} />
 
       {/* Breadcrumb header */}
@@ -352,6 +352,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
           isTeamMember
             ? {
                 mentionable: ideaTeam.allMentionable,
+                ideaTitle: idea.title,
                 cards: (rawTasks ?? [])
                   .filter((t) => !t.archived)
                   .map((t) => ({ id: t.id, number: t.task_number, title: t.title })),

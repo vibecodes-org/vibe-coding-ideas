@@ -88,3 +88,18 @@ export function splitSnippet(snippet: string): Array<{ text: string; hit: boolea
   if (last < snippet.length) parts.push({ text: snippet.slice(last), hit: false });
   return parts;
 }
+
+/**
+ * The @ list in team chat: names containing what was typed, never yourself, with the
+ * project's people first and its agents after (the approved mock). Keeps each group's
+ * original order.
+ */
+export function mentionCandidates<T extends { id: string; full_name: string | null; is_bot: boolean }>(
+  roster: T[],
+  query: string,
+  currentUserId: string
+): T[] {
+  const q = query.toLowerCase();
+  const hits = roster.filter((m) => m.id !== currentUserId && m.full_name?.toLowerCase().includes(q));
+  return [...hits.filter((m) => !m.is_bot), ...hits.filter((m) => m.is_bot)];
+}

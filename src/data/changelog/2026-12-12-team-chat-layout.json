@@ -1,0 +1,17 @@
+{
+  "title": "Team chat now sits beside the board",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "On a computer, opening the team chat now makes room for it instead of covering the right side of the board. Every column and the Launch button stay visible, and the Team chat button stays in place and shows as pressed."
+    },
+    {
+      "type": "improvement",
+      "description": "The top of the chat now shows small pictures of the team and the project's agents, and tells you when someone who isn't here was last around. On a phone it also shows the project name."
+    },
+    {
+      "type": "fix",
+      "description": "A message that is too long now tells you so in plain words instead of showing a confusing error. Clicking a search result shows a loading message straight away, the people list when you type @ now puts people before agents, and Edit and Delete are no longer cut off on very tall messages."
+    }
+  ]
+}
