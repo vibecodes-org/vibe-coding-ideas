@@ -21,7 +21,7 @@ import { CommentThread } from "@/components/comments/comment-thread";
 import { IdeaDetailRealtime } from "@/components/ideas/idea-detail-realtime";
 import { DeleteIdeaButton } from "@/components/ideas/delete-idea-button";
 import { IdeaActionsMenu } from "@/components/ideas/idea-actions-menu";
-import { AddCollaboratorPopover } from "@/components/ideas/add-collaborator-popover";
+import { TeamMembers } from "@/components/ideas/team-members";
 import { InlineIdeaHeader } from "@/components/ideas/inline-idea-header";
 import { InlineIdeaBody } from "@/components/ideas/inline-idea-body";
 import { InlineIdeaTags } from "@/components/ideas/inline-idea-tags";
@@ -381,44 +381,12 @@ export default async function IdeaDetailPage({ params }: PageProps) {
               <div className="hidden h-5 w-px bg-border sm:block" />
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground/60">Team</span>
-                <div className="flex items-center">
-                  {/* Author avatar */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Link href={`/profile/${idea.author_id}`} className="-ml-0 first:ml-0">
-                        <Avatar className="h-6 w-6 border-2 border-card">
-                          <AvatarImage src={author.avatar_url ?? undefined} />
-                          <AvatarFallback className="text-[9px]">{authorInitials}</AvatarFallback>
-                        </Avatar>
-                      </Link>
-                    </TooltipTrigger>
-                    <TooltipContent>{author.full_name ?? "Author"}</TooltipContent>
-                  </Tooltip>
-                  {/* Collaborator avatars */}
-                  {collabList.map((c) => (
-                    <Tooltip key={c.id}>
-                      <TooltipTrigger asChild>
-                        <Link href={`/profile/${c.user_id}`} className="-ml-1.5">
-                          <Avatar className="h-6 w-6 border-2 border-card">
-                            <AvatarImage src={c.user.avatar_url ?? undefined} />
-                            <AvatarFallback className="text-[9px]">{getInitials(c.user.full_name)}</AvatarFallback>
-                          </Avatar>
-                        </Link>
-                      </TooltipTrigger>
-                      <TooltipContent>{c.user.full_name ?? "Collaborator"}</TooltipContent>
-                    </Tooltip>
-                  ))}
-                </div>
-                {(1 + collabList.length) > 1 && (
-                  <span className="text-xs text-muted-foreground">{1 + collabList.length}</span>
-                )}
-                {isAuthor && (
-                  <AddCollaboratorPopover
-                    ideaId={idea.id}
-                    authorId={idea.author_id}
-                    existingCollaboratorIds={collabList.map((c) => c.user_id)}
-                  />
-                )}
+                <TeamMembers
+                  ideaId={idea.id}
+                  author={{ id: idea.author_id, full_name: author.full_name, avatar_url: author.avatar_url }}
+                  collaborators={collabList}
+                  isAuthor={isAuthor}
+                />
               </div>
             </>
           )}

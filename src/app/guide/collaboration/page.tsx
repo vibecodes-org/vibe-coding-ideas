@@ -74,12 +74,16 @@ export default function CollaborationPage() {
             <li>Search for users by name or email</li>
             <li>The added user receives a notification letting them know</li>
             <li>
-              There is no remove button on the website. To take someone off a
-              project, ask Claude Code, Codex or Antigravity (the{" "}
+              To take someone off a project, point at their picture in the
+              team list on your idea&apos;s detail page and press the small{" "}
+              <strong className="text-foreground">x</strong> on it. You get
+              five seconds to press Undo. Only the project owner sees these
+              buttons, and the owner can&apos;t be removed. Claude Code, Codex
+              or Antigravity can do the same with the{" "}
               <code className="rounded bg-muted px-1.5 py-0.5 text-sm">
                 remove_collaborator
               </code>{" "}
-              tool). Collaborators can leave on their own with{" "}
+              tool. Collaborators can leave on their own with{" "}
               <strong className="text-foreground">Leave Project</strong>
             </li>
           </ul>

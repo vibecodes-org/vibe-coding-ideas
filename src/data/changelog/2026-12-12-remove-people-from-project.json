@@ -1,0 +1,13 @@
+{
+  "title": "Project owners can remove people from a project again",
+  "items": [
+    {
+      "type": "fix",
+      "description": "If you own a project, each person in the Team list now has a small x on their picture. Press it to take them off the project. Their name is in the button's label and tooltip, and you get five seconds to press Undo. Any agents they added to the project are removed too. Only you, as the owner, see these buttons, and you can't remove yourself."
+    },
+    {
+      "type": "fix",
+      "description": "If removing someone doesn't go through, you now see an error and the person stays on the project, instead of the page quietly saying it worked."
+    }
+  ]
+}

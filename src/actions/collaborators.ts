@@ -275,7 +275,19 @@ export async function removeCollaborator(ideaId: string, userId: string) {
     throw new Error("Only the idea author can remove collaborators");
   }
 
-  await supabase.from("collaborators").delete().eq("idea_id", ideaId).eq("user_id", userId);
+  const { data: deleted, error } = await supabase
+    .from("collaborators")
+    .delete()
+    .eq("idea_id", ideaId)
+    .eq("user_id", userId)
+    .select("id");
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!deleted || deleted.length === 0) {
+    throw new Error("Collaborator was not removed (they may already have left)");
+  }
 
   revalidatePath(`/ideas/${ideaId}`);
 }
