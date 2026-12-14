@@ -10,7 +10,7 @@ const delivery = (over: Partial<ChatAppDelivery> = {}): ChatAppDelivery => ({
   created_at: "", sent_at: null, ...over,
 });
 
-function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null }) {
+function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string }) {
   let claimed = false;
   const fake = fakeSupabase({
     rpc: () => {
@@ -23,10 +23,11 @@ function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolea
       chat_app_links: (c: FakeCall) => ({ data: c.op === "select" ? { external_id: "555", blocked_at: opts.blockedLink ? "x" : null } : null }),
       chat_app_mutes: () => ({ data: opts.muted ? { idea_id: "i1" } : null }),
       team_chat_reads: () => ({ data: opts.read ? { last_read_at: opts.read } : null }),
-      ideas: (c: FakeCall) => ({ data: c.columns === "title" ? { title: "Proj" } : opts.onTeam === false ? null : { id: "i1" } }),
+      ideas: (c: FakeCall) => (opts.failRead === "ideas" ? { data: null, error: { message: "db down" } } : { data: c.columns === "title" ? { title: "Proj" } : opts.onTeam === false ? null : { id: "i1" } }),
       collaborators: () => ({ data: null }),
       users: () => ({ data: { full_name: "Ann", is_bot: false } }),
-      chat_app_deliveries: (c: FakeCall) => (c.op === "select" ? { data: opts.origSent ?? null } : { data: null }),
+      chat_app_state: () => ({ data: null }),
+      chat_app_deliveries: (c: FakeCall) => (c.op === "select" ? (opts.failRead === "orig" ? { data: null, error: { message: "db down" } } :  { data: opts.origSent ?? null }) : { data: null }),
     },
   });
   return fake;
@@ -66,6 +67,28 @@ describe("processDeliveries", () => {
     f = setup({});
     await run(f, { kind: "unknown" });
     expect(last(f)).toMatchObject({ state: "unknown" });
+  });
+  it("a 'slow down' from Telegram pauses sending for everyone", async () => {
+    const f = setup({});
+    await run(f, { kind: "rate_limited", retryAfterSec: 9 });
+    const w = f.writesTo("chat_app_state", "upsert");
+    expect(w).toHaveLength(1);
+    expect(w[0].payload).toMatchObject({ app: "telegram", paused_until: expect.any(String) });
+    expect(new Date((w[0].payload as { paused_until: string }).paused_until).getTime()).toBeGreaterThan(Date.now() + 5000);
+  });
+  it("a failed read means try again soon, never 'left the team'", async () => {
+    const f = setup({ failRead: "ideas" });
+    const call = await run(f, { kind: "ok", result: {} });
+    expect(call).not.toHaveBeenCalled();
+    expect(last(f)).toMatchObject({ state: "pending" });
+    const g = setup({ d: delivery({ kind: "remove" }), failRead: "orig" });
+    await run(g, { kind: "ok", result: true });
+    expect(last(g)).toMatchObject({ state: "pending" });
+  });
+  it("removing a copy is retried after a timeout", async () => {
+    const f = setup({ d: delivery({ kind: "remove" }), origSent: { external_chat_id: "555", external_message_id: "77", sent_at: new Date().toISOString() } });
+    await run(f, { kind: "unknown" });
+    expect(last(f)).toMatchObject({ state: "pending" });
   });
   it("marks the link blocked on a 403 and drops the person's other waiting sends", async () => {
     const f = setup({});

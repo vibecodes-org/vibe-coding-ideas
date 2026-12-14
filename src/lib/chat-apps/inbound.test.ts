@@ -17,30 +17,56 @@ interface Opts {
   orig?: { idea_id: string } | null;
   rpc?: { outcome: string; owner_id: string | null } | null;
   awaiting?: { id: string; body: string | null; chat_message_id: string; prompt_message_id: string | null } | null;
+  /** How many incoming rows this person already has in the last minute. */
+  recent?: number;
+  /** What a plain read of an incoming row (repeat check, edit note check, waiting check) finds. */
+  existing?: Record<string, unknown> | null;
+  /** Make a read or delete of this table fail. */
+  failRead?: string;
+  failDelete?: string;
+  linkBlocked?: boolean;
 }
 function setup(o: Opts = {}) {
   const projects = o.projects ?? [{ id: P1, title: "One" }];
   const fake = fakeSupabase({
     rpc: () => ({ data: o.rpc ? [o.rpc] : [], error: null } as FakeResult),
     tables: {
-      chat_app_links: (c: FakeCall) => ({ data: c.op === "select" && o.linked !== false ? { user_id: "u1", external_id: "7", blocked_at: null } : null }),
-      chat_app_inbound: (c: FakeCall) =>
-        c.op === "insert"
-          ? o.dupe ? { data: null, error: { message: "dup", code: "23505" } as never } : { data: { id: INBOUND, chat_message_id: "cm1" } }
-          : c.op === "update" && o.awaiting ? { data: o.awaiting } : { data: null },
+      chat_app_links: (c: FakeCall) =>
+        o.failRead === "chat_app_links" && c.op === "select"
+          ? { data: null, error: { message: "db down" } }
+          : c.op === "delete" && o.failDelete === "chat_app_links"
+            ? { error: { message: "no" } }
+            : { data: c.op === "select" && o.linked !== false ? { user_id: "u1", external_id: "7", blocked_at: o.linkBlocked ? "2026-12-14T00:00:00Z" : null } : null },
+      chat_app_inbound: (c: FakeCall) => {
+        if (c.op === "insert") {
+          return o.dupe ? { data: null, error: { message: "dup", code: "23505" } as never } : { data: { id: INBOUND, chat_message_id: "cm1" } };
+        }
+        if (c.op === "select") {
+          if (c.filters.some((f) => f[0] === "gte")) return { data: Array.from({ length: o.recent ?? 0 }, (_, i) => ({ id: `r${i}` })) };
+          return { data: o.existing ?? null };
+        }
+        if (c.op === "delete" && o.failDelete === "chat_app_inbound") return { error: { message: "no" } };
+        return c.op === "update" && o.awaiting ? { data: o.awaiting } : { data: null };
+      },
       ideas: () => ({ data: projects }),
       collaborators: () => ({ data: [] }),
-      chat_app_deliveries: () => ({ data: o.orig ?? null }),
+      chat_app_deliveries: (c: FakeCall) =>
+        c.op === "delete" && o.failDelete === "chat_app_deliveries" ? { error: { message: "no" } } : { data: o.orig ?? null },
+      chat_app_mutes: (c: FakeCall) => (c.op === "delete" && o.failDelete === "chat_app_mutes" ? { error: { message: "no" } } : { data: null }),
+      chat_app_connect_codes: (c: FakeCall) => (c.op === "delete" && o.failDelete === "chat_app_connect_codes" ? { error: { message: "no" } } : { data: null }),
       users: () => ({ data: { full_name: "Ann" } }),
     },
   });
-  const call = vi.fn(async (method: string) => (method === "sendMessage" ? { kind: "ok" as const, result: { message_id: 3 } } : { kind: "ok" as const, result: true }));
+  const call = vi.fn(async (method: string, _args?: unknown) => (method === "sendMessage" ? { kind: "ok" as const, result: { message_id: 3 } } : { kind: "ok" as const, result: true }));
   return { fake, call };
 }
 const msg = (over: Record<string, unknown> = {}): TelegramUpdate => ({
   update_id: 1,
   message: { message_id: 10, from: { id: 7, first_name: "Ann" }, chat: { id: 7, type: "private" }, text: "hello", ...over },
 });
+const FIVE = ["chat_app_deliveries", "chat_app_mutes", "chat_app_inbound", "chat_app_connect_codes", "chat_app_links"];
+const cb = (data: string, id = 5) => ({ update_id: id, callback_query: { id: "cb", from: { id: 7 }, message: { message_id: 3, chat: { id: 7, type: "private" } }, data } }) as TelegramUpdate;
+const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${String(i + 1).padStart(8, "0")}-1111-1111-1111-111111111111`, title: `Project ${String(i + 1).padStart(2, "0")}` }));
 const sent = (c: ReturnType<typeof vi.fn>) => c.mock.calls.filter((x) => x[0] === "sendMessage").map((x) => x[1] as { text: string; reply_markup?: unknown });
 
 beforeEach(() => post.mockReset().mockResolvedValue({}));
@@ -67,7 +93,7 @@ describe("handleTelegramUpdate", () => {
   it.each([
     ["invalid", MSG.badCode],
     ["already_linked", MSG.otherAccount],
-    ["other_connected", MSG.otherAccount],
+    ["other_connected", MSG.otherTelegram],
   ])("explains a %s code", async (outcome, text) => {
     const { fake, call } = setup({ rpc: { outcome, owner_id: "u1" } });
     await handleTelegramUpdate(fake.client, msg({ text: `/start ${generateConnectCode()}` }), call as never);
@@ -158,3 +184,168 @@ describe("handleTelegramUpdate", () => {
     await expect(handleTelegramUpdate(fake.client, msg(), (async () => { throw new Error("x"); }) as never)).resolves.toBeUndefined();
   });
 });
+
+describe("blocked and unblocked (my_chat_member)", () => {
+  const change = (status: string): TelegramUpdate => ({
+    update_id: 40,
+    my_chat_member: { chat: { id: 7, type: "private" }, from: { id: 7 }, new_chat_member: { status } },
+  });
+  it("marks the link blocked when the person blocks the bot", async () => {
+    const { fake, call } = setup();
+    await handleTelegramUpdate(fake.client, change("kicked"), call as never);
+    const w = fake.writesTo("chat_app_links", "update");
+    expect(w).toHaveLength(1);
+    expect((w[0].payload as { blocked_at: string }).blocked_at).toEqual(expect.any(String));
+    expect(call).not.toHaveBeenCalled();
+  });
+  it("clears the mark when the person unblocks it", async () => {
+    const { fake, call } = setup({ linkBlocked: true });
+    await handleTelegramUpdate(fake.client, change("member"), call as never);
+    expect(fake.writesTo("chat_app_links", "update")[0].payload).toEqual({ blocked_at: null });
+  });
+  it("ignores groups and people who are not connected", async () => {
+    const { fake, call } = setup({ linked: false });
+    await handleTelegramUpdate(fake.client, change("kicked"), call as never);
+    await handleTelegramUpdate(fake.client, { ...change("kicked"), my_chat_member: { chat: { id: 7, type: "group" }, from: { id: 7 }, new_chat_member: { status: "kicked" } } }, call as never);
+    expect(fake.writesTo("chat_app_links", "update")).toHaveLength(0);
+  });
+});
+
+describe("disconnecting removes everything for that person", () => {
+  it.each([
+    ["/stop", () => msg({ text: "/stop" })],
+    ["Not you? Disconnect", () => cb("d")],
+  ])("%s deletes from all five tables, link last", async (_n, build) => {
+    const { fake, call } = setup();
+    await handleTelegramUpdate(fake.client, build(), call as never);
+    const deleted = fake.calls.filter((c) => c.op === "delete").map((c) => c.table);
+    for (const t of FIVE) expect(deleted).toContain(t);
+    expect(deleted.indexOf("chat_app_links")).toBe(deleted.lastIndexOf("chat_app_deliveries") === -1 ? deleted.length - 1 : deleted.indexOf("chat_app_links"));
+    for (const c of fake.calls.filter((x) => x.op === "delete")) expect(c.filters).toContainEqual(["eq", ["user_id", "u1"]]);
+    expect(sent(call).map((x) => x.text)).toContain(MSG.stopped);
+  });
+  it.each(FIVE)("does not say disconnected when the delete from %s fails", async (table) => {
+    const { fake, call } = setup({ failDelete: table });
+    await handleTelegramUpdate(fake.client, msg({ text: "/stop" }), call as never);
+    const texts = sent(call).map((x) => x.text);
+    expect(texts).not.toContain(MSG.stopped);
+    expect(texts[0]).toContain("still connected");
+  });
+});
+
+describe("project buttons", () => {
+  const press = (kb: unknown) => (kb as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard;
+  it("shows 8 at a time with More, and keeps Don't send it", async () => {
+    const { fake, call } = setup({ projects: many(21) });
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    const rows = press(sent(call)[0].reply_markup);
+    const labels = rows.flat().map((b) => b.text);
+    expect(labels.filter((l) => l.startsWith("Project "))).toHaveLength(8);
+    expect(labels).toContain("More");
+    expect(labels).toContain("Don't send it");
+    expect(labels).not.toContain("Back");
+    for (const b of rows.flat()) expect(new TextEncoder().encode(b.callback_data).length).toBeLessThanOrEqual(64);
+  });
+  it("the last project is reachable on the third page", async () => {
+    const { fake, call } = setup({ projects: many(21), existing: { id: INBOUND } });
+    await handleTelegramUpdate(fake.client, cb(`m:${INBOUND}:2`), call as never);
+    const edit = call.mock.calls.find((x) => x[0] === "editMessageReplyMarkup");
+    expect(edit).toBeTruthy();
+    const labels = press((edit![1] as { reply_markup: unknown }).reply_markup).flat().map((b) => b.text);
+    expect(labels).toContain("Project 21");
+    expect(labels).toContain("Back");
+    expect(labels).not.toContain("More");
+    expect(labels).toContain("Don't send it");
+    expect(labels.filter((l) => l.startsWith("Project "))).toHaveLength(5);
+  });
+  it("pressing the last project posts to it", async () => {
+    const ps = many(21);
+    const { fake, call } = setup({ projects: ps, awaiting: { id: INBOUND, body: "hi", chat_message_id: "cm1", prompt_message_id: "3" } });
+    await handleTelegramUpdate(fake.client, cb(`p:${INBOUND}:${ps[20].id.slice(0, 8)}`), call as never);
+    expect(post).toHaveBeenCalledWith(fake.client, expect.objectContaining({ ideaId: ps[20].id, body: "hi" }));
+  });
+});
+
+describe("limit of 20 incoming posts a minute", () => {
+  it("lets the 20th through", async () => {
+    const { fake, call } = setup({ recent: 20 });
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+  it("refuses the 21st, posts nothing and asks once to slow down", async () => {
+    const { fake, call } = setup({ recent: 21 });
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    expect(post).not.toHaveBeenCalled();
+    expect(sent(call)).toHaveLength(1);
+    expect(sent(call)[0].text).toMatch(/slow down|too fast|wait a minute/i);
+    expect(fake.writesTo("chat_app_inbound", "update").some((c) => (c.payload as { state?: string }).state === "refused")).toBe(true);
+  });
+  it("stays quiet for the 22nd and later", async () => {
+    const { fake, call } = setup({ recent: 22 });
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    expect(post).not.toHaveBeenCalled();
+    expect(sent(call)).toHaveLength(0);
+  });
+  it("counts button presses too", async () => {
+    const { fake, call } = setup({ recent: 21, awaiting: { id: INBOUND, body: "hi", chat_message_id: "cm1", prompt_message_id: "3" } });
+    await handleTelegramUpdate(fake.client, cb(`p:${INBOUND}:11111111`), call as never);
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("commands and small replies", () => {
+  it("/help and any other command get the help reply, with the privacy link, and are never posted", async () => {
+    for (const text of ["/help", "/whatever", "/help@VibeCodesBot"]) {
+      const { fake, call } = setup();
+      await handleTelegramUpdate(fake.client, msg({ text }), call as never);
+      expect(sent(call)[0].text).toContain("/privacy");
+    }
+    expect(post).not.toHaveBeenCalled();
+  });
+  it("says which project a fresh message went to when there is only one", async () => {
+    const { fake, call } = setup();
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    expect(sent(call).map((x) => x.text)).toContain("Posted to <b>One</b>.");
+  });
+  it("says nothing extra for a reply to a copy", async () => {
+    const { fake, call } = setup({ orig: { idea_id: P1 } });
+    await handleTelegramUpdate(fake.client, msg({ reply_to_message: { message_id: 3 } }), call as never);
+    expect(sent(call)).toHaveLength(0);
+  });
+  it("explains the two 'already connected' cases in their own words", async () => {
+    const a = setup({ rpc: { outcome: "already_linked", owner_id: "u1" } });
+    const b = setup({ rpc: { outcome: "other_connected", owner_id: "u1" } });
+    await handleTelegramUpdate(a.fake.client, msg({ text: `/start ${generateConnectCode()}` }), a.call as never);
+    await handleTelegramUpdate(b.fake.client, msg({ text: `/start ${generateConnectCode()}` }), b.call as never);
+    expect(sent(a.call)[0].text).toContain("This Telegram account is already connected to a different VibeCodes account");
+    expect(sent(b.call)[0].text).toContain("Your VibeCodes account is already connected to a different Telegram account");
+  });
+  it("tells a person about an edit once per message", async () => {
+    const first = setup();
+    await handleTelegramUpdate(first.fake.client, { update_id: 50, edited_message: msg().message }, first.call as never);
+    expect(sent(first.call)[0].text).toBe(MSG.edited);
+    const again = setup({ existing: { id: "earlier" } });
+    await handleTelegramUpdate(again.fake.client, { update_id: 51, edited_message: msg().message }, again.call as never);
+    expect(sent(again.call)).toHaveLength(0);
+  });
+});
+
+describe("a database fault is never taken for 'no'", () => {
+  it("failing to read the link asks Telegram to try again, and tells nobody to connect", async () => {
+    const { fake, call } = setup({ failRead: "chat_app_links" });
+    await expect(handleTelegramUpdate(fake.client, msg(), call as never)).rejects.toMatchObject({ name: "RetryUpdate" });
+    expect(call).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+  it("a repeat of an update that was stored but not finished carries on (and posts once)", async () => {
+    const { fake, call } = setup({ dupe: true, existing: { id: INBOUND, chat_message_id: "cm9", state: "received", user_id: "u1" } });
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    expect(post).toHaveBeenCalledWith(fake.client, expect.objectContaining({ id: "cm9", body: "hello" }));
+  });
+  it("a repeat of one that was finished does nothing", async () => {
+    const { fake, call } = setup({ dupe: true, existing: { id: INBOUND, chat_message_id: "cm9", state: "posted", user_id: "u1" } });
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+

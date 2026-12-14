@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import type { ChatAppDelivery } from "@/types";
+import type { ChatApp } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { callTelegram, type TelegramOutcome } from "./telegram/api";
 import { formatCopy } from "./telegram/format";
@@ -53,15 +54,26 @@ async function markBlocked(db: Client, d: ChatAppDelivery) {
     .neq("id", d.id);
 }
 
-async function settle(db: Client, d: ChatAppDelivery, out: TelegramOutcome, ok: Finish): Promise<void> {
+/** Telegram said "slow down": hold back every send for everyone until it says we may go on. */
+async function pauseSending(db: Client, app: ChatApp, seconds: number) {
+  const { error } = await db
+    .from("chat_app_state")
+    .upsert({ app, paused_until: new Date(Date.now() + seconds * 1000).toISOString() }, { onConflict: "app" });
+  if (error) logger.error("could not pause sending", { error: error.message });
+}
+
+async function settle(db: Client, d: ChatAppDelivery, out: TelegramOutcome, ok: Finish, retryIfUnknown = false): Promise<void> {
   switch (out.kind) {
     case "ok":
       return finish(db, d, ok);
     case "rate_limited":
+      await pauseSending(db, d.app, out.retryAfterSec);
       return finish(db, d, { state: "pending", dueInSec: out.retryAfterSec, reason: "rate limited" });
     case "retry":
       return finish(db, d, { state: "pending", dueInSec: backoffSeconds(d.attempts), reason: "retrying" });
     case "unknown":
+      // Removing a copy is safe to repeat; sending one is not (it may have arrived).
+      if (retryIfUnknown) return finish(db, d, { state: "pending", dueInSec: backoffSeconds(d.attempts), reason: "retrying" });
       return finish(db, d, { state: "unknown", reason: "timed out after sending" });
     case "blocked":
       await markBlocked(db, d);
@@ -71,28 +83,38 @@ async function settle(db: Client, d: ChatAppDelivery, out: TelegramOutcome, ok: 
   }
 }
 
-async function isOnTeam(db: Client, ideaId: string, userId: string): Promise<boolean> {
-  const [{ data: idea }, { data: collab }] = await Promise.all([
+/** true, false, or null when a read failed (which must never be taken for "left the team"). */
+async function isOnTeam(db: Client, ideaId: string, userId: string): Promise<boolean | null> {
+  const [{ data: idea, error: e1 }, { data: collab, error: e2 }] = await Promise.all([
     db.from("ideas").select("id").eq("id", ideaId).eq("author_id", userId).maybeSingle(),
     db.from("collaborators").select("id").eq("idea_id", ideaId).eq("user_id", userId).maybeSingle(),
   ]);
+  if (e1 || e2) return null;
   return !!(idea || collab);
 }
 
+/** A failed read is "try again soon", never a reason to skip a copy for good. */
+function readFailed(db: Client, d: ChatAppDelivery, what: string) {
+  logger.warn("chat app delivery read failed", { id: d.id, what });
+  return finish(db, d, { state: "pending", dueInSec: backoffSeconds(d.attempts), reason: "database problem, retrying" });
+}
+
 async function handlePost(db: Client, d: ChatAppDelivery, call: Caller) {
-  const [{ data: msg }, { data: link }] = await Promise.all([
+  const [{ data: msg, error: msgErr }, { data: link, error: linkErr }] = await Promise.all([
     db.from("team_chat_messages").select("id, idea_id, author_id, body, posted_via, deleted_at, created_at").eq("id", d.message_id).maybeSingle(),
     db.from("chat_app_links").select("external_id, blocked_at").eq("user_id", d.user_id).eq("app", d.app).maybeSingle(),
   ]);
+  if (msgErr || linkErr) return readFailed(db, d, "message or link");
   if (!msg || msg.deleted_at) return finish(db, d, { state: "skipped", reason: "message deleted" });
   if (!link || link.blocked_at) return finish(db, d, { state: "skipped", reason: "not connected" });
-  const [{ data: mute }, { data: read }, { data: idea }, { data: author }, onTeam] = await Promise.all([
+  const [{ data: mute, error: muteErr }, { data: read, error: readErr }, { data: idea, error: ideaErr }, { data: author, error: authorErr }, onTeam] = await Promise.all([
     db.from("chat_app_mutes").select("idea_id").eq("user_id", d.user_id).eq("app", d.app).eq("idea_id", d.idea_id).maybeSingle(),
     db.from("team_chat_reads").select("last_read_at").eq("user_id", d.user_id).eq("idea_id", d.idea_id).maybeSingle(),
     db.from("ideas").select("title").eq("id", d.idea_id).maybeSingle(),
     db.from("users").select("full_name, is_bot").eq("id", msg.author_id).maybeSingle(),
     isOnTeam(db, d.idea_id, d.user_id),
   ]);
+  if (muteErr || readErr || ideaErr || authorErr || onTeam === null) return readFailed(db, d, "send checks");
   if (!onTeam) return finish(db, d, { state: "skipped", reason: "left the team" });
   if (mute) return finish(db, d, { state: "skipped", reason: "project switched off" });
   if (read && new Date(read.last_read_at).getTime() >= new Date(msg.created_at).getTime()) {
@@ -121,11 +143,12 @@ async function handlePost(db: Client, d: ChatAppDelivery, call: Caller) {
 }
 
 async function handleRemove(db: Client, d: ChatAppDelivery, call: Caller) {
-  const { data: orig } = await db
+  const { data: orig, error: origErr } = await db
     .from("chat_app_deliveries")
     .select("external_chat_id, external_message_id, sent_at, state")
     .eq("message_id", d.message_id).eq("user_id", d.user_id).eq("app", d.app).eq("kind", "post")
     .maybeSingle();
+  if (origErr) return readFailed(db, d, "the copy to remove");
   if (!orig || !orig.external_message_id || !orig.external_chat_id) {
     return finish(db, d, { state: "skipped", reason: "no copy to remove" });
   }
@@ -140,7 +163,7 @@ async function handleRemove(db: Client, d: ChatAppDelivery, call: Caller) {
         });
   // Already gone or already says "deleted": nothing left to do.
   if (out.kind === "failed" && out.code === 400) return finish(db, d, { state: "sent", reason: "already gone" });
-  return settle(db, d, out, { state: "sent" });
+  return settle(db, d, out, { state: "sent" }, true);
 }
 
 /** Works through due sends, oldest first per person, until none are due or the time budget is spent. */

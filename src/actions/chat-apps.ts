@@ -7,6 +7,7 @@ import { logger } from "@/lib/logger";
 import { isChatTeamMember } from "@/lib/team-chat/post";
 import { isTelegramEnabled } from "@/lib/chat-apps/telegram/config";
 import { ensureTelegramRegistered } from "@/lib/chat-apps/telegram/register";
+import { disconnectApp } from "@/lib/chat-apps/disconnect";
 import { CONNECT_CODE_TTL_MS, generateConnectCode, hashConnectCode } from "@/lib/chat-apps/codes";
 
 /*
@@ -27,7 +28,10 @@ export type TelegramStatus =
       enabled: true;
       connected: boolean;
       blocked: boolean;
+      /** Their Telegram @name, if they have one. */
       username: string | null;
+      /** Their Telegram display name, shown when there is no @name. */
+      displayName: string | null;
       /** The bot's own address name, for the Open Telegram button; null if not registered yet. */
       botUsername: string | null;
       connectedAt: string | null;
@@ -36,11 +40,16 @@ export type TelegramStatus =
 
 async function projectsFor(userId: string) {
   const db = createServiceRoleClient();
-  const [{ data: own }, { data: collab }, { data: mutes }] = await Promise.all([
+  const [{ data: own, error: e1 }, { data: collab, error: e2 }, { data: mutes, error: e3 }] = await Promise.all([
     db.from("ideas").select("id, title").eq("author_id", userId),
     db.from("collaborators").select("idea_id, ideas(id, title)").eq("user_id", userId),
     db.from("chat_app_mutes").select("idea_id").eq("user_id", userId).eq("app", "telegram"),
   ]);
+  // A failed read must not look like "no projects" (a save would then wipe the switches).
+  if (e1 || e2 || e3) {
+    logger.error("telegram projectsFor failed", { error: (e1 ?? e2 ?? e3)?.message });
+    throw new Error("Could not load your projects");
+  }
   const off = new Set((mutes ?? []).map((m) => m.idea_id));
   const map = new Map<string, string>();
   for (const i of own ?? []) map.set(i.id, i.title);
@@ -73,7 +82,8 @@ export async function getTelegramStatus(): Promise<TelegramStatus> {
     botUsername: state?.bot_username ?? null,
     connected: !!link,
     blocked: !!link?.blocked_at,
-    username: link?.username ?? link?.display_name ?? null,
+    username: link?.username ?? null,
+    displayName: link?.display_name ?? null,
     connectedAt: link?.connected_at ?? null,
     projects: link ? await projectsFor(user.id) : [],
   };
@@ -125,13 +135,9 @@ export async function getTelegramConnectResult(): Promise<ConnectResult> {
 export async function disconnectTelegram(): Promise<{ ok: boolean; error?: string }> {
   const { user } = await requireAuth();
   const db = createServiceRoleClient();
-  await db.from("chat_app_deliveries").update({ state: "skipped", reason: "disconnected" }).eq("user_id", user.id).eq("app", "telegram").eq("state", "pending");
-  const { error } = await db.from("chat_app_links").delete().eq("user_id", user.id).eq("app", "telegram");
-  if (error) {
-    logger.error("disconnectTelegram failed", { error: error.message });
-    return { ok: false, error: "Could not disconnect. Please try again." };
-  }
-  await db.from("chat_app_connect_codes").delete().eq("user_id", user.id).eq("app", "telegram");
+  // The same function /stop and "Not you? Disconnect" use: it removes everything held for this person.
+  const res = await disconnectApp(db, user.id, "telegram");
+  if (!res.ok) return { ok: false, error: "Could not disconnect. Please try again." };
   return { ok: true };
 }
 
@@ -145,17 +151,22 @@ export async function saveTelegramProjects(offIds: string[]): Promise<{ ok: bool
   const mine = new Set((await projectsFor(user.id)).map((p) => p.id));
   const off = [...new Set(parsed.data)].filter((id) => mine.has(id));
   const db = createServiceRoleClient();
-  const { error: delError } = await db.from("chat_app_mutes").delete().eq("user_id", user.id).eq("app", "telegram");
-  if (delError) {
-    logger.error("saveTelegramProjects delete failed", { error: delError.message });
-    return { ok: false, error: "Could not save. Please try again." };
-  }
+  // Add the new switches first, then remove the extras, so a failure part-way never leaves a project switched on by mistake.
   if (off.length > 0) {
-    const { error } = await db.from("chat_app_mutes").insert(off.map((idea_id) => ({ user_id: user.id, app: "telegram" as const, idea_id })));
+    const { error } = await db
+      .from("chat_app_mutes")
+      .upsert(off.map((idea_id) => ({ user_id: user.id, app: "telegram" as const, idea_id })), { onConflict: "user_id,app,idea_id", ignoreDuplicates: true });
     if (error) {
       logger.error("saveTelegramProjects insert failed", { error: error.message });
       return { ok: false, error: "Could not save. Please try again." };
     }
+  }
+  let del = db.from("chat_app_mutes").delete().eq("user_id", user.id).eq("app", "telegram");
+  if (off.length > 0) del = del.not("idea_id", "in", `(${off.join(",")})`);
+  const { error: delError } = await del;
+  if (delError) {
+    logger.error("saveTelegramProjects delete failed", { error: delError.message });
+    return { ok: false, error: "Could not save. Please try again." };
   }
   return { ok: true };
 }

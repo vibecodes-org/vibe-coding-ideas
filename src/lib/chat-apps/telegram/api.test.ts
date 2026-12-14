@@ -24,6 +24,14 @@ describe("callTelegram", () => {
       vi.stubEnv("TELEGRAM_BOT_TOKEN", "1:fake");
       expect((await callTelegram("x", {}, reply(403, { ok: false, error_code: 403, description: "something else entirely" }))).kind).toBe("blocked");
     });
+    it("never puts the key in what it returns, even when the network error contains it", async () => {
+      const key = ["123456789", "AAFakeKeyFakeKeyFakeKeyFake_1234"].join(":");
+      vi.stubEnv("TELEGRAM_BOT_TOKEN", key);
+      const leaky = (async () => { throw new TypeError(`fetch failed for https://api.telegram.org/bot${key}/sendMessage`); }) as unknown as typeof fetch;
+      expect(JSON.stringify(await callTelegram("sendMessage", {}, leaky))).not.toContain(key);
+      const timeout = (async () => { throw Object.assign(new Error(`t ${key}`), { name: "TimeoutError" }); }) as unknown as typeof fetch;
+      expect(JSON.stringify(await callTelegram("sendMessage", {}, timeout))).not.toContain(key);
+    });
     it("never resends after a timeout, but retries a failure before sending", async () => {
       vi.stubEnv("TELEGRAM_BOT_TOKEN", "1:fake");
       const timeout = (async () => { throw Object.assign(new Error("t"), { name: "TimeoutError" }); }) as unknown as typeof fetch;

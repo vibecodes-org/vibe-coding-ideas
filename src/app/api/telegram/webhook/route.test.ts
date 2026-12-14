@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { telegramWebhookSecret } from "@/lib/chat-apps/telegram/config";
 
-const handle = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/chat-apps/inbound", () => ({ handleTelegramUpdate: handle }));
+const { handle, FakeRetry } = vi.hoisted(() => ({ handle: vi.fn(), FakeRetry: class extends Error {} }));
+vi.mock("@/lib/chat-apps/inbound", () => ({ handleTelegramUpdate: handle, RetryUpdate: FakeRetry }));
 vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => ({}) }));
 
 import { POST } from "./route";
@@ -40,5 +40,13 @@ describe("telegram webhook address", () => {
     expect((await POST(req({ ...h, "content-length": "999999" }, "{}"))).status).toBe(413);
     expect((await POST(req(h, "x".repeat(300 * 1024)))).status).toBe(413);
     expect(handle).toHaveBeenCalledTimes(1);
+  });
+  it("answers 500 when our own database failed, so Telegram sends the update again", async () => {
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "1:fake");
+    const h = { "x-telegram-bot-api-secret-token": telegramWebhookSecret() };
+    handle.mockRejectedValueOnce(new FakeRetry("db"));
+    expect((await POST(req(h, '{"update_id":1}'))).status).toBe(500);
+    handle.mockResolvedValueOnce(undefined);
+    expect((await POST(req(h, '{"update_id":2}'))).status).toBe(200);
   });
 });

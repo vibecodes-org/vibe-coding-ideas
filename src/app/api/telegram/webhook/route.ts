@@ -1,6 +1,6 @@
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { isTelegramEnabled, verifyTelegramSecret } from "@/lib/chat-apps/telegram/config";
-import { handleTelegramUpdate, type TelegramUpdate } from "@/lib/chat-apps/inbound";
+import { handleTelegramUpdate, RetryUpdate, type TelegramUpdate } from "@/lib/chat-apps/inbound";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -27,7 +27,13 @@ export async function POST(request: Request) {
     return new Response("Bad request", { status: 400 });
   }
   if (typeof update?.update_id !== "number") return new Response("Bad request", { status: 400 });
-  await handleTelegramUpdate(createServiceRoleClient(), update);
-  // Always 200 once accepted: Telegram would otherwise keep re-sending the same update.
+  try {
+    await handleTelegramUpdate(createServiceRoleClient(), update);
+  } catch (e) {
+    // Our own database failed: answer 500 so Telegram sends this update again. Anything else is
+    // handled (and logged) inside, and still answers 200 so Telegram doesn't re-send it forever.
+    if (e instanceof RetryUpdate) return new Response("Try again", { status: 500 });
+    throw e;
+  }
   return new Response("ok", { status: 200 });
 }

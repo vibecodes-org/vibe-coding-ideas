@@ -4,7 +4,7 @@ import { Settings, ArrowLeft } from "lucide-react";
 export const metadata = {
   title: "Settings Guide",
   description:
-    "What each part of the VibeCodes Settings screen does: profile, notifications, board defaults, AI key, model tiers, MCP API keys and GitHub.",
+    "What each part of the VibeCodes Settings screen does: profile, notifications, board defaults, AI key, model tiers, MCP API keys, GitHub and Telegram.",
 };
 
 const rows = [
@@ -35,6 +35,10 @@ const rows = [
   {
     name: "GitHub",
     text: "Connect GitHub to pick one of your repos, or make a new one, when you link an idea.",
+  },
+  {
+    name: "Telegram",
+    text: "If Telegram is switched on for this site, connect it to get your project team chats in a private Telegram chat and reply from there. You can switch each project off, or disconnect, at any time.",
   },
   {
     name: "Manage agents",

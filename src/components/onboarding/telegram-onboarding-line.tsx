@@ -28,7 +28,7 @@ export function TelegramOnboardingLine() {
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] text-muted-foreground">
           {status.connected
-            ? `Connected as ${status.username ? `@${status.username.replace(/^@/, "")}` : "your Telegram account"}`
+            ? `Connected as ${status.username ? `@${status.username.replace(/^@/, "")}` : (status.displayName ?? "your Telegram account")}`
             : "Get your team chat messages on Telegram and reply from there."}
         </p>
         <Button type="button" variant="outline" size="sm" className="shrink-0 gap-2" onClick={() => setOpen(true)}>

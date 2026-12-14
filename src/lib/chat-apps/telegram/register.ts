@@ -8,9 +8,12 @@ import { getTelegramBotToken, siteUrl, telegramWebhookSecret } from "./config";
 type Client = SupabaseClient<Database>;
 type Caller = typeof callTelegram;
 
+const ALLOWED_UPDATES = ["message", "edited_message", "callback_query", "my_chat_member"];
+
 /** A short fingerprint of the key, so we notice a changed key without ever storing the key. */
 export function keyFingerprint(token = getTelegramBotToken()): string {
-  return createHash("sha256").update(token).digest("hex").slice(0, 16);
+  // The list of update types is part of it, so changing that list re-registers the webhook.
+  return createHash("sha256").update(`${token}|${ALLOWED_UPDATES.join(",")}`).digest("hex").slice(0, 16);
 }
 
 /**
@@ -37,7 +40,7 @@ export async function ensureTelegramRegistered(db: Client, call: Caller = callTe
   const hook = await call("setWebhook", {
     url: `${siteUrl()}/api/telegram/webhook`,
     secret_token: telegramWebhookSecret(),
-    allowed_updates: ["message", "edited_message", "callback_query"],
+    allowed_updates: ALLOWED_UPDATES,
     max_connections: 10,
   });
   if (hook.kind !== "ok") {

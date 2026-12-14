@@ -303,11 +303,11 @@ export function TelegramDialog({
               )}
               <div className="flex items-center gap-3 rounded-lg border border-border p-3">
                 <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-600 text-sm font-medium text-white">
-                  {initials(status.username)}
+                  {initials(status.username ?? status.displayName)}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">
-                    {status.username ? `@${status.username.replace(/^@/, "")}` : "Telegram"}
+                    {status.username ? `@${status.username.replace(/^@/, "")}` : (status.displayName ?? "Telegram")}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
                     {status.connectedAt
