@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Shield, ArrowLeft } from "lucide-react";
 
-const LAST_UPDATED = "24 February 2026";
+const LAST_UPDATED = "14 December 2026";
 
 export default function PrivacyPolicyPage() {
   return (

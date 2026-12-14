@@ -19,7 +19,11 @@ export function serverSentryOptions(): Sentry.NodeOptions {
     // Guard 1: calls to Telegram are never recorded.
     integrations: [
       Sentry.nativeNodeFetchIntegration({ ignoreOutgoingRequests: (url) => url.startsWith(TELEGRAM_API) }),
-      Sentry.httpIntegration({ ignoreOutgoingRequests: (url) => url.startsWith(TELEGRAM_API) }),
+      // disableIncomingRequestSpans is Sentry's own Next.js default; replacing the integration would drop it.
+      Sentry.httpIntegration({
+        disableIncomingRequestSpans: true,
+        ignoreOutgoingRequests: (url) => url.startsWith(TELEGRAM_API),
+      }),
     ],
 
     // Guard 2: whatever is sent is scrubbed first.
