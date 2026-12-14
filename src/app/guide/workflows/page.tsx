@@ -410,9 +410,13 @@ export default function WorkflowsPage() {
             </li>
             <li>
               <strong className="text-foreground">Request Changes</strong>{" "}
-              — fails the step with feedback. You can choose which earlier step
-              to send work back to (cascade rejection), resetting all steps from
-              that point onward back to pending
+              — sends the step back with your note and restarts it. The workflow
+              keeps running: the step goes back to pending with your note as its
+              feedback, so the agent that picks it up next redoes it, and a
+              terminal session already waiting on it carries on by itself. You
+              can instead choose an earlier step to send work back to (cascade
+              rejection), which resets that step and every step after it back
+              to pending. To stop the workflow instead, use Fail on the step
             </li>
           </ul>
           <div className="rounded-xl border border-border bg-muted/30 p-6">
@@ -438,6 +442,8 @@ export default function WorkflowsPage() {
           <ul className="mb-4 list-inside list-disc space-y-2 text-muted-foreground">
             <li>
               All steps from the selected target onward are reset to pending
+              (with &quot;This step only&quot;, just the step you are reviewing
+              restarts and the workflow keeps running)
             </li>
             <li>
               The reviewer&apos;s feedback is preserved as a{" "}
