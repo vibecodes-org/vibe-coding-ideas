@@ -335,11 +335,7 @@ export async function skipWorkflowStep(stepId: string, reason?: string) {
   return data;
 }
 
-export async function failWorkflowStep(
-  stepId: string,
-  output?: string,
-  resetToStepId?: string
-) {
+export async function failWorkflowStep(stepId: string, output?: string) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -349,12 +345,15 @@ export async function failWorkflowStep(
 
   // Identity (bot_id) enforcement lives in the MCP `fail_step` tool, not here —
   // this server action is only called from the UI by humans manually failing
-  // or rejecting a step. RLS restricts callers to idea team members.
+  // a step. RLS restricts callers to idea team members.
   //
   // P2c: intentionally no model_used/executed_model/tier_honored here — this is
   // the human UI failure path, not the MCP orchestrator path. UI failures have
   // no self-reported model, so they land in the unknown bucket (NULL) by
   // design, same as any pre-P2c row.
+  //
+  // This is the plain Fail: the step stays failed and the run stops. Sending a
+  // step back for rework is requestStepChanges below.
   const { data, error } = await supabase
     .from("task_workflow_steps")
     .update({
@@ -382,74 +381,186 @@ export async function failWorkflowStep(
     });
   }
 
-  // Cascade rejection: reset all steps from resetToStepId onward (including the failed step)
-  if (resetToStepId && data.run_id) {
-    // Fetch the target step to get its step_order
-    const { data: targetStep } = await supabase
-      .from("task_workflow_steps")
-      .select("step_order, position")
-      .eq("id", resetToStepId)
-      .eq("run_id", data.run_id)
-      .single();
-
-    if (targetStep) {
-      // Snapshot outputs from steps that will be wiped — preserves work history as comments
-      const { data: stepsWithOutput } = await supabase
-        .from("task_workflow_steps")
-        .select("id, output, claimed_by")
-        .eq("run_id", data.run_id)
-        .neq("id", stepId)
-        .gte("step_order", targetStep.step_order ?? 0)
-        .not("output", "is", null);
-
-      if (stepsWithOutput?.length) {
-        await supabase.from("workflow_step_comments").insert(
-          stepsWithOutput.map((s) => ({
-            step_id: s.id,
-            idea_id: data.idea_id,
-            author_id: s.claimed_by || user.id,
-            type: "output" as const,
-            content: s.output!,
-          }))
-        );
-      }
-
-      // Reset all steps from the target step onward (INCLUDING the current failed step)
-      await supabase
-        .from("task_workflow_steps")
-        .update({
-          status: "pending",
-          output: null,
-          started_at: null,
-          completed_at: null,
-          claimed_by: null,
-          claim_token_hash: null, // resets invalidate outstanding claim tokens
-          work_token_hash: null, // ...and the work token, which is also the attestation key
-          ...CLEARED_OWN_AGENT_REPORT,
-        })
-        .eq("run_id", data.run_id)
-        .gte("step_order", targetStep.step_order ?? 0);
-
-      // Propagate rework context to the cascade target step
-      await supabase.from("workflow_step_comments").insert({
-        step_id: resetToStepId,
-        idea_id: data.idea_id,
-        author_id: user.id,
-        type: "changes_requested",
-        content: output || "Rework required — step was rejected and sent back for revision.",
-      });
-    }
-  }
-
-  // Update run status: 'running' if cascade (workflow continues), 'failed' if no cascade
   if (data.run_id) {
-    await supabase
-      .from("workflow_runs")
-      .update({ status: resetToStepId ? "running" : "failed" })
-      .eq("id", data.run_id);
+    await supabase.from("workflow_runs").update({ status: "failed" }).eq("id", data.run_id);
   }
 
   return data;
+}
+
+/**
+ * Request Changes on a step: send it back with a note and restart the work.
+ *
+ * With no target (or the step itself) only this step goes back to pending; with
+ * an earlier step as the target, that step and every step from it onward do.
+ * The run stays running and the note is the step's sent-back feedback, so the
+ * next claim_next_step returns the step with the note in rework_instructions.
+ *
+ * ORDER MATTERS. The database trigger sync_terminal_session_approval fires the
+ * moment the step becomes failed, and that live change is what makes the page
+ * tell the waiting session to redo it, so the session can claim a second later.
+ * A failed step makes claim_next_step answer workflow_stopped. So everything the
+ * claim reads (the note, the history snapshot, the run status) is written
+ * BEFORE the step becomes failed, and the step goes failed and straight back to
+ * pending in the two last writes. Only one write sits between them; closing that
+ * last gap needs a database change (see docs/notes/970f0590.md).
+ */
+export async function requestStepChanges(stepId: string, note: string, resetToStepId?: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) throw new Error("Not authenticated");
+
+  const text = note.trim() || "Changes requested";
+  const targetId = resetToStepId && resetToStepId !== stepId ? resetToStepId : undefined;
+
+  const { data: current, error: readError } = await supabase
+    .from("task_workflow_steps")
+    .select("id, run_id, idea_id, status, step_order")
+    .eq("id", stepId)
+    .maybeSingle();
+  if (readError) {
+    logger.error("requestStepChanges: could not read the step", { stepId, error: readError.message });
+    throw new Error("Could not send the step back. Please try again.");
+  }
+  if (!current || current.status !== "awaiting_approval") {
+    throw new Error("This step is no longer waiting for approval, so it can't be sent back.");
+  }
+
+  // Where the reset starts: this step only, or every step from an earlier one.
+  let fromOrder: number | null = null;
+  if (targetId) {
+    if (!current.run_id) throw new Error("Step is not part of a workflow run");
+    const { data: target, error: targetError } = await supabase
+      .from("task_workflow_steps")
+      .select("step_order")
+      .eq("id", targetId)
+      .eq("run_id", current.run_id)
+      .maybeSingle();
+    if (targetError) {
+      logger.error("requestStepChanges: could not read the restart step", { stepId, error: targetError.message });
+      throw new Error("Could not send the step back. Please try again.");
+    }
+    if (!target) throw new Error("The step to restart from was not found in this workflow");
+    fromOrder = target.step_order ?? 0;
+  }
+
+  // 1. Everything the next claim reads, while the step is still waiting.
+  // Snapshot the outputs about to be wiped (this step's own deliverable too,
+  // because the sent-back note replaces it) so the work history survives.
+  let snapshot = supabase
+    .from("task_workflow_steps")
+    .select("id, output, claimed_by")
+    .not("output", "is", null);
+  snapshot = fromOrder !== null
+    ? snapshot.eq("run_id", current.run_id!).gte("step_order", fromOrder)
+    : snapshot.eq("id", stepId);
+  const { data: withOutput, error: snapError } = await snapshot;
+  if (snapError) {
+    // The history copy must never stop the send-back.
+    logger.warn("requestStepChanges: could not read the old write-ups to save as history", { stepId, error: snapError.message });
+  }
+  // One row at a time: the database refuses a row whose author is not the
+  // person, one of their agents or an agent on the board, and one refused row
+  // would reject a whole batch. Try the original author, then the person; if
+  // both are refused, carry on without that row's history.
+  for (const s of snapError ? [] : (withOutput ?? [])) {
+    const row = { step_id: s.id, idea_id: current.idea_id, type: "output" as const, content: s.output! };
+    const authors = [...new Set([s.claimed_by, user.id].filter((a): a is string => !!a))];
+    let saved = false;
+    for (const author_id of authors) {
+      const { error } = await supabase.from("workflow_step_comments").insert({ ...row, author_id });
+      if (!error) { saved = true; break; }
+      logger.warn("requestStepChanges: history row refused", { stepId: s.id, error: error.message });
+    }
+    if (!saved) logger.warn("requestStepChanges: old write-up not kept as history", { stepId: s.id });
+  }
+
+  // The failure comment stays on the step that was rejected when another step
+  // is the restart point; the note itself is the sent-back feedback on the
+  // step that restarts.
+  if (targetId) {
+    const { error } = await supabase.from("workflow_step_comments").insert({
+      step_id: stepId,
+      idea_id: current.idea_id,
+      author_id: user.id,
+      type: "failure",
+      content: text,
+    });
+    if (error) {
+      logger.error("requestStepChanges: could not save the failure note", { stepId, error: error.message });
+      throw new Error("Could not save your note, so the step was not sent back. Please try again.");
+    }
+  }
+  const { error: noteError } = await supabase.from("workflow_step_comments").insert({
+    step_id: targetId ?? stepId,
+    idea_id: current.idea_id,
+    author_id: user.id,
+    type: "changes_requested",
+    content: text,
+  });
+  if (noteError) {
+    logger.error("requestStepChanges: could not save the note", { stepId, error: noteError.message });
+    throw new Error("Could not save your note, so the step was not sent back. Please try again.");
+  }
+
+  // The run keeps running, but a finished run is never reopened.
+  if (current.run_id) {
+    const { error } = await supabase
+      .from("workflow_runs")
+      .update({ status: "running" })
+      .eq("id", current.run_id)
+      .neq("status", "completed");
+    if (error) {
+      logger.error("requestStepChanges: could not update the run", { stepId, error: error.message });
+      throw new Error("Could not send the step back. Please try again.");
+    }
+  }
+
+  // 2. The step becomes failed: this is what the terminal trigger reacts to.
+  const { data: failed, error: failError } = await supabase
+    .from("task_workflow_steps")
+    .update({
+      status: "failed",
+      completed_at: new Date().toISOString(),
+      output: text,
+      ...SPENT_TOKENS,
+    })
+    .eq("id", stepId)
+    .eq("status", "awaiting_approval")
+    .select("*")
+    .maybeSingle();
+  if (failError) {
+    logger.error("requestStepChanges: could not stop the step", { stepId, error: failError.message });
+    throw new Error("Could not send the step back. Please try again.");
+  }
+  if (!failed) throw new Error("This step is no longer waiting for approval, so it can't be sent back.");
+
+  // 3. Straight back to pending: the step alone, or every step from the target.
+  let reset = supabase
+    .from("task_workflow_steps")
+    .update({
+      status: "pending",
+      output: null,
+      started_at: null,
+      completed_at: null,
+      claimed_by: null,
+      claim_token_hash: null, // resets invalidate outstanding claim tokens
+      work_token_hash: null, // ...and the work token, which is also the attestation key
+      ...CLEARED_OWN_AGENT_REPORT,
+    });
+  reset = fromOrder !== null
+    ? reset.eq("run_id", current.run_id!).gte("step_order", fromOrder)
+    : reset.eq("id", stepId);
+  const { error: resetError } = await reset;
+  if (resetError) {
+    logger.error("requestStepChanges: could not restart the step", { stepId, error: resetError.message });
+    throw new Error("The step was sent back but could not restart. Press Retry on the step.");
+  }
+
+  return failed;
 }
 
 export async function approveWorkflowStep(stepId: string, output?: string) {

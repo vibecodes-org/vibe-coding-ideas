@@ -209,6 +209,24 @@ describe("buildWeeklyReport", () => {
     expect(none.vibecodes_total_usd).toEqual([0, 0, 0]);
   });
 
+  it("counts a person's This-step-only send-back at its gate while the step waits to re-run", () => {
+    const gate = step("g", "r1", "Review", at(2), { status: "pending", started_at: null, completed_at: null, human_check_required: true });
+    const u = { ...usage("g", "r1", ONE_DOLLAR), created_at: at(2) };
+    const r = buildWeeklyReport(input({ steps: [gate], usage: [u], comments: [comment("g", "changes_requested", "person1", at(2))] }));
+    expect(r.vibecodes_total_usd).toEqual([0, 0, 1]);
+  });
+
+  it("with an earlier step picked, the picked step's cost is not counted as a rejection", () => {
+    const picked = step("p", "r1", "Build", at(2), { status: "pending", started_at: null, completed_at: null, human_check_required: true });
+    const u = { ...usage("p", "r1", ONE_DOLLAR), created_at: at(2) };
+    const rejected = step("other", "r1", "Review", at(2), { status: "pending", started_at: null, completed_at: null });
+    const r = buildWeeklyReport(input({
+      steps: [picked, rejected], usage: [u],
+      comments: [comment("p", "changes_requested", "person1", at(2)), comment("other", "failure", "person1", at(2))],
+    }));
+    expect(r.vibecodes_total_usd).toEqual([0, 0, 0]);
+  });
+
   it("does not count a step that only received a send-back until it runs again, then sums every attempt", () => {
     const back = step("b", "r1", "Build", at(2), { status: "pending", started_at: null, completed_at: null });
     const u1 = { ...usage("b", "r1", ONE_DOLLAR), created_at: at(3) };

@@ -58,6 +58,7 @@ import {
   startWorkflowStep,
   completeWorkflowStep,
   failWorkflowStep,
+  requestStepChanges,
   approveWorkflowStep,
   retryWorkflowStep,
   skipWorkflowStep,
@@ -713,13 +714,13 @@ export function StepDetailDialog({
         case "reject": {
           const cascadeTarget = resetToStepId && resetToStepId !== "__none" ? resetToStepId : undefined;
           const rejectMessage = actionText.trim() || "Changes requested";
-          // Server action now handles both the failure comment on the source step
-          // AND the changes_requested comment on the cascade target step
-          await failWorkflowStep(step.id, rejectMessage, cascadeTarget);
+          // Sends the step back and restarts it: the note becomes its sent-back
+          // feedback and the run keeps going (a waiting session redoes it).
+          await requestStepChanges(step.id, rejectMessage, cascadeTarget);
           toast.success(
             cascadeTarget
-              ? "Step rejected — pipeline reset to earlier step"
-              : "Step rejected — changes requested"
+              ? "Sent back to an earlier step. It restarts with your note."
+              : "Sent back. The step restarts with your note."
           );
           onOpenChange(false);
           break;

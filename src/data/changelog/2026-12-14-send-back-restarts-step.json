@@ -1,0 +1,6 @@
+{
+  "title": "Sending a step back now restarts it",
+  "items": [
+    { "type": "fix", "description": "Pressing Request Changes with \"This step only\" (or on a first step) used to stop the whole workflow. The step now goes back to waiting with your note, the workflow keeps running, and a terminal session waiting on it carries on and redoes the work." }
+  ]
+}

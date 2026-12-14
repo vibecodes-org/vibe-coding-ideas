@@ -284,19 +284,6 @@ describe("web paths clear the work token (card 24936814)", () => {
     expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: "pending", ...BOTH_CLEARED, ...REPORT_CLEARED }));
   });
 
-  it("the send-back cascade clears both hashes and the agent report", async () => {
-    mockMaybeSingle.mockResolvedValueOnce({ data: { id: "s2", run_id: "run-1", idea_id: "idea-1" }, error: null });
-    mockSingle.mockResolvedValueOnce({ data: { step_order: 1, position: 1 }, error: null });
-    // The cascade also filters with neq / gte / not and awaits the snapshot read.
-    const thenable: Record<string, unknown> = { then: (r: (v: unknown) => void) => r({ data: [], error: null }) };
-    for (const k of ["neq", "gte", "not"]) {
-      thenable[k] = () => thenable;
-      (chain as Record<string, unknown>)[k] = () => thenable;
-    }
-    await failWorkflowStep("s2", "redo", "s1").catch(() => undefined);
-    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: "pending", ...BOTH_CLEARED, ...REPORT_CLEARED }));
-  });
-
   it("fail, complete and approve clear both hashes but keep the agent report", async () => {
     mockMaybeSingle.mockResolvedValueOnce({ data: { id: "s1", run_id: null }, error: null });
     await failWorkflowStep("s1", "no");

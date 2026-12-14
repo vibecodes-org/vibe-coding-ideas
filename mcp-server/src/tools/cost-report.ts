@@ -166,10 +166,10 @@ async function readBoard(db: Db, ideaId: string, since: string): Promise<BoardRo
   if (steps.length === 0) return { steps, runs: [], templates, comments: [], botIds: [], usage: [], ...main };
   const runIds = [...new Set(steps.map((s) => s.run_id).filter((id): id is string => !!id))];
   const runs = await readByIds<WeeklyRunRow>(runIds, (chunk) => db.from("workflow_runs").select("id, template_id, status").in("id", chunk));
-  // Which failure authors are agents. bot_profiles can be read by any signed-in user.
-  const failureAuthors = [...new Set(comments.filter((c) => c.type === "failure").map((c) => c.author_id))];
+  // Which comment authors are agents (a send-back's author counts too). bot_profiles can be read by any signed-in user.
+  const commentAuthors = [...new Set(comments.map((c) => c.author_id))];
   const botIds = (
-    await readByIds<{ id: string }>(failureAuthors, (chunk) => db.from("bot_profiles").select("id").in("id", chunk))
+    await readByIds<{ id: string }>(commentAuthors, (chunk) => db.from("bot_profiles").select("id").in("id", chunk))
   ).map((b) => b.id);
   return { steps, runs, templates, comments, botIds, usage, ...main };
 }
