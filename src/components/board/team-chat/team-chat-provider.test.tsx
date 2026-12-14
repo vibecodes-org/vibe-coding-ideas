@@ -430,3 +430,52 @@ describe("messages that reach a reader through a refresh (round 7)", () => {
     expect(toast.error).toHaveBeenCalledWith("Could not refresh the chat");
   });
 });
+
+describe("card 1144 small fixes", () => {
+  const setVisibility = (v: "visible" | "hidden") =>
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v });
+  afterEach(() => setVisibility("visible"));
+
+  it("a. the first message in an empty chat that was opened and closed is kept, unread, and shown on reopening", async () => {
+    actions.loadTeamChat.mockResolvedValue([]);
+    mount();
+    await flush();
+    expect(text("state")).toBe("ready");
+    expect(text("count")).toBe("0");
+    fireEvent.click(screen.getByText("close"));
+    await flush();
+    await incoming(row(1));
+    expect(text("unread")).toBe("1");
+    expect(text("count")).toBe("1");
+    fireEvent.click(screen.getByText("open"));
+    await flush();
+    expect(text("count")).toBe("1");
+    expect(screen.getByText("hello 1")).toBeTruthy();
+  });
+
+  it("b. a message arriving while the tab is hidden counts as unread and is marked read only on return", async () => {
+    mount();
+    await flush();
+    await reconnect();
+    setVisibility("hidden");
+    actions.touchTeamChat.mockClear();
+    await incoming(row(30));
+    expect(actions.touchTeamChat).not.toHaveBeenCalledWith("idea", true);
+    expect(text("unread")).toBe("1");
+    setVisibility("visible");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+    await flush();
+    expect(text("unread")).toBe("0");
+  });
+
+  it("b. a message arriving in a visible tab at the newest message is still marked read at once", async () => {
+    mount();
+    await flush();
+    await reconnect();
+    actions.touchTeamChat.mockClear();
+    await incoming(row(30));
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+    expect(text("unread")).toBe("0");
+  });
+});

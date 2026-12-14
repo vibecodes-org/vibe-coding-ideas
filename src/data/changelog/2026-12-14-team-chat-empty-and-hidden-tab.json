@@ -1,0 +1,13 @@
+{
+  "title": "Team chat: two unread-count fixes",
+  "items": [
+    {
+      "type": "fix",
+      "description": "If you opened and closed an empty team chat and the first message then arrived, the button said \"1 unread\" but the chat still said \"No messages yet\". The message now shows."
+    },
+    {
+      "type": "fix",
+      "description": "A message that arrives while the team chat is open in a browser tab you aren't looking at now stays unread until you come back to that tab, instead of being counted as read."
+    }
+  ]
+}

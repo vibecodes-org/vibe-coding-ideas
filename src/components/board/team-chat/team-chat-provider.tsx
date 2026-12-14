@@ -221,13 +221,22 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     [storageKey, currentUserId, refreshSummary, loadLatest]
   );
 
+  // Marks messages read only for a reader who can actually see the newest one: panel open, at
+  // the newest message, tab visible. Returns whether it did. A hidden tab is left unread; the
+  // heartbeat marks it read when the tab comes back (it runs on "visibilitychange").
+  const markReadIfSeen = useCallback((): boolean => {
+    if (!openRef.current || !atNewestRef.current || document.visibilityState !== "visible") return false;
+    void markRead();
+    return true;
+  }, [markRead]);
+
   const reportAtNewest = useCallback(
     (atNewest: boolean) => {
       const was = atNewestRef.current;
       atNewestRef.current = atNewest && openRef.current;
-      if (atNewestRef.current && !was) void markRead();
+      if (atNewestRef.current && !was) markReadIfSeen();
     },
-    [markRead]
+    [markReadIfSeen]
   );
 
   // Restore open state, and open from a deep link (?chat=open&message=<id>).
@@ -292,7 +301,9 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
           const row = payload.new as Partial<TeamChatMessageRow> | undefined;
           if (!row || !row.id || !row.created_at) return;
           const msg = row as TeamChatMessageRow;
-          if (messagesRef.current.length > 0 || openRef.current) {
+          // loadedOnceRef: an empty chat that was opened and closed holds no messages, but its
+          // first load already happened and reopening does not reload, so keep the message.
+          if (messagesRef.current.length > 0 || openRef.current || loadedOnceRef.current) {
             setMessages((prev) => mergeMessages(prev, [msg]));
           }
           if (payload.eventType === "INSERT" && msg.author_id !== currentUserId) {
@@ -301,7 +312,10 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
             if (!openRef.current) {
               setUnread((n) => n + 1);
               liveWhileCountingRef.current = true;
-            } else if (atNewestRef.current) void markRead();
+            } else if (atNewestRef.current && !markReadIfSeen()) {
+              // At the newest message but the tab is hidden: not read until the tab returns.
+              setUnread((n) => n + 1);
+            }
           }
         }
       )
@@ -319,7 +333,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [ideaId, currentUserId, markRead, loadLatest, refreshSummary]);
+  }, [ideaId, currentUserId, markReadIfSeen, loadLatest, refreshSummary]);
 
   // "Here now" heartbeat, paused while the tab is hidden.
   useEffect(() => {
