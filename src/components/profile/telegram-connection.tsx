@@ -214,7 +214,8 @@ export function TelegramDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-md z-[70]">
+        {/* grid-cols-1 lets the column shrink, so a long project name is cut short instead of widening the box. */}
+        <DialogContent className="grid-cols-1 sm:max-w-md z-[70]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <TelegramPlane className="h-5 w-5" />
@@ -344,7 +345,7 @@ export function TelegramDialog({
                       {status.projects.map((p) => (
                         <li key={p.id}>
                           <label className="flex cursor-pointer items-center justify-between gap-3 py-1.5 text-sm">
-                            <span className="truncate">{p.title}</span>
+                            <span className="min-w-0 truncate" title={p.title}>{p.title}</span>
                             <Switch
                               checked={!off.has(p.id)}
                               onCheckedChange={(on) =>

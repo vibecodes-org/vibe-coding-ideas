@@ -4,6 +4,10 @@
     {
       "type": "feature",
       "description": "You can now get your team chat messages on Telegram. Connect it from Settings (or from the link under the chat's privacy note) by pressing Start in Telegram. Reply there and your reply lands in that project's chat, marked \"Telegram\". You choose which projects come through, and can disconnect at any time."
+    },
+    {
+      "type": "fix",
+      "description": "The Telegram box in Settings no longer spills past its edge when one of your projects has a long name. Long names are now cut short to fit."
     }
   ]
 }
