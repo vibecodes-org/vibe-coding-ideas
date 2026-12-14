@@ -3,7 +3,7 @@
   "items": [
     {
       "type": "fix",
-      "description": "On a phone or tablet, the Edit and Delete buttons no longer sit on top of your messages. They now have their own row underneath the text. On a computer they still appear when you point at a message, just above it."
+      "description": "On a phone or tablet, the Edit and Delete buttons no longer sit on top of your messages. They now have their own row underneath the text. On a computer they still appear when you point at a message, now level with the sender's name so they don't hide any words."
     },
     {
       "type": "fix",
@@ -12,6 +12,10 @@
     {
       "type": "improvement",
       "description": "Several deleted messages in a row now show as one line, such as \"9 messages deleted\", instead of a line each. A single deleted message still says \"Message deleted\"."
+    },
+    {
+      "type": "fix",
+      "description": "If you send a message and type the next one while the first is still sending, your new words are no longer wiped. Both go out in order, and if a send fails your words come back into the box."
     }
   ]
 }

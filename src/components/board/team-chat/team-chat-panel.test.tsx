@@ -163,4 +163,58 @@ describe("deleted messages and message controls", () => {
     // In the text column, not absolutely positioned over it.
     expect(touch.className).not.toContain("absolute");
   });
+  it("mouse: the hover bar lines up with the name line (with room kept for it) on a message with a name", () => {
+    setCtx({ messages: [row("a")] });
+    render(<TeamChatPanel />);
+    const bar = screen.getByTestId("message-actions-mouse");
+    expect(bar.className).toContain("[@media(hover:hover)]:block");
+    expect(bar.firstElementChild!.className).not.toContain("-translate-y-full");
+    // The name line keeps room at its right end so the bar never covers the name, time or edited label.
+    expect(screen.getByTestId("message-header").className).toContain("[@media(hover:hover)]:pr-36");
+  });
+
+  it("mouse: a back-to-back message has no name line, so its bar stays just above the top edge", () => {
+    setCtx({ messages: [row("a"), row("b", { created_at: "2026-12-10T10:01:00Z" })] });
+    render(<TeamChatPanel />);
+    const bars = screen.getAllByTestId("message-actions-mouse");
+    expect(bars).toHaveLength(2);
+    expect(bars[0].firstElementChild!.className).not.toContain("-translate-y-full");
+    expect(bars[1].firstElementChild!.className).toContain("-translate-y-full");
+    expect(screen.getAllByTestId("message-header")).toHaveLength(1);
+  });
+
+  it("keeps words typed while an earlier message is still sending, and sends both in order", async () => {
+    const calls: string[] = [];
+    let release!: (ok: boolean) => void;
+    const send = vi.fn((body: string) => {
+      calls.push(body);
+      return calls.length === 1 ? new Promise<boolean>((r) => { release = r; }) : Promise.resolve(true);
+    });
+    setCtx({ send });
+    render(<TeamChatPanel />);
+    const box = screen.getByLabelText("Message the team") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "first" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.change(box, { target: { value: "second" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(calls).toEqual(["first"]));
+    release(true);
+    await waitFor(() => expect(calls).toEqual(["first", "second"]));
+    expect(box.value).toBe("");
+  });
+
+  it("puts the words back when a send fails, in front of anything typed since", async () => {
+    let release!: (ok: boolean) => void;
+    const send = vi.fn(() => new Promise<boolean>((r) => { release = r; }));
+    setCtx({ send });
+    render(<TeamChatPanel />);
+    const box = screen.getByLabelText("Message the team") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "first" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box.value).toBe("");
+    fireEvent.change(box, { target: { value: "typing" } });
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    release(false);
+    await waitFor(() => expect(box.value).toBe("first\ntyping"));
+  });
 });

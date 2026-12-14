@@ -189,7 +189,16 @@ function MessageItem({
       <div className="w-7 shrink-0">{!grouped && <Person user={author} />}</div>
       <div className="min-w-0 flex-1">
         {!grouped && (
-          <div className="flex flex-wrap items-baseline gap-1.5">
+          <div
+            data-testid="message-header"
+            className={cn(
+              "flex flex-wrap items-baseline gap-1.5",
+              // Mouse: leave room at the right end of this line for the Edit/Delete bar, so the bar
+              // sits on this line and never over the name, time or the line above.
+              canEdit && "[@media(hover:hover)]:pr-36",
+              !canEdit && canDelete && "[@media(hover:hover)]:pr-20"
+            )}
+          >
             <span className="text-sm font-semibold text-zinc-100">
               {author?.full_name ?? author?.email ?? "Someone"}
             </span>
@@ -241,10 +250,15 @@ function MessageItem({
         )}
       </div>
       {(canEdit || canDelete) && !editing && (
-        // Mouse: a bar that sits just above the top edge of the message, so it is over the gap and the
-        // name line, not over the words. Sticky so it stays in view on very tall messages.
-        <div className="pointer-events-none sticky top-8 z-10 -mr-2 hidden h-0 w-0 shrink-0 self-start [@media(hover:hover)]:block">
-          <div className="pointer-events-auto absolute right-0 top-0 hidden -translate-y-full gap-1 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs shadow-md group-hover:flex group-focus-within:flex">
+        // Mouse: with a name line the bar sits on that line, at its right end (the line keeps room for
+        // it), so it covers no words. On a grouped message there is no name line, so the bar sits
+        // just above the top edge, over the gap; it can then cover the right end of the line above
+        // (accepted). Sticky so it stays in view on very tall messages.
+        <div
+          data-testid="message-actions-mouse"
+          className="pointer-events-none sticky top-8 z-10 -mr-2 hidden h-0 w-0 shrink-0 self-start [@media(hover:hover)]:block"
+        >
+          <div className={cn("pointer-events-auto absolute right-0 top-0 hidden gap-1 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs shadow-md group-hover:flex group-focus-within:flex", grouped ? "-translate-y-full" : "-translate-y-1.5")}>
             {actions}
           </div>
         </div>
@@ -322,7 +336,11 @@ function MessageList({
 function Composer() {
   const { mentionable, currentUserId, send } = useTeamChat();
   const [content, setContent] = useState("");
-  const [sending, setSending] = useState(false);
+  const [pending, setPending] = useState(0);
+  const sending = pending > 0;
+  // Sends go out one after another, in the order typed, so a message typed while an earlier one is
+  // still sending is neither lost nor sent out of order.
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -361,11 +379,16 @@ function Composer() {
 
   async function submit() {
     const text = content.trim();
-    if (!text || sending) return;
-    setSending(true);
-    const ok = await send(text);
-    setSending(false);
-    if (ok) setContent("");
+    if (!text) return;
+    // Empty the box now, so words typed while this one is sending are never wiped when it finishes.
+    setContent("");
+    setPending((n) => n + 1);
+    const run = chain.current.then(() => send(text));
+    chain.current = run.catch(() => false);
+    const ok = await run.catch(() => false);
+    setPending((n) => n - 1);
+    // A failed send puts the words back (in front of anything typed since), so nothing is lost.
+    if (!ok) setContent((cur) => (cur.trim() ? `${text}\n${cur}` : text));
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -419,7 +442,7 @@ function Composer() {
             onKeyDown={onKeyDown}
             className="max-h-32 min-h-[2.5rem] flex-1 resize-none bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
-          <Button size="icon" onClick={() => void submit()} disabled={sending || !content.trim()} aria-label="Send message" className="h-8 w-8 shrink-0">
+          <Button size="icon" onClick={() => void submit()} disabled={!content.trim()} aria-label="Send message" className="h-8 w-8 shrink-0">
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </Button>
         </div>
