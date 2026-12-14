@@ -81,32 +81,15 @@ export function TelegramDialog({
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
+  // Phone only: the link has been opened, and the person has since come back to this tab.
+  const [opened, setOpened] = useState(false);
+  const [returned, setReturned] = useState(false);
   const loadSeq = useRef(0);
-
-  const load = useCallback(async () => {
-    const seq = ++loadSeq.current;
-    try {
-      const s = await getTelegramStatus();
-      if (seq !== loadSeq.current) return;
-      if (!s.enabled) {
-        setPhase({ k: "load_failed" });
-        return;
-      }
-      setOff(new Set(s.projects.filter((p) => !p.on).map((p) => p.id)));
-      setPhase({ k: "ready", status: s });
-    } catch {
-      if (seq === loadSeq.current) setPhase({ k: "load_failed" });
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    setPhase({ k: "loading" });
-    void load();
-  }, [open, load]);
 
   const startConnect = useCallback(async () => {
     setBusy(true);
+    setOpened(false);
+    setReturned(false);
     try {
       const r = await startTelegramConnect();
       if (r.ok) setPhase({ k: "waiting", url: r.url });
@@ -117,6 +100,36 @@ export function TelegramDialog({
       setBusy(false);
     }
   }, []);
+
+  /** Loads where the person stands. When not connected and asked to, goes straight on to make the link. */
+  const load = useCallback(
+    async (autoStart: boolean) => {
+      const seq = ++loadSeq.current;
+      try {
+        const s = await getTelegramStatus();
+        if (seq !== loadSeq.current) return;
+        if (!s.enabled) {
+          setPhase({ k: "load_failed" });
+          return;
+        }
+        setOff(new Set(s.projects.filter((p) => !p.on).map((p) => p.id)));
+        if (!s.connected && autoStart) {
+          await startConnect();
+          return;
+        }
+        setPhase({ k: "ready", status: s });
+      } catch {
+        if (seq === loadSeq.current) setPhase({ k: "load_failed" });
+      }
+    },
+    [startConnect]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setPhase({ k: "loading" });
+    void load(true);
+  }, [open, load]);
 
   // While the link is out, ask every 3 seconds (and when the tab comes back) whether Start was pressed.
   const waiting = phase.k === "waiting";
@@ -130,7 +143,7 @@ export function TelegramDialog({
         if (r.status === "connected") {
           toast.success("Telegram connected");
           onChanged?.();
-          await load();
+          await load(false);
         } else {
           setPhase({ k: "problem", ...CONNECT_PROBLEMS[r.status] });
         }
@@ -139,7 +152,11 @@ export function TelegramDialog({
       }
     };
     const id = setInterval(check, POLL_MS);
-    const onVisible = () => document.visibilityState === "visible" && void check();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      setReturned(true);
+      void check();
+    };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       stopped = true;
@@ -156,7 +173,7 @@ export function TelegramDialog({
       if (!r.ok) throw new Error(r.error);
       toast.success("Telegram disconnected");
       onChanged?.();
-      await load();
+      onOpenChange(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not disconnect. Please try again.");
     } finally {
@@ -179,11 +196,20 @@ export function TelegramDialog({
     }
   }
 
-  const status = phase.k === "ready" ? phase.status : null;
+  const status = phase.k === "ready" && phase.status.connected ? phase.status : null;
   const dirty =
     !!status &&
     (off.size !== status.projects.filter((p) => !p.on).length ||
       status.projects.some((p) => !p.on !== off.has(p.id)));
+  const showSave = !!status && !status.blocked;
+  const phone = isPhone();
+
+  const waitingLine = (
+    <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
+      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      Waiting for you to press Start in Telegram...
+    </p>
+  );
 
   return (
     <>
@@ -197,117 +223,127 @@ export function TelegramDialog({
             <DialogDescription>Get team chat messages on Telegram and reply from there.</DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-1">
-            {phase.k === "loading" && <p className="py-4 text-sm text-muted-foreground">Loading…</p>}
+          {phase.k === "loading" && <p className="py-4 text-sm text-muted-foreground">Loading…</p>}
 
-            {phase.k === "load_failed" && (
-              <div className="space-y-3">
-                <p className="text-sm text-destructive">We couldn&apos;t load your Telegram settings.</p>
-                <Button variant="outline" size="sm" onClick={() => { setPhase({ k: "loading" }); void load(); }}>
-                  Try again
-                </Button>
-              </div>
-            )}
+          {phase.k === "load_failed" && (
+            <div className="space-y-3">
+              <Problem text="We couldn't load your Telegram settings." />
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  setPhase({ k: "loading" });
+                  void load(true);
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
 
-            {phase.k === "problem" && (
-              <div className="space-y-3">
-                <p className="text-sm text-destructive">{phase.text}</p>
-                <Button size="sm" onClick={startConnect} disabled={busy}>
-                  {phase.button}
-                </Button>
-              </div>
-            )}
+          {phase.k === "problem" && (
+            <>
+              <Problem text={phase.text} />
+              <Button className="w-full" onClick={startConnect} disabled={busy}>
+                {phase.button}
+              </Button>
+            </>
+          )}
 
-            {phase.k === "waiting" && (
-              <div className="space-y-3">
-                {isPhone() ? (
-                  <>
-                    <Button asChild className="w-full gap-2">
-                      <a href={phase.url} target="_blank" rel="noreferrer">
-                        <TelegramPlane className="h-4 w-4" />
-                        Open Telegram
-                      </a>
-                    </Button>
-                    <p className="text-xs text-muted-foreground">
+          {phase.k === "waiting" && (
+            <>
+              <Info />
+              {phone ? (
+                <>
+                  <Button asChild variant={returned ? "outline" : "default"} className="w-full gap-2">
+                    <a href={phase.url} target="_blank" rel="noreferrer" onClick={() => setOpened(true)}>
+                      <TelegramPlane className="h-4 w-4" />
+                      {opened || returned ? "Open Telegram again" : "Open Telegram"}
+                    </a>
+                  </Button>
+                  {returned ? (
+                    waitingLine
+                  ) : (
+                    <p className="text-center text-xs text-muted-foreground">
                       Telegram opens. Press Start there, then come back here. This link is only for you, so don&apos;t share it.
                     </p>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-4">
-                      <QrCode value={phase.url} label="Scan to open Telegram" className="h-36 w-36 shrink-0 rounded-md border border-border" />
-                      <ol className="list-decimal space-y-1 pl-4 text-sm">
-                        <li>Scan this with your phone&apos;s camera.</li>
-                        <li>Press Start in Telegram.</li>
-                        <li>This box changes by itself.</li>
-                      </ol>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-4">
+                    <div className="size-40 shrink-0 rounded-lg bg-white p-1.5">
+                      <QrCode value={phase.url} label="Scan to open Telegram" className="block h-[148px] w-[148px]" />
                     </div>
-                    <p className="text-xs text-muted-foreground">This code is only for you, so don&apos;t share it.</p>
-                    <Button asChild variant="outline" size="sm" className="gap-2">
-                      <a href={phase.url} target="_blank" rel="noreferrer">
-                        <TelegramPlane className="h-4 w-4" />
-                        Open Telegram on this computer
-                      </a>
-                    </Button>
-                  </>
-                )}
-                <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Waiting for you to press Start in Telegram...
-                </p>
-              </div>
-            )}
+                    <ol className="list-decimal space-y-2 pl-[18px] text-sm">
+                      <li>Scan this with your phone&apos;s camera.</li>
+                      <li>
+                        Press <b>Start</b> in Telegram.
+                      </li>
+                      <li>This box changes by itself.</li>
+                    </ol>
+                  </div>
+                  <p className="text-xs text-muted-foreground">This code is only for you, so don&apos;t share it.</p>
+                  {waitingLine}
+                  <Button asChild variant="outline" className="w-full gap-2">
+                    <a href={phase.url} target="_blank" rel="noreferrer">
+                      <TelegramPlane className="h-4 w-4" />
+                      Open Telegram on this computer
+                    </a>
+                  </Button>
+                </>
+              )}
+            </>
+          )}
 
-            {status && !status.connected && (
-              <div className="space-y-3">
-                <Info />
-                <Button onClick={startConnect} disabled={busy} className="w-full gap-2">
-                  <TelegramPlane className="h-4 w-4" />
-                  Connect Telegram
+          {status && (
+            <>
+              {status.blocked && (
+                <Problem text="You've blocked the VibeCodes bot, so messages can't reach you. Unblock it in Telegram and this clears by itself." />
+              )}
+              <div className="flex items-center gap-3 rounded-lg border border-border p-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-600 text-sm font-medium text-white">
+                  {initials(status.username)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">
+                    {status.username ? `@${status.username.replace(/^@/, "")}` : "Telegram"}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {status.connectedAt
+                      ? `Connected ${formatDistanceToNow(new Date(status.connectedAt), { addSuffix: true })}`
+                      : "Connected"}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="border-destructive/40 text-destructive hover:border-destructive hover:bg-destructive/10"
+                  onClick={() => setConfirmStop(true)}
+                  disabled={busy}
+                >
+                  Disconnect
                 </Button>
               </div>
-            )}
-
-            {status?.connected && (
-              <div className="space-y-4">
-                {status.blocked && (
-                  <div className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm" role="alert">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-                    <p>You&apos;ve blocked the VibeCodes bot, so messages can&apos;t reach you. Unblock it in Telegram and this clears by itself.</p>
-                  </div>
-                )}
-                <div className="flex items-center gap-3 rounded-md border border-border p-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-                    <TelegramPlane className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{status.username ? `@${status.username.replace(/^@/, "")}` : "Telegram"}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {status.connectedAt
-                        ? `Connected ${formatDistanceToNow(new Date(status.connectedAt), { addSuffix: true })}`
-                        : "Connected"}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="border-destructive/40 text-destructive hover:border-destructive hover:bg-destructive/10"
-                    onClick={() => setConfirmStop(true)}
-                    disabled={busy}
-                  >
-                    Disconnect
+              {status.blocked ? (
+                status.botUsername && (
+                  <Button asChild className="w-full gap-2">
+                    <a href={`https://t.me/${status.botUsername}`} target="_blank" rel="noreferrer">
+                      <TelegramPlane className="h-4 w-4" />
+                      Open Telegram
+                    </a>
                   </Button>
-                </div>
-                <Info />
-                <div className="space-y-2">
-                  <h3 className="text-sm font-medium">Projects</h3>
+                )
+              ) : (
+                <div>
+                  <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Projects</p>
                   {status.projects.length === 0 ? (
                     <p className="text-sm text-muted-foreground">You&apos;re not on any projects yet.</p>
                   ) : (
-                    <ul className="max-h-56 space-y-1 overflow-y-auto">
+                    <ul className="max-h-56 overflow-y-auto">
                       {status.projects.map((p) => (
                         <li key={p.id}>
-                          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-1 py-1.5 text-sm hover:bg-muted/50">
+                          <label className="flex cursor-pointer items-center justify-between gap-3 py-1.5 text-sm">
                             <span className="truncate">{p.title}</span>
                             <Switch
                               checked={!off.has(p.id)}
@@ -326,16 +362,16 @@ export function TelegramDialog({
                       ))}
                     </ul>
                   )}
-                  <p className="text-xs text-muted-foreground">
+                  <p className="mt-2 text-xs text-muted-foreground">
                     Switch a project off to stop its messages reaching Telegram. New projects you join start switched on.
                   </p>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </>
+          )}
 
           <DialogFooter>
-            {status?.connected ? (
+            {showSave ? (
               <>
                 <Button variant="outline" onClick={() => onOpenChange(false)}>
                   Cancel
@@ -374,9 +410,25 @@ export function TelegramDialog({
   );
 }
 
+function initials(name: string | null): string {
+  const letters = (name ?? "").replace(/^@/, "").split(/[\s_.-]+/).filter(Boolean);
+  const two = letters.length > 1 ? letters[0][0] + letters[1][0] : (letters[0] ?? "T").slice(0, 2);
+  return two.toUpperCase();
+}
+
+/** An amber box for something the person needs to know or fix. */
+function Problem({ text }: { text: string }) {
+  return (
+    <div className="flex gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-200" role="alert">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+      <span>{text}</span>
+    </div>
+  );
+}
+
 function Info() {
   return (
-    <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+    <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
       <p>
         When someone posts in the team chat of any project you&apos;re on, you get it privately on Telegram. Reply there and
         your reply appears in that project&apos;s chat.

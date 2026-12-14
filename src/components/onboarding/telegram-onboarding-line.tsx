@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { TelegramPlane } from "@/components/icons/telegram-plane";
 import { TelegramDialog } from "@/components/profile/telegram-connection";
 import { getTelegramStatus, type TelegramStatus } from "@/actions/chat-apps";
 
@@ -25,12 +26,13 @@ export function TelegramOnboardingLine() {
         <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">optional</span>
       </label>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">
+        <p className="text-[13px] text-muted-foreground">
           {status.connected
             ? `Connected as ${status.username ? `@${status.username.replace(/^@/, "")}` : "your Telegram account"}`
             : "Get your team chat messages on Telegram and reply from there."}
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <Button type="button" variant="outline" size="sm" className="shrink-0 gap-2" onClick={() => setOpen(true)}>
+          {!status.connected && <TelegramPlane className="h-4 w-4" />}
           {status.connected ? "Manage" : "Connect"}
         </Button>
       </div>

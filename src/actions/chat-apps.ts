@@ -28,6 +28,8 @@ export type TelegramStatus =
       connected: boolean;
       blocked: boolean;
       username: string | null;
+      /** The bot's own address name, for the Open Telegram button; null if not registered yet. */
+      botUsername: string | null;
       connectedAt: string | null;
       projects: TelegramProject[];
     };
@@ -65,8 +67,10 @@ export async function getTelegramStatus(): Promise<TelegramStatus> {
     logger.error("getTelegramStatus failed", { error: error.message });
     throw new Error("Could not load Telegram status");
   }
+  const { data: state } = await db.from("chat_app_state").select("bot_username").eq("app", "telegram").maybeSingle();
   return {
     enabled: true,
+    botUsername: state?.bot_username ?? null,
     connected: !!link,
     blocked: !!link?.blocked_at,
     username: link?.username ?? link?.display_name ?? null,

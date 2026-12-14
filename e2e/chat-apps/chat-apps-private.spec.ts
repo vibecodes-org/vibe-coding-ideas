@@ -120,11 +120,13 @@ test.describe("sending queue", () => {
 
 test.describe("a broken queue never stops a chat message saving", () => {
   test("the message is saved even when the queue table is missing", async () => {
-    // Needs the database container the CI job starts; skipped where there is none.
+    // Needs the database container the CI job starts. Locally a missing container skips the test;
+    // in CI it must fail, so a silent skip can never pass for proof.
     const container = `supabase_db_vibe-coding-ideas`;
     try {
       execFileSync("docker", ["inspect", container], { stdio: "ignore" });
     } catch {
+      if (process.env.CI) throw new Error(`CI must have the database container ${container} to run this test`);
       test.skip(true, "no local database container to run SQL in");
     }
     const sql = `

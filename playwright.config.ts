@@ -10,7 +10,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: undefined,
-  reporter: [["html", { open: "never" }]],
+  // On CI also print each test and its result, so the log says which ran and which skipped.
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["html", { open: "never" }]],
   timeout: 30_000,
   expect: { timeout: 5_000 },
 

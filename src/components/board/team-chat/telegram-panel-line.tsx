@@ -74,33 +74,37 @@ export function TelegramPanelLine({ ideaId, info }: { ideaId: string; info: Tele
   };
 
   const open = (label: string) => (
-    <button type="button" className="underline underline-offset-2 hover:text-zinc-200" onClick={() => setDialog(true)}>
+    <button type="button" className="text-blue-400 hover:underline" onClick={() => setDialog(true)}>
       {label}
     </button>
   );
 
   return (
     <>
-      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
+      <div className="mt-1.5 flex min-h-6 items-center gap-1.5 text-xs text-zinc-400">
         {status.blocked ? (
           <>
-            <AlertTriangle className="h-3 w-3 shrink-0 text-amber-400" />
-            <span>You&apos;ve blocked our messages on Telegram · {open("Fix")}</span>
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="text-amber-300">You&apos;ve blocked our messages on Telegram</span>
+            <span>·</span>
+            {open("Fix")}
           </>
         ) : (
           <>
-            <TelegramPlane className="h-3 w-3 shrink-0" />
+            <TelegramPlane className="h-3.5 w-3.5 shrink-0" />
             {!status.connected ? (
               <>
-                <span>{open("Get these messages on Telegram")}</span>
-                <button type="button" aria-label="Hide this" className="ml-auto rounded p-0.5 hover:bg-zinc-800 hover:text-zinc-200" onClick={hide}>
-                  <X className="h-3 w-3" />
+                {open("Get these messages on Telegram")}
+                <button type="button" aria-label="Hide this" className="ml-auto mr-0.5 rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200" onClick={hide}>
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </>
-            ) : connectedHere ? (
-              <span>Connected to Telegram · {open("Manage")}</span>
             ) : (
-              <span>Connected to Telegram, but off for this project · {open("Manage")}</span>
+              <>
+                <span>{connectedHere ? "Connected to Telegram" : "Connected to Telegram, but off for this project"}</span>
+                <span>·</span>
+                {open("Manage")}
+              </>
             )}
           </>
         )}
