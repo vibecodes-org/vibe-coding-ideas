@@ -318,3 +318,115 @@ describe("the list and unread through loads and reconnects (provider and panel t
     expect(list().scrollTop).toBe(MAX);
   });
 });
+
+describe("messages that reach a reader through a refresh (round 7)", () => {
+  const summary = (unreadCount: number, lastReadAt = "2026-12-09T00:00:00Z") => ({
+    lastReadAt, unreadCount, here: [], away: [], agentCount: 0,
+  });
+  const setVisibility = (v: "visible" | "hidden") =>
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v });
+  afterEach(() => setVisibility("visible"));
+
+  it("marks a missed message read when the reconnect refresh reaches a reader at the newest message", async () => {
+    mount();
+    await flush();
+    await reconnect();
+    actions.touchTeamChat.mockClear();
+    actions.loadTeamChat.mockResolvedValueOnce([...rows(30), row(30)]);
+    await reconnect();
+    await flush();
+    expect(text("count")).toBe("31");
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+    // The server now counts from the saved read time: nothing unread after closing.
+    actions.getTeamChatSummary.mockResolvedValue(summary(0, "2026-12-10T10:30:00Z"));
+    fireEvent.click(screen.getByText("close"));
+    await flush();
+    expect(text("unread")).toBe("0");
+  });
+
+  it("does not mark anything read for a reader scrolled up", async () => {
+    mount();
+    await flush();
+    list().scrollTop = 500;
+    fireEvent.scroll(list());
+    await reconnect();
+    actions.touchTeamChat.mockClear();
+    actions.loadTeamChat.mockResolvedValueOnce([...rows(30), row(30)]);
+    await reconnect();
+    await flush();
+    expect(actions.touchTeamChat).not.toHaveBeenCalledWith("idea", true);
+    actions.getTeamChatSummary.mockResolvedValue(summary(1));
+    fireEvent.click(screen.getByText("close"));
+    await flush();
+    expect(text("unread")).toBe("1");
+  });
+
+  it("does not mark anything read while the tab is hidden, and does when it returns", async () => {
+    mount();
+    await flush();
+    await reconnect();
+    setVisibility("hidden");
+    actions.touchTeamChat.mockClear();
+    actions.loadTeamChat.mockResolvedValueOnce([...rows(30), row(30)]);
+    await reconnect();
+    await flush();
+    expect(actions.touchTeamChat).not.toHaveBeenCalled();
+    setVisibility("visible");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+  });
+
+  it("fetches the unread number once more when a message lands while it is being fetched", async () => {
+    mount({ open: false, unread: 0 });
+    await flush();
+    const slow = deferred<ReturnType<typeof summary>>();
+    actions.getTeamChatSummary.mockReset();
+    actions.getTeamChatSummary.mockReturnValueOnce(slow.promise).mockResolvedValue(summary(1));
+    await reconnect();
+    await reconnect(); // closed reconnect: fetches the count
+    await incoming(row(40)); // lands while the count is still being fetched
+    await act(async () => { slow.resolve(summary(0)); });
+    await flush();
+    expect(actions.getTeamChatSummary).toHaveBeenCalledTimes(2);
+    expect(text("unread")).toBe("1");
+  });
+
+  it("keeps the loaded messages when the first load succeeds and a second one started during it fails", async () => {
+    const first = deferred<ReturnType<typeof rows>>();
+    actions.loadTeamChat.mockReturnValueOnce(first.promise);
+    mount();
+    await flush();
+    await reconnect(); // first connection
+    const second = deferred<ReturnType<typeof rows>>();
+    actions.loadTeamChat.mockReturnValueOnce(second.promise);
+    await reconnect(); // second load starts while the first is running
+    await act(async () => { first.resolve(rows(30)); });
+    await act(async () => { second.reject(new Error("offline")); });
+    await flush();
+    expect(text("state")).toBe("ready");
+    expect(text("count")).toBe("30");
+    expect(screen.queryByText(/Could not load the chat/)).toBeNull();
+  });
+
+  it("offers Load older when the chat was empty and more than 50 were missed", async () => {
+    actions.loadTeamChat.mockResolvedValueOnce([]);
+    mount();
+    await flush();
+    expect(screen.queryByText(/Load older/i)).toBeNull();
+    await reconnect();
+    actions.loadTeamChat.mockResolvedValueOnce(rows(50));
+    await reconnect();
+    await flush();
+    expect(screen.getByText(/Load older/i)).toBeTruthy();
+  });
+
+  it("shows the friendly sentence, not the server's text, when a refresh or the first load fails", async () => {
+    mount();
+    await flush();
+    await reconnect();
+    actions.loadTeamChat.mockRejectedValueOnce(new Error("An error occurred in the Server Components render"));
+    await reconnect();
+    await flush();
+    expect(toast.error).toHaveBeenCalledWith("Could not refresh the chat");
+  });
+});

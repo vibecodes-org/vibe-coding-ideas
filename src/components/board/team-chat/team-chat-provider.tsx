@@ -117,45 +117,30 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
 
   const people = useMemo(() => new Map(mentionable.map((u) => [u.id, u])), [mentionable]);
 
-  const refreshSummary = useCallback(async () => {
-    try {
-      const s = await getTeamChatSummary(ideaId);
-      setSummary(s);
-      setSummaryFailed(false);
-      lastReadRef.current = s.lastReadAt;
-      if (!openRef.current) setUnread(s.unreadCount);
-      if (!s.lastReadAt) {
-        // First visit: create the read row now so nothing already posted shows as unread.
-        lastReadRef.current = new Date().toISOString();
-        touchTeamChat(ideaId, true).catch(() => undefined);
-      }
-    } catch {
-      setSummaryFailed(true);
-    }
-  }, [ideaId]);
+  // Set when someone else's message lands while the chat is closed, so a count that was being
+  // fetched at that moment (and so may not include it) is fetched once more.
+  const liveWhileCountingRef = useRef(false);
 
-  const loadLatest = useCallback(async () => {
-    const background = loadedOnceRef.current;
-    if (!background) setLoadState("loading");
-    try {
-      const rows = await loadTeamChat(ideaId);
-      setMessages((prev) => mergeMessages(prev, rows));
-      // "Load older" owns this flag after the first load; a refresh must not set it again.
-      if (!background) setHasMore(rows.length >= 50);
-      loadedOnceRef.current = true;
-      staleRef.current = false;
-      setLoadState("ready");
-    } catch (e) {
-      if (background) {
-        // Keep the messages and "ready". Open: tell the reader, since they may be missing
-        // some. Closed: stay quiet, and try again when the chat is next opened.
-        staleRef.current = true;
-        if (openRef.current) toast.error(errMsg(e, "Could not refresh the chat"));
-      } else {
-        setLoadState("error");
-        toast.error(errMsg(e, "Could not load the chat"));
+  const refreshSummary = useCallback(async () => {
+    const run = async (canRetry: boolean): Promise<void> => {
+      liveWhileCountingRef.current = false;
+      try {
+        const s = await getTeamChatSummary(ideaId);
+        if (canRetry && liveWhileCountingRef.current && !openRef.current) return run(false);
+        setSummary(s);
+        setSummaryFailed(false);
+        lastReadRef.current = s.lastReadAt;
+        if (!openRef.current) setUnread(s.unreadCount);
+        if (!s.lastReadAt) {
+          // First visit: create the read row now so nothing already posted shows as unread.
+          lastReadRef.current = new Date().toISOString();
+          touchTeamChat(ideaId, true).catch(() => undefined);
+        }
+      } catch {
+        setSummaryFailed(true);
       }
-    }
+    };
+    await run(true);
   }, [ideaId]);
 
   const markRead = useCallback(async () => {
@@ -172,6 +157,43 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
       // still at the newest message) saves it and clears the number.
     }
   }, [ideaId]);
+
+  const loadLatest = useCallback(async () => {
+    const background = loadedOnceRef.current;
+    const heldBefore = messagesRef.current.length > 0;
+    if (!background) setLoadState("loading");
+    try {
+      const rows = await loadTeamChat(ideaId);
+      // Keep the ref current now: the read time below is taken from it, before React renders.
+      messagesRef.current = mergeMessages(messagesRef.current, rows);
+      setMessages((prev) => mergeMessages(prev, rows));
+      // "Load older" owns this flag once messages are held; a refresh must not set it again.
+      // A refresh that finds nothing held (empty chat, then many missed) is the first list.
+      if (!background || !heldBefore) setHasMore(rows.length >= 50);
+      loadedOnceRef.current = true;
+      staleRef.current = false;
+      setLoadState("ready");
+      // A refresh never leaves "ready", so the panel sees no change from "not at newest" to
+      // "at newest" and would not mark these messages read. Do it here, but only for a reader who
+      // is looking at the newest message in a visible tab (as the heartbeat does). A scrolled-up
+      // reader keeps them as unread. atNewestRef is the position before this refresh, which is
+      // right: the panel keeps someone at the newest where they were.
+      if (background && openRef.current && atNewestRef.current && document.visibilityState === "visible") {
+        void markRead();
+      }
+    } catch {
+      // Check the live value: the first load may have succeeded while this one was running.
+      if (loadedOnceRef.current) {
+        // Keep the messages and "ready". Open: tell the reader, since they may be missing
+        // some. Closed: stay quiet, and try again when the chat is next opened.
+        staleRef.current = true;
+        if (openRef.current) toast.error("Could not refresh the chat");
+      } else {
+        setLoadState("error");
+        toast.error("Could not load the chat");
+      }
+    }
+  }, [ideaId, markRead]);
 
   const setOpen = useCallback(
     (next: boolean) => {
@@ -276,8 +298,10 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
           if (payload.eventType === "INSERT" && msg.author_id !== currentUserId) {
             // Open: only a reader looking at the newest message has read it; the panel reports
             // when they scroll down. Closed: it counts as unread.
-            if (!openRef.current) setUnread((n) => n + 1);
-            else if (atNewestRef.current) void markRead();
+            if (!openRef.current) {
+              setUnread((n) => n + 1);
+              liveWhileCountingRef.current = true;
+            } else if (atNewestRef.current) void markRead();
           }
         }
       )
