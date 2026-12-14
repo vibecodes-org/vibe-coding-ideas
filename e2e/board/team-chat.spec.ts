@@ -333,6 +333,110 @@ test.describe("Team chat", () => {
     for (const right of parts) expect(right).toBeLessThanOrEqual(barBox.left + 1);
   });
 
+  test("the chat opens at the newest message again after closing it or leaving search", async ({ userAPage: a }) => {
+    // A list taller than the panel, seeded directly so the test is quick.
+    const own = await createTestIdea(userAId, { title: scopedTitle("Team chat reopen") });
+    await createTestBoardWithTasks(own.id, 1);
+    const stamp = Date.now();
+    const rows = Array.from({ length: 40 }, (_, i) => ({
+      idea_id: own.id,
+      author_id: userAId,
+      body: `reopen ${stamp} message number ${i}`,
+      posted_via: "board",
+      created_at: new Date(stamp - (40 - i) * 120_000).toISOString(),
+    }));
+    const { error } = await supabaseAdmin.from("team_chat_messages").insert(rows);
+    if (error) throw new Error(`Could not seed messages: ${error.message}`);
+    const newest = `reopen ${stamp} message number 39`;
+
+    const list = () => panel(a).locator(".overflow-y-auto").first();
+    const newestInView = async () => {
+      const box = (await row(a, newest).boundingBox())!;
+      const listBox = (await list().boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(listBox.y - 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(listBox.y + listBox.height + 1);
+    };
+
+    await openChat(a, own.id);
+    await expect(row(a, newest)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    // The list really does overflow, otherwise this proves nothing.
+    expect(await list().evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200);
+    await newestInView();
+
+    // Close and reopen without reloading the page.
+    await panel(a).getByRole("button", { name: "Close team chat" }).click();
+    await expect(panel(a)).toBeHidden({ timeout: EXPECT_TIMEOUT });
+    await a.getByRole("button", { name: /^Team chat/ }).click();
+    await expect(row(a, newest)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await newestInView();
+
+    // Scrolled up, then closed and reopened: still starts at the newest.
+    await list().evaluate((el) => { el.scrollTop = 0; });
+    await panel(a).getByRole("button", { name: "Close team chat" }).click();
+    await a.getByRole("button", { name: /^Team chat/ }).click();
+    await expect(row(a, newest)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await newestInView();
+
+    // Opening search and leaving it.
+    await panel(a).getByRole("button", { name: "Search this chat" }).click();
+    await panel(a).getByRole("button", { name: "Search this chat" }).click();
+    await expect(row(a, newest)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await newestInView();
+
+    // Your own message scrolls into view even when you were reading further up.
+    await list().evaluate((el) => { el.scrollTop = 0; });
+    const mine = `reopen ${stamp} sent from the top`;
+    await send(a, mine);
+    await expect(row(a, mine)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    const mineBox = (await row(a, mine).boundingBox())!;
+    const listBox = (await list().boundingBox())!;
+    expect(mineBox.y + mineBox.height).toBeLessThanOrEqual(listBox.y + listBox.height + 1);
+  });
+
+  test("with a mouse, the bar still covers no words when a name is near the top of a scrolled list", async ({
+    userAPage: a,
+  }, testInfo) => {
+    test.skip(testInfo.project.name === "Mobile Chrome", "The hover bar is for mouse screens");
+    const own = await createTestIdea(userAId, { title: scopedTitle("Team chat scrolled bar") });
+    await createTestBoardWithTasks(own.id, 1);
+    await addCollaborator(own.id, userBId);
+    const stamp = Date.now();
+    // Messages from two people alternate, so each one has its own name line.
+    const rows = Array.from({ length: 30 }, (_, i) => ({
+      idea_id: own.id,
+      author_id: i % 2 === 0 ? userAId : userBId,
+      body: `scrolled bar ${stamp} number ${i} with enough words to fill a line or two of the panel`,
+      posted_via: "board",
+      created_at: new Date(stamp - (30 - i) * 120_000).toISOString(),
+    }));
+    const { error } = await supabaseAdmin.from("team_chat_messages").insert(rows);
+    if (error) throw new Error(`Could not seed messages: ${error.message}`);
+    await a.setViewportSize({ width: 1280, height: 800 });
+    await openChat(a, own.id);
+    const list = panel(a).locator(".overflow-y-auto").first();
+    const target = row(a, `number 20 with`);
+    await expect(target).toBeAttached({ timeout: EXPECT_TIMEOUT });
+    // Put the name line of the target 20px under the top of the list.
+    await target.evaluate((el) => {
+      const scroller = el.closest(".overflow-y-auto") as HTMLElement;
+      const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 20;
+      scroller.scrollTop += delta;
+    });
+    await target.hover();
+    const edit = target.getByRole("button", { name: "Edit" });
+    const del = target.getByRole("button", { name: "Delete" });
+    const visible = (await edit.isVisible()) ? edit : del;
+    await expect(visible).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    const barBox = await visible.evaluate((el) => {
+      const b = el.parentElement!.getBoundingClientRect();
+      return { top: b.top, bottom: b.bottom };
+    });
+    const textBox = (await target.locator("p").first().boundingBox())!;
+    const listBox = (await list.boundingBox())!;
+    expect(barBox.top).toBeGreaterThanOrEqual(listBox.y - 1);
+    expect(barBox.bottom).toBeLessThanOrEqual(textBox.y + 1);
+  });
+
   test("with the chat open at tablet widths every toolbar button stays reachable", async ({ userAPage: a }, testInfo) => {
     test.skip(testInfo.project.name === "Mobile Chrome", "Tablet widths are checked on the desktop project");
     // Open the chat once, then only resize: the page remembers an open chat, so opening again
