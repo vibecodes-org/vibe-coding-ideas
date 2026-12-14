@@ -175,17 +175,19 @@ function stepSignals(input: SignalInput): Map<string, Signals> {
     return s;
   };
 
-  // Send-backs keyed by run + author, to pair with the failure that caused them.
+  // Send-backs and failures keyed by run + author, to pair them with each other.
   const sendBacks = new Map<string, { stepId: string; at: number }[]>();
+  const failures = new Map<string, { stepId: string; at: number }[]>();
   for (const c of input.comments) {
-    if (c.type !== "changes_requested") continue;
-    get(c.step_id).redo = true;
+    if (c.type !== "changes_requested" && c.type !== "failure") continue;
     const run = stepById.get(c.step_id)?.run_id;
+    if (c.type === "changes_requested") get(c.step_id).redo = true;
     if (!run) continue;
     const key = `${run}|${c.author_id}`;
-    const list = sendBacks.get(key) ?? [];
+    const into = c.type === "changes_requested" ? sendBacks : failures;
+    const list = into.get(key) ?? [];
     list.push({ stepId: c.step_id, at: Date.parse(c.created_at) });
-    sendBacks.set(key, list);
+    into.set(key, list);
   }
 
   for (const c of input.comments) {
@@ -201,6 +203,22 @@ function stepSignals(input: SignalInput): Map<string, Signals> {
     } else if (step.human_check_required) {
       get(c.step_id).rejected = true;
     }
+  }
+
+  // A person's send-back with "This step only" writes only the changes_requested
+  // note on the step itself, with no failure comment, so it is a rejection at
+  // that gate. When an earlier step was picked, the same call also wrote a
+  // failure on the rejected step within the pairing window; then the note sits
+  // on the picked step, which was not rejected itself.
+  for (const c of input.comments) {
+    if (c.type !== "changes_requested" || input.botIds.has(c.author_id)) continue;
+    const step = stepById.get(c.step_id);
+    if (!step || !step.human_check_required || !step.run_id) continue;
+    const at = Date.parse(c.created_at);
+    const paired = (failures.get(`${step.run_id}|${c.author_id}`) ?? []).some(
+      (f) => f.stepId !== c.step_id && Math.abs(f.at - at) <= CASCADE_PAIR_MS
+    );
+    if (!paired) get(c.step_id).rejected = true;
   }
   return signals;
 }

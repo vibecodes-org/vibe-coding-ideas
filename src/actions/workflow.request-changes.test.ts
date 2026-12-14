@@ -2,14 +2,24 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // A small recording fake: every write is logged in the order it happens, with
 // its table, payload and filters, so the tests can check the ORDER of events.
-type Op = { table: string; kind: "select" | "insert" | "update"; payload?: Record<string, unknown>; filters: [string, string, unknown][] };
+type Op = { table: string; kind: "select" | "insert" | "update"; payload?: Record<string, unknown>; filters: [string, string, unknown][]; selected?: boolean };
 let ops: Op[] = [];
+// Return an error for a write, like the real database refusing it. Null = no error.
+let failWhen: (op: Op) => { message: string } | null = () => null;
+let runs: Record<string, { id: string; status: string }>;
 let steps: Record<string, { id: string; run_id: string; idea_id: string; status: string; step_order: number; output: string | null; claimed_by: string | null }>;
 
 function builder(table: string) {
   const op: Op = { table, kind: "select", filters: [] };
   const run = () => {
     ops.push(op);
+    const error = op.kind === "select" ? null : failWhen(op);
+    if (error) return { data: null, error };
+    if (table === "workflow_runs" && op.kind === "update") {
+      const hit = Object.values(runs).filter((r) => op.filters.every(([k, f, v]) => (f === "eq" ? (r as Record<string, unknown>)[k] === v : (r as Record<string, unknown>)[k] !== v)));
+      for (const r of hit) Object.assign(runs[r.id], op.payload);
+      return { data: op.selected ? hit : null, error: null };
+    }
     const matches = Object.values(steps).filter((s) =>
       op.filters.every(([k, f, v]) => {
         const val = (s as Record<string, unknown>)[k];
@@ -17,23 +27,27 @@ function builder(table: string) {
         if (f === "gte") return (val as number) >= (v as number);
         if (f === "in") return (v as unknown[]).includes(val);
         if (f === "not") return val !== null;
+        if (f === "neq") return val !== v;
         return true;
       })
     );
     if (table === "task_workflow_steps" && op.kind === "update") {
       for (const m of matches) Object.assign(steps[m.id], op.payload);
     }
+    // Like the real client: a write returns rows only when .select() was chained.
+    if (op.kind !== "select" && !op.selected) return { data: null, error: null };
     return { data: table === "task_workflow_steps" ? matches : [], error: null };
   };
   const b: Record<string, unknown> = {
-    select: () => b,
+    select: () => { op.selected = true; return b; },
     insert: (p: Record<string, unknown>) => { op.kind = "insert"; op.payload = p; return b; },
     update: (p: Record<string, unknown>) => { op.kind = "update"; op.payload = p; return b; },
     eq: (k: string, v: unknown) => { op.filters.push([k, "eq", v]); return b; },
+    neq: (k: string, v: unknown) => { op.filters.push([k, "neq", v]); return b; },
     in: (k: string, v: unknown) => { op.filters.push([k, "in", v]); return b; },
     gte: (k: string, v: unknown) => { op.filters.push([k, "gte", v]); return b; },
     not: (k: string) => { op.filters.push([k, "not", null]); return b; },
-    maybeSingle: () => { const r = run(); return Promise.resolve({ data: r.data[0] ?? null, error: null }); },
+    maybeSingle: () => { const r = run(); return Promise.resolve({ data: Array.isArray(r.data) ? (r.data[0] ?? null) : null, error: r.error }); },
     then: (res: (v: unknown) => void) => res(run()),
   };
   return b;
@@ -51,8 +65,8 @@ vi.mock("./workflow-templates", () => ({ rematchWorkflowAgentsWithClient: vi.fn(
 
 import { requestStepChanges, failWorkflowStep } from "./workflow";
 
-const mk = (id: string, order: number, status: string, output: string | null = null) => ({
-  id, run_id: "run", idea_id: "idea", status, step_order: order, output, claimed_by: null,
+const mk = (id: string, order: number, status: string, output: string | null = null, claimed_by: string | null = null) => ({
+  id, run_id: "run", idea_id: "idea", status, step_order: order, output, claimed_by,
 });
 const stepWrites = () => ops.filter((o) => o.table === "task_workflow_steps" && o.kind === "update");
 const idx = (pred: (o: Op) => boolean) => ops.findIndex(pred);
@@ -61,6 +75,8 @@ const pendingIdx = () => idx((o) => o.table === "task_workflow_steps" && o.paylo
 
 beforeEach(() => {
   ops = [];
+  failWhen = () => null;
+  runs = { run: { id: "run", status: "running" } };
   steps = {
     s1: mk("s1", 1, "completed", "plan"),
     s2: mk("s2", 2, "awaiting_approval", "build output"),
@@ -145,6 +161,69 @@ describe("requestStepChanges - order of events (the waiting session claims about
     expect(ops.slice(failed + 1, pending).filter((o) => o.kind !== "select")).toHaveLength(0);
     // nothing is written after the step is back to pending
     expect(ops.slice(pending + 1).filter((o) => o.kind !== "select")).toHaveLength(0);
+  });
+});
+
+describe("requestStepChanges - failures and late presses", () => {
+  const historyRows = () => ops.filter((o) => o.table === "workflow_step_comments" && o.kind === "insert" && (o.payload as { type: string }).type === "output");
+
+  it("keeps going when the database refuses the history row for the original author; retries as the person", async () => {
+    steps.s2 = mk("s2", 2, "awaiting_approval", "build output", "gone-agent");
+    failWhen = (o) => (o.table === "workflow_step_comments" && (o.payload as { author_id?: string }).author_id === "gone-agent" ? { message: "new row violates row-level security policy" } : null);
+    await requestStepChanges("s2", "fix it");
+    expect(steps.s2.status).toBe("pending");
+    const saved = historyRows().filter((o) => (o.payload as { author_id: string }).author_id === "owner");
+    expect(saved).toHaveLength(1);
+  });
+
+  it("still sends back when every history attempt is refused, and one refused row does not lose the others", async () => {
+    steps.s1 = mk("s1", 1, "completed", "plan", "agent-a");
+    steps.s2 = mk("s2", 2, "awaiting_approval", "build output", "agent-b");
+    failWhen = (o) => (o.table === "workflow_step_comments" && (o.payload as { type?: string }).type === "output" && (o.payload as { step_id: string }).step_id === "s1" ? { message: "refused" } : null);
+    await requestStepChanges("s2", "redo all", "s1");
+    expect(steps.s1.status).toBe("pending");
+    expect(steps.s2.status).toBe("pending");
+    const kept = historyRows().filter((o) => (o.payload as { step_id: string }).step_id === "s2");
+    expect(kept.length).toBeGreaterThan(0);
+  });
+
+  it("throws a plain message, and changes nothing on the step, when the note itself can't be saved", async () => {
+    failWhen = (o) => (o.table === "workflow_step_comments" && (o.payload as { type?: string }).type === "changes_requested" ? { message: "new row violates row-level security policy" } : null);
+    await expect(requestStepChanges("s2", "fix")).rejects.toThrow(/Could not save your note/);
+    await expect(requestStepChanges("s2", "fix")).rejects.not.toThrow(/row-level/);
+    expect(steps.s2.status).toBe("awaiting_approval");
+    expect(stepWrites()).toHaveLength(0);
+  });
+
+  it("a late second press does nothing: the step is already pending, so nothing is written", async () => {
+    await requestStepChanges("s2", "first");
+    ops = [];
+    await expect(requestStepChanges("s2", "second")).rejects.toThrow(/no longer waiting for approval/);
+    expect(ops.filter((o) => o.kind !== "select")).toHaveLength(0);
+  });
+
+  it("refuses a step that is in progress (a session's new claim)", async () => {
+    steps.s2.status = "in_progress";
+    await expect(requestStepChanges("s2", "x")).rejects.toThrow(/no longer waiting/);
+    expect(steps.s2.status).toBe("in_progress");
+  });
+
+  it("the failed write itself only matches a step still awaiting approval", async () => {
+    await requestStepChanges("s2", "x");
+    const failed = ops[failedIdx()];
+    expect(failed.filters).toContainEqual(["status", "eq", "awaiting_approval"]);
+  });
+
+  it("never reopens a completed run", async () => {
+    runs.run.status = "completed";
+    await requestStepChanges("s2", "x");
+    expect(runs.run.status).toBe("completed");
+  });
+
+  it("puts a failed run back to running", async () => {
+    runs.run.status = "failed";
+    await requestStepChanges("s2", "x");
+    expect(runs.run.status).toBe("running");
   });
 });
 

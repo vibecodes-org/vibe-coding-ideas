@@ -88,6 +88,42 @@ describe("buildStepPerformanceReport", () => {
     expect(rows["Build"].rejected).toBe(0);
   });
 
+  it("counts a person's \"This step only\" send-back as a rejection at that gate", () => {
+    const plan = step("r1", "Plan", { human_check_required: true, status: "pending" });
+    const r = buildStepPerformanceReport(input({
+      steps: [plan],
+      runs: done("r1"),
+      comments: [comment(plan.id, "changes_requested", HUMAN)],
+    }));
+    expect(rowsOf(r)["Plan"]).toMatchObject({ rejected: 1, caught: 0 });
+  });
+
+  it("with an earlier step picked, the picked step is not counted as rejected but the rejected one is", () => {
+    const plan = step("r1", "Plan", { human_check_required: true, status: "pending" });
+    const build = step("r1", "Build", { human_check_required: true, status: "pending" });
+    const r = buildStepPerformanceReport(input({
+      steps: [plan, build],
+      runs: done("r1"),
+      comments: [comment(build.id, "failure", HUMAN), comment(plan.id, "changes_requested", HUMAN)],
+    }));
+    const rows = rowsOf(r);
+    expect(rows["Plan"].rejected).toBe(0);
+    expect(rows["Build"].rejected).toBe(1);
+  });
+
+  it("an agent's send-back, or one on a step with no approval gate, is not a rejection", () => {
+    const plan = step("r1", "Plan", { human_check_required: true });
+    const build = step("r1", "Build");
+    const r = buildStepPerformanceReport(input({
+      steps: [plan, build],
+      runs: done("r1"),
+      comments: [comment(plan.id, "changes_requested", BOT), comment(build.id, "changes_requested", HUMAN)],
+    }));
+    const rows = rowsOf(r);
+    expect(rows["Plan"].rejected).toBe(0);
+    expect(rows["Build"].rejected).toBe(0);
+  });
+
   it("lists every current step in template order and moves runs of an older version to earlier versions", () => {
     const steps = [
       step("r1", "Code review"), step("r1", "Plan"),

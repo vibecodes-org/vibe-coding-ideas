@@ -416,7 +416,7 @@ export default function WorkflowsPage() {
               terminal session already waiting on it carries on by itself. You
               can instead choose an earlier step to send work back to (cascade
               rejection), which resets that step and every step after it back
-              to pending. To stop the workflow instead, use Fail on the step
+              to pending
             </li>
           </ul>
           <div className="rounded-xl border border-border bg-muted/30 p-6">

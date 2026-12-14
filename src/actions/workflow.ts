@@ -421,9 +421,12 @@ export async function requestStepChanges(stepId: string, note: string, resetToSt
     .select("id, run_id, idea_id, status, step_order")
     .eq("id", stepId)
     .maybeSingle();
-  if (readError) throw new Error(readError.message);
-  if (!current || !["in_progress", "awaiting_approval"].includes(current.status)) {
-    throw new Error("Step is not in a state that can be sent back (must be in_progress or awaiting_approval)");
+  if (readError) {
+    logger.error("requestStepChanges: could not read the step", { stepId, error: readError.message });
+    throw new Error("Could not send the step back. Please try again.");
+  }
+  if (!current || current.status !== "awaiting_approval") {
+    throw new Error("This step is no longer waiting for approval, so it can't be sent back.");
   }
 
   // Where the reset starts: this step only, or every step from an earlier one.
@@ -436,7 +439,10 @@ export async function requestStepChanges(stepId: string, note: string, resetToSt
       .eq("id", targetId)
       .eq("run_id", current.run_id)
       .maybeSingle();
-    if (targetError) throw new Error(targetError.message);
+    if (targetError) {
+      logger.error("requestStepChanges: could not read the restart step", { stepId, error: targetError.message });
+      throw new Error("Could not send the step back. Please try again.");
+    }
     if (!target) throw new Error("The step to restart from was not found in this workflow");
     fromOrder = target.step_order ?? 0;
   }
@@ -452,18 +458,24 @@ export async function requestStepChanges(stepId: string, note: string, resetToSt
     ? snapshot.eq("run_id", current.run_id!).gte("step_order", fromOrder)
     : snapshot.eq("id", stepId);
   const { data: withOutput, error: snapError } = await snapshot;
-  if (snapError) throw new Error(snapError.message);
-  if (withOutput?.length) {
-    const { error } = await supabase.from("workflow_step_comments").insert(
-      withOutput.map((s) => ({
-        step_id: s.id,
-        idea_id: current.idea_id,
-        author_id: s.claimed_by || user.id,
-        type: "output" as const,
-        content: s.output!,
-      }))
-    );
-    if (error) throw new Error(error.message);
+  if (snapError) {
+    // The history copy must never stop the send-back.
+    logger.warn("requestStepChanges: could not read the old write-ups to save as history", { stepId, error: snapError.message });
+  }
+  // One row at a time: the database refuses a row whose author is not the
+  // person, one of their agents or an agent on the board, and one refused row
+  // would reject a whole batch. Try the original author, then the person; if
+  // both are refused, carry on without that row's history.
+  for (const s of snapError ? [] : (withOutput ?? [])) {
+    const row = { step_id: s.id, idea_id: current.idea_id, type: "output" as const, content: s.output! };
+    const authors = [...new Set([s.claimed_by, user.id].filter((a): a is string => !!a))];
+    let saved = false;
+    for (const author_id of authors) {
+      const { error } = await supabase.from("workflow_step_comments").insert({ ...row, author_id });
+      if (!error) { saved = true; break; }
+      logger.warn("requestStepChanges: history row refused", { stepId: s.id, error: error.message });
+    }
+    if (!saved) logger.warn("requestStepChanges: old write-up not kept as history", { stepId: s.id });
   }
 
   // The failure comment stays on the step that was rejected when another step
@@ -477,7 +489,10 @@ export async function requestStepChanges(stepId: string, note: string, resetToSt
       type: "failure",
       content: text,
     });
-    if (error) throw new Error(error.message);
+    if (error) {
+      logger.error("requestStepChanges: could not save the failure note", { stepId, error: error.message });
+      throw new Error("Could not save your note, so the step was not sent back. Please try again.");
+    }
   }
   const { error: noteError } = await supabase.from("workflow_step_comments").insert({
     step_id: targetId ?? stepId,
@@ -486,11 +501,22 @@ export async function requestStepChanges(stepId: string, note: string, resetToSt
     type: "changes_requested",
     content: text,
   });
-  if (noteError) throw new Error(noteError.message);
+  if (noteError) {
+    logger.error("requestStepChanges: could not save the note", { stepId, error: noteError.message });
+    throw new Error("Could not save your note, so the step was not sent back. Please try again.");
+  }
 
+  // The run keeps running, but a finished run is never reopened.
   if (current.run_id) {
-    const { error } = await supabase.from("workflow_runs").update({ status: "running" }).eq("id", current.run_id);
-    if (error) throw new Error(error.message);
+    const { error } = await supabase
+      .from("workflow_runs")
+      .update({ status: "running" })
+      .eq("id", current.run_id)
+      .neq("status", "completed");
+    if (error) {
+      logger.error("requestStepChanges: could not update the run", { stepId, error: error.message });
+      throw new Error("Could not send the step back. Please try again.");
+    }
   }
 
   // 2. The step becomes failed: this is what the terminal trigger reacts to.
@@ -503,11 +529,14 @@ export async function requestStepChanges(stepId: string, note: string, resetToSt
       ...SPENT_TOKENS,
     })
     .eq("id", stepId)
-    .in("status", ["in_progress", "awaiting_approval"])
+    .eq("status", "awaiting_approval")
     .select("*")
     .maybeSingle();
-  if (failError) throw new Error(failError.message);
-  if (!failed) throw new Error("Step is not in a state that can be sent back — it may have been changed by someone else");
+  if (failError) {
+    logger.error("requestStepChanges: could not stop the step", { stepId, error: failError.message });
+    throw new Error("Could not send the step back. Please try again.");
+  }
+  if (!failed) throw new Error("This step is no longer waiting for approval, so it can't be sent back.");
 
   // 3. Straight back to pending: the step alone, or every step from the target.
   let reset = supabase
@@ -526,7 +555,10 @@ export async function requestStepChanges(stepId: string, note: string, resetToSt
     ? reset.eq("run_id", current.run_id!).gte("step_order", fromOrder)
     : reset.eq("id", stepId);
   const { error: resetError } = await reset;
-  if (resetError) throw new Error(resetError.message);
+  if (resetError) {
+    logger.error("requestStepChanges: could not restart the step", { stepId, error: resetError.message });
+    throw new Error("The step was sent back but could not restart. Press Retry on the step.");
+  }
 
   return failed;
 }
