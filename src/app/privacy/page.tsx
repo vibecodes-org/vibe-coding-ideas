@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Shield, ArrowLeft } from "lucide-react";
 
-const LAST_UPDATED = "24 February 2026";
+const LAST_UPDATED = "14 December 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -348,6 +348,19 @@ export default function PrivacyPolicyPage() {
                       Profile info (email, name, avatar)
                     </td>
                   </tr>
+                  <tr className="border-b border-border/50">
+                    <td className="py-3 pr-4 font-medium text-foreground">
+                      Telegram
+                    </td>
+                    <td className="py-3 pr-4">
+                      Optional: team chat messages sent to your private chat with our bot
+                    </td>
+                    <td className="py-3">
+                      Your Telegram id, name and username, plus the team chat
+                      messages of the projects you choose (only if you connect
+                      Telegram)
+                    </td>
+                  </tr>
                   <tr>
                     <td className="py-3 pr-4 font-medium text-foreground">
                       Anthropic (Claude)
@@ -398,6 +411,13 @@ export default function PrivacyPolicyPage() {
               (where applicable) and{" "}
               <strong className="text-foreground">Standard Contractual Clauses (SCCs)</strong>{" "}
               incorporated into our agreements with these providers.
+            </p>
+            <p className="mt-4 text-muted-foreground">
+              <strong className="text-foreground">Telegram</strong> is separate
+              and only used if you choose to connect it. Telegram keeps its own
+              copy of the messages sent to your chat with our bot, under its own
+              terms. We make no claim here about which country Telegram handles
+              that data in or about any contract with it.
             </p>
           </section>
 
@@ -491,6 +511,15 @@ export default function PrivacyPolicyPage() {
               <li>
                 <strong className="text-foreground">OAuth authorisation codes</strong>{" "}
                 &mdash; expire and are deleted after 10 minutes
+              </li>
+              <li>
+                <strong className="text-foreground">Telegram connection</strong>{" "}
+                &mdash; if you connect Telegram we store your Telegram id, name,
+                username and the date you connected. The link is kept until you
+                disconnect (disconnecting also removes your Telegram delivery
+                records, project switches and any waiting messages). Delivery
+                records are kept up to 90 days, and a message waiting for you to
+                choose a project is kept up to 24 hours
               </li>
               <li>
                 <strong className="text-foreground">Server access logs</strong>{" "}

@@ -1,0 +1,429 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database";
+import { logger } from "@/lib/logger";
+import { postTeamChatMessage } from "@/lib/team-chat/post";
+import { TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
+import { callTelegram } from "./telegram/api";
+import { escapeHtml, cutText } from "./telegram/format";
+import { siteUrl } from "./telegram/config";
+import { disconnectApp } from "./disconnect";
+import { hashConnectCode, looksLikeConnectCode } from "./codes";
+
+type Client = SupabaseClient<Database>;
+type Caller = typeof callTelegram;
+
+export interface TelegramUpdate {
+  update_id: number;
+  message?: TgMessage;
+  edited_message?: TgMessage;
+  my_chat_member?: { chat: { id: number; type: string }; from: TgUser; new_chat_member?: { status?: string } };
+  callback_query?: {
+    id: string;
+    from: TgUser;
+    message?: { message_id: number; chat: { id: number; type: string } };
+    data?: string;
+  };
+}
+interface TgUser { id: number; is_bot?: boolean; username?: string; first_name?: string; last_name?: string }
+interface TgMessage {
+  message_id: number;
+  from?: TgUser;
+  chat: { id: number; type: string };
+  text?: string;
+  reply_to_message?: { message_id: number };
+}
+
+/**
+ * Our own database failed. The webhook answers 500 so Telegram sends the same update again,
+ * instead of treating a failed read as "no".
+ */
+export class RetryUpdate extends Error {
+  constructor(what: string) {
+    super(`database problem: ${what}`);
+    this.name = "RetryUpdate";
+  }
+}
+
+const PAGE_SIZE = 8;
+const RATE_LIMIT_PER_MINUTE = 20;
+
+export const MSG = {
+  notConnected: "Open Team chat or Settings on VibeCodes to connect.",
+  textOnly: "Only text can go to the team chat for now, so this was not posted.",
+  notOnTeam: "You're no longer on that project's team, so this was not posted.",
+  edited: "Changes made here don't reach the team chat. Edit it on VibeCodes.",
+  stopped:
+    "You're disconnected. You won't get any more team chat messages here. To connect again, open Team chat or Settings on VibeCodes.",
+  tooLong: `That's over the ${TEAM_CHAT_MAX_LENGTH.toLocaleString("en-GB")}-character limit for team chat, so it was not posted. Please shorten it and send it again.`,
+  noProjects: "You're not on a project's team yet, so there's nowhere to post this.",
+  badCode: "That link has run out or was already used. Open Team chat or Settings on VibeCodes to get a new one.",
+  otherAccount:
+    "This Telegram account is already connected to a different VibeCodes account. Send /stop here first, then try again.",
+  otherTelegram:
+    "Your VibeCodes account is already connected to a different Telegram account. Disconnect that one in Settings on VibeCodes first, then try again.",
+  stopFailed: "Something went wrong, so you're still connected. Please send /stop again.",
+  slowDown: "You're sending messages too fast, so this was not posted. Please slow down and try again in a minute.",
+  help: () =>
+    `This bot copies your VibeCodes team chat messages to Telegram. Reply to one and your words go to that project's chat.\n\nSend /stop to disconnect. How we handle your data: ${siteUrl()}/privacy`,
+  failed: "Something went wrong and this was not posted. Please try again.",
+};
+
+const displayName = (u: TgUser) => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || null;
+
+const isDup = (e: { code?: string } | null) => e?.code === "23505";
+
+async function send(call: Caller, chatId: number | string, text: string, extra: Record<string, unknown> = {}) {
+  return call("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...extra });
+}
+
+async function findLink(db: Client, tgId: number) {
+  const { data, error } = await db
+    .from("chat_app_links")
+    .select("user_id, external_id, blocked_at")
+    .eq("app", "telegram")
+    .eq("external_id", String(tgId))
+    .maybeSingle();
+  // A failed read is not "not connected": ask Telegram to send it again.
+  if (error) throw new RetryUpdate("reading the link");
+  return data;
+}
+
+/** Anyone who can message the bot has not blocked it, so a "blocked" mark clears itself. */
+async function clearBlocked(db: Client, link: { user_id: string; blocked_at: string | null } | null) {
+  if (link?.blocked_at) {
+    const { error } = await db.from("chat_app_links").update({ blocked_at: null }).eq("user_id", link.user_id).eq("app", "telegram");
+    if (error) logger.warn("could not clear blocked mark", { error: error.message });
+  }
+}
+
+async function stop(db: Client, call: Caller, chatId: number, tgId: number) {
+  const link = await findLink(db, tgId);
+  if (link) {
+    const res = await disconnectApp(db, link.user_id, "telegram");
+    if (!res.ok) return void (await send(call, chatId, MSG.stopFailed));
+  }
+  await send(call, chatId, MSG.stopped);
+}
+
+/** The person blocked or unblocked the bot. Only private chats; only for people who are connected. */
+async function handleMyChatMember(db: Client, mcm: NonNullable<TelegramUpdate["my_chat_member"]>) {
+  if (mcm.chat.type !== "private") return;
+  const status = mcm.new_chat_member?.status;
+  if (status !== "kicked" && status !== "member") return;
+  const link = await findLink(db, mcm.from.id);
+  if (!link) return;
+  if (status === "member" && !link.blocked_at) return;
+  const { error } = await db
+    .from("chat_app_links")
+    .update({ blocked_at: status === "kicked" ? new Date().toISOString() : null })
+    .eq("user_id", link.user_id)
+    .eq("app", "telegram");
+  if (error) throw new RetryUpdate("saving the blocked mark");
+}
+
+async function handleStart(db: Client, call: Caller, m: TgMessage, arg: string) {
+  const from = m.from!;
+  if (!looksLikeConnectCode(arg)) {
+    const link = await findLink(db, from.id);
+    await clearBlocked(db, link);
+    return void (await send(call, m.chat.id, link ? "You're already connected." : MSG.notConnected));
+  }
+  const { data, error } = await db.rpc("consume_chat_app_code", {
+    p_app: "telegram",
+    p_code_hash: hashConnectCode(arg),
+    p_external_id: String(from.id),
+    p_username: from.username ?? null,
+    p_display_name: displayName(from),
+  });
+  if (error) {
+    logger.error("consume_chat_app_code failed", { error: error.message });
+    return void (await send(call, m.chat.id, MSG.failed));
+  }
+  const row = (data ?? [])[0];
+  if (!row || row.outcome === "invalid") return void (await send(call, m.chat.id, MSG.badCode));
+  if (row.outcome === "already_linked") return void (await send(call, m.chat.id, MSG.otherAccount));
+  if (row.outcome === "other_connected") return void (await send(call, m.chat.id, MSG.otherTelegram));
+  const { data: user } = await db.from("users").select("full_name").eq("id", row.owner_id!).maybeSingle();
+  const name = escapeHtml(user?.full_name?.trim() || "your account");
+  await send(
+    call,
+    m.chat.id,
+    `You're connected as <b>${name}</b> on VibeCodes.\n\nTeam chat messages from your projects will arrive here. To answer, reply to a message and your words appear in that project's chat for the whole team.\n\nTelegram keeps its own copy of what's sent here. Send /stop at any time to disconnect.`,
+    { reply_markup: { inline_keyboard: [[{ text: "Not you? Disconnect", callback_data: "d" }]] } }
+  );
+}
+
+async function myProjects(db: Client, userId: string) {
+  const [{ data: own, error: e1 }, { data: collab, error: e2 }] = await Promise.all([
+    db.from("ideas").select("id, title").eq("author_id", userId),
+    db.from("collaborators").select("idea_id, ideas(id, title)").eq("user_id", userId),
+  ]);
+  if (e1 || e2) throw new RetryUpdate("reading projects");
+  const map = new Map<string, string>();
+  for (const i of own ?? []) map.set(i.id, i.title);
+  for (const c of (collab ?? []) as unknown as { ideas: { id: string; title: string } | null }[]) {
+    if (c.ideas) map.set(c.ideas.id, c.ideas.title);
+  }
+  return [...map].map(([id, title]) => ({ id, title })).sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+}
+
+async function postTo(db: Client, call: Caller, chatId: number, userId: string, ideaId: string, body: string, messageId: string) {
+  try {
+    await postTeamChatMessage(db, { ideaId, authorId: userId, body, postedVia: "telegram", id: messageId });
+    return true;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg.includes("Only the project team")) await send(call, chatId, MSG.notOnTeam);
+    else {
+      logger.error("telegram inbound post failed", { error: msg });
+      await send(call, chatId, MSG.failed);
+    }
+    return false;
+  }
+}
+
+/** A page of project buttons: 8 at a time with Back and More, and "Don't send it" on every page. */
+function projectKeyboard(inboundId: string, projects: { id: string; title: string }[], page: number) {
+  const pages = Math.max(1, Math.ceil(projects.length / PAGE_SIZE));
+  const at = Math.min(Math.max(page, 0), pages - 1);
+  const rows = projects
+    .slice(at * PAGE_SIZE, (at + 1) * PAGE_SIZE)
+    .map((p) => [{ text: cutText(p.title, 60), callback_data: `p:${inboundId}:${p.id.slice(0, 8)}` }]);
+  const nav: { text: string; callback_data: string }[] = [];
+  if (at > 0) nav.push({ text: "Back", callback_data: `m:${inboundId}:${at - 1}` });
+  if (at < pages - 1) nav.push({ text: "More", callback_data: `m:${inboundId}:${at + 1}` });
+  if (nav.length) rows.push(nav);
+  rows.push([{ text: "Don't send it", callback_data: `x:${inboundId}` }]);
+  return rows;
+}
+
+/**
+ * At most 20 incoming posts a minute per person (button presses count). The 21st gets one polite
+ * reply and is not posted; anything after that is quietly dropped. Returns true when refused.
+ */
+async function overLimit(db: Client, call: Caller, chatId: number, userId: string, inboundId: string | null, press?: () => Promise<unknown>) {
+  const since = new Date(Date.now() - 60_000).toISOString();
+  const { data, error } = await db
+    .from("chat_app_inbound")
+    .select("id")
+    .eq("app", "telegram")
+    .eq("user_id", userId)
+    .gte("created_at", since)
+    .limit(RATE_LIMIT_PER_MINUTE + 2);
+  if (error) throw new RetryUpdate("counting recent messages");
+  const n = data?.length ?? 0;
+  if (n <= RATE_LIMIT_PER_MINUTE) return false;
+  if (inboundId) await db.from("chat_app_inbound").update({ state: "refused", body: null }).eq("id", inboundId);
+  if (n === RATE_LIMIT_PER_MINUTE + 1) await send(call, chatId, MSG.slowDown);
+  await press?.();
+  return true;
+}
+
+async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: TgMessage, userId: string) {
+  const body = (m.text ?? "").trim();
+  if (body.length > TEAM_CHAT_MAX_LENGTH) return void (await send(call, m.chat.id, MSG.tooLong));
+
+  // Same update again: do nothing twice, unless the first try stored it and never finished.
+  let row: { id: string; chat_message_id: string } | null = null;
+  const { data: inserted, error: insErr } = await db
+    .from("chat_app_inbound")
+    .insert({ app: "telegram", update_id: update.update_id, user_id: userId, body })
+    .select("id, chat_message_id")
+    .maybeSingle();
+  if (insErr) {
+    if (!isDup(insErr)) {
+      logger.error("chat_app_inbound insert failed", { error: insErr.message });
+      throw new RetryUpdate("saving the message");
+    }
+    const { data: prev, error: prevErr } = await db
+      .from("chat_app_inbound")
+      .select("id, chat_message_id, state, user_id")
+      .eq("app", "telegram")
+      .eq("update_id", update.update_id)
+      .maybeSingle();
+    if (prevErr) throw new RetryUpdate("reading the earlier try");
+    if (!prev || prev.state !== "received" || prev.user_id !== userId) return;
+    row = prev;
+  } else {
+    row = inserted;
+  }
+  if (!row) return;
+
+  if (await overLimit(db, call, m.chat.id, userId, row.id)) return;
+
+  const projects = await myProjects(db, userId);
+  let ideaId: string | null = null;
+
+  if (m.reply_to_message) {
+    const { data: orig } = await db
+      .from("chat_app_deliveries")
+      .select("idea_id")
+      .eq("app", "telegram")
+      .eq("user_id", userId)
+      .eq("external_chat_id", String(m.chat.id))
+      .eq("external_message_id", String(m.reply_to_message.message_id))
+      .maybeSingle();
+    if (orig) {
+      if (!projects.some((p) => p.id === orig.idea_id)) {
+        await db.from("chat_app_inbound").update({ state: "refused", body: null }).eq("id", row.id);
+        return void (await send(call, m.chat.id, MSG.notOnTeam));
+      }
+      ideaId = orig.idea_id;
+    }
+  }
+  if (!ideaId && projects.length === 1) ideaId = projects[0].id;
+  if (!ideaId && projects.length === 0) {
+    await db.from("chat_app_inbound").update({ state: "refused", body: null }).eq("id", row.id);
+    return void (await send(call, m.chat.id, MSG.noProjects));
+  }
+
+  if (ideaId) {
+    const ok = await postTo(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id);
+    await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: ideaId, body: null }).eq("id", row.id);
+    // With one project there is no question to answer, so say where it went.
+    if (ok && !m.reply_to_message) {
+      const title = projects.find((p) => p.id === ideaId)?.title ?? "";
+      await send(call, m.chat.id, `Posted to <b>${escapeHtml(title)}</b>.`);
+    }
+    return;
+  }
+
+  const out = await send(call, m.chat.id, "Which project is this for?", { reply_markup: { inline_keyboard: projectKeyboard(row.id, projects, 0) } });
+  const prompt = out.kind === "ok" ? (out.result as { message_id?: number })?.message_id : undefined;
+  await db
+    .from("chat_app_inbound")
+    .update({ state: "awaiting_project", prompt_message_id: prompt != null ? String(prompt) : null })
+    .eq("id", row.id);
+}
+
+async function handleCallback(db: Client, call: Caller, cq: NonNullable<TelegramUpdate["callback_query"]>, updateId: number) {
+  const answer = (text?: string) => call("answerCallbackQuery", { callback_query_id: cq.id, ...(text ? { text } : {}) });
+  const chatId = cq.message?.chat.id;
+  if (!chatId || cq.message?.chat.type !== "private") return void (await answer());
+  const data = cq.data ?? "";
+  if (data === "d") {
+    await answer();
+    return void (await stop(db, call, chatId, cq.from.id));
+  }
+  const link = await findLink(db, cq.from.id);
+  if (!link) {
+    await answer();
+    return void (await send(call, chatId, MSG.notConnected));
+  }
+  const [kind, inboundId, prefix] = data.split(":");
+  if ((kind !== "p" && kind !== "x" && kind !== "m") || !/^[0-9a-f-]{36}$/.test(inboundId ?? "")) return void (await answer());
+  const projects = await myProjects(db, link.user_id);
+
+  // A button press counts as one incoming post. The marker row also keeps a repeat of the same press from counting twice.
+  const { error: markErr } = await db
+    .from("chat_app_inbound")
+    .insert({ app: "telegram", update_id: updateId, user_id: link.user_id, state: "refused", prompt_message_id: "cb" });
+  if (markErr && !isDup(markErr)) throw new RetryUpdate("saving the button press");
+  if (!markErr && (await overLimit(db, call, chatId, link.user_id, null, () => answer()))) return;
+
+  if (kind === "m") {
+    const { data: waiting, error: wErr } = await db
+      .from("chat_app_inbound")
+      .select("id")
+      .eq("id", inboundId)
+      .eq("user_id", link.user_id)
+      .eq("state", "awaiting_project")
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle();
+    if (wErr) throw new RetryUpdate("reading the waiting message");
+    if (!waiting) return void (await answer("That one has already been handled or has run out."));
+    await answer();
+    return void (await call("editMessageReplyMarkup", {
+      chat_id: chatId,
+      message_id: cq.message!.message_id,
+      reply_markup: { inline_keyboard: projectKeyboard(inboundId, projects, Number(prefix) || 0) },
+    }));
+  }
+  // Take the waiting message in one step: whoever flips the state first wins, a second press does nothing.
+  const { data: taken } = await db
+    .from("chat_app_inbound")
+    .update({ state: kind === "x" ? "cancelled" : "received" })
+    .eq("id", inboundId)
+    .eq("user_id", link.user_id)
+    .eq("state", "awaiting_project")
+    .gt("expires_at", new Date().toISOString())
+    .select("id, body, chat_message_id, prompt_message_id")
+    .maybeSingle();
+  if (!taken) {
+    await answer("That one has already been handled or has run out.");
+    return;
+  }
+  const editPrompt = (text: string) =>
+    call("editMessageText", { chat_id: chatId, message_id: cq.message!.message_id, text, parse_mode: "HTML" });
+  if (kind === "x") {
+    await db.from("chat_app_inbound").update({ body: null }).eq("id", inboundId);
+    await answer();
+    return void (await editPrompt("Not sent."));
+  }
+  const project = projects.find((p) => p.id.startsWith(prefix ?? "\0"));
+  if (!project || !taken.body) {
+    await db.from("chat_app_inbound").update({ state: "refused", body: null }).eq("id", inboundId);
+    await answer();
+    return void (await editPrompt(MSG.notOnTeam));
+  }
+  const ok = await postTo(db, call, chatId, link.user_id, project.id, taken.body, taken.chat_message_id);
+  await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: project.id, body: null }).eq("id", inboundId);
+  await answer();
+  if (ok) await editPrompt(`Posted to <b>${escapeHtml(project.title)}</b>.`);
+}
+
+/** Says once per message that edits here do not reach the chat. */
+async function handleEdit(db: Client, call: Caller, update: TelegramUpdate, m: TgMessage) {
+  const link = await findLink(db, m.from!.id);
+  if (!link) return;
+  const key = `edit:${m.chat.id}:${m.message_id}`;
+  const { data: seen, error } = await db
+    .from("chat_app_inbound")
+    .select("id")
+    .eq("app", "telegram")
+    .eq("user_id", link.user_id)
+    .eq("prompt_message_id", key)
+    .maybeSingle();
+  if (error) throw new RetryUpdate("reading edit notes");
+  if (seen) return;
+  const { error: insErr } = await db
+    .from("chat_app_inbound")
+    .insert({ app: "telegram", update_id: update.update_id, user_id: link.user_id, state: "refused", prompt_message_id: key });
+  if (insErr) {
+    if (isDup(insErr)) return;
+    throw new RetryUpdate("saving the edit note");
+  }
+  await send(call, m.chat.id, MSG.edited);
+}
+
+/**
+ * Handles one incoming update from Telegram. Private chats only. Throws only RetryUpdate (our own
+ * database failed: the webhook answers 500 so Telegram sends it again); anything else is logged.
+ */
+export async function handleTelegramUpdate(db: Client, update: TelegramUpdate, call: Caller = callTelegram): Promise<void> {
+  try {
+    if (update.my_chat_member) return await handleMyChatMember(db, update.my_chat_member);
+    if (update.callback_query) return await handleCallback(db, call, update.callback_query, update.update_id);
+    const edited = update.edited_message;
+    const m = update.message ?? edited;
+    if (!m || !m.from || m.from.is_bot || m.chat.type !== "private") return;
+    if (edited) return await handleEdit(db, call, update, edited);
+    const text = m.text;
+    if (text !== undefined) {
+      const [cmd, arg = ""] = text.trim().split(/\s+/, 2);
+      const command = cmd.split("@")[0].toLowerCase();
+      if (command === "/start") return await handleStart(db, call, m, arg);
+      if (command === "/stop") return await stop(db, call, m.chat.id, m.from.id);
+      // Any other command is not a message for the team.
+      if (command.startsWith("/")) return void (await send(call, m.chat.id, MSG.help()));
+    }
+    const link = await findLink(db, m.from.id);
+    if (!link) return void (await send(call, m.chat.id, MSG.notConnected));
+    await clearBlocked(db, link);
+    if (text === undefined || text.trim() === "") return void (await send(call, m.chat.id, MSG.textOnly));
+    await handleText(db, call, update, m, link.user_id);
+  } catch (e) {
+    if (e instanceof RetryUpdate) throw e;
+    logger.error("telegram update failed", { error: e instanceof Error ? e.message : String(e) });
+  }
+}

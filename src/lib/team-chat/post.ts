@@ -5,7 +5,7 @@ import { teamChatBodySchema, extractMentions, type ChatRosterMember } from "./va
 
 type Client = SupabaseClient<Database>;
 
-export type TeamChatPostedVia = "board" | "ai_session" | "agent";
+export type TeamChatPostedVia = "board" | "ai_session" | "agent" | "telegram";
 
 /** AI posts allowed per author per project in the window. */
 export const AI_POST_LIMIT = 10;
@@ -66,6 +66,12 @@ export interface PostTeamChatInput {
   callerId?: string;
   body: string;
   postedVia: TeamChatPostedVia;
+  /**
+   * Optional message id, chosen by the caller before posting. A repeat with the same id is a
+   * harmless no-op (the existing message comes back), which is how an outside app's repeated
+   * incoming call posts once.
+   */
+  id?: string;
 }
 
 export interface PostTeamChatResult {
@@ -85,7 +91,8 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
     throw new Error("Only the project team can use this chat");
   }
 
-  if (input.postedVia !== "board") {
+  // The AI limit is for AI posts only: a person replying from an outside app is not one.
+  if (input.postedVia === "ai_session" || input.postedVia === "agent") {
     const since = new Date(Date.now() - AI_POST_WINDOW_MS).toISOString();
     const { count, error } = await client
       .from("team_chat_messages")
@@ -104,6 +111,7 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
   const { data: message, error } = await client
     .from("team_chat_messages")
     .insert({
+      ...(input.id ? { id: input.id } : {}),
       idea_id: input.ideaId,
       author_id: input.authorId,
       body,
@@ -112,6 +120,16 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
     })
     .select(TEAM_CHAT_COLUMNS)
     .single();
+  if (error?.code === "23505" && input.id) {
+    // The same caller-chosen id again: it already posted, so hand back that message and do nothing more.
+    const { data: existing } = await client
+      .from("team_chat_messages")
+      .select(TEAM_CHAT_COLUMNS)
+      .eq("id", input.id)
+      .eq("idea_id", input.ideaId)
+      .maybeSingle();
+    if (existing) return { message: existing as TeamChatMessageRow, mentionedCount: 0, notifyFailed: false };
+  }
   if (error || !message) throw new Error(`Could not send the message: ${error?.message ?? "no row returned"}`);
 
   // Only people (and agents) on the team, never the author, and not anyone who

@@ -1,5 +1,9 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
+export type ChatApp = "telegram" | "whatsapp";
+export type ChatAppDeliveryState = "pending" | "sending" | "sent" | "skipped" | "failed" | "unknown";
+export type ChatAppInboundState = "received" | "awaiting_project" | "posted" | "refused" | "cancelled";
+
 export interface WorkflowTemplateStep {
   title: string;
   description?: string;
@@ -1599,6 +1603,279 @@ export type Database = {
             referencedRelation: "users";
             referencedColumns: ["id"];
           },
+        ];
+      };
+      chat_app_links: {
+        Row: {
+          user_id: string;
+          app: ChatApp;
+          external_id: string;
+          username: string | null;
+          display_name: string | null;
+          connected_at: string;
+          blocked_at: string | null;
+          next_send_at: string;
+        };
+        Insert: {
+          user_id: string;
+          app: ChatApp;
+          external_id: string;
+          username?: string | null;
+          display_name?: string | null;
+          connected_at?: string;
+          blocked_at?: string | null;
+          next_send_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          app?: ChatApp;
+          external_id?: string;
+          username?: string | null;
+          display_name?: string | null;
+          connected_at?: string;
+          blocked_at?: string | null;
+          next_send_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "chat_app_links_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      chat_app_connect_codes: {
+        Row: {
+          user_id: string;
+          app: ChatApp;
+          code_hash: string;
+          expires_at: string;
+          used_at: string | null;
+          result: "connected" | "already_linked" | "other_connected" | null;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          app: ChatApp;
+          code_hash: string;
+          expires_at: string;
+          used_at?: string | null;
+          result?: "connected" | "already_linked" | "other_connected" | null;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          app?: ChatApp;
+          code_hash?: string;
+          expires_at?: string;
+          used_at?: string | null;
+          result?: "connected" | "already_linked" | "other_connected" | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "chat_app_connect_codes_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      chat_app_mutes: {
+        Row: {
+          user_id: string;
+          app: ChatApp;
+          idea_id: string;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          app: ChatApp;
+          idea_id: string;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          app?: ChatApp;
+          idea_id?: string;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "chat_app_mutes_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_app_mutes_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      chat_app_deliveries: {
+        Row: {
+          id: string;
+          app: ChatApp;
+          user_id: string;
+          idea_id: string;
+          message_id: string;
+          kind: "post" | "remove";
+          state: ChatAppDeliveryState;
+          due_at: string;
+          lease_until: string | null;
+          attempts: number;
+          external_chat_id: string | null;
+          external_message_id: string | null;
+          reason: string | null;
+          created_at: string;
+          sent_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          app: ChatApp;
+          user_id: string;
+          idea_id: string;
+          message_id: string;
+          kind: "post" | "remove";
+          state?: ChatAppDeliveryState;
+          due_at?: string;
+          lease_until?: string | null;
+          attempts?: number;
+          external_chat_id?: string | null;
+          external_message_id?: string | null;
+          reason?: string | null;
+          created_at?: string;
+          sent_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          app?: ChatApp;
+          user_id?: string;
+          idea_id?: string;
+          message_id?: string;
+          kind?: "post" | "remove";
+          state?: ChatAppDeliveryState;
+          due_at?: string;
+          lease_until?: string | null;
+          attempts?: number;
+          external_chat_id?: string | null;
+          external_message_id?: string | null;
+          reason?: string | null;
+          created_at?: string;
+          sent_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "chat_app_deliveries_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_app_deliveries_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_app_deliveries_message_id_fkey";
+            columns: ["message_id"];
+            isOneToOne: false;
+            referencedRelation: "team_chat_messages";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      chat_app_inbound: {
+        Row: {
+          id: string;
+          app: ChatApp;
+          update_id: number;
+          user_id: string | null;
+          chat_message_id: string;
+          body: string | null;
+          idea_id: string | null;
+          prompt_message_id: string | null;
+          state: ChatAppInboundState;
+          created_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          id?: string;
+          app: ChatApp;
+          update_id: number;
+          user_id?: string | null;
+          chat_message_id?: string;
+          body?: string | null;
+          idea_id?: string | null;
+          prompt_message_id?: string | null;
+          state?: ChatAppInboundState;
+          created_at?: string;
+          expires_at?: string;
+        };
+        Update: {
+          id?: string;
+          app?: ChatApp;
+          update_id?: number;
+          user_id?: string | null;
+          chat_message_id?: string;
+          body?: string | null;
+          idea_id?: string | null;
+          prompt_message_id?: string | null;
+          state?: ChatAppInboundState;
+          created_at?: string;
+          expires_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "chat_app_inbound_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_app_inbound_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      chat_app_state: {
+        Row: {
+          app: ChatApp;
+          bot_username: string | null;
+          key_fingerprint: string | null;
+          webhook_set_at: string | null;
+          paused_until: string | null;
+        };
+        Insert: {
+          app: ChatApp;
+          bot_username?: string | null;
+          key_fingerprint?: string | null;
+          webhook_set_at?: string | null;
+          paused_until?: string | null;
+        };
+        Update: {
+          app?: ChatApp;
+          bot_username?: string | null;
+          key_fingerprint?: string | null;
+          webhook_set_at?: string | null;
+          paused_until?: string | null;
+        };
+        Relationships: [
         ];
       };
       board_task_comments: {
@@ -3735,6 +4012,14 @@ export type Database = {
           created_at: string;
           edited_at: string | null;
         }[];
+      };
+      claim_chat_app_deliveries: {
+        Args: { p_limit: number; p_app?: string };
+        Returns: Database["public"]["Tables"]["chat_app_deliveries"]["Row"][];
+      };
+      consume_chat_app_code: {
+        Args: { p_app: string; p_code_hash: string; p_external_id: string; p_username: string | null; p_display_name: string | null };
+        Returns: { outcome: string; owner_id: string | null }[];
       };
       team_chat_context: {
         Args: { p_idea_id: string; p_message_id: string };

@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { scrubBreadcrumb, scrubEvent } from "./src/lib/sentry-scrub";
 
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
@@ -11,4 +12,11 @@ Sentry.init({
 
   // Prevent OTel module duplication with Next.js 16 + Turbopack
   skipOpenTelemetrySetup: true,
+
+  // The Telegram code never runs on the edge today. The same scrub is applied anyway, so the bot
+  // key still could not reach Sentry if that changed.
+  beforeBreadcrumb: scrubBreadcrumb,
+  beforeSend: scrubEvent,
+  beforeSendTransaction: scrubEvent,
+  beforeSendSpan: scrubEvent,
 });

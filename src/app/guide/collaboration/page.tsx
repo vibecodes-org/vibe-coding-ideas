@@ -138,6 +138,11 @@ export default function CollaborationPage() {
             <li>A new <strong className="text-foreground">discussion</strong> is created on your idea (in-app + email)</li>
             <li>Someone <strong className="text-foreground">replies</strong> to a discussion you&apos;re part of (in-app + email)</li>
           </ul>
+          <p className="mb-4 text-muted-foreground">
+            If Telegram is switched on for this site, you can also get a project&apos;s{" "}
+            <strong className="text-foreground">team chat</strong> messages in a private Telegram chat and reply from there. Connect it, or switch single projects off, in{" "}
+            <Link href="/guide/settings" className="text-primary hover:underline">Settings</Link>.
+          </p>
           <div className="rounded-xl border border-border bg-muted/30 p-6">
             <p className="text-sm text-muted-foreground">
               <strong className="text-foreground">Tip:</strong> Customize your

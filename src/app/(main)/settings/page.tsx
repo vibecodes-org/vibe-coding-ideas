@@ -1,3 +1,6 @@
+import { isTelegramEnabled } from "@/lib/chat-apps/telegram/config";
+import { TelegramPlane } from "@/components/icons/telegram-plane";
+import { TelegramConnection } from "@/components/profile/telegram-connection";
 import { SettingsRow } from "@/components/profile/settings-row";
 import { Bot, Github, Key, Bell, Columns3, Cpu, Terminal, UserRound } from "lucide-react";
 import { requireAuth } from "@/lib/auth";
@@ -128,6 +131,14 @@ export default async function SettingsPage() {
           description="Connect GitHub to browse and create repos from ideas."
           action={<GithubConnection />}
         />
+        {isTelegramEnabled() && (
+          <SettingsRow
+            icon={TelegramPlane}
+            title="Telegram"
+            description="Get team chat messages on Telegram and reply from there."
+            action={<TelegramConnection />}
+          />
+        )}
         <SettingsRow
           icon={Bot}
           title="Manage agents"
