@@ -41,7 +41,15 @@ function panel(page: Page) {
 async function openChat(page: Page, ideaId: string) {
   await page.goto(`/ideas/${ideaId}/board`);
   await page.waitForLoadState("domcontentloaded");
-  await page.getByRole("button", { name: /^Team chat/ }).click({ timeout: EXPECT_TIMEOUT });
+  const button = page.getByRole("button", { name: /^Team chat/ });
+  await expect(button).toBeVisible({ timeout: EXPECT_TIMEOUT });
+  // The button is drawn before the page finishes loading, and a click before then does nothing.
+  // Click until the button reports pressed (open), so a swallowed click is retried and an
+  // already-open chat is never toggled shut.
+  await expect(async () => {
+    if ((await button.getAttribute("aria-pressed")) !== "true") await button.click({ timeout: 3000 });
+    await expect(button).toHaveAttribute("aria-pressed", "true", { timeout: 3000 });
+  }).toPass({ timeout: EXPECT_TIMEOUT });
   await expect(panel(page)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   await expect(page.getByLabel("Message the team")).toBeVisible({ timeout: EXPECT_TIMEOUT });
 }
@@ -211,10 +219,10 @@ test.describe("Team chat", () => {
     await expect(confirm).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await confirm.getByRole("button", { name: "Delete" }).click();
     await expect(confirm).toBeHidden({ timeout: EXPECT_TIMEOUT });
-    await expect(panel(a).getByText("Message deleted").last()).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(panel(a).getByText(/^(Message|\d+ messages) deleted$/).last()).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await reloadChat(b);
     await expect(panel(b).getByText(edited)).toHaveCount(0, { timeout: EXPECT_TIMEOUT });
-    await expect(panel(b).getByText("Message deleted").last()).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(panel(b).getByText(/^(Message|\d+ messages) deleted$/).last()).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("the owner can delete a collaborator's message, but a collaborator cannot delete the owner's", async ({
@@ -265,6 +273,118 @@ test.describe("Team chat", () => {
     expect(still!.body).toBe(fromA);
     // Local scope only: a global sign-out would end the browser sessions other tests use for this user.
     await clientB.auth.signOut({ scope: "local" });
+  });
+
+  test("on a touch screen Edit and Delete never cover the message text", async ({ userAPage: a }, testInfo) => {
+    test.skip(testInfo.project.name !== "Mobile Chrome", "Touch controls are for screens without hover");
+    await openChat(a, memberIdeaId);
+    const texts = [
+      `one ${Date.now()}`,
+      `two from the same person straight after, long enough to run across several lines of the phone screen ${"words ".repeat(30)}`,
+      "ok",
+    ];
+    for (const t of texts) {
+      await send(a, t);
+      await expect(row(a, t.slice(0, 12))).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    }
+    for (const t of texts) {
+      const r = row(a, t.slice(0, 12));
+      const edit = r.getByRole("button", { name: "Edit" });
+      await expect(edit).toBeVisible({ timeout: EXPECT_TIMEOUT });
+      const buttons = await r.getByRole("button").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
+      const textBox = await r.locator("p").first().boundingBox();
+      for (const b of buttons) {
+        const overlaps = b.left < textBox!.x + textBox!.width && b.right > textBox!.x &&
+          b.top < textBox!.y + textBox!.height && b.bottom > textBox!.y;
+        expect(overlaps).toBe(false);
+      }
+    }
+  });
+
+  test("with a mouse, the Edit and Delete bar sits on the name line and covers no name, time or words", async ({
+    userAPage: a,
+  }, testInfo) => {
+    test.skip(testInfo.project.name === "Mobile Chrome", "The hover bar is for mouse screens");
+    // A fresh chat, so this message is the first one and certainly has a name line.
+    const own = await createTestIdea(userAId, { title: scopedTitle("Team chat hover bar") });
+    await createTestBoardWithTasks(own.id, 1);
+    await a.setViewportSize({ width: 1280, height: 800 });
+    await openChat(a, own.id);
+    const text = `hover bar ${Date.now()}`;
+    await send(a, text);
+    const r = row(a, text);
+    await expect(r).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await r.hover();
+    const edit = r.getByRole("button", { name: "Edit" });
+    await expect(edit).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    const barBox = await edit.evaluate((el) => {
+      const bar = el.parentElement!.getBoundingClientRect();
+      return { left: bar.left, right: bar.right, top: bar.top, bottom: bar.bottom };
+    });
+    const header = (await r.getByTestId("message-header").boundingBox())!;
+    const textBox = (await r.locator("p").first().boundingBox())!;
+    // On the name line: starting no higher than the row's own top padding, above the words.
+    expect(barBox.top).toBeGreaterThanOrEqual(header.y - 7);
+    expect(barBox.bottom).toBeLessThanOrEqual(textBox.y + 1);
+    // Beside the name, the tag and the time, not over them.
+    const parts = await r.getByTestId("message-header").locator("span").evaluateAll((els) =>
+      els.map((e) => e.getBoundingClientRect().right)
+    );
+    for (const right of parts) expect(right).toBeLessThanOrEqual(barBox.left + 1);
+  });
+
+  test("with the chat open at tablet widths every toolbar button stays reachable", async ({ userAPage: a }, testInfo) => {
+    test.skip(testInfo.project.name === "Mobile Chrome", "Tablet widths are checked on the desktop project");
+    // Open the chat once, then only resize: the page remembers an open chat, so opening again
+    // through the button would close it.
+    await a.setViewportSize({ width: 768, height: 800 });
+    await openChat(a, memberIdeaId);
+    const main = a.getByRole("main");
+    const buttons = {
+      "Team chat": a.getByRole("button", { name: /^Team chat/ }),
+      Import: a.getByTestId("import-button"),
+      Launch: main.getByRole("button", { name: /^Launch / }).first(),
+      "AI Generate Tasks": main.getByRole("button", { name: /AI Generate Tasks/ }).first(),
+    };
+    for (const width of [768, 769, 800, 820, 850, 900]) {
+      await a.setViewportSize({ width, height: 800 });
+      await expect(panel(a)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+      const panelLeft = (await panel(a).boundingBox())!.x;
+      for (const [name, btn] of Object.entries(buttons)) {
+        await expect(btn, `${name} at ${width}px`).toBeVisible({ timeout: EXPECT_TIMEOUT });
+        await expect
+          .poll(async () => {
+            const box = (await btn.boundingBox())!;
+            return box.x >= 0 && box.x + box.width <= panelLeft + 1;
+          }, { message: `${name} sits left of the chat at ${width}px`, timeout: EXPECT_TIMEOUT })
+          .toBe(true);
+        // Nothing clipped: the button shows all of its own content.
+        const clipped = await btn.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+        expect(clipped, `${name} is clipped at ${width}px`).toBe(false);
+      }
+      // The Team chat label itself is shown (not collapsed to the icon) from 768px.
+      await expect(buttons["Team chat"].getByText("Team chat")).toBeVisible();
+    }
+  });
+
+  test("several deleted messages in a row show as one line", async ({ userAPage: a }) => {
+    await openChat(a, memberIdeaId);
+    const stamp = Date.now();
+    const first = `run ${stamp} a`;
+    const second = `run ${stamp} b`;
+    // Wait for each message to appear before sending the next.
+    await send(a, first);
+    await expect(row(a, first)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await send(a, second);
+    await expect(row(a, second)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    for (const t of [first, second]) {
+      await (await actionButton(a, t, "Delete")).click();
+      await a.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+      await expect(a.getByRole("alertdialog")).toBeHidden({ timeout: EXPECT_TIMEOUT });
+    }
+    await expect(panel(a).getByTestId("deleted-run").last()).toContainText(/\d+ messages deleted/, {
+      timeout: EXPECT_TIMEOUT,
+    });
   });
 
   test("deleted text no longer turns up in search", async ({ userAPage: a }) => {

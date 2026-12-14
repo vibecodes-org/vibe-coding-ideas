@@ -1,0 +1,21 @@
+{
+  "title": "Team chat: easier to read on phones and tablets",
+  "items": [
+    {
+      "type": "fix",
+      "description": "On a phone or tablet, the Edit and Delete buttons no longer sit on top of your messages. They now have their own row underneath the text. On a computer they still appear when you point at a message, now level with the sender's name so they don't hide any words."
+    },
+    {
+      "type": "fix",
+      "description": "On a tablet with the team chat open, the board's top buttons (Import, AI Generate Tasks, Launch and Team chat) no longer slide out of sight behind the chat. They move onto a second line when there isn't room."
+    },
+    {
+      "type": "improvement",
+      "description": "Several deleted messages in a row now show as one line, such as \"9 messages deleted\", instead of a line each. A single deleted message still says \"Message deleted\"."
+    },
+    {
+      "type": "fix",
+      "description": "If you send a message and type the next one while the first is still sending, your new words are no longer wiped. Both go out in order, and if a send fails your words come back into the box."
+    }
+  ]
+}

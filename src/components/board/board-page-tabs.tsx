@@ -108,7 +108,7 @@ export function BoardPageTabs({
       onValueChange={setActiveTab}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="mb-3 flex shrink-0 items-center gap-2">
+      <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
         <TabsList variant="line">
           <TabsTrigger value="board" className="gap-1.5">
             <LayoutDashboard className="h-3.5 w-3.5 text-blue-400" />

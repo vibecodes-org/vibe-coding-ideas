@@ -24,6 +24,7 @@ import { cn, getInitials } from "@/lib/utils";
 import { linkifyChat, mentionCandidates, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
 import { searchTeamChat, getTeamChatContext } from "@/actions/team-chat";
 import type { TeamChatMessageRow } from "@/lib/team-chat/post";
+import { buildChatEntries } from "./deleted-runs";
 import type { TeamChatSearchHit } from "@/lib/team-chat/read";
 import type { User } from "@/types";
 import { useTeamChat } from "./team-chat-provider";
@@ -149,6 +150,29 @@ function MessageItem({
     if (ok) setEditing(false);
   }
 
+  const actions = (
+    <>
+      {canEdit && (
+        <button
+          type="button"
+          onClick={() => { setDraft(m.body); setEditing(true); }}
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
+        >
+          <Pencil className="h-3 w-3" /> Edit
+        </button>
+      )}
+      {canDelete && (
+        <button
+          type="button"
+          onClick={() => setConfirmDelete(true)}
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
+        >
+          <Trash2 className="h-3 w-3" /> Delete
+        </button>
+      )}
+    </>
+  );
+
   const tag =
     m.posted_via === "ai_session" ? "AI session" : isBot || m.posted_via === "agent" ? "Agent" : null;
 
@@ -165,7 +189,16 @@ function MessageItem({
       <div className="w-7 shrink-0">{!grouped && <Person user={author} />}</div>
       <div className="min-w-0 flex-1">
         {!grouped && (
-          <div className="flex flex-wrap items-baseline gap-1.5">
+          <div
+            data-testid="message-header"
+            className={cn(
+              "flex flex-wrap items-baseline gap-1.5",
+              // Mouse: leave room at the right end of this line for the Edit/Delete bar, so the bar
+              // sits on this line and never over the name, time or the line above.
+              canEdit && "[@media(hover:hover)]:pr-36",
+              !canEdit && canDelete && "[@media(hover:hover)]:pr-20"
+            )}
+          >
             <span className="text-sm font-semibold text-zinc-100">
               {author?.full_name ?? author?.email ?? "Someone"}
             </span>
@@ -209,30 +242,25 @@ function MessageItem({
             {m.edited_at && <span className="text-[11px] text-zinc-500"> (edited)</span>}
           </div>
         )}
+        {(canEdit || canDelete) && !editing && (
+          // Touch: no hover, so the controls take their own row under the text and never cover it.
+          <div className="mt-1 hidden gap-1 text-xs [@media(hover:none)]:flex" data-testid="message-actions-touch">
+            {actions}
+          </div>
+        )}
       </div>
       {(canEdit || canDelete) && !editing && (
-        // Sticky so the buttons stay in view while the reader is partway down a very tall message.
-        <div className="pointer-events-none sticky top-1 z-10 -mr-2 h-0 w-0 shrink-0 self-start">
-        <div className="pointer-events-auto absolute right-0 top-0 hidden gap-1 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs shadow-md group-hover:flex group-focus-within:flex [@media(hover:none)]:flex">
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => { setDraft(m.body); setEditing(true); }}
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
-            >
-              <Pencil className="h-3 w-3" /> Edit
-            </button>
-          )}
-          {canDelete && (
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
-            >
-              <Trash2 className="h-3 w-3" /> Delete
-            </button>
-          )}
-        </div>
+        // Mouse: with a name line the bar sits on that line, at its right end (the line keeps room for
+        // it), so it covers no words. On a grouped message there is no name line, so the bar sits
+        // just above the top edge, over the gap; it can then cover the right end of the line above
+        // (accepted). Sticky so it stays in view on very tall messages.
+        <div
+          data-testid="message-actions-mouse"
+          className="pointer-events-none sticky top-8 z-10 -mr-2 hidden h-0 w-0 shrink-0 self-start [@media(hover:hover)]:block"
+        >
+          <div className={cn("pointer-events-auto absolute right-0 top-0 hidden gap-1 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs shadow-md group-hover:flex group-focus-within:flex", grouped ? "-translate-y-full" : "-translate-y-1.5")}>
+            {actions}
+          </div>
         </div>
       )}
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
@@ -253,6 +281,15 @@ function MessageItem({
   );
 }
 
+function DeletedRunLine({ count }: { count: number }) {
+  return (
+    <div className="flex gap-2 px-3 py-1" data-testid="deleted-run">
+      <div className="w-7 shrink-0" />
+      <p className="min-w-0 flex-1 text-sm italic text-zinc-500">{count} messages deleted</p>
+    </div>
+  );
+}
+
 function MessageList({
   items,
   highlightId,
@@ -266,26 +303,29 @@ function MessageList({
 }) {
   return (
     <>
-      {items.map((m, i) => {
-        const prev = items[i - 1];
-        const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString();
+      {buildChatEntries(items, { highlightId, newFromId }).map((entry) => {
+        const first = entry.kind === "message" ? entry.message : entry.messages[0];
         return (
-          <div key={m.id}>
-            {newDay && (
+          <div key={first.id}>
+            {entry.newDay && (
               <div className="my-2 flex items-center gap-2 px-3 text-[11px] text-zinc-500">
                 <span className="h-px flex-1 bg-zinc-800" />
-                {dayLabel(m.created_at)}
+                {dayLabel(first.created_at)}
                 <span className="h-px flex-1 bg-zinc-800" />
               </div>
             )}
-            {newFromId === m.id && (
+            {newFromId === first.id && (
               <div className="my-1 flex items-center gap-2 px-3 text-[11px] font-medium text-red-400">
                 <span className="h-px flex-1 bg-red-500/40" />
                 New
                 <span className="h-px flex-1 bg-red-500/40" />
               </div>
             )}
-            <MessageItem m={m} prev={newDay ? undefined : prev} highlighted={highlightId === m.id} readOnly={readOnly} />
+            {entry.kind === "deleted-run" ? (
+              <DeletedRunLine count={entry.messages.length} />
+            ) : (
+              <MessageItem m={entry.message} prev={entry.prev} highlighted={highlightId === entry.message.id} readOnly={readOnly} />
+            )}
           </div>
         );
       })}
@@ -296,7 +336,11 @@ function MessageList({
 function Composer() {
   const { mentionable, currentUserId, send } = useTeamChat();
   const [content, setContent] = useState("");
-  const [sending, setSending] = useState(false);
+  const [pending, setPending] = useState(0);
+  const sending = pending > 0;
+  // Sends go out one after another, in the order typed, so a message typed while an earlier one is
+  // still sending is neither lost nor sent out of order.
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -335,11 +379,16 @@ function Composer() {
 
   async function submit() {
     const text = content.trim();
-    if (!text || sending) return;
-    setSending(true);
-    const ok = await send(text);
-    setSending(false);
-    if (ok) setContent("");
+    if (!text) return;
+    // Empty the box now, so words typed while this one is sending are never wiped when it finishes.
+    setContent("");
+    setPending((n) => n + 1);
+    const run = chain.current.then(() => send(text));
+    chain.current = run.catch(() => false);
+    const ok = await run.catch(() => false);
+    setPending((n) => n - 1);
+    // A failed send puts the words back (in front of anything typed since), so nothing is lost.
+    if (!ok) setContent((cur) => (cur.trim() ? `${text}\n${cur}` : text));
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -393,7 +442,7 @@ function Composer() {
             onKeyDown={onKeyDown}
             className="max-h-32 min-h-[2.5rem] flex-1 resize-none bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
-          <Button size="icon" onClick={() => void submit()} disabled={sending || !content.trim()} aria-label="Send message" className="h-8 w-8 shrink-0">
+          <Button size="icon" onClick={() => void submit()} disabled={!content.trim()} aria-label="Send message" className="h-8 w-8 shrink-0">
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </Button>
         </div>
