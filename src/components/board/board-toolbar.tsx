@@ -308,7 +308,7 @@ export function BoardToolbar({
       <div className="hidden md:contents">{filterControls}</div>
 
       {!isReadOnly && (
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           <LaunchClaudeCodeButton
             variant="board"
             ideaId={ideaId}

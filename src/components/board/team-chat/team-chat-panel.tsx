@@ -24,6 +24,7 @@ import { cn, getInitials } from "@/lib/utils";
 import { linkifyChat, mentionCandidates, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
 import { searchTeamChat, getTeamChatContext } from "@/actions/team-chat";
 import type { TeamChatMessageRow } from "@/lib/team-chat/post";
+import { buildChatEntries } from "./deleted-runs";
 import type { TeamChatSearchHit } from "@/lib/team-chat/read";
 import type { User } from "@/types";
 import { useTeamChat } from "./team-chat-provider";
@@ -149,6 +150,29 @@ function MessageItem({
     if (ok) setEditing(false);
   }
 
+  const actions = (
+    <>
+      {canEdit && (
+        <button
+          type="button"
+          onClick={() => { setDraft(m.body); setEditing(true); }}
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
+        >
+          <Pencil className="h-3 w-3" /> Edit
+        </button>
+      )}
+      {canDelete && (
+        <button
+          type="button"
+          onClick={() => setConfirmDelete(true)}
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
+        >
+          <Trash2 className="h-3 w-3" /> Delete
+        </button>
+      )}
+    </>
+  );
+
   const tag =
     m.posted_via === "ai_session" ? "AI session" : isBot || m.posted_via === "agent" ? "Agent" : null;
 
@@ -209,30 +233,20 @@ function MessageItem({
             {m.edited_at && <span className="text-[11px] text-zinc-500"> (edited)</span>}
           </div>
         )}
+        {(canEdit || canDelete) && !editing && (
+          // Touch: no hover, so the controls take their own row under the text and never cover it.
+          <div className="mt-1 hidden gap-1 text-xs [@media(hover:none)]:flex" data-testid="message-actions-touch">
+            {actions}
+          </div>
+        )}
       </div>
       {(canEdit || canDelete) && !editing && (
-        // Sticky so the buttons stay in view while the reader is partway down a very tall message.
-        <div className="pointer-events-none sticky top-1 z-10 -mr-2 h-0 w-0 shrink-0 self-start">
-        <div className="pointer-events-auto absolute right-0 top-0 hidden gap-1 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs shadow-md group-hover:flex group-focus-within:flex [@media(hover:none)]:flex">
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => { setDraft(m.body); setEditing(true); }}
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
-            >
-              <Pencil className="h-3 w-3" /> Edit
-            </button>
-          )}
-          {canDelete && (
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
-            >
-              <Trash2 className="h-3 w-3" /> Delete
-            </button>
-          )}
-        </div>
+        // Mouse: a bar that sits just above the top edge of the message, so it is over the gap and the
+        // name line, not over the words. Sticky so it stays in view on very tall messages.
+        <div className="pointer-events-none sticky top-8 z-10 -mr-2 hidden h-0 w-0 shrink-0 self-start [@media(hover:hover)]:block">
+          <div className="pointer-events-auto absolute right-0 top-0 hidden -translate-y-full gap-1 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs shadow-md group-hover:flex group-focus-within:flex">
+            {actions}
+          </div>
         </div>
       )}
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
@@ -253,6 +267,15 @@ function MessageItem({
   );
 }
 
+function DeletedRunLine({ count }: { count: number }) {
+  return (
+    <div className="flex gap-2 px-3 py-1" data-testid="deleted-run">
+      <div className="w-7 shrink-0" />
+      <p className="min-w-0 flex-1 text-sm italic text-zinc-500">{count} messages deleted</p>
+    </div>
+  );
+}
+
 function MessageList({
   items,
   highlightId,
@@ -266,26 +289,29 @@ function MessageList({
 }) {
   return (
     <>
-      {items.map((m, i) => {
-        const prev = items[i - 1];
-        const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString();
+      {buildChatEntries(items, { highlightId, newFromId }).map((entry) => {
+        const first = entry.kind === "message" ? entry.message : entry.messages[0];
         return (
-          <div key={m.id}>
-            {newDay && (
+          <div key={first.id}>
+            {entry.newDay && (
               <div className="my-2 flex items-center gap-2 px-3 text-[11px] text-zinc-500">
                 <span className="h-px flex-1 bg-zinc-800" />
-                {dayLabel(m.created_at)}
+                {dayLabel(first.created_at)}
                 <span className="h-px flex-1 bg-zinc-800" />
               </div>
             )}
-            {newFromId === m.id && (
+            {newFromId === first.id && (
               <div className="my-1 flex items-center gap-2 px-3 text-[11px] font-medium text-red-400">
                 <span className="h-px flex-1 bg-red-500/40" />
                 New
                 <span className="h-px flex-1 bg-red-500/40" />
               </div>
             )}
-            <MessageItem m={m} prev={newDay ? undefined : prev} highlighted={highlightId === m.id} readOnly={readOnly} />
+            {entry.kind === "deleted-run" ? (
+              <DeletedRunLine count={entry.messages.length} />
+            ) : (
+              <MessageItem m={entry.message} prev={entry.prev} highlighted={highlightId === entry.message.id} readOnly={readOnly} />
+            )}
           </div>
         );
       })}

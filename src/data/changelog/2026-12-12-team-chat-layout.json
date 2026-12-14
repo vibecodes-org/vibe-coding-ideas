@@ -3,7 +3,7 @@
   "items": [
     {
       "type": "improvement",
-      "description": "On a computer, opening the team chat now makes room for it instead of covering the right side of the board. Every column and the Launch button stay visible, and the Team chat button stays in place and shows as pressed."
+      "description": "On a computer, opening the team chat now makes room for it instead of covering the right side of the board. Every column and the Launch button stay within reach, and the Team chat button stays in place and shows as pressed."
     },
     {
       "type": "improvement",

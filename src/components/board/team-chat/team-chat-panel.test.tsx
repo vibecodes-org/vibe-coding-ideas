@@ -129,3 +129,38 @@ describe("search results", () => {
     expect(screen.getByText("rounding")).toBeTruthy();
   });
 });
+
+describe("deleted messages and message controls", () => {
+  const row = (id: string, over: Record<string, unknown> = {}) => ({
+    id, idea_id: "idea", author_id: "me", body: `hello ${id}`, mentions: [], posted_via: "board",
+    created_at: "2026-12-10T10:00:00Z", edited_at: null, deleted_at: null, ...over,
+  });
+  const del = (id: string, author = "me") =>
+    row(id, { author_id: author, body: "", deleted_at: "2026-12-10T11:00:00Z" });
+
+  it("shows a run of deleted messages as one line, a single one as before", () => {
+    setCtx({ messages: [row("a"), del("b"), del("c", "p"), del("d"), row("e"), del("f")] });
+    render(<TeamChatPanel />);
+    expect(screen.getByText("3 messages deleted")).toBeTruthy();
+    expect(screen.getAllByText("Message deleted")).toHaveLength(1);
+  });
+
+  it("splits a run with a live message and updates when a message in it is deleted", () => {
+    setCtx({ messages: [del("a"), row("b"), del("c")] });
+    const { rerender } = render(<TeamChatPanel />);
+    expect(screen.queryByTestId("deleted-run")).toBeNull();
+    setCtx({ messages: [del("a"), del("b"), del("c")] });
+    rerender(<TeamChatPanel />);
+    expect(screen.getByText("3 messages deleted")).toBeTruthy();
+  });
+
+  it("gives touch screens their own controls row under the text, apart from the hover bar", () => {
+    setCtx({ messages: [row("a")] });
+    render(<TeamChatPanel />);
+    const touch = screen.getByTestId("message-actions-touch");
+    expect(touch.className).toContain("[@media(hover:none)]:flex");
+    expect(touch.className).toContain("hidden");
+    // In the text column, not absolutely positioned over it.
+    expect(touch.className).not.toContain("absolute");
+  });
+});
