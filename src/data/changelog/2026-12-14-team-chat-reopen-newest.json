@@ -11,7 +11,11 @@
     },
     {
       "type": "fix",
-      "description": "The unread count on the Team chat button now clears only once you are looking at the newest message, and it no longer shows messages you have already read as New when you reopen the chat."
+      "description": "If the connection drops and comes back, the chat now refreshes quietly in the background. It no longer flashes \"Loading messages...\" and throws you back to the top, and if you had scrolled up you stay where you were. If a refresh fails, your messages stay on screen."
+    },
+    {
+      "type": "fix",
+      "description": "The unread count on the Team chat button now clears only once you are looking at the newest message, it no longer shows messages you have already read as New when you reopen the chat, and it is brought up to date after a dropped connection and when you close the chat."
     },
     {
       "type": "fix",

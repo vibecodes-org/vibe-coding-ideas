@@ -628,15 +628,17 @@ export const CHAT_PANEL_WIDTH_PX = 380;
 export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   const {
     currentUserId, open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
-    newFromId, focusMessageId, setFocusMessageId, mentionable, people, currentUserId: me, reportAtNewest,
+    newFromId, focusMessageId, setFocusMessageId, mentionable, reportAtNewest,
   } = useTeamChat();
+  const me = currentUserId;
   const [searching, setSearching] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const prevCount = useRef(0);
-  // The list element and newest message the last pass looked at. The list is a new element every
-  // time the panel opens or search closes, and it starts at the top, so these refs (which outlive
-  // it) must not decide whether to scroll.
+  // The list element and newest message the last pass looked at. The list is new the first time
+  // messages are really on screen: when the panel opens, when search closes, and when the first
+  // load finishes (the element exists earlier, but shows "Loading messages..."). It starts at the
+  // top, so these refs (which outlive it) must not decide whether to scroll.
   const builtFor = useRef<HTMLElement | null>(null);
   const lastId = useRef<string | null>(null);
 
@@ -668,9 +670,18 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   // link to a message goes to that message; "Load older" (nothing new at the end) keeps its place.
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || searching) {
+    if (!el || searching || loadState !== "ready") {
+      // Search, "Loading messages..." or the error text is showing, not the messages.
       builtFor.current = null;
       reportAtNewest(false);
+      return;
+    }
+    if (messages.length === 0) {
+      // An empty chat has no list yet; the first message to arrive starts it at the newest.
+      builtFor.current = null;
+      prevCount.current = 0;
+      lastId.current = null;
+      reportAtNewest(true);
       return;
     }
     const fresh = builtFor.current !== el;
@@ -688,16 +699,14 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
         return;
       }
     }
-    if (messages.length > 0) {
-      const mine = gotNewest && newest.author_id === me;
-      if (fresh || mine || (gotNewest && stickRef.current) || prevCount.current === 0) {
-        el.scrollTop = el.scrollHeight;
-        stickRef.current = true;
-      }
+    const mine = gotNewest && newest.author_id === me;
+    if (fresh || mine || (gotNewest && stickRef.current) || prevCount.current === 0) {
+      el.scrollTop = el.scrollHeight;
+      stickRef.current = true;
     }
     prevCount.current = messages.length;
     lastId.current = newestId;
-    reportAtNewest(loadState === "ready" && el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+    reportAtNewest(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
   }, [messages, loadState, open, searching, focusMessageId, me, reportAtNewest]);
 
   useEffect(() => {
@@ -832,7 +841,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
               <p className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-zinc-400">
                 <Loader2 className="h-4 w-4 animate-spin" /> Loading messages...
               </p>
-            ) : loadState === "error" && messages.length === 0 ? (
+            ) : loadState === "error" ? (
               <div className="px-4 py-8 text-center text-sm text-red-400">
                 Could not load the chat.{" "}
                 <button type="button" className="underline" onClick={reload}>Try again</button>

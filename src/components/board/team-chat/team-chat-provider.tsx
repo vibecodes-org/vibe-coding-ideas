@@ -108,6 +108,12 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   const atNewestRef = useRef(false);
   const messagesRef = useRef<TeamChatMessageRow[]>([]);
   messagesRef.current = messages;
+  // Set after the first successful load. From then on, loads run in the background: the list
+  // stays on screen and the state stays "ready" (a swap to "Loading messages..." would empty the
+  // list and throw the reader back to the top).
+  const loadedOnceRef = useRef(false);
+  // A background refresh failed and nothing has fetched since; opening the chat tries again.
+  const staleRef = useRef(false);
 
   const people = useMemo(() => new Map(mentionable.map((u) => [u.id, u])), [mentionable]);
 
@@ -129,15 +135,26 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   }, [ideaId]);
 
   const loadLatest = useCallback(async () => {
-    setLoadState("loading");
+    const background = loadedOnceRef.current;
+    if (!background) setLoadState("loading");
     try {
       const rows = await loadTeamChat(ideaId);
       setMessages((prev) => mergeMessages(prev, rows));
-      setHasMore(rows.length >= 50);
+      // "Load older" owns this flag after the first load; a refresh must not set it again.
+      if (!background) setHasMore(rows.length >= 50);
+      loadedOnceRef.current = true;
+      staleRef.current = false;
       setLoadState("ready");
     } catch (e) {
-      setLoadState("error");
-      toast.error(errMsg(e, "Could not load the chat"));
+      if (background) {
+        // Keep the messages and "ready". Open: tell the reader, since they may be missing
+        // some. Closed: stay quiet, and try again when the chat is next opened.
+        staleRef.current = true;
+        if (openRef.current) toast.error(errMsg(e, "Could not refresh the chat"));
+      } else {
+        setLoadState("error");
+        toast.error(errMsg(e, "Could not load the chat"));
+      }
     }
   }, [ideaId]);
 
@@ -151,15 +168,22 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
         lastReadRef.current = newest.created_at;
       }
     } catch {
-      // The next heartbeat retries; the badge just stays until then.
+      // The read time is not saved and the badge stays. The next heartbeat (while the reader is
+      // still at the newest message) saves it and clears the number.
     }
   }, [ideaId]);
 
   const setOpen = useCallback(
     (next: boolean) => {
+      const wasOpen = openRef.current;
       setOpenState(next);
       openRef.current = next;
       if (!next) atNewestRef.current = false;
+      // Closing: fetch the real unread number, which also counts messages that arrived while
+      // the reader was scrolled up and so were never marked read.
+      if (!next && wasOpen) void refreshSummary();
+      // Opening after a failed background refresh: catch up now.
+      if (next && staleRef.current) void loadLatest();
       try {
         window.localStorage.setItem(storageKey, next ? "1" : "0");
       } catch {
@@ -172,7 +196,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
         setNewFromId(firstUnread?.id ?? null);
       }
     },
-    [storageKey, currentUserId]
+    [storageKey, currentUserId, refreshSummary, loadLatest]
   );
 
   const reportAtNewest = useCallback(
@@ -260,21 +284,30 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
           // After a reconnect, fetch what was missed while offline.
-          if (subscribedBefore && (openRef.current || messagesRef.current.length > 0)) void loadLatest();
+          if (subscribedBefore) {
+            if (openRef.current || messagesRef.current.length > 0) void loadLatest();
+            // Closed: the unread number may be too low after messages were missed.
+            if (!openRef.current) void refreshSummary();
+          }
           subscribedBefore = true;
         }
       });
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [ideaId, currentUserId, markRead, loadLatest]);
+  }, [ideaId, currentUserId, markRead, loadLatest, refreshSummary]);
 
   // "Here now" heartbeat, paused while the tab is hidden.
   useEffect(() => {
     const beat = () => {
       if (document.visibilityState !== "visible") return;
-      touchTeamChat(ideaId, openRef.current && atNewestRef.current)
-        .then(() => (openRef.current ? refreshSummary() : undefined))
+      const markingRead = openRef.current && atNewestRef.current;
+      touchTeamChat(ideaId, markingRead)
+        .then(() => {
+          // Saving the read time is what a retry of a failed mark-as-read needs; clear the badge.
+          if (markingRead) setUnread(0);
+          return openRef.current ? refreshSummary() : undefined;
+        })
         .catch(() => undefined);
     };
     const t = window.setInterval(beat, HEARTBEAT_MS);

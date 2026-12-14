@@ -330,8 +330,6 @@ describe("scrolling to the newest message", () => {
   });
 
   it("goes to a linked message and stays there after the highlight clears", () => {
-    const target = document.createElement("div");
-    target.id = "chat-msg-m2";
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     setCtx({ messages: many, focusMessageId: "m2" });
@@ -341,7 +339,44 @@ describe("scrolling to the newest message", () => {
     setCtx({ messages: many, focusMessageId: null });
     rerender(<TeamChatPanel />);
     expect(list().scrollTop).toBe(300);
-    void target;
+  });
+
+  it("starts at the newest when the list goes from loading with one message to ready with many", () => {
+    // The one message that arrived live is also the newest of the load, so the newest id does not
+    // change when the load finishes. The list is new the first time messages are really shown.
+    setCtx({ messages: [many[11]], loadState: "loading" });
+    const { rerender } = render(<TeamChatPanel />);
+    expect(screen.getByText("Loading messages...")).toBeTruthy();
+    heights.scrollHeight = 1400;
+    tops.delete(list());
+    setCtx({ messages: many, loadState: "ready" });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(1400);
+  });
+
+  it("does not report the reader at the newest message while the messages are not on screen", () => {
+    const reportAtNewest = vi.fn();
+    setCtx({ messages: [many[11]], loadState: "loading", reportAtNewest });
+    const { rerender } = render(<TeamChatPanel />);
+    expect(reportAtNewest).not.toHaveBeenCalledWith(true);
+    setCtx({ messages: many, loadState: "ready", reportAtNewest });
+    rerender(<TeamChatPanel />);
+    expect(reportAtNewest).toHaveBeenLastCalledWith(true);
+  });
+
+  it("shows the error with Try again for a failed first load even if a live message is held", () => {
+    setCtx({ messages: [many[11]], loadState: "error" });
+    render(<TeamChatPanel />);
+    expect(screen.getByText("Try again")).toBeTruthy();
+  });
+
+  it("keeps a scrolled-up reader in place when the same messages come back as a new array", () => {
+    setCtx({ messages: many });
+    const { rerender } = render(<TeamChatPanel />);
+    scrollTo(list(), 500);
+    setCtx({ messages: [...many] });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(500);
   });
 
   it("tells the provider the reader is at the newest message only when they are", () => {
