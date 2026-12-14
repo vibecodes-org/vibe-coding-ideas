@@ -1,0 +1,178 @@
+"use server";
+
+import { z } from "zod";
+import { requireAuth } from "@/lib/auth";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
+import { logger } from "@/lib/logger";
+import { isChatTeamMember } from "@/lib/team-chat/post";
+import { isTelegramEnabled } from "@/lib/chat-apps/telegram/config";
+import { ensureTelegramRegistered } from "@/lib/chat-apps/telegram/register";
+import { CONNECT_CODE_TTL_MS, generateConnectCode, hashConnectCode } from "@/lib/chat-apps/codes";
+
+/*
+ * Telegram connection actions. The signed-in person always comes from the session, never from an
+ * argument. The tables are private to the server, so every read and write here uses the service
+ * role after that check. Nothing is read or written for anyone else.
+ */
+
+export interface TelegramProject {
+  id: string;
+  title: string;
+  on: boolean;
+}
+
+export type TelegramStatus =
+  | { enabled: false }
+  | {
+      enabled: true;
+      connected: boolean;
+      blocked: boolean;
+      username: string | null;
+      connectedAt: string | null;
+      projects: TelegramProject[];
+    };
+
+async function projectsFor(userId: string) {
+  const db = createServiceRoleClient();
+  const [{ data: own }, { data: collab }, { data: mutes }] = await Promise.all([
+    db.from("ideas").select("id, title").eq("author_id", userId),
+    db.from("collaborators").select("idea_id, ideas(id, title)").eq("user_id", userId),
+    db.from("chat_app_mutes").select("idea_id").eq("user_id", userId).eq("app", "telegram"),
+  ]);
+  const off = new Set((mutes ?? []).map((m) => m.idea_id));
+  const map = new Map<string, string>();
+  for (const i of own ?? []) map.set(i.id, i.title);
+  for (const c of (collab ?? []) as unknown as { ideas: { id: string; title: string } | null }[]) {
+    if (c.ideas) map.set(c.ideas.id, c.ideas.title);
+  }
+  const projects: TelegramProject[] = [...map]
+    .map(([id, title]) => ({ id, title, on: !off.has(id) }))
+    .sort((a, b) => a.title.localeCompare(b.title));
+  return projects;
+}
+
+export async function getTelegramStatus(): Promise<TelegramStatus> {
+  if (!isTelegramEnabled()) return { enabled: false };
+  const { user } = await requireAuth();
+  const db = createServiceRoleClient();
+  const { data: link, error } = await db
+    .from("chat_app_links")
+    .select("username, display_name, connected_at, blocked_at")
+    .eq("user_id", user.id)
+    .eq("app", "telegram")
+    .maybeSingle();
+  if (error) {
+    logger.error("getTelegramStatus failed", { error: error.message });
+    throw new Error("Could not load Telegram status");
+  }
+  return {
+    enabled: true,
+    connected: !!link,
+    blocked: !!link?.blocked_at,
+    username: link?.username ?? link?.display_name ?? null,
+    connectedAt: link?.connected_at ?? null,
+    projects: link ? await projectsFor(user.id) : [],
+  };
+}
+
+export type StartResult =
+  | { ok: true; url: string; expiresAt: string }
+  | { ok: false; error: string };
+
+/** Makes a one-time personal link (10 minutes, one use). A new one replaces any older one. */
+export async function startTelegramConnect(): Promise<StartResult> {
+  if (!isTelegramEnabled()) return { ok: false, error: "Telegram is not available yet." };
+  const { user } = await requireAuth();
+  const db = createServiceRoleClient();
+  const username = await ensureTelegramRegistered(db);
+  if (!username) return { ok: false, error: "We couldn't reach Telegram just now. Your team chat still works as normal." };
+  const code = generateConnectCode();
+  const expiresAt = new Date(Date.now() + CONNECT_CODE_TTL_MS).toISOString();
+  const { error } = await db.from("chat_app_connect_codes").upsert(
+    { user_id: user.id, app: "telegram", code_hash: hashConnectCode(code), expires_at: expiresAt, used_at: null, result: null, created_at: new Date().toISOString() },
+    { onConflict: "user_id,app" }
+  );
+  if (error) {
+    logger.error("startTelegramConnect failed", { error: error.message });
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
+  return { ok: true, url: `https://t.me/${username}?start=${code}`, expiresAt };
+}
+
+export type ConnectResult = {
+  status: "waiting" | "connected" | "expired" | "already_linked" | "other_connected";
+};
+
+/** Polled by the connect box until the person presses Start in Telegram. */
+export async function getTelegramConnectResult(): Promise<ConnectResult> {
+  if (!isTelegramEnabled()) return { status: "expired" };
+  const { user } = await requireAuth();
+  const db = createServiceRoleClient();
+  const [{ data: link }, { data: code }] = await Promise.all([
+    db.from("chat_app_links").select("user_id").eq("user_id", user.id).eq("app", "telegram").maybeSingle(),
+    db.from("chat_app_connect_codes").select("expires_at, used_at, result").eq("user_id", user.id).eq("app", "telegram").maybeSingle(),
+  ]);
+  if (link) return { status: "connected" };
+  if (code?.result === "already_linked" || code?.result === "other_connected") return { status: code.result };
+  if (!code || code.used_at || new Date(code.expires_at).getTime() <= Date.now()) return { status: "expired" };
+  return { status: "waiting" };
+}
+
+export async function disconnectTelegram(): Promise<{ ok: boolean; error?: string }> {
+  const { user } = await requireAuth();
+  const db = createServiceRoleClient();
+  await db.from("chat_app_deliveries").update({ state: "skipped", reason: "disconnected" }).eq("user_id", user.id).eq("app", "telegram").eq("state", "pending");
+  const { error } = await db.from("chat_app_links").delete().eq("user_id", user.id).eq("app", "telegram");
+  if (error) {
+    logger.error("disconnectTelegram failed", { error: error.message });
+    return { ok: false, error: "Could not disconnect. Please try again." };
+  }
+  await db.from("chat_app_connect_codes").delete().eq("user_id", user.id).eq("app", "telegram");
+  return { ok: true };
+}
+
+const offSchema = z.array(z.string().uuid()).max(500);
+
+/** Saves which projects are switched OFF. New projects start on. Only projects the person is on count. */
+export async function saveTelegramProjects(offIds: string[]): Promise<{ ok: boolean; error?: string }> {
+  const parsed = offSchema.safeParse(offIds);
+  if (!parsed.success) return { ok: false, error: "Something went wrong. Please try again." };
+  const { user } = await requireAuth();
+  const mine = new Set((await projectsFor(user.id)).map((p) => p.id));
+  const off = [...new Set(parsed.data)].filter((id) => mine.has(id));
+  const db = createServiceRoleClient();
+  const { error: delError } = await db.from("chat_app_mutes").delete().eq("user_id", user.id).eq("app", "telegram");
+  if (delError) {
+    logger.error("saveTelegramProjects delete failed", { error: delError.message });
+    return { ok: false, error: "Could not save. Please try again." };
+  }
+  if (off.length > 0) {
+    const { error } = await db.from("chat_app_mutes").insert(off.map((idea_id) => ({ user_id: user.id, app: "telegram" as const, idea_id })));
+    if (error) {
+      logger.error("saveTelegramProjects insert failed", { error: error.message });
+      return { ok: false, error: "Could not save. Please try again." };
+    }
+  }
+  return { ok: true };
+}
+
+/** How many people on this project's team get its chat on Telegram. A count only, for team members only. */
+export async function getTelegramTeamCount(ideaId: string): Promise<number> {
+  z.string().uuid().parse(ideaId);
+  if (!isTelegramEnabled()) return 0;
+  const { user } = await requireAuth();
+  const db = createServiceRoleClient();
+  if (!(await isChatTeamMember(db, ideaId, user.id))) return 0;
+  const [{ data: idea }, { data: collabs }] = await Promise.all([
+    db.from("ideas").select("author_id").eq("id", ideaId).maybeSingle(),
+    db.from("collaborators").select("user_id").eq("idea_id", ideaId),
+  ]);
+  const ids = [...new Set([idea?.author_id, ...(collabs ?? []).map((c) => c.user_id)].filter((x): x is string => !!x))];
+  if (ids.length === 0) return 0;
+  const [{ data: links }, { data: mutes }] = await Promise.all([
+    db.from("chat_app_links").select("user_id").eq("app", "telegram").is("blocked_at", null).in("user_id", ids),
+    db.from("chat_app_mutes").select("user_id").eq("app", "telegram").eq("idea_id", ideaId),
+  ]);
+  const muted = new Set((mutes ?? []).map((m) => m.user_id));
+  return (links ?? []).filter((l) => !muted.has(l.user_id)).length;
+}

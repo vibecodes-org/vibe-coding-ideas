@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { formatDistanceToNowStrict } from "date-fns";
+import { TelegramPanelLine, telegramCountText, useTelegramPanelInfo } from "./telegram-panel-line";
 import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -174,7 +175,13 @@ function MessageItem({
   );
 
   const tag =
-    m.posted_via === "ai_session" ? "AI session" : isBot || m.posted_via === "agent" ? "Agent" : null;
+    m.posted_via === "ai_session"
+      ? "AI session"
+      : m.posted_via === "telegram"
+        ? "Telegram"
+        : isBot || m.posted_via === "agent"
+          ? "Agent"
+          : null;
 
   return (
     <div
@@ -206,7 +213,11 @@ function MessageItem({
               <span
                 className={cn(
                   "rounded px-1 text-[10px] font-medium",
-                  tag === "Agent" ? "bg-emerald-500/15 text-emerald-300" : "bg-violet-500/15 text-violet-300"
+                  tag === "Agent"
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : tag === "Telegram"
+                      ? "bg-sky-500/15 text-sky-300"
+                      : "bg-violet-500/15 text-violet-300"
                 )}
               >
                 {tag}
@@ -628,8 +639,9 @@ export const CHAT_PANEL_WIDTH_PX = 380;
 export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   const {
     currentUserId, open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
-    newFromId, focusMessageId, setFocusMessageId, mentionable, reportAtNewest,
+    newFromId, focusMessageId, setFocusMessageId, mentionable, reportAtNewest, ideaId,
   } = useTeamChat();
+  const telegram = useTelegramPanelInfo(ideaId, open);
   const me = currentUserId;
   const [searching, setSearching] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -820,8 +832,9 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
           </span>
         </div>
         <p className="mt-1 flex items-center gap-1 text-[11px] text-zinc-500">
-          <Lock className="h-3 w-3" /> Only the {teamPeople} {teamPeople === 1 ? "person" : "people"} on this project&apos;s team, and its agents, can see this chat.
+          <Lock className="h-3 w-3" /> Only the {teamPeople} {teamPeople === 1 ? "person" : "people"} on this project&apos;s team, and its agents, can see this chat.{telegramCountText(telegram.count)}
         </p>
+        <TelegramPanelLine ideaId={ideaId} info={telegram} />
       </header>
 
       {searching ? (

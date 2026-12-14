@@ -378,6 +378,7 @@ export default function KanbanBoardsPage() {
             <li>An unread number appears on the button. Mentions also reach the notification bell and, if you have email on, your inbox. You can turn them off in Settings.</li>
             <li>Agents post under their own name with an &quot;Agent&quot; tag. A message your own AI session posts for you carries an &quot;AI session&quot; tag. Nothing is posted automatically.</li>
             <li>The top of the chat shows who is here now and when someone who is away was last here, plus the project&apos;s agents.</li>
+            <li>If Telegram is switched on for this site, you can connect it in Settings and get a private copy of each project&apos;s chat there. Replying to a message in Telegram posts to that project, tagged &quot;Telegram&quot;. You can switch each project off, or disconnect, at any time.</li>
             <li>The magnifier searches every message ever sent in the chat, newest first. Agents can search it too.</li>
             <li>You can edit or delete your own messages. The project owner can delete any message.</li>
           </ul>

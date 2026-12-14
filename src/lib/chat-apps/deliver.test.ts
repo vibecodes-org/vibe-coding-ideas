@@ -1,0 +1,94 @@
+import { describe, it, expect, vi } from "vitest";
+import { fakeSupabase, type FakeCall } from "@/test/fake-supabase";
+import type { ChatAppDelivery } from "@/types";
+import { processDeliveries, backoffSeconds } from "./deliver";
+import type { TelegramOutcome } from "./telegram/api";
+
+const delivery = (over: Partial<ChatAppDelivery> = {}): ChatAppDelivery => ({
+  id: "d1", app: "telegram", user_id: "u1", idea_id: "i1", message_id: "m1", kind: "post", state: "sending",
+  due_at: "", lease_until: null, attempts: 1, external_chat_id: null, external_message_id: null, reason: null,
+  created_at: "", sent_at: null, ...over,
+});
+
+function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null }) {
+  let claimed = false;
+  const fake = fakeSupabase({
+    rpc: () => {
+      if (claimed) return { data: [] };
+      claimed = true;
+      return { data: [opts.d ?? delivery()] };
+    },
+    tables: {
+      team_chat_messages: () => ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: "hello", posted_via: "board", deleted_at: opts.deleted ? "x" : null, created_at: "2026-12-14T10:00:00Z" } }),
+      chat_app_links: (c: FakeCall) => ({ data: c.op === "select" ? { external_id: "555", blocked_at: opts.blockedLink ? "x" : null } : null }),
+      chat_app_mutes: () => ({ data: opts.muted ? { idea_id: "i1" } : null }),
+      team_chat_reads: () => ({ data: opts.read ? { last_read_at: opts.read } : null }),
+      ideas: (c: FakeCall) => ({ data: c.columns === "title" ? { title: "Proj" } : opts.onTeam === false ? null : { id: "i1" } }),
+      collaborators: () => ({ data: null }),
+      users: () => ({ data: { full_name: "Ann", is_bot: false } }),
+      chat_app_deliveries: (c: FakeCall) => (c.op === "select" ? { data: opts.origSent ?? null } : { data: null }),
+    },
+  });
+  return fake;
+}
+const last = (f: ReturnType<typeof setup>) => f.writesTo("chat_app_deliveries", "update").at(-1)?.payload as Record<string, unknown>;
+const run = (f: ReturnType<typeof setup>, out: TelegramOutcome) => {
+  const call = vi.fn(async () => out);
+  return processDeliveries(f.client, call as never, 0).then(() => call);
+};
+
+describe("processDeliveries", () => {
+  it("sends and records the copy's ids so replies can be matched", async () => {
+    const f = setup({});
+    const call = await run(f, { kind: "ok", result: { message_id: 77 } });
+    expect(call).toHaveBeenCalledWith("sendMessage", expect.objectContaining({ chat_id: "555", parse_mode: "HTML" }));
+    expect(last(f)).toMatchObject({ state: "sent", external_chat_id: "555", external_message_id: "77" });
+  });
+  it.each([
+    ["already read", { read: "2026-12-14T10:00:01Z" }],
+    ["switched off", { muted: true }],
+    ["deleted", { deleted: true }],
+    ["left the team", { onTeam: false }],
+    ["blocked link", { blockedLink: true }],
+  ])("skips without calling Telegram when %s", async (_n, o) => {
+    const f = setup(o);
+    const call = await run(f, { kind: "ok", result: {} });
+    expect(call).not.toHaveBeenCalled();
+    expect(last(f)).toMatchObject({ state: "skipped" });
+  });
+  it("waits on a rate limit, retries a server fault, never resends an unknown result", async () => {
+    let f = setup({});
+    await run(f, { kind: "rate_limited", retryAfterSec: 9 });
+    expect(last(f)).toMatchObject({ state: "pending" });
+    f = setup({});
+    await run(f, { kind: "retry" });
+    expect(last(f)).toMatchObject({ state: "pending", reason: "retrying" });
+    f = setup({});
+    await run(f, { kind: "unknown" });
+    expect(last(f)).toMatchObject({ state: "unknown" });
+  });
+  it("marks the link blocked on a 403 and drops the person's other waiting sends", async () => {
+    const f = setup({});
+    await run(f, { kind: "blocked" });
+    expect(f.writesTo("chat_app_links", "update")[0].payload).toMatchObject({ blocked_at: expect.any(String) });
+    expect(f.writesTo("chat_app_deliveries", "update").some((c) => (c.payload as { state?: string }).state === "skipped")).toBe(true);
+    expect(last(f)).toMatchObject({ state: "failed" });
+  });
+  it("fails other 4xx and survives a crash by marking the result unknown", async () => {
+    let f = setup({});
+    await run(f, { kind: "failed", code: 400, description: "x" });
+    expect(last(f)).toMatchObject({ state: "failed" });
+    f = setup({});
+    await processDeliveries(f.client, (async () => { throw new Error("boom"); }) as never, 0);
+    expect(last(f)).toMatchObject({ state: "unknown" });
+  });
+  it("deletes a young copy and edits an old one to 'Message deleted'", async () => {
+    const young = setup({ d: delivery({ kind: "remove" }), origSent: { external_chat_id: "555", external_message_id: "77", sent_at: new Date().toISOString() } });
+    expect(await run(young, { kind: "ok", result: true })).toHaveBeenCalledWith("deleteMessage", { chat_id: "555", message_id: 77 });
+    const old = setup({ d: delivery({ kind: "remove" }), origSent: { external_chat_id: "555", external_message_id: "77", sent_at: new Date(Date.now() - 49 * 3600e3).toISOString() } });
+    expect(await run(old, { kind: "ok", result: true })).toHaveBeenCalledWith("editMessageText", expect.objectContaining({ text: "Message deleted" }));
+  });
+  it("backs off 5s, 30s, 2m, 10m, then hourly", () => {
+    expect([1, 2, 3, 4, 5, 9].map(backoffSeconds)).toEqual([5, 30, 120, 600, 3600, 3600]);
+  });
+});

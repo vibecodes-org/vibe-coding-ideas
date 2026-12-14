@@ -1,0 +1,9 @@
+{
+  "title": "Team chat on Telegram",
+  "items": [
+    {
+      "type": "feature",
+      "description": "You can now get your team chat messages on Telegram. Connect it from Settings (or from the link under the chat's privacy note) by pressing Start in Telegram. Reply there and your reply lands in that project's chat, marked \"Telegram\". You choose which projects come through, and can disconnect at any time."
+    }
+  ]
+}

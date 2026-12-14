@@ -1,5 +1,6 @@
 "use client";
 
+import { TelegramOnboardingLine } from "./telegram-onboarding-line";
 import { useState, useCallback, useEffect } from "react";
 import { usePostHog } from "posthog-js/react";
 import { toast } from "sonner";
@@ -446,6 +447,8 @@ export function OnboardingDialog({
                   onChange={(e) => setGithubUsername(e.target.value)}
                 />
               </div>
+
+              <TelegramOnboardingLine />
 
               <Button
                 className="w-full gap-2"

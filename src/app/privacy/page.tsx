@@ -391,6 +391,9 @@ export default function PrivacyPolicyPage() {
               <li>
                 <strong className="text-foreground">GitHub / Google</strong> (US) &mdash; OAuth authentication
               </li>
+              <li>
+                <strong className="text-foreground">Telegram</strong> &mdash; only if you connect it: the team chat messages of the projects you choose are sent to your private Telegram chat with our bot, and Telegram keeps its own copy. We store your Telegram user id and username, not your phone number.
+              </li>
             </ul>
             <p className="mt-4 text-muted-foreground">
               These transfers are protected by the{" "}

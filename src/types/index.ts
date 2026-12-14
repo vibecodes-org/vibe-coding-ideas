@@ -181,3 +181,7 @@ export type UserWorkflowTemplate = Database["public"]["Tables"]["user_workflow_t
 
 // Sort options
 export type SortOption = "newest" | "popular" | "discussed";
+
+export type ChatAppLink = Database["public"]["Tables"]["chat_app_links"]["Row"];
+export type ChatAppDelivery = Database["public"]["Tables"]["chat_app_deliveries"]["Row"];
+export type ChatAppInbound = Database["public"]["Tables"]["chat_app_inbound"]["Row"];
