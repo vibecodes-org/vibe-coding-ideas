@@ -1,0 +1,25 @@
+{
+  "title": "Team chat opens at the newest message",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When you closed the team chat and opened it again, or came back from searching, it showed the oldest message instead of the newest. It now always starts at the newest message."
+    },
+    {
+      "type": "fix",
+      "description": "Sending a message now always scrolls to it, even if you were reading further up. A message from someone else still doesn't pull you away from what you're reading."
+    },
+    {
+      "type": "fix",
+      "description": "The unread count on the Team chat button now clears only once you are looking at the newest message, and it no longer shows messages you have already read as New when you reopen the chat."
+    },
+    {
+      "type": "fix",
+      "description": "On a computer, the Edit and Delete buttons no longer cover the first line of a message when its sender's name is near the top of the chat."
+    },
+    {
+      "type": "fix",
+      "description": "If two messages in a row fail to send, they now come back into the box in the order you typed them."
+    }
+  ]
+}

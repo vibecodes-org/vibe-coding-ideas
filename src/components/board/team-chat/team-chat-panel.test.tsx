@@ -56,6 +56,7 @@ function setCtx(over: Record<string, unknown> = {}) {
     edit: vi.fn(),
     remove: vi.fn(),
     upsertMessages: vi.fn(),
+    reportAtNewest: vi.fn(),
     ...over,
   };
 }
@@ -173,6 +174,16 @@ describe("deleted messages and message controls", () => {
     expect(screen.getByTestId("message-header").className).toContain("[@media(hover:hover)]:pr-36");
   });
 
+  it("mouse: the bar sticks at the list's top edge, not 32px down where it would hide the first line", () => {
+    setCtx({ messages: [row("a"), row("b", { created_at: "2026-12-10T10:01:00Z" })] });
+    render(<TeamChatPanel />);
+    const bars = screen.getAllByTestId("message-actions-mouse");
+    expect(bars[0].className).toContain("top-1.5");
+    expect(bars[0].className).not.toContain("top-8");
+    // A grouped message's bar sits a full bar height above its anchor, so it keeps the larger offset.
+    expect(bars[1].className).toContain("top-8");
+  });
+
   it("mouse: a back-to-back message has no name line, so its bar stays just above the top edge", () => {
     setCtx({ messages: [row("a"), row("b", { created_at: "2026-12-10T10:01:00Z" })] });
     render(<TeamChatPanel />);
@@ -216,5 +227,145 @@ describe("deleted messages and message controls", () => {
     await waitFor(() => expect(send).toHaveBeenCalled());
     release(false);
     await waitFor(() => expect(box.value).toBe("first\ntyping"));
+  });
+});
+
+
+describe("scrolling to the newest message", () => {
+  const row = (id: string, author = "p", t = "2026-12-10T10:00:00Z") => ({
+    id, idea_id: "idea", author_id: author, body: `hello ${id}`, mentions: [], posted_via: "board",
+    created_at: t, edited_at: null, deleted_at: null,
+  });
+  const many = Array.from({ length: 12 }, (_, i) =>
+    row(`m${i}`, "p", `2026-12-10T10:${String(i).padStart(2, "0")}:00Z`)
+  );
+  const tops = new WeakMap<Element, number>();
+  let heights = { scrollHeight: 1400, clientHeight: 400 };
+
+  beforeEach(() => {
+    heights = { scrollHeight: 1400, clientHeight: 400 };
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => heights.scrollHeight });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => heights.clientHeight });
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+      configurable: true,
+      get() { return tops.get(this) ?? 0; },
+      set(v: number) { tops.set(this, v); },
+    });
+  });
+
+  const list = () => document.querySelector("aside .overflow-y-auto") as HTMLElement;
+  const scrollTo = (el: HTMLElement, top: number) => {
+    el.scrollTop = top;
+    fireEvent.scroll(el);
+  };
+
+  it("starts at the newest message when the panel is closed and opened again", () => {
+    setCtx({ messages: many });
+    const { rerender } = render(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(1400);
+    setCtx({ messages: many, open: false });
+    rerender(<TeamChatPanel />);
+    setCtx({ messages: many, open: true });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(1400);
+  });
+
+  it("starts at the newest message after being scrolled up, closed and reopened", () => {
+    setCtx({ messages: many });
+    const { rerender } = render(<TeamChatPanel />);
+    scrollTo(list(), 0);
+    setCtx({ messages: many, open: false });
+    rerender(<TeamChatPanel />);
+    setCtx({ messages: many, open: true });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(1400);
+  });
+
+  it("starts at the newest message when search is closed", () => {
+    setCtx({ messages: many });
+    render(<TeamChatPanel />);
+    fireEvent.click(screen.getByLabelText("Search this chat", { selector: "button" }));
+    expect(screen.queryByText("hello m3")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Search this chat", { selector: "button" }));
+    expect(list().scrollTop).toBe(1400);
+  });
+
+  it("scrolls to your own new message even when you were scrolled up", () => {
+    setCtx({ messages: many });
+    const { rerender } = render(<TeamChatPanel />);
+    scrollTo(list(), 0);
+    heights.scrollHeight = 1500;
+    setCtx({ messages: [...many, row("mine", "me", "2026-12-10T11:00:00Z")] });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(1500);
+  });
+
+  it("does not pull a reader who scrolled up down to someone else's message", () => {
+    setCtx({ messages: many });
+    const { rerender } = render(<TeamChatPanel />);
+    scrollTo(list(), 100);
+    heights.scrollHeight = 1500;
+    setCtx({ messages: [...many, row("theirs", "p", "2026-12-10T11:00:00Z")] });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(100);
+  });
+
+  it("follows someone else's message when the reader is at the bottom", () => {
+    setCtx({ messages: many });
+    const { rerender } = render(<TeamChatPanel />);
+    heights.scrollHeight = 1500;
+    setCtx({ messages: [...many, row("theirs", "p", "2026-12-10T11:00:00Z")] });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(1500);
+  });
+
+  it("keeps its place when older messages are loaded", () => {
+    setCtx({ messages: many.slice(5) });
+    const { rerender } = render(<TeamChatPanel />);
+    scrollTo(list(), 200);
+    heights.scrollHeight = 2000;
+    setCtx({ messages: many });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(200);
+  });
+
+  it("goes to a linked message and stays there after the highlight clears", () => {
+    const target = document.createElement("div");
+    target.id = "chat-msg-m2";
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    setCtx({ messages: many, focusMessageId: "m2" });
+    const { rerender } = render(<TeamChatPanel />);
+    expect(scrollIntoView).toHaveBeenCalled();
+    list().scrollTop = 300;
+    setCtx({ messages: many, focusMessageId: null });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(300);
+    void target;
+  });
+
+  it("tells the provider the reader is at the newest message only when they are", () => {
+    const reportAtNewest = vi.fn();
+    setCtx({ messages: many, reportAtNewest });
+    const { rerender } = render(<TeamChatPanel />);
+    expect(reportAtNewest).toHaveBeenLastCalledWith(true);
+    scrollTo(list(), 0);
+    expect(reportAtNewest).toHaveBeenLastCalledWith(false);
+    scrollTo(list(), 1000);
+    expect(reportAtNewest).toHaveBeenLastCalledWith(true);
+    setCtx({ messages: many, reportAtNewest, open: false });
+    rerender(<TeamChatPanel />);
+  });
+
+  it("puts two failed sends back in the order they were typed", async () => {
+    const send = vi.fn(() => Promise.resolve(false));
+    setCtx({ send });
+    render(<TeamChatPanel />);
+    const box = screen.getByLabelText("Message the team") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "one" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.change(box, { target: { value: "two" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(box.value).toBe("one\ntwo"));
   });
 });

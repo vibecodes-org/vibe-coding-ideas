@@ -50,6 +50,11 @@ interface TeamChatContextValue {
   edit: (id: string, body: string) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
   upsertMessages: (rows: TeamChatMessageRow[]) => void;
+  /**
+   * The panel tells the provider whether the reader is looking at the newest message. Unread
+   * clears only then (acceptance check A6.1), and again whenever they scroll back down.
+   */
+  reportAtNewest: (atNewest: boolean) => void;
 }
 
 const Ctx = createContext<TeamChatContextValue | null>(null);
@@ -100,6 +105,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   const openRef = useRef(false);
   const lastReadRef = useRef<string | null>(null);
+  const atNewestRef = useRef(false);
   const messagesRef = useRef<TeamChatMessageRow[]>([]);
   messagesRef.current = messages;
 
@@ -139,6 +145,11 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     try {
       await touchTeamChat(ideaId, true);
       setUnread(0);
+      // Later "New" lines count only what arrived after this point (server clock, not ours).
+      const newest = messagesRef.current[messagesRef.current.length - 1];
+      if (newest && (!lastReadRef.current || newest.created_at > lastReadRef.current)) {
+        lastReadRef.current = newest.created_at;
+      }
     } catch {
       // The next heartbeat retries; the badge just stays until then.
     }
@@ -148,6 +159,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     (next: boolean) => {
       setOpenState(next);
       openRef.current = next;
+      if (!next) atNewestRef.current = false;
       try {
         window.localStorage.setItem(storageKey, next ? "1" : "0");
       } catch {
@@ -158,10 +170,18 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
           (m) => m.author_id !== currentUserId && (!lastReadRef.current || m.created_at > lastReadRef.current)
         );
         setNewFromId(firstUnread?.id ?? null);
-        void markRead();
       }
     },
-    [storageKey, currentUserId, markRead]
+    [storageKey, currentUserId]
+  );
+
+  const reportAtNewest = useCallback(
+    (atNewest: boolean) => {
+      const was = atNewestRef.current;
+      atNewestRef.current = atNewest && openRef.current;
+      if (atNewestRef.current && !was) void markRead();
+    },
+    [markRead]
   );
 
   // Restore open state, and open from a deep link (?chat=open&message=<id>).
@@ -210,9 +230,8 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
         (m) => m.author_id !== currentUserId && (!lastReadRef.current || m.created_at > lastReadRef.current)
       );
       setNewFromId(firstUnread?.id ?? null);
-      void markRead();
     }
-  }, [open, loadState, messages, currentUserId, markRead]);
+  }, [open, loadState, messages, currentUserId]);
 
   // Live updates.
   useEffect(() => {
@@ -231,15 +250,17 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
             setMessages((prev) => mergeMessages(prev, [msg]));
           }
           if (payload.eventType === "INSERT" && msg.author_id !== currentUserId) {
-            if (openRef.current) void markRead();
-            else setUnread((n) => n + 1);
+            // Open: only a reader looking at the newest message has read it; the panel reports
+            // when they scroll down. Closed: it counts as unread.
+            if (!openRef.current) setUnread((n) => n + 1);
+            else if (atNewestRef.current) void markRead();
           }
         }
       )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
           // After a reconnect, fetch what was missed while offline.
-          if (subscribedBefore && openRef.current) void loadLatest();
+          if (subscribedBefore && (openRef.current || messagesRef.current.length > 0)) void loadLatest();
           subscribedBefore = true;
         }
       });
@@ -252,7 +273,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   useEffect(() => {
     const beat = () => {
       if (document.visibilityState !== "visible") return;
-      touchTeamChat(ideaId, openRef.current)
+      touchTeamChat(ideaId, openRef.current && atNewestRef.current)
         .then(() => (openRef.current ? refreshSummary() : undefined))
         .catch(() => undefined);
     };
@@ -368,6 +389,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     edit,
     remove,
     upsertMessages,
+    reportAtNewest,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

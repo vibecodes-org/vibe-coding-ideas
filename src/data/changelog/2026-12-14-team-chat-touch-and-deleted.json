@@ -3,7 +3,7 @@
   "items": [
     {
       "type": "fix",
-      "description": "On a phone or tablet, the Edit and Delete buttons no longer sit on top of your messages. They now have their own row underneath the text. On a computer they still appear when you point at a message, now level with the sender's name so they don't hide any words."
+      "description": "On a phone or tablet, the Edit and Delete buttons no longer sit on top of your messages. They now have their own row underneath the text. On a computer they still appear when you point at a message, level with the sender's name so they don't hide any words. On a follow-up message from the same person there is no name line, so there they can still cover the end of the line above."
     },
     {
       "type": "fix",

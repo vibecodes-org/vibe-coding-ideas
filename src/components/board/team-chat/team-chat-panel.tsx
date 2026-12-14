@@ -256,7 +256,13 @@ function MessageItem({
         // (accepted). Sticky so it stays in view on very tall messages.
         <div
           data-testid="message-actions-mouse"
-          className="pointer-events-none sticky top-8 z-10 -mr-2 hidden h-0 w-0 shrink-0 self-start [@media(hover:hover)]:block"
+          className={cn(
+            "pointer-events-none sticky z-10 -mr-2 hidden h-0 w-0 shrink-0 self-start [@media(hover:hover)]:block",
+            // The bar sits 6px above this anchor on a name line, a full bar height above on a
+            // grouped message. Stick it where the bar's top meets the list's top edge, no lower:
+            // a larger gap pushes the bar down off the name line onto the first line of words.
+            grouped ? "top-8" : "top-1.5"
+          )}
         >
           <div className={cn("pointer-events-auto absolute right-0 top-0 hidden gap-1 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 p-0.5 text-xs shadow-md group-hover:flex group-focus-within:flex", grouped ? "-translate-y-full" : "-translate-y-1.5")}>
             {actions}
@@ -341,6 +347,13 @@ function Composer() {
   // Sends go out one after another, in the order typed, so a message typed while an earlier one is
   // still sending is neither lost nor sent out of order.
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  // The block of failed words already put back at the start of the box.
+  const restored = useRef("");
+  const contentRef = useRef("");
+  const update = (v: string) => {
+    contentRef.current = v;
+    setContent(v);
+  };
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -368,7 +381,7 @@ function Composer() {
     const at = before.lastIndexOf("@");
     if (at === -1) return;
     const name = user.full_name ?? user.email;
-    setContent(before.slice(0, at) + `@${name} ` + content.slice(pos));
+    update(before.slice(0, at) + `@${name} ` + content.slice(pos));
     setMentionQuery(null);
     requestAnimationFrame(() => {
       ta.focus();
@@ -381,14 +394,24 @@ function Composer() {
     const text = content.trim();
     if (!text) return;
     // Empty the box now, so words typed while this one is sending are never wiped when it finishes.
-    setContent("");
+    update("");
+    restored.current = "";
     setPending((n) => n + 1);
     const run = chain.current.then(() => send(text));
     chain.current = run.catch(() => false);
     const ok = await run.catch(() => false);
     setPending((n) => n - 1);
     // A failed send puts the words back (in front of anything typed since), so nothing is lost.
-    if (!ok) setContent((cur) => (cur.trim() ? `${text}\n${cur}` : text));
+    // Two sends that both fail come back in the order typed: after the words already put back.
+    if (!ok) {
+      const cur = contentRef.current;
+      const prefix = restored.current && cur.startsWith(restored.current) ? restored.current : "";
+      const block = prefix ? `${prefix}\n${text}` : text;
+      const rest = cur.slice(prefix.length).replace(/^\n/, "");
+      restored.current = block;
+      const next = rest.trim() ? `${block}\n${rest}` : block;
+      update(next);
+    }
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -436,7 +459,7 @@ function Composer() {
             placeholder="Message the team..."
             aria-label="Message the team"
             onChange={(e) => {
-              setContent(e.target.value);
+              update(e.target.value);
               detectMention(e.target.value, e.target.selectionStart);
             }}
             onKeyDown={onKeyDown}
@@ -605,12 +628,17 @@ export const CHAT_PANEL_WIDTH_PX = 380;
 export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   const {
     currentUserId, open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
-    newFromId, focusMessageId, setFocusMessageId, mentionable, people,
+    newFromId, focusMessageId, setFocusMessageId, mentionable, people, currentUserId: me, reportAtNewest,
   } = useTeamChat();
   const [searching, setSearching] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const prevCount = useRef(0);
+  // The list element and newest message the last pass looked at. The list is a new element every
+  // time the panel opens or search closes, and it starts at the top, so these refs (which outlive
+  // it) must not decide whether to scroll.
+  const builtFor = useRef<HTMLElement | null>(null);
+  const lastId = useRef<string | null>(null);
 
   // From 768px up the panel sits beside the board, not over it: the board page reserves this
   // much room on its right (see the board page's root) so columns, the Launch button and the
@@ -635,22 +663,42 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, setOpen]);
 
-  // Scroll to the newest message, unless the reader scrolled up or a deep link points elsewhere.
+  // Scroll to the newest message. A newly built list always starts there; your own new message
+  // always scrolls there; someone else's only does if the reader was already at the bottom; a
+  // link to a message goes to that message; "Load older" (nothing new at the end) keeps its place.
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || searching) return;
+    if (!el || searching) {
+      builtFor.current = null;
+      reportAtNewest(false);
+      return;
+    }
+    const fresh = builtFor.current !== el;
+    builtFor.current = el;
+    const newest = messages[messages.length - 1];
+    const newestId = newest?.id ?? null;
+    const gotNewest = newestId !== lastId.current;
     if (focusMessageId) {
       const target = document.getElementById(`chat-msg-${focusMessageId}`);
       if (target) {
         target.scrollIntoView({ block: "center" });
+        prevCount.current = messages.length;
+        lastId.current = newestId;
+        reportAtNewest(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
         return;
       }
     }
-    if (messages.length !== prevCount.current && (stickRef.current || prevCount.current === 0)) {
-      el.scrollTop = el.scrollHeight;
+    if (messages.length > 0) {
+      const mine = gotNewest && newest.author_id === me;
+      if (fresh || mine || (gotNewest && stickRef.current) || prevCount.current === 0) {
+        el.scrollTop = el.scrollHeight;
+        stickRef.current = true;
+      }
     }
     prevCount.current = messages.length;
-  }, [messages, loadState, open, searching, focusMessageId]);
+    lastId.current = newestId;
+    reportAtNewest(loadState === "ready" && el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+  }, [messages, loadState, open, searching, focusMessageId, me, reportAtNewest]);
 
   useEffect(() => {
     if (!focusMessageId) return;
@@ -776,6 +824,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
             onScroll={(e) => {
               const el = e.currentTarget;
               stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              reportAtNewest(loadState === "ready" && stickRef.current);
             }}
             className="min-h-0 flex-1 overflow-y-auto py-2"
           >
