@@ -156,13 +156,14 @@ test.describe("names, own sessions and Telegram switches", () => {
       await supabaseAdmin.from(t).delete().eq("user_id", userA).eq("app", "telegram");
     }
   };
-  const connect = async (board: string | null, tag: string) => {
+  const connect = async (board: string | null, tag: string, beforeStart?: () => Promise<void>) => {
     const code = `${tag}-${Date.now()}`.padEnd(43, "d");
     const hash = createHash("sha256").update(code).digest("hex");
     await supabaseAdmin.from("chat_app_connect_codes").upsert({
       user_id: userA, app: "telegram", code_hash: hash, idea_id: board,
       expires_at: new Date(Date.now() + 600_000).toISOString(), used_at: null, result: null,
     });
+    if (beforeStart) await beforeStart();
     const r = await supabaseAdmin.rpc("consume_chat_app_code", { p_app: "telegram", p_code_hash: hash, p_external_id: `${tag}-${Date.now()}`, p_username: null, p_display_name: null });
     return (r.data as { outcome: string }[] | null)?.[0]?.outcome ?? r.error?.message;
   };
@@ -272,5 +273,81 @@ test.describe("names, own sessions and Telegram switches", () => {
     const { data } = await supabaseAdmin.from("chat_app_setups").select("user_id").eq("user_id", userA);
     expect(data).toHaveLength(1);
     await supabaseAdmin.from("chat_app_setups").delete().eq("user_id", userA);
+  });
+
+  test("a board deleted before pressing Start leaves everything off", async () => {
+    const a = await mk();
+    const gone = (await createTestIdea(userA)).id;
+    expect(await connect(gone, "del-board", async () => { await cleanupIdeas([gone]); })).toBe("connected");
+    expect((await muted()).has(a)).toBe(true);
+  });
+
+  // SQL run inside the CI database container; locally a missing container skips, in CI it fails.
+  const container = "supabase_db_vibe-coding-ideas";
+  const psql = (sql: string) =>
+    execFileSync("docker", ["exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-t", "-A", "-c", sql]).toString();
+  const needContainer = () => {
+    try {
+      execFileSync("docker", ["inspect", container], { stdio: "ignore" });
+    } catch {
+      if (process.env.CI) throw new Error(`CI must have the database container ${container} to run this test`);
+      test.skip(true, "no local database container to run SQL in");
+    }
+  };
+  const dropBreaker = () => psql("DROP TRIGGER IF EXISTS zz_s6_break ON public.chat_app_mutes; DROP FUNCTION IF EXISTS public.zz_s6_break();");
+  test.afterAll(async () => {
+    try { needContainer(); await dropBreaker(); } catch { /* no container: nothing was added */ }
+  });
+
+  test("S6: if setting the switches fails, the person is not connected and the code still works", async () => {
+    needContainer();
+    await mk();
+    const code = `s6-${Date.now()}`.padEnd(43, "d");
+    const hash = createHash("sha256").update(code).digest("hex");
+    await supabaseAdmin.from("chat_app_connect_codes").upsert({
+      user_id: userA, app: "telegram", code_hash: hash, idea_id: null,
+      expires_at: new Date(Date.now() + 600_000).toISOString(), used_at: null, result: null,
+    });
+    const args = { p_app: "telegram", p_code_hash: hash, p_external_id: `s6-${Date.now()}`, p_username: null, p_display_name: null };
+    // A breaker that exists only for this test and is always removed afterwards.
+    psql(`CREATE FUNCTION public.zz_s6_break() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.user_id = '${userA}' THEN RAISE EXCEPTION 'forced failure'; END IF; RETURN NEW; END $f$;
+      CREATE TRIGGER zz_s6_break BEFORE INSERT ON public.chat_app_mutes FOR EACH ROW EXECUTE FUNCTION public.zz_s6_break();`);
+    try {
+      const failed = await supabaseAdmin.rpc("consume_chat_app_code", args);
+      expect(failed.error).not.toBeNull();
+      const { data: links } = await supabaseAdmin.from("chat_app_links").select("user_id").eq("user_id", userA).eq("app", "telegram");
+      const { data: setups } = await supabaseAdmin.from("chat_app_setups").select("user_id").eq("user_id", userA).eq("app", "telegram");
+      const { data: codes } = await supabaseAdmin.from("chat_app_connect_codes").select("used_at").eq("code_hash", hash);
+      expect(links).toEqual([]);
+      expect(setups).toEqual([]);
+      expect(codes?.[0]?.used_at).toBeNull();
+    } finally {
+      await dropBreaker();
+    }
+    const again = await supabaseAdmin.rpc("consume_chat_app_code", args);
+    expect((again.data as { outcome: string }[] | null)?.[0]?.outcome).toBe("connected");
+  });
+
+  test("S10: deleting a person removes their connection record, switches and session rows", async () => {
+    const email = `s10-${Date.now()}@vibecodes-test.local`;
+    const { data: created, error } = await supabaseAdmin.auth.admin.createUser({ email, password: "TestPassword123!", email_confirm: true });
+    if (error || !created.user) throw new Error(error?.message ?? "no user");
+    const uid = created.user.id;
+    try {
+      const idea = await mk();
+      await supabaseAdmin.from("chat_app_setups").insert({ user_id: uid, app: "telegram" });
+      await supabaseAdmin.from("chat_app_mutes").insert({ user_id: uid, app: "telegram", idea_id: idea });
+      await supabaseAdmin.from("chat_app_links").insert({ user_id: uid, app: "telegram", external_id: `s10-${Date.now()}` });
+      const { data: msg } = await supabaseAdmin.from("team_chat_messages").insert({ idea_id: idea, author_id: userA, body: "s10", posted_via: "ai_session", session_tool: "claude" }).select("id").single();
+      await supabaseAdmin.from("team_chat_message_sessions").insert({ message_id: msg!.id, sid: "s10-sid", user_id: uid });
+      const del = await supabaseAdmin.auth.admin.deleteUser(uid);
+      expect(del.error).toBeNull();
+      for (const t of ["chat_app_setups", "chat_app_mutes", "chat_app_links", "team_chat_message_sessions"] as const) {
+        const { data } = await supabaseAdmin.from(t).select("user_id").eq("user_id", uid);
+        expect(data, t).toEqual([]);
+      }
+    } finally {
+      await supabaseAdmin.auth.admin.deleteUser(uid);
+    }
   });
 });

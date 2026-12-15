@@ -198,6 +198,9 @@ describe("post_team_chat from_session", () => {
     const r = await postTeamChat(ctx(HUMAN), { idea_id: IDEA, content: "done" });
     expect(verify).not.toHaveBeenCalled();
     expect(r.session_note).toMatch(/from_session/);
+    expect(r.session_note).toContain("printenv VIBECODES_SESSION");
+    expect(r.session_note).toMatch(/unnamed/);
+    expect(r.posted_as).toBe("your AI session");
   });
 });
 
