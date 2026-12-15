@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
@@ -79,6 +80,12 @@ export interface PostTeamChatInput {
    * Sets the visible tool name (session_tool) and records the session id privately.
    */
   session?: { tool: SessionTool; sid: string; userId: string };
+  /**
+   * A server-only (service role) client, passed only by server code that has verified `session`.
+   * The browser rule refuses `session_tool` and signed-in users cannot touch the private session
+   * table, so a named post is written through this client. Without it the post goes up unnamed.
+   */
+  serverClient?: Client;
 }
 
 export interface PostTeamChatResult {
@@ -115,35 +122,67 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
   const roster = await fetchChatRoster(client, input.ideaId);
   const mentioned = extractMentions(body, roster).filter((id) => id !== input.authorId);
 
-  const { data: message, error } = await client
-    .from("team_chat_messages")
-    .insert({
-      ...(input.id ? { id: input.id } : {}),
-      idea_id: input.ideaId,
-      author_id: input.authorId,
-      body,
-      posted_via: input.postedVia,
-      mentions: mentioned,
-      ...(input.session && input.postedVia === "ai_session" ? { session_tool: input.session.tool } : {}),
-    })
-    .select(TEAM_CHAT_COLUMNS)
-    .single();
-  if (error?.code === "23505" && input.id) {
-    // The same caller-chosen id again: it already posted, so hand back that message and do nothing more.
+  const baseRow = {
+    idea_id: input.ideaId,
+    author_id: input.authorId,
+    body,
+    posted_via: input.postedVia,
+    mentions: mentioned,
+  };
+  // The server-only insert skips row rules, so do here everything the browser rule checks:
+  // the caller is on the team (checked above), posted_via is ai_session, the author is the
+  // caller, and the session belongs to the caller. Anything else posts unnamed through the
+  // caller's own client.
+  const serverMayName =
+    !!input.serverClient &&
+    !!input.session &&
+    input.postedVia === "ai_session" &&
+    input.authorId === callerId &&
+    input.session.userId === callerId;
+
+  // One id for every attempt: a reply lost after a save can then never become a second row.
+  const callerChoseId = !!input.id;
+  const messageId = input.id ?? randomUUID();
+  const row = { ...baseRow, id: messageId };
+
+  type Insert = { data: unknown; error: { code?: string; message: string } | null };
+  let inserted: Insert | null = null;
+  if (serverMayName) {
+    // The name goes in with the row, so the phone copy and live updates never see it unnamed.
+    const named: Insert = await input.serverClient!
+      .from("team_chat_messages")
+      .insert({ ...row, session_tool: input.session!.tool })
+      .select(TEAM_CHAT_COLUMNS)
+      .single();
+    if ((!named.error && named.data) || named.error?.code === "23505") inserted = named;
+    else logger.error("Named post failed, posting unnamed", { error: named.error?.message });
+  }
+  if (!inserted) {
+    // Same id as above. If the first attempt did save (its reply was lost), this hits 23505.
+    inserted = await client.from("team_chat_messages").insert(row).select(TEAM_CHAT_COLUMNS).single();
+  }
+  let message = inserted.data as TeamChatMessageRow | null;
+  const error = inserted.error;
+  if (error?.code === "23505") {
     const { data: existing } = await client
       .from("team_chat_messages")
       .select(TEAM_CHAT_COLUMNS)
-      .eq("id", input.id)
+      .eq("id", messageId)
       .eq("idea_id", input.ideaId)
       .maybeSingle();
-    if (existing) return { message: existing as TeamChatMessageRow, mentionedCount: 0, notifyFailed: false };
+    if (existing && callerChoseId) {
+      // The same caller-chosen id again: it already posted, so hand back that message and do nothing more.
+      return { message: existing as TeamChatMessageRow, mentionedCount: 0, notifyFailed: false };
+    }
+    // Our own first attempt saved but its reply was lost: carry on as a normal success.
+    if (existing) message = existing as TeamChatMessageRow;
   }
-  if (error || !message) throw new Error(`Could not send the message: ${error?.message ?? "no row returned"}`);
+  if (!message) throw new Error(`Could not send the message: ${error?.message ?? "no row returned"}`);
 
   // Which session wrote it, kept server-side only (live updates publish the messages table).
   // Losing this record costs only a later reply-to-session feature, so the post stays.
-  if (input.session) {
-    const { error: sessError } = await client
+  if (input.session && input.serverClient && input.session.userId === callerId) {
+    const { error: sessError } = await input.serverClient
       .from("team_chat_message_sessions")
       .insert({ message_id: message.id, sid: input.session.sid, user_id: input.session.userId });
     if (sessError) {

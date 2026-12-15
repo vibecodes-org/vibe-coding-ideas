@@ -30,7 +30,7 @@ function setup(opts: { rpcError?: string; upsertError?: boolean } = {}) {
       idea_agents: (c) => (c.columns === "bot_id" ? { data: [] } : { data: null, count: 2 } as never),
       users: () => ({ data: [{ id: USER, full_name: "Nick", is_bot: false, notification_preferences: null }] }),
       team_chat_messages: (c) =>
-        c.op === "insert" ? { data: { id: MSG, ...(c.payload as object) } } : ({ data: null, count: 3 } as never),
+        c.op === "insert" ? { data: { ...(c.payload as object), id: MSG } } : ({ data: null, count: 3 } as never),
       team_chat_reads: (c) =>
         c.op === "upsert"
           ? { error: opts.upsertError ? { message: "denied" } : null }

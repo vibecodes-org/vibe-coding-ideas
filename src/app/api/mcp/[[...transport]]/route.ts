@@ -165,6 +165,8 @@ const handler = createMcpHandler(
 
         return {
           supabase,
+          // Server-only: used after a tool has checked the caller (e.g. naming a chat post's tool).
+          serverSupabase: serviceClient,
           userId: realUserId,
           ownerUserId: realUserId,
           sessionId,

@@ -12,4 +12,10 @@ export interface McpContext {
    * context builder.
    */
   sessionId?: string;
+  /**
+   * A server-only client that skips row rules. Set only by server code (never reachable from the
+   * browser). Used for the few writes a signed-in user must not make themselves, after the tool
+   * has checked the caller. Local stdio already runs on a service role, so it passes that.
+   */
+  serverSupabase?: SupabaseClient<Database>;
 }

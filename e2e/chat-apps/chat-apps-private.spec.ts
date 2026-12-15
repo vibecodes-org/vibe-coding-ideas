@@ -4,6 +4,7 @@ import { test, expect } from "@playwright/test";
 import { supabaseAdmin } from "../fixtures/supabase-admin";
 import { getTestUserId, createTestIdea, addCollaborator, cleanupIdeas } from "../fixtures/test-data";
 import { createHash } from "node:crypto";
+import { postTeamChatMessage } from "../../src/lib/team-chat/post";
 
 // Chat-app tables and functions are private to the server, and a fault in the sending queue must
 // never stop a chat message saving. Talks to the throwaway local database only (CI), no browser.
@@ -187,6 +188,51 @@ test.describe("names, own sessions and Telegram switches", () => {
     await addCollaborator(idea, userB);
     const r = await c.from("team_chat_messages").insert({ idea_id: idea, author_id: userB, body: "x", posted_via: "ai_session", session_tool: "claude" } as never);
     expect(r.error).not.toBeNull();
+  });
+
+  // The live MCP route runs tools on the signed-in person's own client, so these go through
+  // real row rules (no mock, no service role for the caller's client).
+  test("a named post by a signed-in caller works through the server-only client, name set on insert, session private", async () => {
+    const c = await signedIn();
+    const idea = await mk();
+    await addCollaborator(idea, userB);
+    const sid = `sid-${Date.now()}`;
+    const r = await postTeamChatMessage(c as never, {
+      ideaId: idea, authorId: userB, body: "named", postedVia: "ai_session",
+      session: { tool: "codex", sid, userId: userB }, serverClient: supabaseAdmin as never,
+    });
+    expect(r.message.session_tool).toBe("codex");
+    const { data: row } = await supabaseAdmin.from("team_chat_messages").select("session_tool, author_id, posted_via").eq("id", r.message.id).single();
+    expect(row).toEqual({ session_tool: "codex", author_id: userB, posted_via: "ai_session" });
+    const { data: rec } = await supabaseAdmin.from("team_chat_message_sessions").select("sid, user_id").eq("message_id", r.message.id).single();
+    expect(rec).toEqual({ sid, user_id: userB });
+    // The caller still cannot read the private record.
+    const seen = await c.from("team_chat_message_sessions").select("*").eq("message_id", r.message.id);
+    expect(seen.error !== null || (seen.data ?? []).length === 0).toBe(true);
+  });
+
+  test("a signed-in caller who is not on the project is refused, with and without a session", async () => {
+    const c = await signedIn();
+    const idea = await mk(); // user B is not on this one
+    for (const session of [undefined, { tool: "claude" as const, sid: "x", userId: userB }]) {
+      await expect(
+        postTeamChatMessage(c as never, {
+          ideaId: idea, authorId: userB, body: "no", postedVia: "ai_session", session, serverClient: supabaseAdmin as never,
+        })
+      ).rejects.toThrow();
+    }
+    const { data } = await supabaseAdmin.from("team_chat_messages").select("id").eq("idea_id", idea).eq("body", "no");
+    expect(data ?? []).toHaveLength(0);
+  });
+
+  test("with no server client a signed-in caller's post still saves, unnamed (it does not fail on the row rule)", async () => {
+    const c = await signedIn();
+    const idea = await mk();
+    await addCollaborator(idea, userB);
+    const r = await postTeamChatMessage(c as never, {
+      ideaId: idea, authorId: userB, body: "plain", postedVia: "ai_session", session: { tool: "claude", sid: "z", userId: userB },
+    });
+    expect(r.message.session_tool).toBeNull();
   });
 
   test("my own session's post queues to my own Telegram; my own typing does not", async () => {

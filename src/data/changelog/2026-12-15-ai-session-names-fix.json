@@ -1,0 +1,9 @@
+{
+  "title": "AI tools that give their name can now post in team chat",
+  "items": [
+    {
+      "type": "fix",
+      "description": "Posts where an AI tool (Claude, Codex or Antigravity) gave its name were being refused, and nothing was saved. They now post, with the name shown in the chat and on Telegram, for example \"Claude · Maya's session\"."
+    }
+  ]
+}
