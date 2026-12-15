@@ -56,8 +56,8 @@ export function HiddenHereNote({
           <span aria-hidden="true">⚠</span>
           {variant === "responsive" ? (
             <>
-              <span className="hidden @[640px]:inline">{longText}</span>
-              <span className="@[640px]:hidden">{hiddenHereShort(n)}</span>
+              <span className="hidden @3xl:inline">{longText}</span>
+              <span className="@3xl:hidden">{hiddenHereShort(n)}</span>
             </>
           ) : variant === "long" ? (
             longText
@@ -67,7 +67,7 @@ export function HiddenHereNote({
             n
           )}
           {variant !== "long" && (
-            <span className={variant === "responsive" ? "sr-only @[640px]:hidden" : "sr-only"}> ({longText})</span>
+            <span className={variant === "responsive" ? "sr-only @3xl:hidden" : "sr-only"}> ({longText})</span>
           )}
           <ChevronDown aria-hidden="true" className="h-3 w-3" />
         </button>
