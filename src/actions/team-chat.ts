@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
 import { teamChatBodySchema } from "@/lib/team-chat/validate";
 import { postTeamChatMessage, type TeamChatMessageRow } from "@/lib/team-chat/post";
+import { recordChatPresence, MAX_HELD_IDS, type ReadClaim, type ReadResult } from "@/lib/team-chat/read-state";
 import {
   listTeamChat,
   searchTeamChat as searchChat,
@@ -21,6 +22,8 @@ export interface TeamChatSummary {
   /** People who have opened the chat before but not in the last 2 minutes, most recent first. */
   away: { id: string; full_name: string | null; avatar_url: string | null; last_seen_at: string }[];
   agentCount: number;
+  /** The newest message in the chat (any author, deleted or not), so an open chat can tell it missed one. Null when none, or on a first visit. */
+  newest: { id: string; created_at: string } | null;
 }
 
 const HERE_WINDOW_MS = 2 * 60 * 1000;
@@ -52,7 +55,16 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
     : Promise.resolve({ count: 0, error: null });
 
   const since = Date.now() - HERE_WINDOW_MS;
-  const [unreadRes, hereRes, agentsRes] = await Promise.all([
+  const newestQuery = lastReadAt
+    ? supabase
+        .from("team_chat_messages")
+        .select("id, created_at")
+        .eq("idea_id", ideaId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+    : Promise.resolve({ data: null, error: null });
+  const [unreadRes, hereRes, agentsRes, newestRes] = await Promise.all([
     unread,
     supabase
       .from("team_chat_reads")
@@ -61,8 +73,9 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
       .order("last_seen_at", { ascending: false })
       .limit(100),
     supabase.from("idea_agents").select("id", { count: "exact", head: true }).eq("idea_id", ideaId),
+    newestQuery,
   ]);
-  const err = unreadRes.error ?? hereRes.error ?? agentsRes.error;
+  const err = unreadRes.error ?? hereRes.error ?? agentsRes.error ?? newestRes.error;
   if (err) throw new Error(`Could not load chat status: ${err.message}`);
 
   type Seen = { id: string; full_name: string | null; avatar_url: string | null };
@@ -74,7 +87,15 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
     if (new Date(row.last_seen_at).getTime() >= since) here.push(row.user);
     else away.push({ ...row.user, last_seen_at: row.last_seen_at });
   }
-  return { lastReadAt, unreadCount: unreadRes.count ?? 0, here, away, agentCount: agentsRes.count ?? 0 };
+  const newestRow = (newestRes.data as { id: string; created_at: string }[] | null)?.[0] ?? null;
+  return {
+    lastReadAt,
+    unreadCount: unreadRes.count ?? 0,
+    here,
+    away,
+    agentCount: agentsRes.count ?? 0,
+    newest: newestRow ? { id: newestRow.id, created_at: newestRow.created_at } : null,
+  };
 }
 
 /**
@@ -154,18 +175,21 @@ export async function getTeamChatContext(ideaId: string, messageId: string): Pro
   return getChatContext(supabase, { ideaId, messageId });
 }
 
-/** Heartbeat: "I have the board open" and, when asked, "I have read everything". */
-export async function touchTeamChat(ideaId: string, markRead: boolean): Promise<void> {
+const readClaimSchema = z.object({
+  upToMessageId: uuid,
+  heldIds: z.array(uuid).max(MAX_HELD_IDS),
+  floorId: uuid.nullish(),
+  mark: z.boolean(),
+});
+
+/**
+ * Heartbeat: "I have the board open" and, with a claim, "I hold these messages, mark me read up
+ * to the newest" (or, with mark false, "tell me if I am missing one"). The server checks the
+ * claim against the stored messages; see recordChatPresence.
+ */
+export async function touchTeamChat(ideaId: string, claim?: ReadClaim | null): Promise<ReadResult> {
   uuid.parse(ideaId);
+  const parsed = claim ? readClaimSchema.parse(claim) : null;
   const { user, supabase } = await requireAuth();
-  const now = new Date().toISOString();
-  const { error } = await supabase
-    .from("team_chat_reads")
-    .upsert(
-      markRead
-        ? { idea_id: ideaId, user_id: user.id, last_seen_at: now, last_read_at: now }
-        : { idea_id: ideaId, user_id: user.id, last_seen_at: now },
-      { onConflict: "idea_id,user_id" }
-    );
-  if (error) throw new Error(`Could not update chat status: ${error.message}`);
+  return recordChatPresence(supabase, { ideaId, userId: user.id, claim: parsed });
 }

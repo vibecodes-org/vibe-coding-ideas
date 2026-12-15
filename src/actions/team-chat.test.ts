@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fakeSupabase, type FakeCall } from "@/test/fake-supabase";
+import { fakeChatDb } from "@/lib/team-chat/fake-chat-db";
 
 vi.mock("@/lib/auth", () => ({ requireAuth: vi.fn() }));
 vi.mock("@/lib/logger", () => ({
@@ -89,16 +90,84 @@ describe("team chat actions", () => {
     expect(await deleteTeamChatMessage(MSG)).toEqual({ ok: false, error: "Only the author can edit this message" });
   });
 
-  it("marks the chat read only when asked, and reports a failed update", async () => {
+  it("saves presence without touching the read time, and reports a failed update", async () => {
     const fake = setup();
-    await touchTeamChat(IDEA, false);
-    await touchTeamChat(IDEA, true);
+    await touchTeamChat(IDEA);
     const upserts = fake.calls.filter((c) => c.op === "upsert");
+    expect(upserts).toHaveLength(1);
     expect(upserts[0].payload).not.toHaveProperty("last_read_at");
-    expect(upserts[1].payload).toHaveProperty("last_read_at");
+    expect(fake.calls.some((c) => c.op === "update")).toBe(false);
 
     setup({ upsertError: true });
-    await expect(touchTeamChat(IDEA, true)).rejects.toThrow(/Could not update chat status/);
+    await expect(touchTeamChat(IDEA)).rejects.toThrow(/Could not update chat status/);
+  });
+
+  describe("read time", () => {
+    const M = (n: number) => `22222222-2222-4222-8222-22222222222${n}`;
+    const rows = [1, 2, 3].map((n) => ({
+      id: M(n),
+      idea_id: IDEA,
+      created_at: `2026-12-15T21:11:1${n}.47051${n}+00:00`,
+    }));
+    function chat(lastRead = "2026-12-15T00:00:00+00:00") {
+      const db = fakeChatDb({ messages: rows, lastRead });
+      db.state.reads[0].idea_id = IDEA;
+      db.state.reads[0].user_id = USER;
+      vi.mocked(requireAuth).mockResolvedValue({ user: { id: USER }, supabase: db.client } as never);
+      return db;
+    }
+
+    it("marks read up to the newest message the browser holds, to the stored microsecond", async () => {
+      const db = chat();
+      const r = await touchTeamChat(IDEA, { upToMessageId: M(3), heldIds: [M(1), M(2), M(3)], mark: true });
+      expect(r).toEqual({ readUpToId: M(3), gap: false, missingAt: null });
+      expect(db.state.reads[0].last_read_at).toBe(rows[2].created_at);
+    });
+
+    it("stops at a message the browser does not hold and says where", async () => {
+      const db = chat();
+      const r = await touchTeamChat(IDEA, { upToMessageId: M(3), heldIds: [M(1), M(3)], mark: true });
+      expect(r).toEqual({ readUpToId: M(1), gap: true, missingAt: rows[1].created_at });
+      expect(db.state.reads[0].last_read_at).toBe(rows[0].created_at);
+    });
+
+    it("never writes the clock as the read time", async () => {
+      const db = chat();
+      await touchTeamChat(IDEA);
+      expect(db.state.reads[0].last_read_at).toBe("2026-12-15T00:00:00+00:00");
+    });
+
+    it("refuses a message of another chat, and marks nothing", async () => {
+      const db = chat();
+      await expect(touchTeamChat(IDEA, { upToMessageId: M(9), heldIds: [M(9)], mark: true })).rejects.toThrow(/not in this chat/);
+      expect(db.state.reads[0].last_read_at).toBe("2026-12-15T00:00:00+00:00");
+    });
+
+    it("rejects a malformed claim before touching the database", async () => {
+      const db = chat();
+      const before = db.state.log.length;
+      await expect(touchTeamChat(IDEA, { upToMessageId: "nope", heldIds: ["nope"], mark: true })).rejects.toThrow();
+      await expect(
+        touchTeamChat(IDEA, { upToMessageId: M(1), heldIds: Array.from({ length: 201 }, () => M(1)), mark: true }),
+      ).rejects.toThrow();
+      expect(db.state.log.length).toBe(before);
+      await expect(touchTeamChat(IDEA, { upToMessageId: M(1), heldIds: [M(2)], mark: true })).rejects.toThrow(/one you hold/);
+      expect(db.state.reads[0].last_read_at).toBe("2026-12-15T00:00:00+00:00");
+    });
+  });
+
+  it("reports the newest message so an open chat can tell it missed one", async () => {
+    const fake = fakeSupabase({
+      tables: {
+        idea_agents: () => ({ data: null, count: 0 } as never),
+        team_chat_messages: (c) =>
+          c.columns === "id, created_at" ? { data: [{ id: MSG, created_at: "2026-12-15T21:11:15.47+00:00" }] } : ({ data: null, count: 1 } as never),
+        team_chat_reads: (c) => ({ data: eq(c, "user_id") ? { last_read_at: "2026-12-10T09:00:00Z" } : [] } as never),
+      },
+    });
+    vi.mocked(requireAuth).mockResolvedValue({ user: { id: USER }, supabase: fake.client } as never);
+    const s = await getTeamChatSummary(IDEA);
+    expect(s.newest).toEqual({ id: MSG, created_at: "2026-12-15T21:11:15.47+00:00" });
   });
 
   it("treats a first visit (no read row) as nothing unread, without counting the backlog", async () => {
