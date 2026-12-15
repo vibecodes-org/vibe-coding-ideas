@@ -1,0 +1,9 @@
+{
+  "title": "The team chat now runs the full height of the window",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "On a computer, the team chat now reaches the bottom of the window and the terminal stops at its left edge, so the two sit side by side. Closing the chat gives the terminal its full width back, and your sessions carry on as they were. If there isn't room for terminals side by side while the chat is open, they show as tabs until you close the chat or widen the window. On a phone, the chat now covers the whole screen, and the back arrow returns you to the terminal."
+    }
+  ]
+}

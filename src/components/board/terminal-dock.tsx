@@ -3215,7 +3215,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       // padding. Without it this fixed overlay covers the last cards of every
       // column with no way to scroll to them (card 534d2049).
       ref={dockInsetRef}
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-700 bg-[#141417] text-zinc-200 shadow-[0_-8px_30px_rgba(0,0,0,0.4)]"
+      className="fixed inset-x-0 bottom-0 z-40 lg:right-[var(--vc-chat-inset,0px)] border-t border-zinc-700 bg-[#141417] text-zinc-200 shadow-[0_-8px_30px_rgba(0,0,0,0.4)]"
       style={dockHeight.rootStyle}
     >
       {/* Drag-to-resize handle on the top edge (card b885ebfd). Only while
@@ -4049,7 +4049,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                 <span aria-hidden="true">ⓘ</span>
                 <span className="flex-1">
                   {paneCount === 2
-                    ? "Split view needs a wider window — it will come back automatically when there's room."
+                    ? "Not enough room side by side, so showing tabs. It comes back when the window is wider or the team chat is closed."
                     : forcedTabsNotice === "width-entry"
                       ? formatThirdPaneWidthBlockedAnnouncement()
                       : formatWidthFallbackThreeAnnouncement()}

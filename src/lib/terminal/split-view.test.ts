@@ -374,7 +374,7 @@ describe("accessible names + announcements", () => {
     expect(formatFocusMoveAnnouncement("Fix login")).toBe("Typing now goes to Fix login");
     expect(formatSplitOnAnnouncement("A", "B", "A")).toBe("Split view on. A left, B right. Typing goes to A.");
     expect(formatSplitOffAnnouncement("A")).toBe("Split view off. Showing A.");
-    expect(formatWidthFloorAnnouncement("fallback")).toMatch(/too narrow/);
+    expect(formatWidthFloorAnnouncement("fallback")).toMatch(/Not enough room side by side/);
     expect(formatWidthFloorAnnouncement("restored")).toBe("Split view restored.");
     expect(formatDockAnnouncement("A", "right")).toBe("Split view on. A docked right. Typing goes to A.");
     expect(formatLeaveSplitAnnouncement("A")).toBe("Split view off. Showing A.");
@@ -494,7 +494,7 @@ describe("announcement formatters for N panes (design §10.5)", () => {
       "Side-by-side fits up to 3 terminals — switched to tabs. Showing New task.",
     );
     expect(formatThirdPaneWidthBlockedAnnouncement()).toMatch(/Not enough room for a third pane/);
-    expect(formatWidthFallbackThreeAnnouncement()).toMatch(/too narrow for three panes/);
+    expect(formatWidthFallbackThreeAnnouncement()).toMatch(/Not enough room for three panes/);
     expect(formatForcedTabsNoticeText()).toMatch(/fits up to 3 terminals/);
   });
 

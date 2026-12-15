@@ -731,6 +731,19 @@ function promptCarriesWorkStep(url: string, work: string | undefined): boolean {
   }
 }
 
+/**
+ * On a phone (under 768px) the open team chat covers the terminal, so the terminal must not
+ * grab the keyboard from the chat's message box. Read fresh at the moment of the grab so
+ * nothing re-renders.
+ */
+export function teamChatCoversTerminal(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    window.innerWidth < 768 &&
+    document.documentElement.style.getPropertyValue("--vc-chat-inset") !== ""
+  );
+}
+
 export function useTerminalSession(
   descriptor: TerminalSessionDescriptor,
   options: UseTerminalSessionOptions,
@@ -1417,7 +1430,8 @@ export function useTerminalSession(
       state.status === "connected" &&
       (prev === "connecting" || prev === "waiting-to-pair") &&
       expanded &&
-      grabFocus
+      grabFocus &&
+      !teamChatCoversTerminal()
     ) {
       termRef.current?.focus();
     }
@@ -1435,7 +1449,9 @@ export function useTerminalSession(
     if (!expanded || !grabFocus || state.status !== "connected") return;
     // Next paint, mirroring the expand-rAF resize above — the container must be
     // un-hidden before focus() can land.
-    const id = window.requestAnimationFrame(() => termRef.current?.focus());
+    const id = window.requestAnimationFrame(() => {
+      if (!teamChatCoversTerminal()) termRef.current?.focus();
+    });
     return () => window.cancelAnimationFrame(id);
     // Deliberately excludes state.status: see comment above (must only re-run on
     // `expanded`/`grabFocus` transitions, not on every status change, or a

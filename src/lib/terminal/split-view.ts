@@ -324,7 +324,7 @@ export function formatSplitOffAnnouncement(remainingLabel: string): string {
 
 export function formatWidthFloorAnnouncement(kind: "fallback" | "restored"): string {
   return kind === "fallback"
-    ? "Window too narrow for split view — showing tabs. Split returns when wider."
+    ? "Not enough room side by side, so showing tabs. It comes back when the window is wider or the team chat is closed."
     : "Split view restored.";
 }
 
@@ -425,12 +425,12 @@ export function formatForcedTabsCountAnnouncement(newSessionLabel: string): stri
 
 /** The count-triggered width block (2→3 without room) — distinct wording from the width-shrink fallback below (design §10.5). */
 export function formatThirdPaneWidthBlockedAnnouncement(): string {
-  return "Not enough room for a third pane — switched to tabs. Side by side returns when the window is wider or a terminal closes.";
+  return "Not enough room for a third pane — switched to tabs. Side by side returns when the window is wider, the team chat is closed or a terminal closes.";
 }
 
 /** The width-shrink fallback while already 3-up — distinct wording from the count-triggered block above (design §10.5). */
 export function formatWidthFallbackThreeAnnouncement(): string {
-  return "Window too narrow for three panes — showing tabs. Split returns when wider.";
+  return "Not enough room for three panes, so showing tabs. It comes back when the window is wider or the team chat is closed.";
 }
 
 /** The visible + screen-reader notice text for D3's 4th-session cap (design §10.3 G-after). */

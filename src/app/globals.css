@@ -347,3 +347,12 @@
   white-space: nowrap;
   border-width: 0;
 }
+
+/* Team chat now runs full height at 1024px and up, so pop-up notices at the bottom right
+   sit beside it, not on top of its message box. Sonner sets --offset-right inline, hence
+   !important. The variable is only set while the chat is open. */
+@media (min-width: 1024px) {
+  [data-sonner-toaster][data-x-position="right"] {
+    --offset-right: calc(var(--vc-chat-inset, 0px) + 24px) !important;
+  }
+}

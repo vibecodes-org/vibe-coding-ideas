@@ -654,7 +654,8 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   const builtFor = useRef<HTMLElement | null>(null);
   const lastId = useRef<string | null>(null);
 
-  // From 768px up the panel sits beside the board, not over it: the board page reserves this
+  // From 768px up the panel sits beside the board, not over it (from 1024px it runs the full
+  // window height and the terminal dock stops at its left edge; below that it sits above the dock): the board page reserves this
   // much room on its right (see the board page's root) so columns, the Launch button and the
   // Team chat button stay in view. Below 768px the panel fills the screen and the board page
   // ignores the variable.
@@ -662,6 +663,14 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
     if (!open) return;
     const root = document.documentElement;
     root.style.setProperty("--vc-chat-inset", `${CHAT_PANEL_WIDTH_PX}px`);
+    // On a phone the panel covers the terminal: let go of its keyboard focus so typing in the
+    // chat never reaches the terminal. Nothing is torn down; only focus moves.
+    if (window.innerWidth < 768) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.classList.contains("xterm-helper-textarea")) {
+        active.blur();
+      }
+    }
     return () => {
       root.style.removeProperty("--vc-chat-inset");
     };
@@ -744,7 +753,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   return (
     <aside
       aria-label="Team chat"
-      className="fixed inset-x-0 top-0 bottom-[var(--vc-term-dock-inset,0px)] z-[60] flex flex-col border-zinc-800 bg-zinc-950 shadow-2xl md:z-40 md:inset-x-auto md:right-0 md:top-16 md:w-[380px] md:border-l"
+      className="fixed inset-x-0 top-0 bottom-0 md:bottom-[var(--vc-term-dock-inset,0px)] lg:bottom-0 z-[60] flex flex-col border-zinc-800 bg-zinc-950 shadow-2xl md:z-40 md:inset-x-auto md:right-0 md:top-16 md:w-[380px] md:border-l"
     >
       <header className="shrink-0 border-b border-zinc-800 px-3 py-2">
         <div className="flex items-center gap-2">

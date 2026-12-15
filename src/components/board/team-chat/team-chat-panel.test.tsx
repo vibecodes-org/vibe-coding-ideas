@@ -76,6 +76,28 @@ describe("TeamChatPanel layout and header", () => {
     expect(document.documentElement.style.getPropertyValue("--vc-chat-inset")).toBe("");
   });
 
+  it("runs the full window height from 1024px up, and stays above the terminal below that", () => {
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    const cls = screen.getByRole("complementary", { name: "Team chat" }).className;
+    expect(cls).toContain("bottom-0");
+    expect(cls).toContain("md:bottom-[var(--vc-term-dock-inset,0px)]");
+    expect(cls).toContain("lg:bottom-0");
+  });
+
+  it("on a phone lets go of the terminal's keyboard focus when it opens", () => {
+    const orig = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 375, configurable: true });
+    const ta = document.createElement("textarea");
+    ta.className = "xterm-helper-textarea";
+    document.body.appendChild(ta);
+    ta.focus();
+    expect(document.activeElement).toBe(ta);
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(document.activeElement).not.toBe(ta);
+    ta.remove();
+    Object.defineProperty(window, "innerWidth", { value: orig, configurable: true });
+  });
+
   it("does not reserve room when closed", () => {
     setCtx({ open: false });
     render(<TeamChatPanel ideaTitle="Northwind app" />);
