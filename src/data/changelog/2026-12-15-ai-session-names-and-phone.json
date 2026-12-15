@@ -12,6 +12,10 @@
     {
       "type": "improvement",
       "description": "Telegram now starts with fewer projects switched on. The first time you connect from a project's chat, only that project is on. From Settings, all start off and you choose. New projects start off, and your switches are kept if you disconnect and connect again."
+    },
+    {
+      "type": "fix",
+      "description": "When you end a Codex or Antigravity session in the terminal, the message now names that tool instead of always saying Claude Code."
     }
   ]
 }

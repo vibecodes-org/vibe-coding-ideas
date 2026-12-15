@@ -26,6 +26,16 @@ const text = (i: Partial<EndedCopyInput>) => {
   return { ...c, bodyText: endedCopyText(c.body) };
 };
 
+describe("ended copy names the tool that ran", () => {
+  const names = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" } as const;
+  for (const agent of ["claude", "codex", "antigravity"] as const) {
+    it(`${agent}: ended by you and the unknown-reason screen`, () => {
+      expect(text({ reason: "user", agent }).bodyText).toBe(`${names[agent]} on your machine stopped. The scrollback above is kept.`);
+      expect(text({ reason: "something-new" as never, agent }).bodyText).toBe(`${names[agent]} on your machine stopped. The scrollback above is kept.`);
+    });
+  }
+});
+
 describe("ended copy — pinned to the approved mock", () => {
   it("2a folder missing (resume)", () => {
     const c = text({ reason: "folder-missing", folder: "~/projects/vibe-coding-ideas" });
