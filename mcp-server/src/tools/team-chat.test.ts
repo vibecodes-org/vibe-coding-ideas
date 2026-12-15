@@ -41,7 +41,7 @@ function setup(opts: { stepIdea?: string; stepFound?: boolean; aiCount?: number;
       notifications: () => ({ error: null }),
     },
   });
-  const ctx = (userId: string): McpContext => ({ supabase: fake.client as never, userId });
+  const ctx = (userId: string): McpContext => ({ supabase: fake.client as never, serverSupabase: fake.client as never, userId });
   return { fake, ctx };
 }
 

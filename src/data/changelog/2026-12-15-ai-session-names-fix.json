@@ -1,0 +1,9 @@
+{
+  "title": "AI tools can post under their own name again",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When Claude, Codex or Antigravity tried to post in a team chat under its own name (for example \"Claude · Nick's session\") from outside the VibeCodes app's own connection, the post was refused and nothing was saved. It now posts, with the name shown in the chat and on Telegram."
+    }
+  ]
+}

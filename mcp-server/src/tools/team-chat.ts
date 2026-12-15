@@ -157,6 +157,7 @@ export async function postTeamChat(ctx: McpContext, params: z.infer<typeof postT
     body: params.content,
     postedVia: attribution ? "agent" : "ai_session",
     session,
+    serverClient: ctx.serverSupabase,
   });
   // An agent that answers in the chat has dealt with its chat @mentions in this project.
   let markFailed = false;

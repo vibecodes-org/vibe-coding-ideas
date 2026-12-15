@@ -110,38 +110,100 @@ describe("postTeamChatMessage", () => {
     expect(r.notifyFailed).toBe(true);
   });
 
-  it("sets the tool name and records the session id privately for a proven session post", async () => {
-    const { fake, client } = setup();
-    await postTeamChatMessage(client, {
-      ideaId: IDEA, authorId: OWNER, body: "done", postedVia: "ai_session",
-      session: { tool: "codex", sid: "sid-secret", userId: OWNER },
+  function twoClients(opts: { namedFails?: boolean; sessError?: boolean } = {}) {
+    const user = setup();
+    const server = fakeSupabase({
+      tables: {
+        team_chat_messages: (c: FakeCall) =>
+          opts.namedFails ? { error: { message: "boom" } } : { data: { id: "m1", ...(c.payload as object) } },
+        team_chat_message_sessions: () => ({ error: opts.sessError ? { message: "denied" } : null }),
+      },
     });
-    const msg = inserts(fake.calls, "team_chat_messages")[0].payload as Record<string, unknown>;
+    return { user, server, serverClient: server.client as unknown as SupabaseClient<Database> };
+  }
+
+  it("a proven session post is written through the server client with the name already set", async () => {
+    const { user, server, serverClient } = twoClients();
+    await postTeamChatMessage(user.client, {
+      ideaId: IDEA, authorId: OWNER, body: "done", postedVia: "ai_session",
+      session: { tool: "codex", sid: "sid-secret", userId: OWNER }, serverClient,
+    });
+    expect(inserts(user.fake.calls, "team_chat_messages")).toHaveLength(0);
+    const msg = inserts(server.calls, "team_chat_messages")[0].payload as Record<string, unknown>;
     expect(msg.session_tool).toBe("codex");
     expect(JSON.stringify(msg)).not.toContain("sid-secret");
-    expect(inserts(fake.calls, "team_chat_message_sessions")[0].payload).toEqual({
+    expect(inserts(server.calls, "team_chat_message_sessions")[0].payload).toEqual({
       message_id: "m1", sid: "sid-secret", user_id: OWNER,
     });
   });
 
-  it("an agent post keeps no tool name but still records the session", async () => {
-    const { fake, client } = setup();
-    await postTeamChatMessage(client, {
-      ideaId: IDEA, authorId: BOT, callerId: OWNER, body: "done", postedVia: "agent",
-      session: { tool: "claude", sid: "s1", userId: OWNER },
+  it("still refuses a caller who is not on the team, with a session", async () => {
+    const { user, server, serverClient } = twoClients();
+    await expect(
+      postTeamChatMessage(user.client, {
+        ideaId: IDEA, authorId: OUTSIDER, body: "hi", postedVia: "ai_session",
+        session: { tool: "claude", sid: "s", userId: OUTSIDER }, serverClient,
+      })
+    ).rejects.toThrow("Only the project team");
+    expect(inserts(server.calls, "team_chat_messages")).toHaveLength(0);
+  });
+
+  it("never names through the server client when the author is not the caller or the session is not theirs", async () => {
+    const a = twoClients();
+    await postTeamChatMessage(a.user.client, {
+      ideaId: IDEA, authorId: BOT, callerId: OWNER, body: "x", postedVia: "ai_session",
+      session: { tool: "claude", sid: "s", userId: OWNER }, serverClient: a.serverClient,
     });
-    const msg = inserts(fake.calls, "team_chat_messages")[0].payload as Record<string, unknown>;
+    expect(inserts(a.server.calls, "team_chat_messages")).toHaveLength(0);
+    const b = twoClients();
+    await postTeamChatMessage(b.user.client, {
+      ideaId: IDEA, authorId: OWNER, body: "x", postedVia: "ai_session",
+      session: { tool: "claude", sid: "s", userId: ANN }, serverClient: b.serverClient,
+    });
+    expect(inserts(b.server.calls, "team_chat_messages")).toHaveLength(0);
+    expect(inserts(b.server.calls, "team_chat_message_sessions")).toHaveLength(0);
+  });
+
+  it("an agent post keeps no tool name but still records the session", async () => {
+    const { user, server, serverClient } = twoClients();
+    await postTeamChatMessage(user.client, {
+      ideaId: IDEA, authorId: BOT, callerId: OWNER, body: "done", postedVia: "agent",
+      session: { tool: "claude", sid: "s1", userId: OWNER }, serverClient,
+    });
+    const msg = inserts(user.fake.calls, "team_chat_messages")[0].payload as Record<string, unknown>;
     expect(msg.session_tool).toBeUndefined();
-    expect(inserts(fake.calls, "team_chat_message_sessions")).toHaveLength(1);
+    expect(inserts(server.calls, "team_chat_message_sessions")).toHaveLength(1);
+  });
+
+  it("posts unnamed, once, when the named insert fails", async () => {
+    const { user, serverClient } = twoClients({ namedFails: true });
+    const r = await postTeamChatMessage(user.client, {
+      ideaId: IDEA, authorId: OWNER, body: "done", postedVia: "ai_session",
+      session: { tool: "claude", sid: "s1", userId: OWNER }, serverClient,
+    });
+    expect(r.message.id).toBe("m1");
+    const rows = inserts(user.fake.calls, "team_chat_messages");
+    expect(rows).toHaveLength(1);
+    expect((rows[0].payload as Record<string, unknown>).session_tool).toBeUndefined();
   });
 
   it("keeps the post when the session record cannot be written", async () => {
-    const { client } = setup({ sessError: true });
-    const r = await postTeamChatMessage(client, {
+    const { user, serverClient } = twoClients({ sessError: true });
+    const r = await postTeamChatMessage(user.client, {
+      ideaId: IDEA, authorId: OWNER, body: "done", postedVia: "ai_session",
+      session: { tool: "claude", sid: "s1", userId: OWNER }, serverClient,
+    });
+    expect(r.message.id).toBe("m1");
+  });
+
+  it("with a session but no server client posts unnamed on the caller's client", async () => {
+    const { fake, client } = setup();
+    await postTeamChatMessage(client, {
       ideaId: IDEA, authorId: OWNER, body: "done", postedVia: "ai_session",
       session: { tool: "claude", sid: "s1", userId: OWNER },
     });
-    expect(r.message.id).toBe("m1");
+    expect((inserts(fake.calls, "team_chat_messages")[0].payload as Record<string, unknown>).session_tool).toBeUndefined();
+    expect(inserts(fake.calls, "team_chat_message_sessions")).toHaveLength(0);
   });
 
   it("without a session sets no tool name", async () => {

@@ -24,6 +24,7 @@ export function getActiveBotId(): string | null {
 
 const getContext = (): McpContext => ({
   supabase,
+  serverSupabase: supabase,
   userId: CONFIGURED_BOT_ID || BOT_USER_ID,
   // ownerUserId = the real human behind the bot session.
   // VIBECODES_OWNER_ID overrides for local dev so tools like list_agents and

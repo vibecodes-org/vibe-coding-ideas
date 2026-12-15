@@ -79,6 +79,12 @@ export interface PostTeamChatInput {
    * Sets the visible tool name (session_tool) and records the session id privately.
    */
   session?: { tool: SessionTool; sid: string; userId: string };
+  /**
+   * A server-only (service role) client, passed only by server code that has verified `session`.
+   * The browser rule refuses `session_tool` and signed-in users cannot touch the private session
+   * table, so a named post is written through this client. Without it the post goes up unnamed.
+   */
+  serverClient?: Client;
 }
 
 export interface PostTeamChatResult {
@@ -115,19 +121,45 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
   const roster = await fetchChatRoster(client, input.ideaId);
   const mentioned = extractMentions(body, roster).filter((id) => id !== input.authorId);
 
-  const { data: message, error } = await client
-    .from("team_chat_messages")
-    .insert({
-      ...(input.id ? { id: input.id } : {}),
-      idea_id: input.ideaId,
-      author_id: input.authorId,
-      body,
-      posted_via: input.postedVia,
-      mentions: mentioned,
-      ...(input.session && input.postedVia === "ai_session" ? { session_tool: input.session.tool } : {}),
-    })
-    .select(TEAM_CHAT_COLUMNS)
-    .single();
+  const baseRow = {
+    ...(input.id ? { id: input.id } : {}),
+    idea_id: input.ideaId,
+    author_id: input.authorId,
+    body,
+    posted_via: input.postedVia,
+    mentions: mentioned,
+  };
+  // The server-only insert skips row rules, so do here everything the browser rule checks:
+  // the caller is on the team (checked above), posted_via is ai_session, the author is the
+  // caller, and the session belongs to the caller. Anything else posts unnamed through the
+  // caller's own client.
+  const serverMayName =
+    !!input.serverClient &&
+    !!input.session &&
+    input.postedVia === "ai_session" &&
+    input.authorId === callerId &&
+    input.session.userId === callerId;
+
+  let inserted: { data: unknown; error: { code?: string; message: string } | null } | null = null;
+  if (serverMayName) {
+    // The name goes in with the row, so the phone copy and live updates never see it unnamed.
+    const named = await input.serverClient!
+      .from("team_chat_messages")
+      .insert({ ...baseRow, session_tool: input.session!.tool })
+      .select(TEAM_CHAT_COLUMNS)
+      .single();
+    if (!named.error && named.data) inserted = named;
+    else if (named.error?.code === "23505") inserted = named;
+    else {
+      // Nothing was saved, so posting unnamed below cannot double post.
+      logger.error("Named post failed, posting unnamed", { error: named.error?.message });
+    }
+  }
+  if (!inserted) {
+    inserted = await client.from("team_chat_messages").insert(baseRow).select(TEAM_CHAT_COLUMNS).single();
+  }
+  const message = inserted.data as TeamChatMessageRow | null;
+  const error = inserted.error;
   if (error?.code === "23505" && input.id) {
     // The same caller-chosen id again: it already posted, so hand back that message and do nothing more.
     const { data: existing } = await client
@@ -142,8 +174,8 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
 
   // Which session wrote it, kept server-side only (live updates publish the messages table).
   // Losing this record costs only a later reply-to-session feature, so the post stays.
-  if (input.session) {
-    const { error: sessError } = await client
+  if (input.session && input.serverClient && input.session.userId === callerId) {
+    const { error: sessError } = await input.serverClient
       .from("team_chat_message_sessions")
       .insert({ message_id: message.id, sid: input.session.sid, user_id: input.session.userId });
     if (sessError) {
