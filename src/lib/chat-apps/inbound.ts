@@ -56,6 +56,7 @@ export const MSG = {
     "You're disconnected. You won't get any more team chat messages here. To connect again, open Team chat or Settings on VibeCodes.",
   tooLong: `That's over the ${TEAM_CHAT_MAX_LENGTH.toLocaleString("en-GB")}-character limit for team chat, so it was not posted. Please shorten it and send it again.`,
   noProjects: "You're not on a project's team yet, so there's nowhere to post this.",
+  allOff: "All your projects are switched off for Telegram, so this was not posted. Switch one on in Settings on VibeCodes.",
   badCode: "That link has run out or was already used. Open Team chat or Settings on VibeCodes to get a new one.",
   otherAccount:
     "This Telegram account is already connected to a different VibeCodes account. Send /stop here first, then try again.",
@@ -153,18 +154,21 @@ async function handleStart(db: Client, call: Caller, m: TgMessage, arg: string) 
   );
 }
 
+/** Every project the person is on. `on` is false when they switched it off for Telegram. */
 async function myProjects(db: Client, userId: string) {
-  const [{ data: own, error: e1 }, { data: collab, error: e2 }] = await Promise.all([
+  const [{ data: own, error: e1 }, { data: collab, error: e2 }, { data: mutes, error: e3 }] = await Promise.all([
     db.from("ideas").select("id, title").eq("author_id", userId),
     db.from("collaborators").select("idea_id, ideas(id, title)").eq("user_id", userId),
+    db.from("chat_app_mutes").select("idea_id").eq("user_id", userId).eq("app", "telegram"),
   ]);
-  if (e1 || e2) throw new RetryUpdate("reading projects");
+  if (e1 || e2 || e3) throw new RetryUpdate("reading projects");
   const map = new Map<string, string>();
   for (const i of own ?? []) map.set(i.id, i.title);
   for (const c of (collab ?? []) as unknown as { ideas: { id: string; title: string } | null }[]) {
     if (c.ideas) map.set(c.ideas.id, c.ideas.title);
   }
-  return [...map].map(([id, title]) => ({ id, title })).sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  const off = new Set((mutes ?? []).map((m) => m.idea_id));
+  return [...map].map(([id, title]) => ({ id, title, on: !off.has(id) })).sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
 }
 
 async function postTo(db: Client, call: Caller, chatId: number, userId: string, ideaId: string, body: string, messageId: string) {
@@ -271,16 +275,19 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
       ideaId = orig.idea_id;
     }
   }
-  if (!ideaId && projects.length === 1) ideaId = projects[0].id;
-  if (!ideaId && projects.length === 0) {
+  // A new message only goes to switched-on projects. A reply to a copy still goes to that copy's project.
+  const choices = projects.filter((p) => p.on);
+  // A reply we can't trace may be about another project, so ask unless there is only one it could be.
+  if (!ideaId && choices.length === 1 && (!m.reply_to_message || projects.length === 1)) ideaId = choices[0].id;
+  if (!ideaId && choices.length === 0) {
     await db.from("chat_app_inbound").update({ state: "refused", body: null }).eq("id", row.id);
-    return void (await send(call, m.chat.id, MSG.noProjects));
+    return void (await send(call, m.chat.id, projects.length ? MSG.allOff : MSG.noProjects));
   }
 
   if (ideaId) {
     const ok = await postTo(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id);
     await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: ideaId, body: null }).eq("id", row.id);
-    // With one project there is no question to answer, so say where it went.
+    // With one project switched on there is no question to answer, so say where it went.
     if (ok && !m.reply_to_message) {
       const title = projects.find((p) => p.id === ideaId)?.title ?? "";
       await send(call, m.chat.id, `Posted to <b>${escapeHtml(title)}</b>.`);
@@ -288,7 +295,7 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
     return;
   }
 
-  const out = await send(call, m.chat.id, "Which project is this for?", { reply_markup: { inline_keyboard: projectKeyboard(row.id, projects, 0) } });
+  const out = await send(call, m.chat.id, "Which project is this for?", { reply_markup: { inline_keyboard: projectKeyboard(row.id, choices, 0) } });
   const prompt = out.kind === "ok" ? (out.result as { message_id?: number })?.message_id : undefined;
   await db
     .from("chat_app_inbound")
@@ -336,7 +343,7 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
     return void (await call("editMessageReplyMarkup", {
       chat_id: chatId,
       message_id: cq.message!.message_id,
-      reply_markup: { inline_keyboard: projectKeyboard(inboundId, projects, Number(prefix) || 0) },
+      reply_markup: { inline_keyboard: projectKeyboard(inboundId, projects.filter((p) => p.on), Number(prefix) || 0) },
     }));
   }
   // Take the waiting message in one step: whoever flips the state first wins, a second press does nothing.
