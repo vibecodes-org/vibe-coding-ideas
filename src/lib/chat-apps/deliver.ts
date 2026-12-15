@@ -5,6 +5,7 @@ import type { ChatApp } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { callTelegram, type TelegramOutcome } from "./telegram/api";
 import { formatCopy } from "./telegram/format";
+import { parseSessionTool } from "@/lib/team-chat/session-label";
 
 type Client = SupabaseClient<Database>;
 type Caller = typeof callTelegram;
@@ -101,7 +102,7 @@ function readFailed(db: Client, d: ChatAppDelivery, what: string) {
 
 async function handlePost(db: Client, d: ChatAppDelivery, call: Caller) {
   const [{ data: msg, error: msgErr }, { data: link, error: linkErr }] = await Promise.all([
-    db.from("team_chat_messages").select("id, idea_id, author_id, body, posted_via, deleted_at, created_at").eq("id", d.message_id).maybeSingle(),
+    db.from("team_chat_messages").select("id, idea_id, author_id, body, posted_via, session_tool, deleted_at, created_at").eq("id", d.message_id).maybeSingle(),
     db.from("chat_app_links").select("external_id, blocked_at").eq("user_id", d.user_id).eq("app", d.app).maybeSingle(),
   ]);
   if (msgErr || linkErr) return readFailed(db, d, "message or link");
@@ -125,6 +126,7 @@ async function handlePost(db: Client, d: ChatAppDelivery, call: Caller) {
     projectTitle: idea?.title ?? "Project",
     senderName: author?.full_name?.trim() || "Someone",
     senderKind: kind,
+    sessionTool: parseSessionTool(msg.session_tool),
     body: msg.body,
     ideaId: d.idea_id,
   });

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fakeSupabase, type FakeCall, type FakeResult } from "@/test/fake-supabase";
-import { handleTelegramUpdate, MSG, type TelegramUpdate } from "./inbound";
+import { handleTelegramUpdate, welcomeMiddle, MSG, type TelegramUpdate } from "./inbound";
 import { generateConnectCode, hashConnectCode } from "./codes";
 
 const post = vi.hoisted(() => vi.fn());
@@ -71,12 +71,25 @@ const msg = (over: Record<string, unknown> = {}): TelegramUpdate => ({
   update_id: 1,
   message: { message_id: 10, from: { id: 7, first_name: "Ann" }, chat: { id: 7, type: "private" }, text: "hello", ...over },
 });
-const FIVE = ["chat_app_deliveries", "chat_app_mutes", "chat_app_inbound", "chat_app_connect_codes", "chat_app_links"];
+const FIVE = ["chat_app_deliveries", "chat_app_inbound", "chat_app_connect_codes", "chat_app_links"];
 const cb = (data: string, id = 5) => ({ update_id: id, callback_query: { id: "cb", from: { id: 7 }, message: { message_id: 3, chat: { id: 7, type: "private" } }, data } }) as TelegramUpdate;
 const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${String(i + 1).padStart(8, "0")}-1111-1111-1111-111111111111`, title: `Project ${String(i + 1).padStart(2, "0")}` }));
 const sent = (c: ReturnType<typeof vi.fn>) => c.mock.calls.filter((x) => x[0] === "sendMessage").map((x) => x[1] as { text: string; reply_markup?: unknown });
 
 beforeEach(() => post.mockReset().mockResolvedValue({}));
+
+describe("welcomeMiddle", () => {
+  const on = (title: string) => ({ title, on: true });
+  const off = (title: string) => ({ title, on: false });
+  it("covers every case", () => {
+    expect(welcomeMiddle([on("A <x>"), off("B")])).toBe("Team chat messages from <b>A &lt;x&gt;</b> will arrive here. Your other projects are switched off. To switch one on, open Settings on VibeCodes.");
+    expect(welcomeMiddle([on("A")])).toBe("Team chat messages from <b>A</b> will arrive here.");
+    expect(welcomeMiddle([on("A"), on("B"), on("C"), off("D")])).toContain("from the 3 projects you've switched on will arrive here. To change them");
+    expect(welcomeMiddle([off("A")])).toContain("Nothing will arrive here yet, because all your projects are switched off.");
+    expect(welcomeMiddle([])).toContain("because you're not on any projects");
+    expect(welcomeMiddle(null)).toBe("Team chat messages from the projects you've switched on will arrive here.");
+  });
+});
 
 describe("handleTelegramUpdate", () => {
   it("ignores groups, bots and anything without a sender", async () => {
@@ -97,6 +110,15 @@ describe("handleTelegramUpdate", () => {
     expect(sent(call)[0].text).toContain("connected as <b>Ann</b>");
   });
 
+  it("welcome names the one project that is on, and the fallback holds when the list can't be read", async () => {
+    const { fake, call } = setup({ rpc: { outcome: "connected", owner_id: "u1" } });
+    await handleTelegramUpdate(fake.client, msg({ text: `/start ${generateConnectCode()}` }), call as never);
+    expect(sent(call)[0].text).toContain("will arrive here");
+    const bad = setup({ rpc: { outcome: "connected", owner_id: "u1" }, failRead: "chat_app_mutes" });
+    await handleTelegramUpdate(bad.fake.client, msg({ text: `/start ${generateConnectCode()}` }), bad.call as never);
+    expect(sent(bad.call)[0].text).toContain("connected as <b>Ann</b>");
+    expect(sent(bad.call)[0].text).toContain("Team chat messages from the projects you've switched on will arrive here.");
+  });
   it.each([
     ["invalid", MSG.badCode],
     ["already_linked", MSG.otherAccount],
@@ -222,11 +244,12 @@ describe("disconnecting removes everything for that person", () => {
   it.each([
     ["/stop", () => msg({ text: "/stop" })],
     ["Not you? Disconnect", () => cb("d")],
-  ])("%s deletes from all five tables, link last", async (_n, build) => {
+  ])("%s deletes from the four tables (never the project switches), link last", async (_n, build) => {
     const { fake, call } = setup();
     await handleTelegramUpdate(fake.client, build(), call as never);
     const deleted = fake.calls.filter((c) => c.op === "delete").map((c) => c.table);
     for (const t of FIVE) expect(deleted).toContain(t);
+    expect(deleted).not.toContain("chat_app_mutes");
     expect(deleted.indexOf("chat_app_links")).toBe(deleted.lastIndexOf("chat_app_deliveries") === -1 ? deleted.length - 1 : deleted.indexOf("chat_app_links"));
     for (const c of fake.calls.filter((x) => x.op === "delete")) expect(c.filters).toContainEqual(["eq", ["user_id", "u1"]]);
     expect(sent(call).map((x) => x.text)).toContain(MSG.stopped);

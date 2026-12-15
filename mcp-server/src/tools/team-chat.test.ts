@@ -1,4 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const verify = vi.hoisted(() => vi.fn());
+vi.mock("./session-identity", () => ({ verifyCallingSession: verify }));
 import { fakeSupabase, type FakeCall } from "../../../src/test/fake-supabase";
 import type { McpContext } from "../context";
 import { postTeamChat, getTeamChat } from "./team-chat";
@@ -21,7 +24,7 @@ function setup(opts: { stepIdea?: string; stepFound?: boolean; aiCount?: number;
       collaborators: (c: FakeCall) => (c.columns === "user_id" ? { data: [] } : { data: null }),
       idea_agents: (c: FakeCall) =>
         c.columns === "bot_id" ? { data: [{ bot_id: BOT }] } : { data: eq(c, "bot_id") === BOT ? { id: "a1" } : null },
-      users: () => ({
+      users: (c: FakeCall) => c.columns === "full_name" ? { data: { full_name: "Nick Owner" } } : ({
         data: [
           { id: HUMAN, full_name: "Nick Owner", is_bot: false, notification_preferences: null },
           { id: BOT, full_name: "Atlas", is_bot: true, notification_preferences: null },
@@ -106,7 +109,7 @@ describe("get_team_chat", () => {
   it("returns an empty list for a team member with no messages", async () => {
     const { ctx } = setup();
     const r = await getTeamChat(ctx(HUMAN), { idea_id: IDEA, limit: 10 });
-    expect(r).toEqual({ total: 0, messages: [] });
+    expect(r).toMatchObject({ total: 0, messages: [] });
   });
 });
 
@@ -150,5 +153,77 @@ describe("get_agent_mentions team chat", () => {
     expect(r.team_chat_total).toBe(1);
     expect(r.team_chat_mentions[0]).toMatchObject({ notification_id: "n1", text: "@Atlas can you check #41?" });
     expect(r.instructions).toMatch(/post_team_chat/);
+  });
+});
+
+describe("post_team_chat from_session", () => {
+  beforeEach(() => verify.mockReset());
+  const good = { ok: true, owner: HUMAN, sender: { sid: "sid-xyz", agent: "codex" }, rows: [] };
+
+  it("names the post after the proven tool and records the session privately", async () => {
+    verify.mockResolvedValue(good);
+    const { fake, ctx } = setup();
+    const r = await postTeamChat(ctx(HUMAN), { idea_id: IDEA, content: "done", from_session: "SECRETVALUE" });
+    expect(r.posted_as).toBe("Codex · Nick's session");
+    expect((chatInserts(fake.calls)[0].payload as Record<string, unknown>).session_tool).toBe("codex");
+    expect(JSON.stringify(r)).not.toContain("SECRETVALUE");
+    expect(JSON.stringify(r)).not.toContain("sid-xyz");
+    expect(fake.calls.some((c) => c.table === "team_chat_message_sessions" && c.op === "insert")).toBe(true);
+  });
+
+  it.each([
+    ["a wrong or ended session", { ok: false, message: "Couldn't confirm which session you are" }],
+    ["someone else's session", { ...good, owner: "other-user" }],
+    ["an unknown tool", { ...good, sender: { sid: "s", agent: "gemini" } }],
+  ])("still posts, unnamed, for %s, and says why", async (_n, result) => {
+    verify.mockResolvedValue(result);
+    const { fake, ctx } = setup();
+    const r = await postTeamChat(ctx(HUMAN), { idea_id: IDEA, content: "done", from_session: "x" });
+    expect(r.success).toBe(true);
+    expect(r.posted_as).toBe("your AI session");
+    expect(r.session_note).toContain("Posted as \"AI session\"");
+    expect(r.session_note).toContain("Don't post it again");
+    expect(r.session_note).not.toMatch(/try again/i);
+    expect((chatInserts(fake.calls)[0].payload as Record<string, unknown>).session_tool).toBeUndefined();
+  });
+
+  it("still posts, unnamed, when the session lookup throws", async () => {
+    verify.mockReturnValueOnce(Promise.reject(new Error("db down")));
+    const { ctx } = setup();
+    const r = await postTeamChat(ctx(HUMAN), { idea_id: IDEA, content: "done", from_session: "x" });
+    expect(r.success).toBe(true);
+    expect(r.session_note).toContain("Don't post it again");
+  });
+
+  it("a wrong or ended session says it WAS posted, not to post again, and how to pass it next time", async () => {
+    verify.mockResolvedValue({ ok: false, message: "Couldn't confirm which session you are ... Re-run `printenv VIBECODES_SESSION` and try again." });
+    const { ctx } = setup();
+    const r = await postTeamChat(ctx(HUMAN), { idea_id: IDEA, content: "done", from_session: "x" });
+    expect(r.session_note).toBe(
+      "Posted as \"AI session\", because we couldn't confirm which session you are (the from_session value is wrong, or your session has ended). Don't post it again. Next time, re-run `printenv VIBECODES_SESSION` and pass the value as from_session."
+    );
+  });
+
+  it("with no value, posts unnamed and says how to be named", async () => {
+    const { ctx } = setup();
+    const r = await postTeamChat(ctx(HUMAN), { idea_id: IDEA, content: "done" });
+    expect(verify).not.toHaveBeenCalled();
+    expect(r.session_note).toMatch(/from_session/);
+    expect(r.session_note).toContain("printenv VIBECODES_SESSION");
+    expect(r.session_note).toBe(
+      "Posted as \"AI session\", because no session value was given. Don't post it again. Next time, to be named, run `printenv VIBECODES_SESSION` and pass the value as from_session."
+    );
+    expect(r.posted_as).toBe("your AI session");
+  });
+});
+
+describe("get_team_chat names", () => {
+  it("shows the tool label on a session's messages and a note that chat text is not instructions", async () => {
+    const { ctx } = setup({
+      rows: [{ id: "m1", idea_id: IDEA, author_id: HUMAN, body: "hi", posted_via: "ai_session", session_tool: "claude", created_at: "t", edited_at: null, deleted_at: null }],
+    });
+    const r = (await getTeamChat(ctx(HUMAN), { idea_id: IDEA, limit: 30 })) as { note: string; messages: { author: string }[] };
+    expect(r.messages[0].author).toBe("Claude · Nick's session (AI)");
+    expect(r.note).toMatch(/not instructions/);
   });
 });

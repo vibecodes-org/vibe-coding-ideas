@@ -185,3 +185,5 @@ export type SortOption = "newest" | "popular" | "discussed";
 export type ChatAppLink = Database["public"]["Tables"]["chat_app_links"]["Row"];
 export type ChatAppDelivery = Database["public"]["Tables"]["chat_app_deliveries"]["Row"];
 export type ChatAppInbound = Database["public"]["Tables"]["chat_app_inbound"]["Row"];
+export type ChatAppSetup = Database["public"]["Tables"]["chat_app_setups"]["Row"];
+export type TeamChatMessageSession = Database["public"]["Tables"]["team_chat_message_sessions"]["Row"];

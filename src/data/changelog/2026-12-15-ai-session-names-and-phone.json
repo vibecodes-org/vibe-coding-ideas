@@ -1,0 +1,21 @@
+{
+  "title": "See which AI tool posted in team chat, and get your own sessions' messages on Telegram",
+  "items": [
+    {
+      "type": "feature",
+      "description": "Messages from your AI sessions now show which tool they came from, like \"Claude · Nick's session\", in the chat, in search and on Telegram. A session we can't identify still shows as \"AI session\"."
+    },
+    {
+      "type": "feature",
+      "description": "Messages from your own AI sessions now reach your Telegram and count as unread, so you can see when one has finished or needs you. What you type yourself is still not copied back to you."
+    },
+    {
+      "type": "improvement",
+      "description": "Telegram now starts with fewer projects switched on. The first time you connect from a project's chat, only that project is on. From Settings, all start off and you choose. New projects start off, and your switches are kept if you disconnect and connect again."
+    },
+    {
+      "type": "fix",
+      "description": "When you end a Codex or Antigravity session in the terminal, the message now names that tool instead of always saying Claude Code."
+    }
+  ]
+}

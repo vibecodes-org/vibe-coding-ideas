@@ -10,7 +10,7 @@ const delivery = (over: Partial<ChatAppDelivery> = {}): ChatAppDelivery => ({
   created_at: "", sent_at: null, ...over,
 });
 
-function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string }) {
+function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string; postedVia?: string; sessionTool?: string }) {
   let claimed = false;
   const fake = fakeSupabase({
     rpc: () => {
@@ -19,7 +19,7 @@ function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolea
       return { data: [opts.d ?? delivery()] };
     },
     tables: {
-      team_chat_messages: () => ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: "hello", posted_via: "board", deleted_at: opts.deleted ? "x" : null, created_at: "2026-12-14T10:00:00Z" } }),
+      team_chat_messages: () => ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: "hello", posted_via: opts.postedVia ?? "board", session_tool: opts.sessionTool ?? null, deleted_at: opts.deleted ? "x" : null, created_at: "2026-12-14T10:00:00Z" } }),
       chat_app_links: (c: FakeCall) => ({ data: c.op === "select" ? { external_id: "555", blocked_at: opts.blockedLink ? "x" : null } : null }),
       chat_app_mutes: () => ({ data: opts.muted ? { idea_id: "i1" } : null }),
       team_chat_reads: () => ({ data: opts.read ? { last_read_at: opts.read } : null }),
@@ -44,6 +44,12 @@ describe("processDeliveries", () => {
     const call = await run(f, { kind: "ok", result: { message_id: 77 } });
     expect(call).toHaveBeenCalledWith("sendMessage", expect.objectContaining({ chat_id: "555", parse_mode: "HTML" }));
     expect(last(f)).toMatchObject({ state: "sent", external_chat_id: "555", external_message_id: "77" });
+  });
+  it("names a proven AI session post, and leaves an unnamed one as it was", async () => {
+    const named = await run(setup({ postedVia: "ai_session", sessionTool: "claude" }), { kind: "ok", result: { message_id: 1 } });
+    expect(named).toHaveBeenCalledWith("sendMessage", expect.objectContaining({ text: expect.stringContaining("<b>Claude · Ann's session</b> (AI)") }));
+    const plain = await run(setup({ postedVia: "ai_session" }), { kind: "ok", result: { message_id: 2 } });
+    expect(plain).toHaveBeenCalledWith("sendMessage", expect.objectContaining({ text: expect.stringContaining("<b>Ann</b> (AI session)") }));
   });
   it.each([
     ["already read", { read: "2026-12-14T10:00:01Z" }],

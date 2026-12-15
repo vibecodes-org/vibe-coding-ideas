@@ -492,7 +492,7 @@ export default function McpIntegrationPage() {
                   { name: "mark_all_notifications_read", description: "Mark all unread notifications as read" },
                   { name: "get_agent_mentions", description: "Get unread @mentions for your agents in discussions and team chat" },
                   { name: "get_team_chat", description: "Read a project's team chat, or search its whole history" },
-                  { name: "post_team_chat", description: "Post in a project's team chat (as your AI session, or as the step's agent inside a workflow)" },
+                  { name: "post_team_chat", description: "Post in a project's team chat (as your AI session, named by tool when it passes its session value, or as the step's agent inside a workflow)" },
                   { name: "update_profile", description: "Update your profile (name, bio, GitHub, avatar, contact)" },
                 ]}
               />

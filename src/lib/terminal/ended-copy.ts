@@ -279,7 +279,7 @@ function macEndedCopy(input: EndedCopyInput): EndedCopy {
 
     // ── Reasons that predate card 6b2cb8ac: today's wording, unchanged ──
     case "user":
-      return plain("You ended the session", [t("Claude Code on your machine stopped. The scrollback above is kept.")]);
+      return plain("You ended the session", [t(`${name} on your machine stopped. The scrollback above is kept.`)]);
     case "idle":
       return plain(
         "Ended after being idle",
@@ -299,7 +299,7 @@ function macEndedCopy(input: EndedCopyInput): EndedCopy {
         { primary: "resume" }
       );
     default:
-      return plain("Session ended", [t("Claude Code on your machine stopped. The scrollback above is kept.")], {
+      return plain("Session ended", [t(`${name} on your machine stopped. The scrollback above is kept.`)], {
         primary: "resume",
       });
   }
@@ -334,7 +334,7 @@ const ALL_REASONS: ReadonlyArray<EndedReason | null> = [
 export function collectEndedCopy(os: TerminalOs = "mac"): string[] {
   const out: string[] = [];
   for (const reason of ALL_REASONS) {
-    for (const agent of ["claude", "codex"] as const) {
+    for (const agent of ["claude", "codex", "antigravity"] as const) {
       for (const known of [true, false]) {
         for (const detail of reason === "agent-stopped-early"
           ? ["1", "old-helper", null]

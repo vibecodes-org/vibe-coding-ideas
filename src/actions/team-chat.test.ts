@@ -122,4 +122,11 @@ describe("team chat actions", () => {
     expect(s.unreadCount).toBe(3);
     expect(s.lastReadAt).toBe("2026-12-10T09:00:00Z");
   });
+
+  it("counts my own AI session's posts but not my own typing", async () => {
+    const fake = setup();
+    await getTeamChatSummary(IDEA);
+    const q = fake.calls.find((c) => c.table === "team_chat_messages" && c.filters.some(([f]) => f === "or"));
+    expect(q?.filters.find(([f]) => f === "or")?.[1]).toEqual(`author_id.neq.${USER},posted_via.eq.ai_session`);
+  });
 });

@@ -6,8 +6,12 @@ type Client = SupabaseClient<Database>;
 
 /**
  * Removes everything we hold for one person and one outside app: waiting and finished sends (which
- * carry their Telegram id and message numbers), project switches, connect codes, incoming messages
+ * carry their Telegram id and message numbers), connect codes, incoming messages
  * (including any text still waiting for a project choice) and the link itself.
+ *
+ * The project switches (chat_app_mutes) are deliberately KEPT, with the "connected before" record: they
+ * belong to the VibeCodes account and say nothing about the Telegram account, and deleting them
+ * would turn every project back on at the next connection. They go with the account.
  *
  * One function for all three ways to disconnect (the button, /stop, and "Not you? Disconnect"), so
  * they cannot drift apart. Every delete is checked: on any failure it stops and says so, and the
@@ -21,7 +25,6 @@ export async function disconnectApp(
 ): Promise<{ ok: true } | { ok: false }> {
   const steps: [string, () => PromiseLike<{ error: { message: string } | null }>][] = [
     ["chat_app_deliveries", () => db.from("chat_app_deliveries").delete().eq("user_id", userId).eq("app", app)],
-    ["chat_app_mutes", () => db.from("chat_app_mutes").delete().eq("user_id", userId).eq("app", app)],
     ["chat_app_inbound", () => db.from("chat_app_inbound").delete().eq("user_id", userId).eq("app", app)],
     ["chat_app_connect_codes", () => db.from("chat_app_connect_codes").delete().eq("user_id", userId).eq("app", app)],
     ["chat_app_links", () => db.from("chat_app_links").delete().eq("user_id", userId).eq("app", app)],

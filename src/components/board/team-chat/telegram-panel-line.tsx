@@ -44,7 +44,7 @@ export function useTelegramPanelInfo(ideaId: string, open: boolean): TelegramPan
   return { status, count, reload };
 }
 
-export function TelegramPanelLine({ ideaId, info }: { ideaId: string; info: TelegramPanelInfo }) {
+export function TelegramPanelLine({ ideaId, ideaTitle, info }: { ideaId: string; ideaTitle?: string; info: TelegramPanelInfo }) {
   const [dialog, setDialog] = useState(false);
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
@@ -109,7 +109,12 @@ export function TelegramPanelLine({ ideaId, info }: { ideaId: string; info: Tele
           </>
         )}
       </div>
-      <TelegramDialog open={dialog} onOpenChange={setDialog} onChanged={info.reload} />
+      <TelegramDialog
+        open={dialog}
+        onOpenChange={setDialog}
+        onChanged={info.reload}
+        project={{ id: ideaId, title: ideaTitle ?? "" }}
+      />
     </>
   );
 }

@@ -314,7 +314,7 @@ export function TerminalPopoutView({ payload, onSessionActions }: TerminalPopout
         {broughtBack ? (
           <BroughtBackOverlay />
         ) : (
-          !showStream && <PopoutOverlay view={view} state={state} onRetry={actions.reconnectNow} />
+          !showStream && <PopoutOverlay view={view} state={state} agent={payload.agent} onRetry={actions.reconnectNow} />
         )}
         {state.status === "disconnected" && !broughtBack && (
           <div className="absolute inset-x-0 bottom-0 border-t border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-300">
@@ -390,8 +390,10 @@ function BroughtBackOverlay() {
 function PopoutOverlay({
   view,
   state,
+  agent,
   onRetry,
 }: {
+  agent?: string;
   view: DockView;
   state: TerminalConnectionState;
   onRetry: () => void;
@@ -403,7 +405,7 @@ function PopoutOverlay({
         <Square className="h-7 w-7 text-zinc-400" />
         <div className="text-base font-semibold text-zinc-300">Session ended</div>
         <p className="max-w-md text-[13px] text-zinc-400">
-          Claude Code on your machine stopped. The scrollback above is kept — you can close this window, or check
+          {agent === "codex" ? "Codex" : agent === "antigravity" ? "Antigravity" : "Claude Code"} on your machine stopped. The scrollback above is kept — you can close this window, or check
           the board for what happened.
         </p>
       </div>

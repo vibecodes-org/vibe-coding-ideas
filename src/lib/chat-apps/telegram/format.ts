@@ -1,4 +1,5 @@
 import { siteUrl } from "./config";
+import { sessionLabel, type SessionTool } from "@/lib/team-chat/session-label";
 
 export const TELEGRAM_TEXT_LIMIT = 4096;
 const BODY_LIMIT = 3500;
@@ -21,6 +22,8 @@ export interface CopyInput {
   projectTitle: string;
   senderName: string;
   senderKind: "person" | "agent" | "ai_session";
+  /** Which AI tool an AI session post came from, when it was proven; names the sender like the chat does. */
+  sessionTool?: SessionTool | null;
   body: string;
   ideaId: string;
 }
@@ -31,8 +34,10 @@ export interface CopyInput {
  * or links. A long message is cut with a link to read the rest on the site.
  */
 export function formatCopy(i: CopyInput): string {
-  const mark = i.senderKind === "agent" ? " (AI agent)" : i.senderKind === "ai_session" ? " (AI session)" : "";
-  const head = `<b>${escapeHtml(i.projectTitle)}</b>\n<b>${escapeHtml(i.senderName)}</b>${mark}\n\n`;
+  const named = i.senderKind === "ai_session" && !!i.sessionTool;
+  const sender = named ? sessionLabel({ tool: i.sessionTool ?? null, ownerName: i.senderName }) : i.senderName;
+  const mark = named ? " (AI)" : i.senderKind === "agent" ? " (AI agent)" : i.senderKind === "ai_session" ? " (AI session)" : "";
+  const head = `<b>${escapeHtml(i.projectTitle)}</b>\n<b>${escapeHtml(sender)}</b>${mark}\n\n`;
   const tail = `…\n\n<a href="${siteUrl()}/ideas/${i.ideaId}/board">Read the rest on VibeCodes</a>`;
   // Escaping makes text longer (& becomes &amp;), so cut the original until the escaped copy fits.
   let text = i.body;

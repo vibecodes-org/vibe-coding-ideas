@@ -1520,6 +1520,7 @@ export type Database = {
           deleted_by: string | null;
           created_at: string;
           search: unknown;
+          session_tool: "claude" | "codex" | "antigravity" | null;
         };
         Insert: {
           id?: string;
@@ -1532,6 +1533,7 @@ export type Database = {
           deleted_at?: string | null;
           deleted_by?: string | null;
           created_at?: string;
+          session_tool?: "claude" | "codex" | "antigravity" | null;
         };
         Update: {
           id?: string;
@@ -1544,6 +1546,7 @@ export type Database = {
           deleted_at?: string | null;
           deleted_by?: string | null;
           created_at?: string;
+          session_tool?: "claude" | "codex" | "antigravity" | null;
         };
         Relationships: [
           {
@@ -1655,6 +1658,7 @@ export type Database = {
           used_at: string | null;
           result: "connected" | "already_linked" | "other_connected" | null;
           created_at: string;
+          idea_id: string | null;
         };
         Insert: {
           user_id: string;
@@ -1664,6 +1668,7 @@ export type Database = {
           used_at?: string | null;
           result?: "connected" | "already_linked" | "other_connected" | null;
           created_at?: string;
+          idea_id?: string | null;
         };
         Update: {
           user_id?: string;
@@ -1673,10 +1678,80 @@ export type Database = {
           used_at?: string | null;
           result?: "connected" | "already_linked" | "other_connected" | null;
           created_at?: string;
+          idea_id?: string | null;
         };
         Relationships: [
           {
             foreignKeyName: "chat_app_connect_codes_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_app_connect_codes_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      chat_app_setups: {
+        Row: {
+          user_id: string;
+          app: ChatApp;
+          first_connected_at: string;
+        };
+        Insert: {
+          user_id: string;
+          app: ChatApp;
+          first_connected_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          app?: ChatApp;
+          first_connected_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "chat_app_setups_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      team_chat_message_sessions: {
+        Row: {
+          message_id: string;
+          sid: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          message_id: string;
+          sid: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          message_id?: string;
+          sid?: string;
+          user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "team_chat_message_sessions_message_id_fkey";
+            columns: ["message_id"];
+            isOneToOne: true;
+            referencedRelation: "team_chat_messages";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "team_chat_message_sessions_user_id_fkey";
             columns: ["user_id"];
             isOneToOne: false;
             referencedRelation: "users";
