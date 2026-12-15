@@ -25,6 +25,8 @@ interface Opts {
   failRead?: string;
   failDelete?: string;
   linkBlocked?: boolean;
+  /** Projects switched off for Telegram. */
+  off?: string[];
 }
 function setup(o: Opts = {}) {
   const projects = o.projects ?? [{ id: P1, title: "One" }];
@@ -52,7 +54,12 @@ function setup(o: Opts = {}) {
       collaborators: () => ({ data: [] }),
       chat_app_deliveries: (c: FakeCall) =>
         c.op === "delete" && o.failDelete === "chat_app_deliveries" ? { error: { message: "no" } } : { data: o.orig ?? null },
-      chat_app_mutes: (c: FakeCall) => (c.op === "delete" && o.failDelete === "chat_app_mutes" ? { error: { message: "no" } } : { data: null }),
+      chat_app_mutes: (c: FakeCall) =>
+        c.op === "delete" && o.failDelete === "chat_app_mutes"
+          ? { error: { message: "no" } }
+          : c.op === "select" && o.failRead === "chat_app_mutes"
+            ? { data: null, error: { message: "db down" } }
+            : { data: c.op === "select" ? (o.off ?? []).map((idea_id) => ({ idea_id })) : null },
       chat_app_connect_codes: (c: FakeCall) => (c.op === "delete" && o.failDelete === "chat_app_connect_codes" ? { error: { message: "no" } } : { data: null }),
       users: () => ({ data: { full_name: "Ann" } }),
     },
@@ -263,6 +270,54 @@ describe("project buttons", () => {
     const { fake, call } = setup({ projects: ps, awaiting: { id: INBOUND, body: "hi", chat_message_id: "cm1", prompt_message_id: "3" } });
     await handleTelegramUpdate(fake.client, cb(`p:${INBOUND}:${ps[20].id.slice(0, 8)}`), call as never);
     expect(post).toHaveBeenCalledWith(fake.client, expect.objectContaining({ ideaId: ps[20].id, body: "hi" }));
+  });
+});
+
+describe("projects switched off for Telegram", () => {
+  const A = { id: P1, title: "A" };
+  const B = { id: P2, title: "B" };
+  const C = { id: "33333333-3333-3333-3333-333333333333", title: "C" };
+  const names = (kb: unknown) => (kb as { inline_keyboard: { text: string }[][] }).inline_keyboard.flat().map((b) => b.text);
+
+  it("are left out of the list", async () => {
+    const { fake, call } = setup({ projects: [A, B, C], off: [B.id] });
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    expect(names(sent(call)[0].reply_markup)).toEqual(["A", "C", "Don't send it"]);
+  });
+  it("stay left out when paging with More", async () => {
+    const ps = many(21);
+    const { fake, call } = setup({ projects: ps, off: ps.slice(0, 11).map((p) => p.id), existing: { id: INBOUND } });
+    await handleTelegramUpdate(fake.client, cb(`m:${INBOUND}:1`), call as never);
+    const edit = call.mock.calls.find((x) => x[0] === "editMessageReplyMarkup")![1] as { reply_markup: unknown };
+    expect(names(edit.reply_markup)).toEqual(["Project 20", "Project 21", "Back", "Don't send it"]);
+  });
+  it("with one switched on, posts there without asking and says where", async () => {
+    const { fake, call } = setup({ projects: [A, B, C], off: [A.id, C.id] });
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    expect(post).toHaveBeenCalledWith(fake.client, expect.objectContaining({ ideaId: B.id }));
+    expect(sent(call).map((s) => s.text)).toEqual(["Posted to <b>B</b>."]);
+  });
+  it("with all switched off, posts nothing and says why", async () => {
+    const { fake, call } = setup({ projects: [A, B], off: [A.id, B.id] });
+    await handleTelegramUpdate(fake.client, msg(), call as never);
+    expect(post).not.toHaveBeenCalled();
+    expect(sent(call).map((s) => s.text)).toEqual([MSG.allOff]);
+  });
+  it("still get a reply to one of their copies", async () => {
+    const { fake, call } = setup({ projects: [A, B], off: [B.id], orig: { idea_id: B.id } });
+    await handleTelegramUpdate(fake.client, msg({ reply_to_message: { message_id: 3 } }), call as never);
+    expect(post).toHaveBeenCalledWith(fake.client, expect.objectContaining({ ideaId: B.id }));
+  });
+  it("a reply that can't be traced asks, even with one switched on", async () => {
+    const { fake, call } = setup({ projects: [A, B], off: [B.id], orig: null });
+    await handleTelegramUpdate(fake.client, msg({ reply_to_message: { message_id: 99 } }), call as never);
+    expect(post).not.toHaveBeenCalled();
+    expect(names(sent(call)[0].reply_markup)).toEqual(["A", "Don't send it"]);
+  });
+  it("a failed read of the switches posts nothing and asks Telegram to try again", async () => {
+    const { fake, call } = setup({ projects: [A, B], failRead: "chat_app_mutes" });
+    await expect(handleTelegramUpdate(fake.client, msg(), call as never)).rejects.toThrow("database problem");
+    expect(post).not.toHaveBeenCalled();
   });
 });
 

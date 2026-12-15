@@ -1,0 +1,9 @@
+{
+  "title": "Telegram only offers the projects you've switched on",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When you send a new message from Telegram, the list of projects now shows only the ones you've switched on in Settings. If just one is switched on, your message goes straight there and the bot tells you so. Replying to a message still posts to that message's project."
+    }
+  ]
+}
