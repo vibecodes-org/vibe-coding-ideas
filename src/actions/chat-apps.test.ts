@@ -29,6 +29,7 @@ interface Opts {
   failTable?: string;
   failOp?: string;
   mutes?: string[];
+  setup?: boolean;
 }
 function setup(o: Opts = {}) {
   const fail = (c: FakeCall, table: string): FakeResult | null =>
@@ -38,6 +39,7 @@ function setup(o: Opts = {}) {
       chat_app_links: (c) =>
         fail(c, "chat_app_links") ?? (o.linkError && c.op === "select" ? { data: null, error: { message: "x" } } : { data: c.op === "select" ? (o.link ?? null) : null }),
       chat_app_state: () => ({ data: { bot_username: "VibeBot" } }),
+      chat_app_setups: () => ({ data: o.setup ? { user_id: "u1" } : null }),
       chat_app_connect_codes: (c) => fail(c, "chat_app_connect_codes") ?? { data: c.op === "select" ? (o.code ?? null) : null },
       chat_app_mutes: (c) => fail(c, "chat_app_mutes") ?? { data: c.op === "select" ? (o.mutes ?? []).map((idea_id) => ({ idea_id, user_id: "u1" })) : null },
       chat_app_deliveries: (c) => fail(c, "chat_app_deliveries") ?? { data: null },
@@ -63,7 +65,9 @@ describe("getTelegramStatus", () => {
   });
   it("not connected: no projects, bot name for the button", async () => {
     setup();
-    expect(await getTelegramStatus()).toMatchObject({ enabled: true, connected: false, botUsername: "VibeBot", projects: [] });
+    expect(await getTelegramStatus()).toMatchObject({ enabled: true, connected: false, connectedBefore: false, botUsername: "VibeBot", projects: [] });
+    setup({ setup: true });
+    expect(await getTelegramStatus()).toMatchObject({ connected: false, connectedBefore: true });
   });
   it("connected: keeps the @name and the display name apart, lists projects with their switches", async () => {
     setup({ link: { username: null, display_name: "Ann Lee", connected_at: "2026-12-14T00:00:00Z", blocked_at: null }, mutes: [P2] });
@@ -91,6 +95,15 @@ describe("startTelegramConnect", () => {
     const stored = fake.writesTo("chat_app_connect_codes", "upsert")[0].payload as { code_hash: string; user_id: string };
     expect(stored.user_id).toBe("u1");
     expect(JSON.stringify(stored)).not.toContain(code);
+  });
+  it("carries the board the person started from, null when there is none", async () => {
+    const fake = setup();
+    await startTelegramConnect();
+    expect(fake.writesTo("chat_app_connect_codes", "upsert")[0].payload).toMatchObject({ idea_id: null });
+  });
+  it("rejects a board id that is not a uuid", async () => {
+    setup();
+    expect((await startTelegramConnect("nope")).ok).toBe(false);
   });
   it("says so when Telegram can't be reached", async () => {
     setup();
@@ -135,44 +148,48 @@ describe("disconnectTelegram", () => {
     const fake = setup();
     expect(await disconnectTelegram()).toEqual({ ok: true });
     const tables = fake.calls.filter((c) => c.op === "delete").map((c) => c.table);
-    for (const t of ["chat_app_deliveries", "chat_app_mutes", "chat_app_inbound", "chat_app_connect_codes", "chat_app_links"]) expect(tables).toContain(t);
+    for (const t of ["chat_app_deliveries", "chat_app_inbound", "chat_app_connect_codes", "chat_app_links"]) expect(tables).toContain(t);
+    // The project switches are kept, so they are the same if the person connects again.
+    expect(tables).not.toContain("chat_app_mutes");
     for (const c of fake.calls.filter((x) => x.op === "delete")) expect(c.filters).toContainEqual(["eq", ["user_id", "u1"]]);
   });
-  it.each(["chat_app_deliveries", "chat_app_mutes", "chat_app_inbound", "chat_app_connect_codes", "chat_app_links"])("shows an error when the delete from %s fails", async (t) => {
+  it.each(["chat_app_deliveries", "chat_app_inbound", "chat_app_connect_codes", "chat_app_links"])("shows an error when the delete from %s fails", async (t) => {
     setup({ failTable: t, failOp: "delete" });
     expect(await disconnectTelegram()).toMatchObject({ ok: false, error: expect.stringContaining("try again") });
   });
 });
 
 describe("saveTelegramProjects", () => {
-  it("adds the new switches first, then removes the others", async () => {
+  it("adds the new off switches first, then removes only the ones turned on", async () => {
     const fake = setup();
-    expect(await saveTelegramProjects([P1, P1, "not-mine-00000000-0000-4000-8000-000000000000".slice(-36)])).toEqual({ ok: true });
+    expect(await saveTelegramProjects([{ ideaId: P1, on: false }, { ideaId: P2, on: true }, { ideaId: "44444444-4444-4444-8444-444444444444", on: false }])).toEqual({ ok: true });
     const order = fake.calls.filter((c) => c.table === "chat_app_mutes" && (c.op === "upsert" || c.op === "delete")).map((c) => c.op);
     expect(order).toEqual(["upsert", "delete"]);
     const up = fake.writesTo("chat_app_mutes", "upsert")[0];
     expect(up.payload).toEqual([{ user_id: "u1", app: "telegram", idea_id: P1 }]);
     expect(up.options).toMatchObject({ ignoreDuplicates: true });
-    expect(fake.writesTo("chat_app_mutes", "delete")[0].filters.some(([f]) => f === "not")).toBe(true);
+    const del = fake.writesTo("chat_app_mutes", "delete")[0];
+    expect(del.filters).toContainEqual(["eq", ["user_id", "u1"]]);
+    expect(del.filters).toContainEqual(["in", ["idea_id", [P2]]]);
   });
-  it("with nothing off, just clears the switches", async () => {
+  it("with no changes, writes nothing (a project made while the box was open stays off)", async () => {
     const fake = setup();
     expect(await saveTelegramProjects([])).toEqual({ ok: true });
     expect(fake.writesTo("chat_app_mutes", "upsert")).toHaveLength(0);
-    expect(fake.writesTo("chat_app_mutes", "delete")).toHaveLength(1);
+    expect(fake.writesTo("chat_app_mutes", "delete")).toHaveLength(0);
   });
   it("rejects bad input", async () => {
     setup();
-    expect((await saveTelegramProjects(["nope"])).ok).toBe(false);
+    expect((await saveTelegramProjects([{ ideaId: "nope", on: true }])).ok).toBe(false);
   });
   it("if adding fails nothing is deleted, and an error is returned", async () => {
     const fake = setup({ failTable: "chat_app_mutes", failOp: "upsert" });
-    expect(await saveTelegramProjects([P1])).toMatchObject({ ok: false, error: expect.stringContaining("try again") });
+    expect(await saveTelegramProjects([{ ideaId: P1, on: false }, { ideaId: P2, on: true }])).toMatchObject({ ok: false, error: expect.stringContaining("try again") });
     expect(fake.writesTo("chat_app_mutes", "delete")).toHaveLength(0);
   });
-  it("an error when removing the extras fails", async () => {
+  it("an error when removing fails", async () => {
     setup({ failTable: "chat_app_mutes", failOp: "delete" });
-    expect(await saveTelegramProjects([P1])).toMatchObject({ ok: false });
+    expect(await saveTelegramProjects([{ ideaId: P1, on: true }])).toMatchObject({ ok: false });
   });
 });
 

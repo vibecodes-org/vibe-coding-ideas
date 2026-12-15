@@ -1,5 +1,6 @@
 "use client";
 
+import { countsAsUnread } from "@/lib/team-chat/unread";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -213,7 +214,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
       }
       if (next) {
         const firstUnread = messagesRef.current.find(
-          (m) => m.author_id !== currentUserId && (!lastReadRef.current || m.created_at > lastReadRef.current)
+          (m) => countsAsUnread(m, currentUserId) && (!lastReadRef.current || m.created_at > lastReadRef.current)
         );
         setNewFromId(firstUnread?.id ?? null);
       }
@@ -282,7 +283,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     if (open && loadState === "ready" && !newLineDone.current) {
       newLineDone.current = true;
       const firstUnread = messages.find(
-        (m) => m.author_id !== currentUserId && (!lastReadRef.current || m.created_at > lastReadRef.current)
+        (m) => countsAsUnread(m, currentUserId) && (!lastReadRef.current || m.created_at > lastReadRef.current)
       );
       setNewFromId(firstUnread?.id ?? null);
     }
@@ -306,7 +307,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
           if (messagesRef.current.length > 0 || openRef.current || loadedOnceRef.current) {
             setMessages((prev) => mergeMessages(prev, [msg]));
           }
-          if (payload.eventType === "INSERT" && msg.author_id !== currentUserId) {
+          if (payload.eventType === "INSERT" && countsAsUnread(msg, currentUserId)) {
             // Open: only a reader looking at the newest message has read it; the panel reports
             // when they scroll down. Closed: it counts as unread.
             if (!openRef.current) {

@@ -12,6 +12,15 @@ describe("formatCopy", () => {
     expect(formatCopy({ ...base, senderKind: "agent" })).toContain("<b>Ann &amp; Co</b> (AI agent)");
     expect(formatCopy({ ...base, senderKind: "ai_session" })).toContain("(AI session)");
   });
+  it("names a proven AI session by tool and owner, escaped", () => {
+    const t = formatCopy({ ...base, senderName: "Nick <Ball>", senderKind: "ai_session", sessionTool: "claude" });
+    expect(t).toContain("<b>Claude · Nick's session</b> (AI)");
+    expect(t).not.toContain("(AI session)");
+    expect(formatCopy({ ...base, senderName: "James Hill", senderKind: "ai_session", sessionTool: "codex" })).toContain("<b>Codex · James' session</b> (AI)");
+  });
+  it("a session with no proven tool keeps the owner's name and (AI session)", () => {
+    expect(formatCopy({ ...base, senderName: "Maya Lindqvist", senderKind: "ai_session", sessionTool: null })).toContain("<b>Maya Lindqvist</b> (AI session)");
+  });
   it("cuts a long message with a link to read the rest, within Telegram's limit", () => {
     const t = formatCopy({ ...base, body: "&".repeat(4000) });
     expect(t).toContain("Read the rest on VibeCodes");

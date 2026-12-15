@@ -13,7 +13,7 @@ const OUTSIDER = "outsider-1";
 const eq = (c: FakeCall, col: string) =>
   (c.filters.find(([f, v]) => f === "eq" && Array.isArray(v) && v[0] === col)?.[1] as unknown[] | undefined)?.[1];
 
-function setup(opts: { aiCount?: number; annPrefs?: Record<string, boolean> | null; notifError?: boolean } = {}) {
+function setup(opts: { aiCount?: number; annPrefs?: Record<string, boolean> | null; notifError?: boolean; sessError?: boolean } = {}) {
   const fake = fakeSupabase({
     tables: {
       ideas: (c: FakeCall) =>
@@ -34,6 +34,7 @@ function setup(opts: { aiCount?: number; annPrefs?: Record<string, boolean> | nu
           ? { data: { id: "m1", ...(c.payload as object) } }
           : ({ data: null, count: opts.aiCount ?? 0 } as FakeResult),
       notifications: () => ({ error: opts.notifError ? { message: "denied" } : null }),
+      team_chat_message_sessions: () => ({ error: opts.sessError ? { message: "denied" } : null }),
     },
   });
   return { fake, client: fake.client as unknown as SupabaseClient<Database> };
@@ -107,5 +108,46 @@ describe("postTeamChatMessage", () => {
     const { client } = setup({ notifError: true });
     const r = await postTeamChatMessage(client, { ideaId: IDEA, authorId: OWNER, body: "@Ann Lee", postedVia: "board" });
     expect(r.notifyFailed).toBe(true);
+  });
+
+  it("sets the tool name and records the session id privately for a proven session post", async () => {
+    const { fake, client } = setup();
+    await postTeamChatMessage(client, {
+      ideaId: IDEA, authorId: OWNER, body: "done", postedVia: "ai_session",
+      session: { tool: "codex", sid: "sid-secret", userId: OWNER },
+    });
+    const msg = inserts(fake.calls, "team_chat_messages")[0].payload as Record<string, unknown>;
+    expect(msg.session_tool).toBe("codex");
+    expect(JSON.stringify(msg)).not.toContain("sid-secret");
+    expect(inserts(fake.calls, "team_chat_message_sessions")[0].payload).toEqual({
+      message_id: "m1", sid: "sid-secret", user_id: OWNER,
+    });
+  });
+
+  it("an agent post keeps no tool name but still records the session", async () => {
+    const { fake, client } = setup();
+    await postTeamChatMessage(client, {
+      ideaId: IDEA, authorId: BOT, callerId: OWNER, body: "done", postedVia: "agent",
+      session: { tool: "claude", sid: "s1", userId: OWNER },
+    });
+    const msg = inserts(fake.calls, "team_chat_messages")[0].payload as Record<string, unknown>;
+    expect(msg.session_tool).toBeUndefined();
+    expect(inserts(fake.calls, "team_chat_message_sessions")).toHaveLength(1);
+  });
+
+  it("keeps the post when the session record cannot be written", async () => {
+    const { client } = setup({ sessError: true });
+    const r = await postTeamChatMessage(client, {
+      ideaId: IDEA, authorId: OWNER, body: "done", postedVia: "ai_session",
+      session: { tool: "claude", sid: "s1", userId: OWNER },
+    });
+    expect(r.message.id).toBe("m1");
+  });
+
+  it("without a session sets no tool name", async () => {
+    const { fake, client } = setup();
+    await postTeamChatMessage(client, { ideaId: IDEA, authorId: OWNER, body: "x", postedVia: "ai_session" });
+    expect((inserts(fake.calls, "team_chat_messages")[0].payload as Record<string, unknown>).session_tool).toBeUndefined();
+    expect(inserts(fake.calls, "team_chat_message_sessions")).toHaveLength(0);
   });
 });

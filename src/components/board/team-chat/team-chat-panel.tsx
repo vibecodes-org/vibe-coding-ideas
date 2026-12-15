@@ -1,11 +1,12 @@
 "use client";
 
+import { sessionLabel, parseSessionTool } from "@/lib/team-chat/session-label";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { formatDistanceToNowStrict } from "date-fns";
 import { TelegramPanelLine, telegramCountText, useTelegramPanelInfo } from "./telegram-panel-line";
-import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2 } from "lucide-react";
+import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
@@ -77,6 +78,24 @@ function Person({ user, size = "h-7 w-7" }: { user: User | undefined; size?: str
   );
 }
 
+/** A session's own picture: a terminal, since it is not a person's photo. */
+function SessionIcon({ size = "h-7 w-7" }: { size?: string }) {
+  return (
+    <div
+      data-testid="session-icon"
+      className={cn("flex items-center justify-center rounded-full bg-violet-500/15 text-violet-300", size)}
+    >
+      <SquareTerminal className="h-4 w-4" aria-hidden />
+    </div>
+  );
+}
+
+/** "Claude · Nick's session" split into the bold name and the grey rest. */
+function splitSessionLabel(label: string): { name: string; rest: string } {
+  const i = label.indexOf(" · ");
+  return i < 0 ? { name: label, rest: "" } : { name: label.slice(0, i), rest: label.slice(i + 1) };
+}
+
 function MessageText({ body }: { body: string }) {
   const { cards, ideaId, setOpen } = useTeamChat();
   const byNumber = useMemo(() => new Map(cards.map((c) => [c.number, c])), [cards]);
@@ -128,6 +147,8 @@ function MessageItem({
   const author = people.get(m.author_id);
   const isMine = m.author_id === currentUserId;
   const isBot = !!author?.is_bot;
+  const sessionTool = m.posted_via === "ai_session" ? parseSessionTool(m.session_tool) : null;
+  const session = sessionTool ? splitSessionLabel(sessionLabel({ tool: sessionTool, ownerName: author?.full_name })) : null;
   const canEdit = !readOnly && !m.deleted_at && isMine;
   const canDelete = !readOnly && !m.deleted_at && (isMine || isOwner);
   const [editing, setEditing] = useState(false);
@@ -140,6 +161,7 @@ function MessageItem({
     !!prev &&
     prev.author_id === m.author_id &&
     prev.posted_via === m.posted_via &&
+    (prev.session_tool ?? null) === (m.session_tool ?? null) &&
     !prev.deleted_at === !m.deleted_at &&
     new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() < GROUP_WINDOW_MS &&
     new Date(prev.created_at).toDateString() === new Date(m.created_at).toDateString();
@@ -176,7 +198,9 @@ function MessageItem({
 
   const tag =
     m.posted_via === "ai_session"
-      ? "AI session"
+      ? sessionTool
+        ? "AI"
+        : "AI session"
       : m.posted_via === "telegram"
         ? "Telegram"
         : isBot || m.posted_via === "agent"
@@ -193,7 +217,7 @@ function MessageItem({
         highlighted && "bg-amber-500/15 ring-1 ring-amber-500/40"
       )}
     >
-      <div className="w-7 shrink-0">{!grouped && <Person user={author} />}</div>
+      <div className="w-7 shrink-0">{!grouped && (session ? <SessionIcon /> : <Person user={author} />)}</div>
       <div className="min-w-0 flex-1">
         {!grouped && (
           <div
@@ -207,8 +231,9 @@ function MessageItem({
             )}
           >
             <span className="text-sm font-semibold text-zinc-100">
-              {author?.full_name ?? author?.email ?? "Someone"}
+              {session ? session.name : (author?.full_name ?? author?.email ?? "Someone")}
             </span>
+            {session && session.rest && <span className="text-xs text-zinc-400">{session.rest}</span>}
             {tag && (
               <span
                 className={cn(
@@ -600,7 +625,11 @@ export function SearchPane({ onClose }: { onClose: () => void }) {
                   className="block w-full px-3 py-2 text-left hover:bg-zinc-800/50"
                 >
                   <div className="flex items-baseline gap-2 text-xs text-zinc-400">
-                    <span className="font-medium text-zinc-200">{author?.full_name ?? "Someone"}</span>
+                    <span className="font-medium text-zinc-200">
+                      {h.posted_via === "ai_session" && parseSessionTool(h.session_tool)
+                        ? `${sessionLabel({ tool: parseSessionTool(h.session_tool), ownerName: author?.full_name })} (AI)`
+                        : (author?.full_name ?? "Someone")}
+                    </span>
                     <span>{dayLabel(h.created_at)} {timeLabel(h.created_at)}</span>
                   </div>
                   <p className="text-sm text-zinc-300">
@@ -720,7 +749,8 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
         return;
       }
     }
-    const mine = gotNewest && newest.author_id === me;
+    // An AI session's post under my name is not "mine": it must not pull me down the list.
+    const mine = gotNewest && newest.author_id === me && newest.posted_via !== "ai_session";
     if (fresh || mine || (gotNewest && stickRef.current) || prevCount.current === 0) {
       el.scrollTop = el.scrollHeight;
       stickRef.current = true;
@@ -843,7 +873,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
         <p className="mt-1 flex items-center gap-1 text-[11px] text-zinc-500">
           <Lock className="h-3 w-3" /> Only the {teamPeople} {teamPeople === 1 ? "person" : "people"} on this project&apos;s team, and its agents, can see this chat.{telegramCountText(telegram.count)}
         </p>
-        <TelegramPanelLine ideaId={ideaId} info={telegram} />
+        <TelegramPanelLine ideaId={ideaId} ideaTitle={ideaTitle} info={telegram} />
       </header>
 
       {searching ? (

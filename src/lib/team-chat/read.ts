@@ -40,6 +40,7 @@ export interface TeamChatSearchHit {
   posted_via: string;
   created_at: string;
   edited_at: string | null;
+  session_tool?: "claude" | "codex" | "antigravity" | null;
 }
 
 export async function searchTeamChat(
@@ -55,7 +56,18 @@ export async function searchTeamChat(
     p_limit: input.limit ?? TEAM_CHAT_SEARCH_PAGE,
   });
   if (error) throw new Error(`Search failed: ${error.message}`);
-  return (data ?? []) as TeamChatSearchHit[];
+  const hits = (data ?? []) as TeamChatSearchHit[];
+  // The search function doesn't return the tool name, so look it up for this page's ids only.
+  const aiIds = hits.filter((h) => h.posted_via === "ai_session").map((h) => h.id);
+  if (aiIds.length === 0) return hits;
+  const { data: tools, error: toolError } = await client
+    .from("team_chat_messages")
+    .select("id, session_tool")
+    .eq("idea_id", input.ideaId)
+    .in("id", aiIds);
+  if (toolError) throw new Error(`Search failed: ${toolError.message}`);
+  const byId = new Map((tools ?? []).map((t) => [t.id, t.session_tool]));
+  return hits.map((h) => (h.posted_via === "ai_session" ? { ...h, session_tool: byId.get(h.id) ?? null } : h));
 }
 
 export async function getTeamChatContext(

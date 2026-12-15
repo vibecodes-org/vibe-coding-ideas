@@ -177,6 +177,25 @@ describe("deleted messages and message controls", () => {
     expect(screen.getByText("3 messages deleted")).toBeTruthy();
   });
 
+  it("names a proven AI session by tool and owner, with an AI tag; an unnamed one stays 'AI session'", () => {
+    setCtx({ messages: [row("a", { posted_via: "ai_session", session_tool: "claude" })] });
+    const a = render(<TeamChatPanel />);
+    expect(screen.getByText("Claude")).toBeTruthy();
+    expect(screen.getByText(/· Alex's session/)).toBeTruthy();
+    expect(screen.getByText("AI")).toBeTruthy();
+    a.unmount();
+    setCtx({ messages: [row("b", { posted_via: "ai_session", session_tool: null })] });
+    render(<TeamChatPanel />);
+    expect(screen.getByText("AI session")).toBeTruthy();
+  });
+
+  it("does not group an AI session's post with the owner's own typing", () => {
+    setCtx({ messages: [row("a"), row("b", { posted_via: "ai_session", session_tool: "codex" })] });
+    render(<TeamChatPanel />);
+    expect(screen.getByText("Codex")).toBeTruthy();
+    expect(screen.getByText("Alex Morgan")).toBeTruthy();
+  });
+
   it("gives touch screens their own controls row under the text, apart from the hover bar", () => {
     setCtx({ messages: [row("a")] });
     render(<TeamChatPanel />);
@@ -320,6 +339,16 @@ describe("scrolling to the newest message", () => {
     setCtx({ messages: [...many, row("mine", "me", "2026-12-10T11:00:00Z")] });
     rerender(<TeamChatPanel />);
     expect(list().scrollTop).toBe(1500);
+  });
+
+  it("does not pull a scrolled-up reader down to their own AI session's message", () => {
+    setCtx({ messages: many });
+    const { rerender } = render(<TeamChatPanel />);
+    scrollTo(list(), 100);
+    heights.scrollHeight = 1500;
+    setCtx({ messages: [...many, { ...row("ai", "me", "2026-12-10T11:00:00Z"), posted_via: "ai_session", session_tool: "claude" }] });
+    rerender(<TeamChatPanel />);
+    expect(list().scrollTop).toBe(100);
   });
 
   it("does not pull a reader who scrolled up down to someone else's message", () => {

@@ -46,7 +46,8 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
         .select("id", { count: "exact", head: true })
         .eq("idea_id", ideaId)
         .is("deleted_at", null)
-        .neq("author_id", user.id)
+        // My own typing is read; my own AI session's posts are not.
+        .or(`author_id.neq.${user.id},posted_via.eq.ai_session`)
         .gt("created_at", lastReadAt)
     : Promise.resolve({ count: 0, error: null });
 

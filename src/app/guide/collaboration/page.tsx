@@ -140,7 +140,7 @@ export default function CollaborationPage() {
           </ul>
           <p className="mb-4 text-muted-foreground">
             If Telegram is switched on for this site, you can also get a project&apos;s{" "}
-            <strong className="text-foreground">team chat</strong> messages in a private Telegram chat and reply from there. Connect it, or switch single projects off, in{" "}
+            <strong className="text-foreground">team chat</strong> messages in a private Telegram chat and reply from there. Connect it, or switch single projects on or off, in{" "}
             <Link href="/guide/settings" className="text-primary hover:underline">Settings</Link>.
           </p>
           <div className="rounded-xl border border-border bg-muted/30 p-6">

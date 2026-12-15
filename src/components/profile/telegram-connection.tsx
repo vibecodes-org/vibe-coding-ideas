@@ -70,12 +70,17 @@ export function TelegramDialog({
   open,
   onOpenChange,
   onChanged,
+  project,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Called after connecting, disconnecting or saving, so a screen showing the state can refresh. */
   onChanged?: () => void;
+  /** The project this was opened from (the chat panel); on a first connection only this one is switched on. */
+  project?: { id: string; title: string };
 }) {
+  const projectId = project?.id;
+  const [before, setBefore] = useState(false);
   const [phase, setPhase] = useState<Phase>({ k: "loading" });
   const [off, setOff] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
@@ -91,7 +96,7 @@ export function TelegramDialog({
     setOpened(false);
     setReturned(false);
     try {
-      const r = await startTelegramConnect();
+      const r = await startTelegramConnect(projectId);
       if (r.ok) setPhase({ k: "waiting", url: r.url });
       else setPhase({ k: "problem", ...CONNECT_PROBLEMS.unreachable });
     } catch {
@@ -99,7 +104,7 @@ export function TelegramDialog({
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [projectId]);
 
   /** Loads where the person stands. When not connected and asked to, goes straight on to make the link. */
   const load = useCallback(
@@ -112,6 +117,7 @@ export function TelegramDialog({
           setPhase({ k: "load_failed" });
           return;
         }
+        setBefore(s.connectedBefore);
         setOff(new Set(s.projects.filter((p) => !p.on).map((p) => p.id)));
         if (!s.connected && autoStart) {
           await startConnect();
@@ -184,7 +190,8 @@ export function TelegramDialog({
   async function handleSave() {
     setSaving(true);
     try {
-      const r = await saveTelegramProjects([...off]);
+      // Only what changed is sent, so a project made while this box was open is left as it started.
+      const r = await saveTelegramProjects(changes);
       if (!r.ok) throw new Error(r.error);
       toast.success("Saved");
       onChanged?.();
@@ -201,6 +208,10 @@ export function TelegramDialog({
     !!status &&
     (off.size !== status.projects.filter((p) => !p.on).length ||
       status.projects.some((p) => !p.on !== off.has(p.id)));
+  const changes = status
+    ? status.projects.filter((p) => !p.on !== off.has(p.id)).map((p) => ({ ideaId: p.id, on: !off.has(p.id) }))
+    : [];
+  const allOff = !!status && status.projects.length > 0 && status.projects.every((p) => off.has(p.id));
   const showSave = !!status && !status.blocked;
   const phone = isPhone();
 
@@ -253,7 +264,7 @@ export function TelegramDialog({
 
           {phase.k === "waiting" && (
             <>
-              <Info />
+              <Info project={project?.title || undefined} before={before} />
               {phone ? (
                 <>
                   <Button asChild variant={returned ? "outline" : "default"} className="w-full gap-2">
@@ -338,8 +349,15 @@ export function TelegramDialog({
               ) : (
                 <div>
                   <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Projects</p>
+                  {allOff && (
+                    <div className="mb-2">
+                      <Problem text="All your projects are switched off, so nothing will reach you yet. Switch on the ones you want, then press Save." />
+                    </div>
+                  )}
                   {status.projects.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">You&apos;re not on any projects yet.</p>
+                    <p className="text-sm text-muted-foreground">
+                      You&apos;re not on any projects yet. When you are, switch them on here.
+                    </p>
                   ) : (
                     <ul className="max-h-56 overflow-y-auto">
                       {status.projects.map((p) => (
@@ -364,7 +382,7 @@ export function TelegramDialog({
                     </ul>
                   )}
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Switch a project off to stop its messages reaching Telegram. New projects you join start switched on.
+                    Switch a project on to get its messages on Telegram. New projects start switched off.
                   </p>
                 </div>
               )}
@@ -396,7 +414,8 @@ export function TelegramDialog({
             <AlertDialogTitle>Disconnect Telegram?</AlertDialogTitle>
             <AlertDialogDescription>
               You&apos;ll stop getting team chat messages on Telegram, and you won&apos;t be able to reply from there. Messages
-              already sent stay in your Telegram until you delete them.
+              already sent stay in your Telegram until you delete them. We keep your project switches, so they&apos;re the same
+              if you connect again.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -427,13 +446,32 @@ function Problem({ text }: { text: string }) {
   );
 }
 
-function Info() {
+function Info({ project, before }: { project?: string; before: boolean }) {
+  const name = project ? <b>{project}</b> : null;
+  let middle: React.ReactNode;
+  if (before) {
+    middle = name ? (
+      <>Your project switches come back as you left them, and {name} will be switched on.</>
+    ) : (
+      "Your project switches come back as you left them."
+    );
+  } else if (name) {
+    middle = (
+      <>
+        Only {name} will be switched on. Your other projects start off, and you can switch them on here once you&apos;re
+        connected.
+      </>
+    );
+  } else {
+    middle = "All your projects start switched off. Once you're connected, choose the ones you want here.";
+  }
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
       <p>
-        When someone posts in the team chat of any project you&apos;re on, you get it privately on Telegram. Reply there and
-        your reply appears in that project&apos;s chat.
+        You get the team chat of each project you switch on, privately on Telegram. Reply there and your reply appears in
+        that project&apos;s chat.
       </p>
+      <p>{middle}</p>
       <p>
         Telegram keeps its own copy of these messages on its servers. We don&apos;t ask for your phone number. You can
         disconnect at any time.

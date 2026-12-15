@@ -10,13 +10,15 @@ import { createHash } from "node:crypto";
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-const TABLES = ["chat_app_links", "chat_app_connect_codes", "chat_app_mutes", "chat_app_deliveries", "chat_app_inbound", "chat_app_state"];
+const TABLES = ["chat_app_links", "chat_app_connect_codes", "chat_app_mutes", "chat_app_deliveries", "chat_app_inbound", "chat_app_state", "chat_app_setups", "team_chat_message_sessions"];
 const FUNCTIONS: [string, Record<string, unknown>][] = [
   ["claim_chat_app_deliveries", { p_limit: 5, p_app: "telegram" }],
   ["consume_chat_app_code", { p_app: "telegram", p_code_hash: "x", p_external_id: "1", p_username: null, p_display_name: null }],
   ["ping_chat_app_delivery", {}],
   ["sweep_chat_app_deliveries", {}],
   ["enqueue_team_chat_app_posts", {}],
+  ["chat_app_mute_new_project_idea", {}],
+  ["chat_app_mute_new_project_collab", {}],
   ["enqueue_team_chat_app_removals", {}],
 ];
 
@@ -137,5 +139,138 @@ test.describe("a broken queue never stops a chat message saving", () => {
       ROLLBACK;`;
     const out = execFileSync("docker", ["exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-t", "-A", "-c", sql]).toString();
     expect(out).toMatch(/(^|\n)1(\n|$)/);
+  });
+});
+
+// Names, own sessions and the Telegram switches (migration 00230). Each test makes its own projects.
+test.describe("names, own sessions and Telegram switches", () => {
+  test.describe.configure({ mode: "serial" });
+  const made: string[] = [];
+  const mk = async () => {
+    const id = (await createTestIdea(userA)).id;
+    made.push(id);
+    return id;
+  };
+  const reset = async () => {
+    for (const t of ["chat_app_connect_codes", "chat_app_mutes", "chat_app_links", "chat_app_setups"] as const) {
+      await supabaseAdmin.from(t).delete().eq("user_id", userA).eq("app", "telegram");
+    }
+  };
+  const connect = async (board: string | null, tag: string) => {
+    const code = `${tag}-${Date.now()}`.padEnd(43, "d");
+    const hash = createHash("sha256").update(code).digest("hex");
+    await supabaseAdmin.from("chat_app_connect_codes").upsert({
+      user_id: userA, app: "telegram", code_hash: hash, idea_id: board,
+      expires_at: new Date(Date.now() + 600_000).toISOString(), used_at: null, result: null,
+    });
+    const r = await supabaseAdmin.rpc("consume_chat_app_code", { p_app: "telegram", p_code_hash: hash, p_external_id: `${tag}-${Date.now()}`, p_username: null, p_display_name: null });
+    return (r.data as { outcome: string }[] | null)?.[0]?.outcome ?? r.error?.message;
+  };
+  const muted = async () => {
+    const { data } = await supabaseAdmin.from("chat_app_mutes").select("idea_id").eq("user_id", userA).eq("app", "telegram");
+    return new Set((data ?? []).map((m) => m.idea_id));
+  };
+  const disconnect = async () => {
+    await supabaseAdmin.from("chat_app_links").delete().eq("user_id", userA).eq("app", "telegram");
+  };
+
+  test.beforeEach(reset);
+  test.afterAll(async () => {
+    await reset();
+    await cleanupIdeas(made);
+  });
+
+  test("a signed-in user cannot set session_tool on a chat message", async () => {
+    const c = await signedIn();
+    const idea = await mk();
+    await addCollaborator(idea, userB);
+    const r = await c.from("team_chat_messages").insert({ idea_id: idea, author_id: userB, body: "x", posted_via: "ai_session", session_tool: "claude" } as never);
+    expect(r.error).not.toBeNull();
+  });
+
+  test("my own session's post queues to my own Telegram; my own typing does not", async () => {
+    const idea = await mk();
+    await supabaseAdmin.from("chat_app_links").upsert({ user_id: userA, app: "telegram", external_id: `own-${Date.now()}` });
+    const post = async (via: string) => {
+      const { data } = await supabaseAdmin.from("team_chat_messages").insert({ idea_id: idea, author_id: userA, body: via, posted_via: via, ...(via === "ai_session" ? { session_tool: "claude" } : {}) }).select("id").single();
+      const { data: rows } = await supabaseAdmin.from("chat_app_deliveries").select("user_id").eq("message_id", data!.id);
+      return rows ?? [];
+    };
+    expect(await post("ai_session")).toEqual([{ user_id: userA }]);
+    expect(await post("board")).toEqual([]);
+    await supabaseAdmin.from("chat_app_mutes").upsert({ user_id: userA, app: "telegram", idea_id: idea });
+    expect(await post("ai_session")).toEqual([]);
+  });
+
+  test("S1: first connection from a board switches on only that project", async () => {
+    const [a, b, c] = [await mk(), await mk(), await mk()];
+    expect(await connect(b, "s1")).toBe("connected");
+    const m = await muted();
+    expect(m.has(b)).toBe(false);
+    expect(m.has(a) && m.has(c)).toBe(true);
+  });
+
+  test("S2: first connection with no board switches everything off", async () => {
+    const [a, b] = [await mk(), await mk()];
+    expect(await connect(null, "s2")).toBe("connected");
+    const m = await muted();
+    expect(m.has(a) && m.has(b)).toBe(true);
+  });
+
+  test("S3 and S5: connecting again keeps the switches as they were, even all on", async () => {
+    const [a, b] = [await mk(), await mk()];
+    await connect(a, "s3a");
+    await supabaseAdmin.from("chat_app_mutes").delete().eq("user_id", userA).eq("app", "telegram");
+    await disconnect();
+    expect(await connect(null, "s3b")).toBe("connected");
+    const m = await muted();
+    expect(m.has(a) || m.has(b)).toBe(false);
+  });
+
+  test("S4: connecting again from a board also switches that project on and changes no other", async () => {
+    const [a, b] = [await mk(), await mk()];
+    await connect(null, "s4a");
+    await disconnect();
+    expect(await connect(b, "s4b")).toBe("connected");
+    const m = await muted();
+    expect(m.has(b)).toBe(false);
+    expect(m.has(a)).toBe(true);
+  });
+
+  test("S7: a refused connect changes no switch", async () => {
+    const a = await mk();
+    await connect(null, "s7a");
+    await supabaseAdmin.from("chat_app_mutes").delete().eq("user_id", userA).eq("idea_id", a);
+    const outcome = await connect(a, "s7b"); // already connected: refused
+    expect(outcome).not.toBe("connected");
+    expect((await muted()).has(a)).toBe(false);
+  });
+
+  test("a board the person is no longer on before pressing Start leaves everything off", async () => {
+    const a = await mk();
+    const other = (await createTestIdea(userB)).id;
+    made.push(other);
+    expect(await connect(other, "gone")).toBe("connected");
+    expect((await muted()).has(a)).toBe(true);
+  });
+
+  test("S8: a project created or joined after connecting starts off; a never-connected person gets no rows", async () => {
+    await connect(null, "s8");
+    const created = await mk();
+    const theirs = (await createTestIdea(userB)).id;
+    made.push(theirs);
+    await addCollaborator(theirs, userA);
+    const m = await muted();
+    expect(m.has(created) && m.has(theirs)).toBe(true);
+    await reset();
+    const later = await mk();
+    expect((await muted()).has(later)).toBe(false);
+  });
+
+  test("the first connection is recorded once", async () => {
+    await connect(null, "del");
+    const { data } = await supabaseAdmin.from("chat_app_setups").select("user_id").eq("user_id", userA);
+    expect(data).toHaveLength(1);
+    await supabaseAdmin.from("chat_app_setups").delete().eq("user_id", userA);
   });
 });

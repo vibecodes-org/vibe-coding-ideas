@@ -27,10 +27,11 @@ const connected = (over: Record<string, unknown> = {}) => ({
   displayName: "Ann Lee",
   botUsername: "VibeBot",
   connectedAt: "2026-12-14T00:00:00Z",
+  connectedBefore: true,
   projects: [{ id: "p1", title: "Alpha", on: true }, { id: "p2", title: "Beta", on: false }],
   ...over,
 });
-const notConnected = { enabled: true, connected: false, blocked: false, username: null, displayName: null, botUsername: "VibeBot", connectedAt: null, projects: [] };
+const notConnected = { enabled: true, connected: false, blocked: false, username: null, displayName: null, botUsername: "VibeBot", connectedAt: null, connectedBefore: false, projects: [] };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -83,8 +84,55 @@ describe("TelegramDialog", () => {
     render(<TelegramDialog open onOpenChange={() => {}} />);
     fireEvent.click(await screen.findByLabelText("Send Alpha to Telegram"));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(actions.saveTelegramProjects).toHaveBeenCalledWith(expect.arrayContaining(["p1", "p2"])));
+    // Only the one that changed is sent.
+    await waitFor(() => expect(actions.saveTelegramProjects).toHaveBeenCalledWith([{ ideaId: "p1", on: false }]));
     expect(toast.success).toHaveBeenCalledWith("Saved");
+  });
+  const startWith = async (status: unknown, project?: { id: string; title: string }) => {
+    actions.getTelegramStatus.mockResolvedValue(status);
+    actions.startTelegramConnect.mockResolvedValue({ ok: true, url: "https://t.me/VibeBot?start=abc", expiresAt: "x" });
+    actions.getTelegramConnectResult.mockResolvedValue({ status: "waiting" });
+    render(<TelegramDialog open onOpenChange={() => {}} project={project} />);
+    await screen.findByTestId("qr");
+  };
+  it.each([
+    ["first, from a board", notConnected, { id: "p1", title: "Alpha" }, "Only Alpha will be switched on."],
+    ["first, no board", notConnected, undefined, "All your projects start switched off."],
+    ["again", { ...notConnected, connectedBefore: true }, undefined, "Your project switches come back as you left them."],
+    ["again, from a board", { ...notConnected, connectedBefore: true }, { id: "p1", title: "Alpha" }, "and Alpha will be switched on."],
+  ])("info box, %s", async (_n, status, project, text) => {
+    await startWith(status, project);
+    expect(document.body.textContent).toContain(text);
+    expect(actions.startTelegramConnect).toHaveBeenCalledWith(project?.id);
+  });
+  it("keeps the project when a new code is asked for", async () => {
+    actions.getTelegramStatus.mockResolvedValue(notConnected);
+    actions.startTelegramConnect.mockResolvedValueOnce({ ok: false, error: "x" }).mockResolvedValue({ ok: true, url: "u", expiresAt: "x" });
+    actions.getTelegramConnectResult.mockResolvedValue({ status: "waiting" });
+    render(<TelegramDialog open onOpenChange={() => {}} project={{ id: "p1", title: "Alpha" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByTestId("qr");
+    expect(actions.startTelegramConnect).toHaveBeenLastCalledWith("p1");
+  });
+  it("amber box while no project is on; goes when one is switched on; no box with no projects", async () => {
+    actions.getTelegramStatus.mockResolvedValue(connected({ projects: [{ id: "p1", title: "Alpha", on: false }, { id: "p2", title: "Beta", on: false }] }));
+    render(<TelegramDialog open onOpenChange={() => {}} />);
+    expect(await screen.findByText(/All your projects are switched off, so nothing will reach you yet/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Send Alpha to Telegram"));
+    expect(screen.queryByText(/nothing will reach you yet/)).not.toBeInTheDocument();
+    expect(screen.getByText(/New projects start switched off\./)).toBeInTheDocument();
+  });
+  it("no projects: says so, without the amber box", async () => {
+    actions.getTelegramStatus.mockResolvedValue(connected({ projects: [] }));
+    render(<TelegramDialog open onOpenChange={() => {}} />);
+    expect(await screen.findByText(/When you are, switch them on here\./)).toBeInTheDocument();
+    expect(screen.queryByText(/nothing will reach you yet/)).not.toBeInTheDocument();
+  });
+  it("the disconnect question says the switches are kept", async () => {
+    actions.getTelegramStatus.mockResolvedValue(connected());
+    render(<TelegramDialog open onOpenChange={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    expect(await screen.findByText(/We keep your project switches/)).toBeInTheDocument();
   });
   it("a failed save shows an error toast", async () => {
     actions.getTelegramStatus.mockResolvedValue(connected());

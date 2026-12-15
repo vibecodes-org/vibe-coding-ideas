@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
+import type { SessionTool } from "./session-label";
 import { teamChatBodySchema, extractMentions, type ChatRosterMember } from "./validate";
 
 type Client = SupabaseClient<Database>;
@@ -23,10 +24,11 @@ export interface TeamChatMessageRow {
   edited_at: string | null;
   deleted_at: string | null;
   created_at: string;
+  session_tool: SessionTool | null;
 }
 
 export const TEAM_CHAT_COLUMNS =
-  "id, idea_id, author_id, body, posted_via, mentions, edited_at, deleted_at, created_at";
+  "id, idea_id, author_id, body, posted_via, mentions, edited_at, deleted_at, created_at, session_tool";
 
 const ROSTER_COLUMNS = "id, full_name, is_bot, notification_preferences";
 
@@ -72,6 +74,11 @@ export interface PostTeamChatInput {
    * incoming call posts once.
    */
   id?: string;
+  /**
+   * A session whose proof the SERVER has already checked. Never pass a value from a browser.
+   * Sets the visible tool name (session_tool) and records the session id privately.
+   */
+  session?: { tool: SessionTool; sid: string; userId: string };
 }
 
 export interface PostTeamChatResult {
@@ -117,6 +124,7 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
       body,
       posted_via: input.postedVia,
       mentions: mentioned,
+      ...(input.session && input.postedVia === "ai_session" ? { session_tool: input.session.tool } : {}),
     })
     .select(TEAM_CHAT_COLUMNS)
     .single();
@@ -131,6 +139,17 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
     if (existing) return { message: existing as TeamChatMessageRow, mentionedCount: 0, notifyFailed: false };
   }
   if (error || !message) throw new Error(`Could not send the message: ${error?.message ?? "no row returned"}`);
+
+  // Which session wrote it, kept server-side only (live updates publish the messages table).
+  // Losing this record costs only a later reply-to-session feature, so the post stays.
+  if (input.session) {
+    const { error: sessError } = await client
+      .from("team_chat_message_sessions")
+      .insert({ message_id: message.id, sid: input.session.sid, user_id: input.session.userId });
+    if (sessError) {
+      logger.error("Failed to record the posting session", { error: sessError.message, messageId: message.id });
+    }
+  }
 
   // Only people (and agents) on the team, never the author, and not anyone who
   // switched team chat mentions off. Agents have no preferences, so they always get theirs.

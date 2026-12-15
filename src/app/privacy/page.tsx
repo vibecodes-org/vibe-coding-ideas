@@ -517,7 +517,10 @@ export default function PrivacyPolicyPage() {
                 &mdash; if you connect Telegram we store your Telegram id, name,
                 username and the date you connected. The link is kept until you
                 disconnect (disconnecting also removes your Telegram delivery
-                records, project switches and any waiting messages). Delivery
+                records and any waiting messages). Your project switches and
+                the date you first connected are kept after you disconnect, so
+                they are the same if you connect again, until you delete your
+                account. Delivery
                 records are kept up to 90 days, and a message waiting for you to
                 choose a project is kept up to 24 hours
               </li>

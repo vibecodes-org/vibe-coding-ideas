@@ -53,7 +53,7 @@ export const MSG = {
   notOnTeam: "You're no longer on that project's team, so this was not posted.",
   edited: "Changes made here don't reach the team chat. Edit it on VibeCodes.",
   stopped:
-    "You're disconnected. You won't get any more team chat messages here. To connect again, open Team chat or Settings on VibeCodes.",
+    "You're disconnected. You won't get any more team chat messages here. Your project switches are kept for next time. To connect again, open Team chat or Settings on VibeCodes.",
   tooLong: `That's over the ${TEAM_CHAT_MAX_LENGTH.toLocaleString("en-GB")}-character limit for team chat, so it was not posted. Please shorten it and send it again.`,
   noProjects: "You're not on a project's team yet, so there's nowhere to post this.",
   allOff: "All your projects are switched off for Telegram, so this was not posted. Switch one on in Settings on VibeCodes.",
@@ -65,7 +65,7 @@ export const MSG = {
   stopFailed: "Something went wrong, so you're still connected. Please send /stop again.",
   slowDown: "You're sending messages too fast, so this was not posted. Please slow down and try again in a minute.",
   help: () =>
-    `This bot copies your VibeCodes team chat messages to Telegram. Reply to one and your words go to that project's chat.\n\nSend /stop to disconnect. How we handle your data: ${siteUrl()}/privacy`,
+    `This bot sends you the team chat of each project you've switched on in Settings on VibeCodes. Reply to a message and your words go to that project's chat.\n\nSend /stop to disconnect. How we handle your data: ${siteUrl()}/privacy`,
   failed: "Something went wrong and this was not posted. Please try again.",
 };
 
@@ -146,12 +146,36 @@ async function handleStart(db: Client, call: Caller, m: TgMessage, arg: string) 
   if (row.outcome === "other_connected") return void (await send(call, m.chat.id, MSG.otherTelegram));
   const { data: user } = await db.from("users").select("full_name").eq("id", row.owner_id!).maybeSingle();
   const name = escapeHtml(user?.full_name?.trim() || "your account");
+  // The connection is already made, so a failed read must not ask Telegram to retry: send the neutral line.
+  let projects: { title: string; on: boolean }[] | null = null;
+  try {
+    projects = await myProjects(db, row.owner_id!);
+  } catch (e) {
+    logger.warn("welcome: could not read projects", { error: e instanceof Error ? e.message : "unknown" });
+  }
   await send(
     call,
     m.chat.id,
-    `You're connected as <b>${name}</b> on VibeCodes.\n\nTeam chat messages from your projects will arrive here. To answer, reply to a message and your words appear in that project's chat for the whole team.\n\nTelegram keeps its own copy of what's sent here. Send /stop at any time to disconnect.`,
+    `You're connected as <b>${name}</b> on VibeCodes.\n\n${welcomeMiddle(projects)} To answer, reply to a message and your words appear in that project's chat for the whole team.\n\nTelegram keeps its own copy of what's sent here. Send /stop at any time to disconnect.`,
     { reply_markup: { inline_keyboard: [[{ text: "Not you? Disconnect", callback_data: "d" }]] } }
   );
+}
+
+/** The welcome's middle paragraph, from the person's projects (null when the list could not be read). */
+export function welcomeMiddle(projects: { title: string; on: boolean }[] | null): string {
+  if (!projects) return "Team chat messages from the projects you've switched on will arrive here.";
+  if (projects.length === 0) {
+    return "Nothing will arrive here yet, because you're not on any projects. When you are, switch them on in Settings on VibeCodes.";
+  }
+  const on = projects.filter((p) => p.on);
+  if (on.length === 0) {
+    return "Nothing will arrive here yet, because all your projects are switched off. To choose the ones you want, open Settings on VibeCodes.";
+  }
+  if (on.length === 1) {
+    const first = `Team chat messages from <b>${escapeHtml(on[0].title)}</b> will arrive here.`;
+    return projects.length === 1 ? first : `${first} Your other projects are switched off. To switch one on, open Settings on VibeCodes.`;
+  }
+  return `Team chat messages from the ${on.length} projects you've switched on will arrive here. To change them, open Settings on VibeCodes.`;
 }
 
 /** Every project the person is on. `on` is false when they switched it off for Telegram. */

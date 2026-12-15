@@ -230,6 +230,14 @@ describe("the list and unread through loads and reconnects (provider and panel t
     expect(text("unread")).toBe("0");
   });
 
+  it("my own AI session's post counts as unread while closed; my own typing does not", async () => {
+    mount({ open: false, unread: 0 });
+    await flush();
+    await incoming(row(30, "me"));
+    expect(text("unread")).toBe("0");
+    await incoming({ ...row(31, "me"), posted_via: "ai_session" } as never);
+    expect(text("unread")).toBe("1");
+  });
   it("b. a failed refetch does not stop unread clearing at the newest message", async () => {
     mount({ open: false, unread: 0 });
     await flush();
