@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
 import { teamChatBodySchema } from "@/lib/team-chat/validate";
 import { postTeamChatMessage, type TeamChatMessageRow } from "@/lib/team-chat/post";
-import { recordChatPresence } from "@/lib/team-chat/read-state";
+import { recordChatPresence, MAX_HELD_IDS, type ReadClaim, type ReadResult } from "@/lib/team-chat/read-state";
 import {
   listTeamChat,
   searchTeamChat as searchChat,
@@ -61,6 +61,7 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
         .select("id, created_at")
         .eq("idea_id", ideaId)
         .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(1)
     : Promise.resolve({ data: null, error: null });
   const [unreadRes, hereRes, agentsRes, newestRes] = await Promise.all([
@@ -174,13 +175,21 @@ export async function getTeamChatContext(ideaId: string, messageId: string): Pro
   return getChatContext(supabase, { ideaId, messageId });
 }
 
+const readClaimSchema = z.object({
+  upToMessageId: uuid,
+  heldIds: z.array(uuid).max(MAX_HELD_IDS),
+  floorId: uuid.nullish(),
+  mark: z.boolean(),
+});
+
 /**
- * Heartbeat: "I have the board open" and, when a message id is given, "I have read up to this
- * message". The id must be the newest message this browser actually holds; see recordChatPresence.
+ * Heartbeat: "I have the board open" and, with a claim, "I hold these messages, mark me read up
+ * to the newest" (or, with mark false, "tell me if I am missing one"). The server checks the
+ * claim against the stored messages; see recordChatPresence.
  */
-export async function touchTeamChat(ideaId: string, readUpToMessageId?: string | null): Promise<void> {
+export async function touchTeamChat(ideaId: string, claim?: ReadClaim | null): Promise<ReadResult> {
   uuid.parse(ideaId);
-  if (readUpToMessageId) uuid.parse(readUpToMessageId);
+  const parsed = claim ? readClaimSchema.parse(claim) : null;
   const { user, supabase } = await requireAuth();
-  await recordChatPresence(supabase, { ideaId, userId: user.id, readUpToMessageId });
+  return recordChatPresence(supabase, { ideaId, userId: user.id, claim: parsed });
 }

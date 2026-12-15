@@ -270,22 +270,33 @@ test.describe("names, own sessions and Telegram switches", () => {
     await recordChatPresence(c as never, { ideaId: idea, userId: userB }); // first visit: row created
     const m1 = await post("one");
     const m2 = await post("two (the browser never got this one live)");
+    const m3 = await post("three");
+    const claim = (upTo: { id: string }, held: { id: string }[], floor?: { id: string }) => ({
+      ideaId: idea,
+      userId: userB,
+      claim: { upToMessageId: upTo.id, heldIds: held.map((m) => m.id), floorId: floor?.id ?? null, mark: true },
+    });
 
-    // Reading up to m1 marks m1 read and leaves m2 unread, to the microsecond.
-    await recordChatPresence(c as never, { ideaId: idea, userId: userB, readUpToMessageId: m1.id });
+    // The gap rule: holding m1 and m3 but not m2 marks m1 read and stops, and says where.
+    const gap = await recordChatPresence(c as never, claim(m3, [m1, m3]));
+    expect(gap).toMatchObject({ readUpToId: m1.id, gap: true });
     const afterM1 = await readAt();
     expect(isAtOrAfter(afterM1, m1.created_at)).toBe(true);
     expect(isAtOrAfter(afterM1, m2.created_at)).toBe(false);
 
-    // Forward only: reading up to m2, then a tab that is behind reporting m1, keeps m2.
-    await recordChatPresence(c as never, { ideaId: idea, userId: userB, readUpToMessageId: m2.id });
-    await recordChatPresence(c as never, { ideaId: idea, userId: userB, readUpToMessageId: m1.id });
-    expect(isAtOrAfter(await readAt(), m2.created_at)).toBe(true);
+    // With m2 loaded too, the same claim goes all the way, to the stored microsecond.
+    const full = await recordChatPresence(c as never, claim(m3, [m1, m2, m3]));
+    expect(full).toMatchObject({ readUpToId: m3.id, gap: false });
+    expect(isAtOrAfter(await readAt(), m3.created_at)).toBe(true);
+
+    // Forward only: a tab that is behind reporting m1 changes nothing.
+    await recordChatPresence(c as never, claim(m1, [m1]));
+    expect(isAtOrAfter(await readAt(), m3.created_at)).toBe(true);
 
     // A message from a project the person is not on, or from another project, is refused.
     const foreign = await post("elsewhere", other);
-    await expect(recordChatPresence(c as never, { ideaId: idea, userId: userB, readUpToMessageId: foreign.id })).rejects.toThrow();
-    await expect(recordChatPresence(c as never, { ideaId: other, userId: userB, readUpToMessageId: foreign.id })).rejects.toThrow();
+    await expect(recordChatPresence(c as never, claim(foreign, [foreign]))).rejects.toThrow();
+    await expect(recordChatPresence(c as never, { ...claim(foreign, [foreign]), ideaId: other })).rejects.toThrow();
   });
 
   test("S1: first connection from a board switches on only that project", async () => {

@@ -3,7 +3,7 @@
   "items": [
     {
       "type": "fix",
-      "description": "Sometimes a message did not appear in a team chat that was already open, and the chat still counted it as read, so its copy was never sent to your Telegram. The chat now only counts as read what it has actually loaded. Once a minute it also checks for anything newer than what it shows and loads it by itself, without moving you if you have scrolled up. A message that was edited or deleted while an update was missed can still show its old text until you reload."
+      "description": "Sometimes a message did not appear in a team chat that was already open, and the chat still counted it as read, so its copy was never sent to your Telegram. The chat now only counts as read what it has actually loaded, even if a newer message arrives first. Once a minute it also checks for anything newer than what it shows and loads what is missing by itself, without moving you if you have scrolled up. If a very long stretch was missed, it stops counting messages as read until you reload. A message that was edited or deleted while an update was missed can still show its old text until you reload."
     }
   ]
 }
