@@ -35,7 +35,7 @@ for (const [w, h, layout] of CASES) {
     await page.waitForLoadState("domcontentloaded");
     const button = page.getByRole("button", { name: /^Team chat/ });
     await expect(button).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    const dock = page.locator("div.fixed").filter({ has: page.getByRole("button", { name: /^My terminal sessions/ }) });
+    const dock = page.locator("div.fixed.bottom-0.z-40").filter({ has: page.getByRole("button", { name: /^My terminal sessions/ }) });
     await expect(dock).toBeVisible({ timeout: EXPECT_TIMEOUT });
     const aside = page.getByRole("complementary", { name: "Team chat" });
 
