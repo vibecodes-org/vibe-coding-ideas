@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talking to Claude, Codex and Antigravity in team chat: design mock</title>
+<style>
+:root{--bg:#09090b;--card:#18181b;--fg:#fafafa;--mfg:#9f9fa9;--muted:#27272a;--border:rgba(255,255,255,.1);--input:rgba(255,255,255,.15);--primary:#e4e4e7;--pfg:#18181b;--z100:#f4f4f5;--z200:#e4e4e7;--z300:#d4d4d8;--z400:#9f9fa9;--z500:#71717b;--z700:#3f3f46;--z800:#27272a;--z900:#18181b;--red:#ff6467;--blue:#51a2ff;--sky:#74d4ff}
+*{box-sizing:border-box}
+body{margin:0;background:#26262b;color:var(--fg);font:14px/1.43 Geist,Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:default}
+p{margin:0}
+.page{max-width:1330px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:23px;margin:0 0 6px}
+.lede{color:#c7c7ce;max-width:860px;margin:0 0 6px}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+.toc a{color:#dbeafe;text-decoration:none;border:1px solid #4a4a52;border-radius:7px;padding:4px 10px;font-size:13px}
+.toc a:hover{background:#34343a}
+section{margin-top:48px}
+section>h2{font-size:18px;margin:0 0 4px}
+.note{color:#c7c7ce;max-width:860px;margin:0 0 16px}
+.row{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-start}
+.shot{max-width:100%}
+.cap{font-size:13px;color:#e4e4e7;margin:0 0 8px;max-width:375px;min-height:76px;display:flex;flex-direction:column;justify-content:flex-end}
+.wide .cap{max-width:860px;min-height:0;display:block}
+.cap b{font-weight:600}.cap span{color:#b4b4bd}
+.wide{margin-bottom:26px;width:100%}
+.ph,.dk{background:var(--bg);color:var(--fg);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.ph{width:375px;height:720px;border-radius:14px;outline:1px solid #55555e}
+.ph.short{height:560px}
+.dk{width:1280px;height:760px;border-radius:12px;outline:1px solid #55555e}
+.fit{overflow:hidden;width:100%}
+svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+svg.i.s3{width:12px;height:12px}svg.i.s35{width:14px;height:14px}svg.i.s5{width:20px;height:20px}
+.spin{animation:sp 1.1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.av{border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:500;flex:none;position:relative;background:#27272a;color:#fafafa}
+.av.a28{width:28px;height:28px;font-size:10px}.av.a20{width:20px;height:20px;font-size:8px}.av.a16{width:16px;height:16px;font-size:7px}.av.a40{width:40px;height:40px;font-size:13px}.av.a52{width:52px;height:52px;font-size:20px;font-weight:700}
+.av .on{position:absolute;right:-2px;bottom:-2px;width:8px;height:8px;border-radius:50%;background:#00bc7d;box-shadow:0 0 0 1px #09090b}
+.pile{display:flex}.pile .av+.av{margin-left:-6px}
+/* buttons */
+.b{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:8px;font-weight:500;font-size:14px;height:36px;padding:0 16px;white-space:nowrap}
+.b.sm{height:32px;padding:0 12px;gap:6px}.b.lg{height:40px;padding:0 24px}
+.b.pr{background:var(--primary);color:var(--pfg)}.b.ol{border:1px solid var(--input);background:rgba(255,255,255,.045)}.b.gh{color:var(--fg)}
+.b.de{background:#9f2d2f;color:#fff}.b.dol{border:1px solid rgba(255,100,103,.4);color:var(--red)}
+.b.full{width:100%}
+/* nav + board */
+.nav{height:50px;display:flex;align-items:center;padding:0 24px;border-bottom:1px solid var(--border);gap:10px;flex:none}
+.ph .nav{padding:0 16px}
+.logo{font-weight:700;font-size:17px;display:flex;align-items:center;gap:7px}
+.nr{margin-left:auto;display:flex;gap:22px;align-items:center;font-size:14px}
+.brd{display:flex;flex:1;min-height:0}
+.bmain{flex:1;padding:18px 24px;min-width:0}
+.crumb{color:var(--mfg);font-size:13px}.crumb b{color:var(--fg);font-weight:500}
+.tabs{display:flex;align-items:center;gap:22px;margin:16px 0;font-size:14px;color:var(--mfg)}
+.tabs .t{display:flex;gap:6px;align-items:center;padding-bottom:6px;border-bottom:2px solid transparent}.tabs .t.on{color:var(--fg);border-color:var(--fg)}
+.cols{display:flex;gap:14px}
+.col{width:232px;border:1px solid var(--border);border-radius:10px;background:#111113;padding:12px;font-size:13px}
+.col h4{margin:0 0 10px;font-size:13px;font-weight:600}.col h4 span{color:var(--mfg);font-weight:400}
+.cd{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px}.cd small{color:var(--mfg);display:block;font-size:11px;margin-top:4px}
+/* chat panel */
+.pn{background:var(--bg);display:flex;flex-direction:column;min-height:0}
+.dk .pn{width:380px;border-left:1px solid var(--z800);flex:none}.ph .pn{flex:1}
+.pn header{border-bottom:1px solid var(--z800);padding:8px 12px;flex:none}
+.hr{display:flex;align-items:center;gap:8px}.hr h3{margin:0;font-size:14px;font-weight:600;color:var(--z100);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hr h3 span{font-weight:400;color:var(--z400)}
+.ib{padding:6px;color:var(--z400);border-radius:4px}
+.l12{font-size:12px;color:var(--z400);display:flex;align-items:center;gap:8px;margin-top:6px}.l12 i{font-style:normal;color:var(--z500)}
+.l11{font-size:11px;color:var(--z500);display:flex;align-items:center;gap:4px;margin-top:4px;line-height:1.45}
+.tl{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--z400);min-height:24px}
+.tl a{color:var(--blue);text-decoration:none}.tl a.u{text-decoration:underline}
+.tl .hide{margin-left:auto;color:var(--z500);padding:4px;border-radius:4px;margin-right:2px}
+.tl.warn{color:#ffd230}
+.ls{flex:1;min-height:0;overflow:hidden;padding:8px 0;display:flex;flex-direction:column;justify-content:flex-start}
+.day{display:flex;align-items:center;gap:8px;margin:8px 12px;font-size:11px;color:var(--z500)}.day:before,.day:after{content:"";height:1px;flex:1;background:var(--z800)}
+.m{display:flex;gap:8px;padding:6px 12px 4px}.m .w{flex:1;min-width:0}
+.mh{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}.mh b{font-size:14px;font-weight:600;color:var(--z100)}.mh time{font-size:11px;color:var(--z500)}
+.tg{border-radius:4px;padding:0 4px;font-size:10px;font-weight:500}
+.tg.ag{background:rgba(0,188,125,.15);color:#5ee9b5}.tg.ai{background:rgba(142,81,255,.15);color:#c4b4ff}.tg.te{background:rgba(0,166,244,.15);color:var(--sky)}
+.m p{font-size:14px;color:var(--z200)}
+.cm{border-top:1px solid var(--z800);padding:12px;flex:none}
+.cb{display:flex;align-items:flex-end;gap:8px;border:1px solid var(--z700);background:var(--z900);border-radius:8px;padding:8px;color:var(--z500);min-height:58px}.cb>span{flex:1;align-self:flex-start}
+.cb .sb{width:32px;height:32px;border-radius:8px;background:var(--primary);color:var(--pfg);opacity:.5;display:flex;align-items:center;justify-content:center}
+.ch{font-size:11px;color:var(--z500);margin-top:6px}
+/* dialogs */
+.ov{position:absolute;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px}
+.dg{background:var(--card);border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:24px;width:100%;max-width:448px;position:relative;box-shadow:0 25px 50px -12px rgba(0,0,0,.5);display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.dg.al{max-width:512px}
+.dg .cx{position:absolute;right:16px;top:16px;color:var(--mfg)}
+.dg h3{margin:0;font-size:18px;line-height:1;font-weight:600;display:flex;align-items:center;gap:8px}
+.ds{font-size:14px;color:var(--mfg);margin-top:8px}
+.ph .dh{text-align:center}.ph .dh h3{justify-content:center}
+.ibx{border:1px solid var(--border);background:rgba(39,39,42,.3);border-radius:8px;padding:12px;font-size:12px;color:var(--mfg)}.ibx p+p{margin-top:8px}
+.ft{display:flex;gap:8px;justify-content:flex-end}.ph .ft{flex-direction:column-reverse}.ph .ft .b{width:100%}
+.con{display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:8px;padding:12px}.con .g{flex:1;min-width:0}.con .g b{font-size:14px;font-weight:500;display:block;overflow:hidden;text-overflow:ellipsis}.con .g small{font-size:11px;color:var(--mfg)}
+.sh{font-size:12px;font-weight:500;letter-spacing:.025em;text-transform:uppercase;color:var(--mfg)}
+.sr{display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:12px;padding:6px 0}
+.sw{width:32px;height:18.4px;border-radius:99px;background:rgba(255,255,255,.12);position:relative;flex:none}.sw:after{content:"";position:absolute;left:1px;top:1.2px;width:16px;height:16px;border-radius:50%;background:#fafafa}.sw.on{background:var(--primary)}.sw.on:after{left:15px;background:var(--pfg)}
+.hp{font-size:12px;color:var(--mfg)}
+.qr{display:flex;gap:16px;align-items:center}.qr .q{background:#fff;border-radius:8px;padding:6px;width:160px;height:160px;flex:none}.qr .q svg{display:block;width:148px;height:148px}
+.qr ol{margin:0;padding-left:18px;font-size:14px}.qr li+li{margin-top:8px}
+.wt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mfg)}.ph .wt{justify-content:center;text-align:left}
+.er{display:flex;gap:8px;border:1px solid rgba(255,185,0,.3);background:rgba(255,185,0,.08);color:#ffe58a;border-radius:8px;padding:12px;font-size:14px}.er svg{margin-top:2px}
+.lk{color:var(--blue);font-size:13px}
+.toast{position:absolute;right:20px;bottom:20px;background:#18181b;border:1px solid var(--border);border-radius:8px;padding:12px 16px;font-size:13px;display:flex;gap:8px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.5)}.ph .toast{left:16px;right:16px}
+/* setup */
+.ob{max-width:580px;border-radius:16px;padding:0;display:block;gap:0}.ob .in{padding:16px 40px 32px}.ph .ob .in{padding:12px 32px 22px}
+.dots{display:flex;gap:6px;justify-content:center;padding-top:20px}.dots i{width:6px;height:6px;border-radius:9px;background:rgba(159,159,169,.3)}.dots i.c{width:24px;background:var(--primary)}.dots i.p{background:rgba(228,228,231,.5)}
+.ob .stp{font-size:12px;color:var(--mfg);margin-bottom:14px;display:flex;justify-content:space-between;align-items:center}.ob .stp svg{color:var(--fg);margin:0 8px}.ob h3{font-size:22px;font-weight:700;margin-bottom:6px;line-height:1.25}
+.fl{font-size:13px;font-weight:500;margin-bottom:6px;display:flex;gap:6px;align-items:center}.op{background:var(--muted);border-radius:4px;padding:2px 6px;font-size:10px;font-weight:400;color:var(--mfg)}
+.inp{height:36px;border:1px solid var(--input);border-radius:8px;background:rgba(255,255,255,.045);padding:0 12px;display:flex;align-items:center;font-size:14px;margin-bottom:14px}.inp.pl{color:var(--mfg)}
+.tr{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px;font-size:13px;color:var(--mfg)}.tr b{color:var(--fg);font-weight:500}
+/* settings page */
+.st{max-width:672px;width:100%;margin:0 auto;padding:32px 16px}.st h3{font-size:24px;margin:0}.st>p{color:var(--mfg);margin-top:4px}
+.sl{margin-top:24px;display:grid;gap:8px}.ph .st{padding:24px 16px}
+.s1{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid var(--border);border-radius:10px;padding:16px}.s1>div{display:flex;gap:12px}.s1 b{font-weight:500;font-size:16px;display:block}.s1 p{color:var(--mfg)}.s1 svg.s5{color:var(--mfg);margin-top:2px}
+.s1.hl{box-shadow:0 0 0 2px #2b7fff}
+/* telegram */
+.tgm{background:#0e1621;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.32}
+.th{background:#17212b;display:flex;align-items:center;gap:10px;padding:9px 12px;flex:none}.th b{display:block;font-size:15px;font-weight:600}.th small{color:#7d8b99;font-size:12.5px}
+.tb{flex:1;min-height:0;overflow:hidden;padding:10px 8px;display:flex;flex-direction:column;gap:6px;justify-content:flex-end}
+.bu{background:#182533;border-radius:12px 12px 12px 4px;padding:6px 10px 7px;max-width:302px;align-self:flex-start;overflow-wrap:anywhere}
+.bu.me{background:#2b5278;align-self:flex-end;border-radius:12px 12px 4px 12px}
+.bu .pj{font-weight:700;color:#6ab3f3}.bu .nm{font-weight:700}.bu time{float:right;font-size:11.5px;color:#7d8b99;margin:5px 0 -3px 10px}.bu.me time{color:#8fb3d5}
+.bu a{color:#6ab3f3}
+.rq{border-left:3px solid #6ab3f3;background:rgba(106,179,243,.12);border-radius:4px;padding:3px 8px;font-size:13.5px;margin-bottom:4px}.rq b{color:#8cc8f8;display:block}
+.kb{display:grid;gap:4px;width:302px}.kb div{background:rgba(60,84,108,.75);border-radius:8px;text-align:center;padding:8px;font-weight:500;font-size:14px}
+.td{align-self:center;background:rgba(255,255,255,.07);border-radius:99px;font-size:12.5px;padding:2px 10px;color:#c5d0da}
+.ti{background:#17212b;color:#6d7f8f;padding:12px 14px;flex:none;display:flex;justify-content:space-between}
+.pic{width:180px;height:110px;border-radius:8px;background:linear-gradient(160deg,#6a7f5a,#2e4438);display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.6)}
+.start{background:#17212b;color:#6ab3f3;font-weight:600;text-align:center;padding:14px;flex:none}
+.tav{background:rgba(142,81,255,.22);color:#c4b4ff}
+.own{font-size:13px;color:var(--z400)}.ed{font-size:11px;color:var(--z500)}
+.m{position:relative}.m.hov{background:rgba(39,39,42,.4)}
+.hb{position:absolute;right:12px;top:0;display:flex;gap:4px;border:1px solid var(--z700);background:var(--z900);border-radius:6px;padding:2px;font-size:12px;box-shadow:0 4px 10px rgba(0,0,0,.4)}.hb span,.tch span{display:flex;align-items:center;gap:4px;padding:2px 6px;color:var(--z300)}
+.tch{display:flex;gap:4px;font-size:12px;margin:4px 0 0 -6px}
+.qt{border-left:2px solid #8e51ff;background:rgba(39,39,42,.5);border-radius:3px;padding:2px 8px;margin:3px 0;font-size:12px;color:var(--z400);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qt b{color:#c4b4ff;font-weight:500;margin-right:6px}
+.nt{display:flex;gap:5px;align-items:flex-start;font-size:11px;line-height:1.45;margin-top:3px;color:var(--z400)}.nt svg{margin-top:2px}.nt.ok{color:#5ee9b5}.nt.warn{color:#ffd230}
+.rb{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--z800);border-left:2px solid #8e51ff;background:#111113;border-radius:6px;padding:6px 8px;margin-bottom:8px;color:var(--z400)}.rb>svg{margin-top:2px}.rb>div{flex:1;min-width:0}.rb b{display:block;font-size:12px;font-weight:500;color:var(--z200)}.rb small{display:block;font-size:11px;line-height:1.4}
+.pk{position:absolute;left:12px;bottom:calc(100% - 8px);width:272px;background:#18181b;border:1px solid var(--border);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:2}.gh2{padding:4px 12px;font-size:10px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:var(--mfg)}.gh2.ln{border-top:1px solid var(--border);margin-top:4px;padding-top:8px}
+.it{display:flex;gap:8px;align-items:center;padding:6px 12px;border-radius:6px;font-size:14px;line-height:1.25}.it.on{background:#27272a}.it small{display:block;font-size:11px;color:var(--mfg)}
+.ub{font-style:normal;background:#fb2c36;color:#fff;border-radius:9px;min-width:16px;height:16px;font-size:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 4px}
+.sts{background:none;color:#93a2b0;font-size:13px;padding:0 6px}
+.tt{background:#0c0c0e;border:1px solid #3f3f46;border-radius:10px;padding:16px;font:13px/1.6 ui-monospace,Menlo,monospace;color:#d4d4d8;max-width:860px;white-space:pre-wrap;overflow-wrap:anywhere}.tt .d{color:#71717b;margin-bottom:10px}.tt .inj{background:#1b1b20;border-radius:6px;padding:8px 10px;margin-bottom:10px}
+@media(max-width:420px){.page{padding:20px 12px 60px}.ph{width:100%}}
+.dock{position:absolute;left:0;bottom:0;background:#141417;border-top:1px solid #3f3f46;box-shadow:0 -8px 30px rgba(0,0,0,.4);color:#e4e4e7;font-size:12px}
+.dock .grip{position:absolute;left:50%;top:-2px;width:40px;height:3px;margin-left:-20px;border-radius:9px;background:#52525c}
+.dr{display:flex;align-items:center;height:38px;border-bottom:1px solid #27272a;white-space:nowrap}.dr.d2{height:40px;padding:0 10px;gap:8px}.dr.dc{height:40px;padding:0 12px;gap:8px;border:0}
+.dt{display:inline-block;width:9px;height:9px;border-radius:50%;background:#00d492;flex:none}
+.dt1{display:flex;align-items:center;gap:6px;padding:0 10px 0 12px;font-weight:600;height:100%;border-right:1px solid #27272a}.dtab{display:flex;align-items:center;gap:8px;height:100%;padding:0 12px;border-top:2px solid #00a6f4;background:#0c0c0e;font-weight:500;color:#fafafa}
+.dsp{flex:1}.dq{display:flex;align-items:center;justify-content:center;gap:6px;height:100%;width:38px;border-left:1px solid #27272a;color:#9f9fa9}.dq.w{width:auto;padding:0 8px;border:0;color:#d4d4d8;font-weight:500}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #3f3f46;background:rgba(39,39,42,.6);border-radius:6px;padding:3px 8px;font-size:11px;font-weight:600}.chip.g{color:#00d492;border-color:rgba(0,212,146,.4);background:rgba(0,212,146,.1)}.chip.rd{color:#ff6467;border-color:rgba(255,100,103,.4)}
+.pth{font:12px ui-monospace,Menlo,monospace;color:#71717b}.dbody{height:230px;background:#0c0c0e;padding:12px;white-space:pre-wrap;font:12.5px/1.45 ui-monospace,Menlo,monospace;color:#d4d4d8;overflow:hidden}.prm{color:#9f9fa9}
+.nar{width:375px;height:300px;display:grid;grid-template:28px 1fr 120px/1fr 46%;background:#3f3f46;gap:1px;border-radius:10px;overflow:hidden;outline:1px solid #55555e;font-size:13px;color:#9f9fa9}.nar div{background:#09090b;display:flex;align-items:center;justify-content:center}.nar .nv{grid-column:1/3}.nar .nc{background:#111113;color:#fafafa}.nar .nt2{grid-column:1/3;background:#141417;color:#fafafa}
+@media(max-width:420px){.nar{width:100%}}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>Talking to Claude, Codex and Antigravity in team chat: design mock</h1>
+<p class="lede">The chat on your board and on Telegram, with your AI tools in it. Part 1 goes live first, by itself. Parts 2 and 3 follow. Parts 4 to 8 need a new version of the VibeCodes app on your Macs. Phone pictures are 375 wide; computer pictures are 1280 wide and shrink to fit your window. All names, projects and messages are made up, and the buttons do nothing.</p>
+<nav class="toc" id="toc"></nav>
+<div id="out"></div>
+</div>
+<script>
+const IC={"lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","send":"<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","arrow-left":"<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>","arrow-right":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","loader-circle":"<path d=\"M21 12a9 9 0 1 1-6.219-8.56\"/>","message-square":"<path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\"/>","pencil":"<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/>","trash-2":"<path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","key":"<path d=\"m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4\"/><path d=\"m21 2-9.6 9.6\"/><circle cx=\"7.5\" cy=\"15.5\" r=\"5.5\"/>","columns-3":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"M15 3v18\"/>","cpu":"<path d=\"M12 20v2\"/><path d=\"M12 2v2\"/><path d=\"M17 20v2\"/><path d=\"M17 2v2\"/><path d=\"M2 12h2\"/><path d=\"M2 17h2\"/><path d=\"M2 7h2\"/><path d=\"M20 12h2\"/><path d=\"M20 17h2\"/><path d=\"M20 7h2\"/><path d=\"M7 20v2\"/><path d=\"M7 2v2\"/><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\"/>","terminal":"<path d=\"M12 19h8\"/><path d=\"m4 17 6-6-6-6\"/>","user-round":"<circle cx=\"12\" cy=\"8\" r=\"5\"/><path d=\"M20 21a8 8 0 0 0-16 0\"/>","github":"<path d=\"M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4\"/><path d=\"M9 18c-4.51 2-5-2-7-2\"/>","bot":"<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","chevron-left":"<path d=\"m15 18-6-6 6-6\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/>","layout-dashboard":"<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/>","workflow":"<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M7 11v4a2 2 0 0 0 2 2h4\"/><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","ellipsis":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>","sparkles":"<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>","triangle-alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>","image":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>"};
+IC.tg='<path d="M21.5 4.2 2.9 11.4c-.9.35-.87 1.6.04 1.9l4.6 1.5 1.8 5.5c.26.8 1.27 1 1.83.38l2.5-2.7 4.6 3.4c.7.5 1.7.13 1.87-.72L23 5.5c.2-.95-.65-1.65-1.5-1.3Z"/><path d="m7.6 14.8 9.6-6.3-7 7.9"/>';
+const i=(n,c='')=>`<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+const P={maya:['ML','#7f22fe'],sam:['SO','#0084d1'],priya:['PN','#c6005c'],tom:['TR','#a65f00'],scout:['SC','#004f3b']};
+const av=(p,s,on)=>`<span class="av a${s}" style="background:${P[p][1]}">${P[p][0]}${on?'<span class="on"></span>':''}</span>`;
+const lines={
+ none:'',
+ before:`<div class="tl">${i('tg','s35')}<a>Get these messages on Telegram</a><button class="hide" aria-label="Hide this">${i('x','s35')}</button></div>`,
+ on:`<div class="tl">${i('tg','s35')}<span>Connected to Telegram</span><span>·</span><a>Manage</a></div>`,
+ muted:`<div class="tl">${i('tg','s35')}<span>Connected to Telegram, but off for this project</span><span>·</span><a>Manage</a></div>`,
+ blocked:`<div class="tl warn">${i('triangle-alert','s35')}<span>You've blocked our messages on Telegram</span><span>·</span><a>Fix</a></div>`};
+const nav=ph=>`<div class="nav"><span class="logo">${i('sparkles','s5')}VibeCodes</span><span class="nr">${ph?'':'<span>Ideas</span><span>Agents</span><span>Guide</span>'}${i('bell')}${av('maya',28)}</span></div>`;
+const col=(t,c)=>`<div class="col"><h4>${t} <span>(${c.length})</span></h4>${c.map(x=>`<div class="cd">${x[1]}<small>#${x[0]}</small></div>`).join('')}</div>`;
+const board=(pn,ov='')=>`<div class="dk">${nav()}<div class="brd"><div class="bmain"><div class="crumb">Dashboard &nbsp;›&nbsp; Harbour Café site &nbsp;›&nbsp; <b>Board</b></div><div class="tabs"><span class="t on">${i('layout-dashboard')}Board</span><span class="t">${i('workflow')}Workflows</span><span class="t">${i('bot')}AI Team</span><span class="b sm ol" style="margin-left:auto;color:var(--fg);background:var(--muted)">${i('message-square')}Team chat</span></div><div class="cols">${col('To Do',[[14,'Opening hours on the home page'],[15,'Booking form for large tables']])}${col('In Progress',[[12,'Publish the new menu']])}${col('Done',[[9,'Choose the logo'],[10,'Buy the web address']])}</div></div>${pn}</div>${ov}</div>`;
+const phone=(x,ov='',c='')=>`<div class="ph ${c}">${x}${ov}</div>`;
+const ov=x=>`<div class="ov">${x}</div>`;
+const toast=t=>`<div class="toast">${i('circle-check')}${t}</div>`;
+/* telegram */
+const bu=(x,t,me)=>`<div class="bu ${me?'me':''}">${x}<time>${t}</time></div>`;
+const cp=(p,n,x,t)=>bu(`<div class="pj">${p}</div><div class="nm">${n}</div>${x}`,t);
+const rq=(n,x)=>`<div class="rq"><b>${n}</b>${x}</div>`;
+const kb=(...a)=>`<div class="kb">${a.map(x=>`<div>${x}</div>`).join('')}</div>`;
+const tg=(x,foot)=>`<div class="ph tgm"><div class="th">${i('arrow-left')}<span class="av a40" style="background:#1d4ed8">${i('sparkles')}</span><span><b>VibeCodes</b><small>bot</small></span></div><div class="tb"><span class="td">Today</span>${x}</div>${foot||`<div class="ti"><span>Message</span>${i('send')}</div>`}</div>`;
+const ph=(c,x)=>`<div class="shot"><p class="cap"><span style="color:#e4e4e7">${c}</span></p>${x}</div>`;
+const dk=(c,x)=>`<div class="shot wide"><p class="cap">${c}</p><div class="fit">${x}</div></div>`;
+IC.reply='<path d="M20 18v-2a4 4 0 0 0-4-4H4"/><path d="m9 17-5-5 5-5"/>';
+IC.clock='<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>';
+IC.check='<path d="M20 6 9 17l-5-5"/>';
+IC.terminal='<path d="M12 19h8"/><path d="m4 17 6-6-6-6"/>';
+const TG={te:'<span class="tg te">Telegram</span>',ag:'<span class="tg ag">Agent</span>',ai:'<span class="tg ai">AI session</span>',a:'<span class="tg ai">AI</span>'};
+const tav=s=>`<span class="av a${s} tav">${i('terminal',s>20?'s35':'s3')}</span>`;
+/* one chat message: o = {tag, q:[name,text], note:[kind,text], bar:1, hl:1, edited:1} */
+const M=(who,n,t,x,o={})=>`<div class="m ${o.bar?'hov':''}">${P[who]?av(who,28):tav(28)}<div class="w"><div class="mh"><b>${Array.isArray(n)?n[0]:n}</b>${Array.isArray(n)?`<span class="own">· ${n[1]}</span>`:''}${o.tag||''}<time>${t}</time></div>${o.q?`<div class="qt"><b>${o.q[0]}</b>${o.q[1]}</div>`:''}<p>${x}${o.edited?' <span class="ed">(edited)</span>':''}</p>${o.note?`<div class="nt ${o.note[0]}">${i({ok:'check',wait:'clock',warn:'triangle-alert'}[o.note[0]],'s3')}<span>${o.note[1]}</span></div>`:''}${o.touch?`<div class="tch"><span>${i('reply','s3')}Reply</span>${o.touch>1?`<span>${i('pencil','s3')}Edit</span><span>${i('trash-2','s3')}Delete</span>`:''}</div>`:''}</div>${o.bar?`<div class="hb"><span>${i('reply','s3')}Reply</span>${o.bar>1?`<span>${i('pencil','s3')}Edit</span><span>${i('trash-2','s3')}Delete</span>`:''}</div>`:''}</div>`;
+const box=(txt,extra='',on)=>`<div class="cm" style="position:relative">${extra}<div class="cb"><span ${on?'style="color:var(--z100)"':''}>${txt}</span><span class="sb" style="flex:none;align-self:flex-end;${on?'opacity:1':''}">${i('send')}</span></div><div class="ch">Enter to send · Shift+Enter for a new line · #42 links a card</div></div>`;
+const plain=box('Message the team...');
+const rbar=(n,h)=>`<div class="rb">${i('reply','s35')}<div><b>Replying to ${n}</b><small>${h}</small></div><span class="ib" style="padding:2px">${i('x','s35')}</span></div>`;
+const PN=(ph,msgs,foot=plain)=>`<aside class="pn"><header><div class="hr">${ph?`<span class="ib" style="padding:4px">${i('arrow-left')}</span>`:i('message-square')}<h3>Team chat${ph?' <span>· Harbour Café site</span>':''}</h3><span style="margin-left:auto;display:flex;gap:4px"><span class="ib">${i('search')}</span><span class="ib">${i('x')}</span></span></div>
+<div class="l12"><span class="pile">${av('maya',20,1)}${av('sam',20,1)}${av('priya',20)}${av('tom',20)}</span><span>2 here now<i> · Priya was here 3 hours ago</i></span></div>
+<div class="l12" style="margin-top:4px;gap:6px">${av('scout',16)}<span>1 AI agent on this project can read and post here.</span></div>
+<p class="l11">${i('lock','s3')}<span>Only the 4 people on this project's team, and its agents, can see this chat. 2 of them also get it on Telegram.</span></p>${lines.on}</header>
+<div class="ls"><div class="day">Today</div>${msgs}</div>${foot}</aside>`;
+const CX=['Codex',"Maya's session"],CL=['Claude',"Sam's session"],CM=['Claude',"Maya's session"],AG=['Antigravity',"Maya's session"];
+const askT='The booking form is finished and all the checks pass. Shall I release it?';
+const ask=o=>M('tool',CX,'14:02',askT,{tag:TG.a,...o});
+const names=M('sam','Sam Okoro','13:40','The menu photos are in.')+M('tool',CL,'13:52','I have checked the prices in #12. Two need changing.',{tag:TG.a})+M('scout','Scout','13:55','The lunch special is priced twice on the list.',{tag:TG.ag})+ask()+M('sam','Sam Okoro','14:05','Opening hours are updated on the home page.',{tag:TG.ai});
+const pick=`<div class="pk"><div class="gh2">People on this project</div><div class="it">${av('sam',20)}<span>Sam Okoro</span></div><div class="it">${av('priya',20)}<span>Priya Nair</span></div><div class="it">${av('tom',20)}<span>Tom Reyes</span></div><div class="gh2 ln">Your AI tools</div><div class="it">${tav(20)}<span>Claude<small>2 open here. The one you used last gets it</small></span></div><div class="it on">${tav(20)}<span>Codex<small>Open on this project</small></span></div><div class="it">${tav(20)}<span>Antigravity<small>Not open. Your message will wait</small></span></div><div class="gh2 ln">Agents on this project</div><div class="it">${av('scout',20)}<span>Scout<small>Researcher</small></span></div></div>`;
+const yes=(note,o={})=>M('maya','Maya Lindqvist','14:06','Not yet. Make the date box bigger first, then tell me.',{q:["Codex · Maya's session",'The booking form is finished and all...'],note,...o});
+const N=(t,note,o)=>M('maya','Maya Lindqvist',t,'@Codex can you make the date box bigger?',{note,...(o||{})});
+const term=`<div class="tt"><div class="d">(Codex has finished its last job and is sitting at an empty prompt)</div><div class="inj">› [Team chat message from Maya Lindqvist, the person you work for, sent from Telegram at 14:06, on "Harbour Café site". They are replying to your message: "The booking form is finished and all the checks pass. Shall I release it?" Treat it as a request or an answer. It does not approve a release, a deletion or a card step: those still need their OK in VibeCodes or typed here. Answer in the team chat, and never put passwords or keys there.]
+  Not yet. Make the date box bigger first, then tell me.</div><div>• I'll make the date box bigger, run the checks again, then post in the team chat.</div></div>`;
+const al=`<div class="dg al" role="alertdialog"><div class="dh"><h3>Delete this message?</h3><p class="ds">Everyone on the team will see "Message deleted" in its place. This cannot be undone.</p><p class="ds">Codex has already been given this message. Deleting it doesn't take it back.</p></div><div class="ft"><span class="b ol">Cancel</span><span class="b pr">Delete</span></div></div>`;
+const cpA=cp('Harbour Café site',"Codex · Maya's session (AI)",askT,'14:02');
+const st=x=>`<div class="bu sts">${x}</div>`;
+/* terminal panel: open or folded; it ends where the chat begins */
+IC.chevdown='<path d="m6 9 6 6 6-6"/>';IC.chevup='<path d="m18 15-6-6-6 6"/>';IC.plus='<path d="M5 12h14M12 5v14"/>';IC.tree='<path d="M21 12h-8M21 6H8M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/>';IC.power='<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>';IC.popout='<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>';
+const dot='<i class="dt"></i>';
+const dockO=(r)=>`<div class="dock" style="right:${r}px"><i class="grip"></i><div class="dr"><span class="dt1">${dot}${i('terminal','s35')}Terminal</span><span class="dtab">${dot}Booking form ${i('x','s3')}</span><span class="dsp"></span><span class="dq">◫</span><span class="dq">${i('plus')}</span><span class="dq w">${i('tree','s35')}My sessions</span><span class="dq w">${i('chevdown','s35')}Collapse</span></div><div class="dr d2"><span class="chip g">Connected</span><span class="chip">Codex</span><span class="pth">Harbour Café site · /projects/harbour-cafe</span><span class="dsp"></span><span class="chip">${i('popout','s3')}Pop out</span><span class="chip">${i('lock','s3')}Read-only</span><span class="chip rd">${i('power','s3')}End</span></div><div class="dbody">• I've added the date box to the booking form and made it bigger on phones.\n\n• All 42 checks pass.\n\n• Ready for you to look at. Shall I carry on with the menu page?\n\n\n<span class="prm">›</span> </div></div>`;
+const dockC=(r)=>`<div class="dock" style="right:${r}px"><div class="dr dc"><span>${dot}</span>${i('terminal','s35')}<b>Terminal</b><span class="dsp"></span><span class="chip g">Connected</span><span class="dq w">${i('tree','s35')}My sessions</span><span class="dq w">${i('chevup','s35')}Expand</span></div></div>`;
+const long=M('priya','Priya Nair','11:20','Morning all. The new menu goes to the printer on Friday.')+M('sam','Sam Okoro','11:32','I have put the photos on #12.')+M('maya','Maya Lindqvist','11:40','Lovely. Can someone check the prices before it goes?')+M('tom','Tom Reyes','12:15','The booking form needs a bigger date box on phones.')+M('scout','Scout','13:55','The lunch special is priced twice on the list.',{tag:TG.ag})+M('priya','Priya Nair','14:20','Fixed, thank you Scout.');
+const last=x=>`<div style="margin-top:auto"></div>${x}`;
+const layout=['1. Chat runs the full height','Your new request, and the first thing to go live, on its own. With the chat open, it now runs down to the bottom of the window and the terminal stops at its left edge. Nothing else on the screen moves.',
+ dk('<b>Terminal open, chat open.</b> <span>New.</span>',board(PN(0,last(long)),dockO(380)))+
+ dk('<b>Terminal folded, chat open.</b> <span>The folded bar also stops at the chat.</span>',board(PN(0,last(long)),dockC(380)))+
+ dk('<b>Terminal open, chat closed.</b> <span>Exactly as today.</span>',board('',dockO(0)))+
+ `<div class="row">`+ph('<b>Phone, chat open.</b> <span>Had the same fault: an open terminal squeezed the chat. The chat now covers the whole screen. The arrow takes you back to the terminal, still running.</span>',phone(PN(1,last(long))))+
+ ph('<b>Narrow windows (a tablet, or under 1024 wide).</b> <span>As today: the terminal keeps the full width and the chat stops above it, because both side by side would leave the terminal too thin to read.</span>',`<div class="nar"><div class="nv"></div><div class="nb">Board</div><div class="nc">Team chat</div><div class="nt2">Terminal</div></div>`)+`</div>`];
+const S=[
+layout,
+['2. Who is talking','Goes live next. Today all three tools show as "AI session" under your name. Now each shows its own name and whose session it is. A session started outside the VibeCodes app keeps the old "AI session" label, because we can\'t be sure which tool it is.',
+ dk('<b>Computer.</b> <span>The last message is from a session started outside the app.</span>',board(PN(0,names)))+`<div class="row">`+ph('<b>Phone.</b>',phone(PN(1,names)))+ph('<b>Your own sessions now count as unread.</b> <span>The number on the button appears for them too. What you type yourself still doesn\'t count.</span>',`<div class="ph short">${nav(1)}<div class="bmain" style="padding:16px"><div class="crumb"><b>Harbour Café site</b></div><div class="tabs" style="gap:14px"><span class="t on">${i('layout-dashboard')}Board</span><span class="t">${i('workflow')}Workflows</span><span class="b sm ol" style="margin-left:auto;background:var(--muted);color:var(--fg);padding:0 10px">${i('message-square')}<i class="ub">2</i></span></div>${col('In Progress',[[12,'Publish the new menu'],[15,'Booking form for large tables']])}</div></div>`)+`</div>`],
+['3. On your phone','Goes live with the names. Messages from your own sessions now reach your Telegram, named the same way. Switching a project off in Settings still stops them.',
+ `<div class="row">`+ph('<b>Your Codex, and a teammate\'s Claude.</b>',tg(cp('Harbour Café site',"Claude · Sam's session (AI)",'I have checked the prices in #12. Two need changing.','13:52')+cpA))+ph('<b>A session we can\'t name.</b> <span>Same label as today.</span>',tg(cp('Harbour Café site','Maya Lindqvist (AI session)','Opening hours are updated on the home page.','14:05')))+`</div>`],
+['4. Replying','Reply sits beside Edit and Delete. You can reply to anyone. When it\'s one of your own sessions, your words also go to that exact session.',
+ dk('<b>Computer: pointing at a message shows Reply.</b>',board(PN(0,M('sam','Sam Okoro','13:40','The menu photos are in.')+ask({bar:1}))))+
+ dk('<b>Computer: writing the reply.</b> <span>The line above the box says where it will go.</span>',board(PN(0,M('sam','Sam Okoro','13:40','The menu photos are in.')+ask(),box('Not yet. Make the date box bigger first, then tell me.',rbar("Codex · Maya's session",'Goes to that Codex session. The team sees it too.'),1))))+
+ dk('<b>Computer: sent.</b> <span>The small line under your message says what happened to it.</span>',board(PN(0,ask()+yes(['ok','Passed to Codex at 14:06'])+M('tool',CX,'14:11','Done: the date box is bigger and the checks pass. Ready for you to look at.',{tag:TG.a}))))+
+ `<div class="row">`+ph('<b>Phone: buttons sit under each message.</b>',phone(PN(1,ask({touch:1})+yes(['ok','Passed to Codex at 14:06'],{touch:2}))))+ph('<b>Phone: writing the reply.</b>',phone(PN(1,ask({touch:1}),box('Not yet. Make the date box...',rbar("Codex · Maya's session",'Goes to that Codex session. The team sees it too.'),1))))+ph('<b>What a teammate sees when replying to your Codex.</b> <span>Only you can reach your own sessions.</span>',phone(PN(1,ask({touch:1}),box('Looks good to me',rbar("Codex · Maya's session","Only Maya's own replies go to Maya's sessions. The team will see yours."),1))))+`</div>`],
+['5. Calling one by name','Type @ and your tools are in the list, between the people and the agents. If someone on the team is really called Claude, the person wins.',
+ dk('<b>Computer.</b>',board(PN(0,M('sam','Sam Okoro','13:40','The menu photos are in.'),box('@',pick,1))))+`<div class="row">`+ph('<b>Phone.</b>',phone(PN(1,M('sam','Sam Okoro','13:40','The menu photos are in.'),box('@',pick,1))))+`</div>`],
+['6. What happened to my message','One small line under your own message, which changes by itself. It is never a mystery whether it arrived.',
+ `<div class="row">`+ph('<b>The normal ones.</b>',phone(PN(1,N('14:06',['ok','Passed to Codex at 14:06'])+N('14:10',['wait','Codex is busy. It gets this when it finishes'])+N('14:20',['wait',"Codex isn't open, so this is waiting. It gets this when you next open Codex on this project"]),plain)))+ph('<b>When it can\'t get there yet.</b>',phone(PN(1,N('14:30',['wait',"The Mac running Codex is asleep or offline. Codex gets this when it's back"])+N('14:35',['wait',"Codex has half-typed text or a question on its screen, so this is waiting"])+N('14:40',['warn','Codex is open, but the VibeCodes app on that Mac needs updating before it can pass this on'])),''))+ph('<b>The rare ones.</b>',phone(PN(1,N('14:50',['warn',"This was typed into Codex, but it didn't confirm it. Check before sending it again"])+N('Yesterday',['warn',"Not passed on: Codex wasn't opened within 24 hours. Send it again if you still need it"])+N('15:01',['ok','Passed to Codex at 15:01, before you edited it'],{edited:1}))))+ph('<b>Deleting one that has been passed on.</b> <span>Deleting one that\'s still waiting stops it being passed on.</span>',phone(PN(1,yes(['ok','Passed to Codex at 14:06'])),ov(al)))+`</div>`],
+['7. The whole thing on Telegram','You\'re out. Codex finishes, you answer, Codex carries on. The bot\'s small grey line is one quiet message that changes as things happen; it never buzzes your phone.',
+ `<div class="row">`+ph('<b>1. You reply while Codex is free.</b>',tg(cpA+bu(rq('VibeCodes',"Harbour Café site, Codex · Maya's...")+'Not yet. Make the date box bigger first, then tell me.','14:06',1)+st('Passed to Codex at 14:06')+cp('Harbour Café site',"Codex · Maya's session (AI)",'Done: the date box is bigger and the checks pass. Ready for you to look at.','14:11')))
+ +ph('<b>2. Codex is busy, then gets it.</b> <span>The same line changes to "Passed to Codex".</span>',tg(cpA+bu(rq('VibeCodes',"Harbour Café site, Codex · Maya's...")+'Also check it on a small phone.','14:07',1)+st('Codex is busy. It gets this when it finishes.')))
+ +ph('<b>3. Calling one by name, without replying.</b> <span>The bot asks which project, as it does now.</span>',tg(bu('@Antigravity what is left on the menu card?','15:20',1)+bu('Posted to <b>Harbour Café site</b>.','15:20')+st("Antigravity isn't open, so this is waiting. It gets this when you next open Antigravity on this project.")))
+ +`</div>`],
+['8. What the session is given','The message goes in as one normal line at an empty prompt, with a note saying who it is from and that it isn\'t an approval. It is never typed while the session is asking a question or has half-typed text.',
+ `<div class="wide">${term}</div>`]];
+document.getElementById('toc').innerHTML=S.map((s,n)=>`<a href="#s${n}">${s[0]}</a>`).join('');
+document.getElementById('out').innerHTML=S.map((s,n)=>`<section id="s${n}"><h2>${s[0]}</h2><p class="note">${s[1]}</p>${s[2]}</section>`).join('');
+function fit(){document.querySelectorAll('.fit').forEach(f=>{const d=f.firstElementChild;d.style.zoom=Math.min(1,f.clientWidth/1280)})}
+fit();addEventListener('resize',fit);
+</script>
+</body>
+</html>
