@@ -198,7 +198,10 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
         if (res.gap) {
           if (canRetry && fillTriesRef.current < MAX_FILL_TRIES) {
             fillTriesRef.current += 1;
-            if (await loadLatestRef.current({ mark: false, reachBack: res.missingAt })) await markRead(false);
+            const filled = await loadLatestRef.current({ mark: false, reachBack: res.missingAt });
+            // The load takes time: only mark if the chat is still open and still at the newest
+            // message (markRead itself re-checks that the tab is visible).
+            if (filled && openRef.current && atNewestRef.current) await markRead(false);
           }
           return;
         }

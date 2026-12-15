@@ -56,7 +56,9 @@ describe("recordChatPresence read rule", () => {
     const same = "2026-12-10T10:00:01.500000+00:00";
     const ms = [msg(0), { ...msg(1, same) }, { ...msg(2, same) }, msg(3)];
     const { read, run } = setup(ms);
-    const r = await run({ upToMessageId: "m0003", heldIds: ["m0000", "m0002", "m0003"], mark: true });
+    // m0002 is missing and sorts after the held m0001 with the same time, so the read time must
+    // step back before the tie, to m0000.
+    const r = await run({ upToMessageId: "m0003", heldIds: ["m0000", "m0001", "m0003"], mark: true });
     expect(r.gap).toBe(true);
     expect(r.readUpToId).toBe("m0000");
     expect(read()).toBe(ms[0].created_at);
@@ -115,11 +117,21 @@ describe("recordChatPresence read rule", () => {
     expect(db.state.log.some((l) => l.op === "update")).toBe(false);
   });
 
+  it("saves with a forward-only filter, so a tab that is behind cannot move the read time back", async () => {
+    const { db, run } = setup(five);
+    await run({ upToMessageId: "m0004", heldIds: ids(five), mark: true });
+    const update = db.state.log.find((l) => l.table === "team_chat_reads" && l.op === "update");
+    expect(update?.filters).toContain("lt:last_read_at");
+  });
+
   it("reads at most one page more than the id cap", async () => {
     const lots = Array.from({ length: 500 }, (_, i) => msg(i));
     const { db, run } = setup(lots);
-    await run({ upToMessageId: "m0499", heldIds: ids(lots.slice(-MAX_HELD_IDS)), mark: true });
+    const r = await run({ upToMessageId: "m0499", heldIds: ids(lots.slice(-MAX_HELD_IDS)), mark: true });
     // The first row after the read time is not held, so this is a gap, found within the cap.
-    expect(db.state.log.filter((l) => l.table === "team_chat_messages").length).toBeGreaterThan(0);
+    expect(r).toMatchObject({ gap: true, readUpToId: null });
+    const reads = db.state.log.filter((l) => l.table === "team_chat_messages" && l.filters.includes("gt:created_at"));
+    expect(reads).toHaveLength(1);
+    expect(reads[0].returned).toBe(MAX_HELD_IDS + 1);
   });
 });

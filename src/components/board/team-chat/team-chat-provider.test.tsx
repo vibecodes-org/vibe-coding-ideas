@@ -739,6 +739,47 @@ describe("a missed message, with a server that applies the real rule", () => {
     expect(readTime()).toBe(before);
   });
 
+  it("a chat closed while the missed message is loading marks nothing read", async () => {
+    world(30);
+    mount({ keepSummary: true });
+    await flush();
+    post(30); // missed: the live event never arrives
+    const b = post(31);
+    actions.touchTeamChat.mockClear();
+    const before = readTime();
+    // B arrives live, the server finds A missing, and the chat is closed while A is loading.
+    actions.loadTeamChat.mockImplementationOnce(async () => {
+      fireEvent.click(screen.getByText("close"));
+      return [...Array.from({ length: 30 }, (_, i) => wrow(i)), wrow(30), wrow(31)];
+    });
+    await incoming(b as never);
+    await flush();
+    expect(text("count")).toBe("32");
+    expect(actions.touchTeamChat.mock.calls.filter((c) => c[1]?.mark)).toHaveLength(1); // the refused attempt only
+    expect(markedUpTo()).toEqual(["m0031"]);
+    expect(readTime()).toBe(before);
+  });
+
+  it("a reader who scrolls up while the missed message is loading marks nothing read", async () => {
+    world(30);
+    mount({ keepSummary: true });
+    await flush();
+    post(30); // missed: the live event never arrives
+    const b = post(31);
+    actions.touchTeamChat.mockClear();
+    const before = readTime();
+    actions.loadTeamChat.mockImplementationOnce(async () => {
+      list().scrollTop = 500;
+      fireEvent.scroll(list());
+      return [...Array.from({ length: 30 }, (_, i) => wrow(i)), wrow(30), wrow(31)];
+    });
+    await incoming(b as never);
+    await flush();
+    expect(text("count")).toBe("32");
+    expect(actions.touchTeamChat.mock.calls.filter((c) => c[1]?.mark)).toHaveLength(1);
+    expect(readTime()).toBe(before);
+  });
+
   it("a failed load does not zero the number and says so once, not at every beat", async () => {
     world(30);
     mount({ keepSummary: true });
