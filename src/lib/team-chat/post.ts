@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
@@ -122,7 +123,6 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
   const mentioned = extractMentions(body, roster).filter((id) => id !== input.authorId);
 
   const baseRow = {
-    ...(input.id ? { id: input.id } : {}),
     idea_id: input.ideaId,
     author_id: input.authorId,
     body,
@@ -140,37 +140,44 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
     input.authorId === callerId &&
     input.session.userId === callerId;
 
-  let inserted: { data: unknown; error: { code?: string; message: string } | null } | null = null;
+  // One id for every attempt: a reply lost after a save can then never become a second row.
+  const callerChoseId = !!input.id;
+  const messageId = input.id ?? randomUUID();
+  const row = { ...baseRow, id: messageId };
+
+  type Insert = { data: unknown; error: { code?: string; message: string } | null };
+  let inserted: Insert | null = null;
   if (serverMayName) {
     // The name goes in with the row, so the phone copy and live updates never see it unnamed.
-    const named = await input.serverClient!
+    const named: Insert = await input.serverClient!
       .from("team_chat_messages")
-      .insert({ ...baseRow, session_tool: input.session!.tool })
+      .insert({ ...row, session_tool: input.session!.tool })
       .select(TEAM_CHAT_COLUMNS)
       .single();
-    if (!named.error && named.data) inserted = named;
-    else if (named.error?.code === "23505") inserted = named;
-    else {
-      // Nothing was saved, so posting unnamed below cannot double post.
-      logger.error("Named post failed, posting unnamed", { error: named.error?.message });
-    }
+    if ((!named.error && named.data) || named.error?.code === "23505") inserted = named;
+    else logger.error("Named post failed, posting unnamed", { error: named.error?.message });
   }
   if (!inserted) {
-    inserted = await client.from("team_chat_messages").insert(baseRow).select(TEAM_CHAT_COLUMNS).single();
+    // Same id as above. If the first attempt did save (its reply was lost), this hits 23505.
+    inserted = await client.from("team_chat_messages").insert(row).select(TEAM_CHAT_COLUMNS).single();
   }
-  const message = inserted.data as TeamChatMessageRow | null;
+  let message = inserted.data as TeamChatMessageRow | null;
   const error = inserted.error;
-  if (error?.code === "23505" && input.id) {
-    // The same caller-chosen id again: it already posted, so hand back that message and do nothing more.
+  if (error?.code === "23505") {
     const { data: existing } = await client
       .from("team_chat_messages")
       .select(TEAM_CHAT_COLUMNS)
-      .eq("id", input.id)
+      .eq("id", messageId)
       .eq("idea_id", input.ideaId)
       .maybeSingle();
-    if (existing) return { message: existing as TeamChatMessageRow, mentionedCount: 0, notifyFailed: false };
+    if (existing && callerChoseId) {
+      // The same caller-chosen id again: it already posted, so hand back that message and do nothing more.
+      return { message: existing as TeamChatMessageRow, mentionedCount: 0, notifyFailed: false };
+    }
+    // Our own first attempt saved but its reply was lost: carry on as a normal success.
+    if (existing) message = existing as TeamChatMessageRow;
   }
-  if (error || !message) throw new Error(`Could not send the message: ${error?.message ?? "no row returned"}`);
+  if (!message) throw new Error(`Could not send the message: ${error?.message ?? "no row returned"}`);
 
   // Which session wrote it, kept server-side only (live updates publish the messages table).
   // Losing this record costs only a later reply-to-session feature, so the post stays.

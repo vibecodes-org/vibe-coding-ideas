@@ -13,7 +13,7 @@ const OUTSIDER = "outsider-1";
 const eq = (c: FakeCall, col: string) =>
   (c.filters.find(([f, v]) => f === "eq" && Array.isArray(v) && v[0] === col)?.[1] as unknown[] | undefined)?.[1];
 
-function setup(opts: { aiCount?: number; annPrefs?: Record<string, boolean> | null; notifError?: boolean; sessError?: boolean } = {}) {
+function setup(opts: { aiCount?: number; annPrefs?: Record<string, boolean> | null; notifError?: boolean; sessError?: boolean; messages?: (c: FakeCall) => FakeResult } = {}) {
   const fake = fakeSupabase({
     tables: {
       ideas: (c: FakeCall) =>
@@ -30,8 +30,10 @@ function setup(opts: { aiCount?: number; annPrefs?: Record<string, boolean> | nu
         ],
       }),
       team_chat_messages: (c: FakeCall) =>
-        c.op === "insert"
-          ? { data: { id: "m1", ...(c.payload as object) } }
+        opts.messages
+          ? opts.messages(c)
+          : c.op === "insert"
+          ? { data: { session_tool: null, ...(c.payload as object), id: "m1" } }
           : ({ data: null, count: opts.aiCount ?? 0 } as FakeResult),
       notifications: () => ({ error: opts.notifError ? { message: "denied" } : null }),
       team_chat_message_sessions: () => ({ error: opts.sessError ? { message: "denied" } : null }),
@@ -115,7 +117,7 @@ describe("postTeamChatMessage", () => {
     const server = fakeSupabase({
       tables: {
         team_chat_messages: (c: FakeCall) =>
-          opts.namedFails ? { error: { message: "boom" } } : { data: { id: "m1", ...(c.payload as object) } },
+          opts.namedFails ? { error: { message: "boom" } } : { data: { ...(c.payload as object), id: "m1" } },
         team_chat_message_sessions: () => ({ error: opts.sessError ? { message: "denied" } : null }),
       },
     });
@@ -194,6 +196,49 @@ describe("postTeamChatMessage", () => {
       session: { tool: "claude", sid: "s1", userId: OWNER }, serverClient,
     });
     expect(r.message.id).toBe("m1");
+  });
+
+  const existingNamed = { id: "m-existing", idea_id: IDEA, author_id: OWNER, body: "done @Ann Lee", session_tool: "claude" };
+
+  it("a reply lost after the named save gives one named row, one id, mentions notified once", async () => {
+    const calls: string[] = [];
+    const user = setup({
+      messages: (c) => {
+        if (c.op === "insert") { calls.push((c.payload as { id: string }).id); return { error: { code: "23505", message: "dup" } }; }
+        return c.columns === "id" ? ({ data: null, count: 0 } as FakeResult) : { data: existingNamed };
+      },
+    });
+    const server = fakeSupabase({
+      tables: {
+        team_chat_messages: (c: FakeCall) => { calls.push((c.payload as { id: string }).id); return { error: { message: "timeout" } }; },
+        team_chat_message_sessions: () => ({ error: null }),
+      },
+    });
+    const r = await postTeamChatMessage(user.client, {
+      ideaId: IDEA, authorId: OWNER, body: "done @Ann Lee", postedVia: "ai_session",
+      session: { tool: "claude", sid: "s1", userId: OWNER }, serverClient: server.client as unknown as SupabaseClient<Database>,
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toBe(calls[1]);
+    expect(r.message.id).toBe("m-existing");
+    expect(r.message.session_tool).toBe("claude");
+    expect(inserts(user.fake.calls, "notifications")).toHaveLength(1);
+    expect(inserts(server.calls, "team_chat_message_sessions")).toHaveLength(1);
+  });
+
+  it("a caller-supplied id that already posted returns the existing message and notifies no one", async () => {
+    const user = setup({
+      messages: (c) =>
+        c.op === "insert" ? { error: { code: "23505", message: "dup" } }
+          : c.columns === "id" ? ({ data: null, count: 0 } as FakeResult) : { data: existingNamed },
+    });
+    const r = await postTeamChatMessage(user.client, {
+      ideaId: IDEA, authorId: OWNER, body: "done @Ann Lee", postedVia: "board", id: "caller-id",
+    });
+    expect(r.message.id).toBe("m-existing");
+    expect(r.mentionedCount).toBe(0);
+    expect(inserts(user.fake.calls, "notifications")).toHaveLength(0);
+    expect((inserts(user.fake.calls, "team_chat_messages")[0].payload as { id: string }).id).toBe("caller-id");
   });
 
   it("with a session but no server client posts unnamed on the caller's client", async () => {

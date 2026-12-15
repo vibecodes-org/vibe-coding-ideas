@@ -159,6 +159,11 @@ export async function postTeamChat(ctx: McpContext, params: z.infer<typeof postT
     session,
     serverClient: ctx.serverSupabase,
   });
+  // Report what was really saved: a verified session whose name could not be written posted unnamed.
+  const named = !!session && !!result.message.session_tool && !attribution;
+  if (session && !named && !attribution) {
+    sessionNote = "Posted as \"AI session\", because we couldn't save your session's name just now. Don't post it again.";
+  }
   // An agent that answers in the chat has dealt with its chat @mentions in this project.
   let markFailed = false;
   if (attribution) {
@@ -176,7 +181,7 @@ export async function postTeamChat(ctx: McpContext, params: z.infer<typeof postT
     message_id: result.message.id,
     posted_as: attribution
       ? "the step's agent"
-      : session
+      : named && session
         ? sessionLabel({ tool: session.tool, ownerName: await ownerFirstName(ctx) })
         : "your AI session",
     ...(sessionNote && !attribution ? { session_note: sessionNote } : {}),

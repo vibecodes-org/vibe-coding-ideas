@@ -160,6 +160,18 @@ describe("post_team_chat from_session", () => {
   beforeEach(() => verify.mockReset());
   const good = { ok: true, owner: HUMAN, sender: { sid: "sid-xyz", agent: "codex" }, rows: [] };
 
+  it("when the name could not be saved, the reply says it went up as AI session and not to post again", async () => {
+    verify.mockResolvedValue(good);
+    const { fake, ctx } = setup();
+    const broken = fakeSupabase({ tables: { team_chat_messages: () => ({ error: { message: "down" } }) } });
+    const r = await postTeamChat({ ...ctx(HUMAN), serverSupabase: broken.client as never }, { idea_id: IDEA, content: "done", from_session: "x" });
+    expect(chatInserts(fake.calls)).toHaveLength(1);
+    expect((chatInserts(fake.calls)[0].payload as Record<string, unknown>).session_tool).toBeUndefined();
+    expect(r.posted_as).toBe("your AI session");
+    expect(r.session_note).toContain("Posted as \"AI session\"");
+    expect(r.session_note).toContain("Don't post it again");
+  });
+
   it("names the post after the proven tool and records the session privately", async () => {
     verify.mockResolvedValue(good);
     const { fake, ctx } = setup();
