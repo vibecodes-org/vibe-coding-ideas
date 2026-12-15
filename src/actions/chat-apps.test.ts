@@ -9,6 +9,7 @@ vi.mock("@/lib/chat-apps/telegram/config", () => ({ isTelegramEnabled: () => sta
 vi.mock("@/lib/chat-apps/telegram/register", () => ({ ensureTelegramRegistered: vi.fn(async () => state.username) }));
 vi.mock("@/lib/team-chat/post", () => ({ isChatTeamMember: vi.fn(async () => true) }));
 
+import { isChatTeamMember } from "@/lib/team-chat/post";
 import {
   getTelegramStatus,
   startTelegramConnect,
@@ -100,6 +101,19 @@ describe("startTelegramConnect", () => {
     const fake = setup();
     await startTelegramConnect();
     expect(fake.writesTo("chat_app_connect_codes", "upsert")[0].payload).toMatchObject({ idea_id: null });
+  });
+  it("connecting from a board with a valid project stores that project on the code", async () => {
+    const fake = setup();
+    const r = await startTelegramConnect(P1);
+    expect(r.ok).toBe(true);
+    expect(isChatTeamMember).toHaveBeenCalledWith(expect.anything(), P1, "u1");
+    expect(fake.writesTo("chat_app_connect_codes", "upsert")[0].payload).toMatchObject({ idea_id: P1 });
+  });
+  it("refuses a project the person is not on, and writes no code", async () => {
+    const fake = setup();
+    vi.mocked(isChatTeamMember).mockResolvedValueOnce(false);
+    expect(await startTelegramConnect(P1)).toMatchObject({ ok: false, error: expect.stringContaining("not on that project") });
+    expect(fake.writesTo("chat_app_connect_codes", "upsert")).toHaveLength(0);
   });
   it("rejects a board id that is not a uuid", async () => {
     setup();

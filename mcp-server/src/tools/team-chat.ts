@@ -133,20 +133,20 @@ export async function postTeamChat(ctx: McpContext, params: z.infer<typeof postT
       const caller = await verifyCallingSession(ctx, params.from_session);
       const tool = caller.ok ? parseSessionTool(caller.sender.agent) : null;
       if (!caller.ok) {
-        sessionNote = caller.message;
+        sessionNote = "Posted as \"AI session\", because we couldn't confirm which session you are (the from_session value is wrong, or your session has ended). Don't post it again. Next time, re-run `printenv VIBECODES_SESSION` and pass the value as from_session.";
       } else if (caller.owner !== ctx.userId) {
-        sessionNote = "That session belongs to someone else, so this post is unnamed (\"AI session\").";
+        sessionNote = "Posted as \"AI session\", because that session belongs to someone else. Don't post it again.";
       } else if (!tool) {
-        sessionNote = "Couldn't tell which tool that session is, so this post is unnamed (\"AI session\").";
+        sessionNote = "Posted as \"AI session\", because we couldn't tell which tool that session is. Don't post it again.";
       } else {
         session = { tool, sid: caller.sender.sid, userId: ctx.userId };
       }
     } catch (e) {
       logger.warn("post_team_chat: session check failed", { error: e instanceof Error ? e.message : "unknown" });
-      sessionNote = "Couldn't check your session just now, so this post is unnamed (\"AI session\").";
+      sessionNote = "Posted as \"AI session\", because we couldn't check your session just now. Don't post it again.";
     }
   } else {
-    sessionNote = "No session value was given, so this post is unnamed (\"AI session\"). To be named, pass from_session (run `printenv VIBECODES_SESSION`).";
+    sessionNote = "Posted as \"AI session\", because no session value was given. Don't post it again. Next time, to be named, run `printenv VIBECODES_SESSION` and pass the value as from_session.";
   }
   const result = await postTeamChatMessage(ctx.supabase, {
     ideaId: params.idea_id,

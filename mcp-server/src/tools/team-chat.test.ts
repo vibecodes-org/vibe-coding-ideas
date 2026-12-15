@@ -181,7 +181,9 @@ describe("post_team_chat from_session", () => {
     const r = await postTeamChat(ctx(HUMAN), { idea_id: IDEA, content: "done", from_session: "x" });
     expect(r.success).toBe(true);
     expect(r.posted_as).toBe("your AI session");
-    expect(r.session_note).toBeTruthy();
+    expect(r.session_note).toContain("Posted as \"AI session\"");
+    expect(r.session_note).toContain("Don't post it again");
+    expect(r.session_note).not.toMatch(/try again/i);
     expect((chatInserts(fake.calls)[0].payload as Record<string, unknown>).session_tool).toBeUndefined();
   });
 
@@ -190,7 +192,16 @@ describe("post_team_chat from_session", () => {
     const { ctx } = setup();
     const r = await postTeamChat(ctx(HUMAN), { idea_id: IDEA, content: "done", from_session: "x" });
     expect(r.success).toBe(true);
-    expect(r.session_note).toMatch(/unnamed/);
+    expect(r.session_note).toContain("Don't post it again");
+  });
+
+  it("a wrong or ended session says it WAS posted, not to post again, and how to pass it next time", async () => {
+    verify.mockResolvedValue({ ok: false, message: "Couldn't confirm which session you are ... Re-run `printenv VIBECODES_SESSION` and try again." });
+    const { ctx } = setup();
+    const r = await postTeamChat(ctx(HUMAN), { idea_id: IDEA, content: "done", from_session: "x" });
+    expect(r.session_note).toBe(
+      "Posted as \"AI session\", because we couldn't confirm which session you are (the from_session value is wrong, or your session has ended). Don't post it again. Next time, re-run `printenv VIBECODES_SESSION` and pass the value as from_session."
+    );
   });
 
   it("with no value, posts unnamed and says how to be named", async () => {
@@ -199,7 +210,9 @@ describe("post_team_chat from_session", () => {
     expect(verify).not.toHaveBeenCalled();
     expect(r.session_note).toMatch(/from_session/);
     expect(r.session_note).toContain("printenv VIBECODES_SESSION");
-    expect(r.session_note).toMatch(/unnamed/);
+    expect(r.session_note).toBe(
+      "Posted as \"AI session\", because no session value was given. Don't post it again. Next time, to be named, run `printenv VIBECODES_SESSION` and pass the value as from_session."
+    );
     expect(r.posted_as).toBe("your AI session");
   });
 });
