@@ -1654,15 +1654,17 @@ describe("TerminalDock — hidden sessions note: End and wording (card 1142)", (
     }
   });
 
-  it("the folded bar shows the short wording on a phone and the long one from sm up; screen readers get the long one", async () => {
+  it("the folded bar shows the short wording on a phone and the long one from 768px of bar width up; screen readers get the long one", async () => {
     rememberLastTabSid("own-sid");
     stubFetch(Promise.resolve(rows3()));
     render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
     const note = await screen.findByTestId("hidden-here-note");
     const long = within(note).getByText("2 more running here, not in this window");
     const short = within(note).getByText("2 more here");
-    expect(long.className).toContain("hidden sm:inline");
-    expect(short.className).toContain("sm:hidden");
+    expect(long.className).toContain("hidden @3xl:inline");
+    expect(short.className).toContain("@3xl:hidden");
+    // The bar itself (not the window) decides, so the team chat narrowing it drops the long wording.
+    expect(note.closest(".\\@container")).not.toBeNull();
     expect(note.textContent).toContain("(2 more running here, not in this window)");
   });
 });

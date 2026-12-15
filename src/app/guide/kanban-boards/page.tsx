@@ -370,7 +370,10 @@ export default function KanbanBoardsPage() {
             right end of the Board / Workflows / AI Team row. It opens beside
             the board, which makes room for it so every column stays reachable
             (on a phone it fills the screen, with a back arrow), and it stays
-            open as you move between the three tabs.
+            open as you move between the three tabs. On a computer it runs the
+            full height of the window and the terminal stops at its left edge;
+            if that leaves no room for terminals side by side, they show as tabs
+            until you close the chat.
           </p>
           <ul className="mb-4 list-inside list-disc space-y-2 text-muted-foreground">
             <li>Only the people on the project&apos;s team, and its AI agents, can see it. Visitors to a public project never see the button.</li>

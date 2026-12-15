@@ -3215,7 +3215,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       // padding. Without it this fixed overlay covers the last cards of every
       // column with no way to scroll to them (card 534d2049).
       ref={dockInsetRef}
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-700 bg-[#141417] text-zinc-200 shadow-[0_-8px_30px_rgba(0,0,0,0.4)]"
+      className="fixed inset-x-0 bottom-0 z-40 lg:right-[var(--vc-chat-inset,0px)] border-t border-zinc-700 bg-[#141417] text-zinc-200 shadow-[0_-8px_30px_rgba(0,0,0,0.4)]"
       style={dockHeight.rootStyle}
     >
       {/* Drag-to-resize handle on the top edge (card b885ebfd). Only while
@@ -3270,6 +3270,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           (loading / chooser / "Your sessions"). Open WITH tabs, everything it
           carries moves into the merged tab row below (card 1140). */}
       {!mergedRow && (
+      /* The bar's own width decides what shows (container query), not the
+         window's: with the team chat open beside the terminal the bar is much
+         narrower than the window. The container sits on this wrapper, not the
+         dock root, so fixed children keep their placement. */
+      <div className="@container">
       <div className="flex items-center gap-2.5 px-3 py-1.5">
         <span className="inline-flex flex-none items-center gap-2 whitespace-nowrap text-xs font-semibold">
           {!multi && sessions.length > 0 && (
@@ -3287,9 +3292,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             <Circle className="h-2.5 w-2.5 fill-current text-amber-400" aria-label="Auto mode" />
           )}
           <TerminalIcon className="h-3.5 w-3.5 text-zinc-400" />
-          <span className="hidden sm:inline">{multi ? "Terminals" : "Terminal"}</span>
+          <span className="hidden @[640px]:inline">{multi ? "Terminals" : "Terminal"}</span>
           {!multi && activeSummary?.sessionId && (
-            <span className="hidden font-mono text-[11px] font-normal text-zinc-500 md:inline">
+            <span className="hidden font-mono text-[11px] font-normal text-zinc-500 @3xl:inline">
               · session {activeSummary.sessionId.slice(0, 8)}
             </span>
           )}
@@ -3411,8 +3416,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           aria-expanded={expanded}
         >
           {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
-          <span className="hidden sm:inline">{expanded ? "Collapse" : showingChooser ? "Open" : "Expand"}</span>
+          <span className="hidden @[640px]:inline">{expanded ? "Collapse" : showingChooser ? "Open" : "Expand"}</span>
         </Button>
+      </div>
       </div>
       )}
 
@@ -3872,7 +3878,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                 aria-label={splitPreferred === true ? "Split view — back to tabs" : "Split view: show two sessions side by side"}
                 title={
                   mobileViewport
-                    ? "Split view (needs a wider window)"
+                    ? "Split view (needs a wider window, or close the team chat)"
                     : "Split view · Ctrl+Shift+←/→ moves typing"
                 }
                 onClick={toggleSplitView}
@@ -4049,7 +4055,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                 <span aria-hidden="true">ⓘ</span>
                 <span className="flex-1">
                   {paneCount === 2
-                    ? "Split view needs a wider window — it will come back automatically when there's room."
+                    ? "Not enough room side by side, so showing tabs. It comes back when the window is wider or the team chat is closed."
                     : forcedTabsNotice === "width-entry"
                       ? formatThirdPaneWidthBlockedAnnouncement()
                       : formatWidthFallbackThreeAnnouncement()}
