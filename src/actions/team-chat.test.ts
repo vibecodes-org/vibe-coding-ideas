@@ -89,16 +89,76 @@ describe("team chat actions", () => {
     expect(await deleteTeamChatMessage(MSG)).toEqual({ ok: false, error: "Only the author can edit this message" });
   });
 
-  it("marks the chat read only when asked, and reports a failed update", async () => {
+  it("saves presence without touching the read time, and reports a failed update", async () => {
     const fake = setup();
-    await touchTeamChat(IDEA, false);
-    await touchTeamChat(IDEA, true);
+    await touchTeamChat(IDEA);
     const upserts = fake.calls.filter((c) => c.op === "upsert");
+    expect(upserts).toHaveLength(1);
     expect(upserts[0].payload).not.toHaveProperty("last_read_at");
-    expect(upserts[1].payload).toHaveProperty("last_read_at");
+    expect(fake.calls.some((c) => c.op === "update")).toBe(false);
 
     setup({ upsertError: true });
-    await expect(touchTeamChat(IDEA, true)).rejects.toThrow(/Could not update chat status/);
+    await expect(touchTeamChat(IDEA)).rejects.toThrow(/Could not update chat status/);
+  });
+
+  describe("read time", () => {
+    const STORED = "2026-12-15T21:11:15.470512+00:00";
+    function readSetup(found: boolean) {
+      const fake = fakeSupabase({
+        tables: {
+          team_chat_messages: () => ({ data: found ? { created_at: STORED } : null }),
+          team_chat_reads: () => ({ error: null }),
+        },
+      });
+      vi.mocked(requireAuth).mockResolvedValue({ user: { id: USER }, supabase: fake.client } as never);
+      return fake;
+    }
+
+    it("takes the read time from the named message's stored time, scoped to this project, only moving forward", async () => {
+      const fake = readSetup(true);
+      await touchTeamChat(IDEA, MSG);
+      const lookup = fake.calls.find((c) => c.table === "team_chat_messages")!;
+      expect(eq(lookup, "id")).toBe(MSG);
+      expect(eq(lookup, "idea_id")).toBe(IDEA);
+      const upd = fake.calls.find((c) => c.op === "update")!;
+      expect(upd.payload).toEqual({ last_read_at: STORED }); // exact microseconds, not a JS Date
+      expect(eq(upd, "user_id")).toBe(USER);
+      expect(upd.filters.some(([f, v]) => f === "lt" && Array.isArray(v) && v[0] === "last_read_at" && v[1] === STORED)).toBe(true);
+    });
+
+    it("never writes the clock as the read time", async () => {
+      const fake = readSetup(true);
+      await touchTeamChat(IDEA, MSG);
+      for (const c of fake.calls.filter((c) => c.op === "upsert")) {
+        expect(c.payload).not.toHaveProperty("last_read_at");
+      }
+    });
+
+    it("refuses a message that is not in this chat, and marks nothing", async () => {
+      const fake = readSetup(false);
+      await expect(touchTeamChat(IDEA, MSG)).rejects.toThrow(/not in this chat/);
+      expect(fake.calls.some((c) => c.op === "update")).toBe(false);
+    });
+
+    it("rejects a malformed message id before touching the database", async () => {
+      const fake = readSetup(true);
+      await expect(touchTeamChat(IDEA, "nope")).rejects.toThrow();
+      expect(fake.calls).toHaveLength(0);
+    });
+  });
+
+  it("reports the newest message so an open chat can tell it missed one", async () => {
+    const fake = fakeSupabase({
+      tables: {
+        idea_agents: () => ({ data: null, count: 0 } as never),
+        team_chat_messages: (c) =>
+          c.columns === "id, created_at" ? { data: [{ id: MSG, created_at: "2026-12-15T21:11:15.47+00:00" }] } : ({ data: null, count: 1 } as never),
+        team_chat_reads: (c) => ({ data: eq(c, "user_id") ? { last_read_at: "2026-12-10T09:00:00Z" } : [] } as never),
+      },
+    });
+    vi.mocked(requireAuth).mockResolvedValue({ user: { id: USER }, supabase: fake.client } as never);
+    const s = await getTeamChatSummary(IDEA);
+    expect(s.newest).toEqual({ id: MSG, created_at: "2026-12-15T21:11:15.47+00:00" });
   });
 
   it("treats a first visit (no read row) as nothing unread, without counting the backlog", async () => {

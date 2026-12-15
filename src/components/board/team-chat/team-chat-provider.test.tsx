@@ -226,7 +226,7 @@ describe("the list and unread through loads and reconnects (provider and panel t
     await incoming(all[39]); // the newest message of the load arrives live first
     await act(async () => { first.resolve(all); });
     expect(list().scrollTop).toBe(MAX);
-    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", expect.stringMatching(/^m\d+/));
     expect(text("unread")).toBe("0");
   });
 
@@ -254,7 +254,7 @@ describe("the list and unread through loads and reconnects (provider and panel t
     fireEvent.click(screen.getByText("open"));
     await flush();
     expect(list().scrollTop).toBe(MAX);
-    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", expect.stringMatching(/^m\d+/));
     expect(text("unread")).toBe("0");
   });
 
@@ -344,7 +344,7 @@ describe("messages that reach a reader through a refresh (round 7)", () => {
     await reconnect();
     await flush();
     expect(text("count")).toBe("31");
-    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", expect.stringMatching(/^m\d+/));
     // The server now counts from the saved read time: nothing unread after closing.
     actions.getTeamChatSummary.mockResolvedValue(summary(0, "2026-12-10T10:30:00Z"));
     fireEvent.click(screen.getByText("close"));
@@ -362,7 +362,7 @@ describe("messages that reach a reader through a refresh (round 7)", () => {
     actions.loadTeamChat.mockResolvedValueOnce([...rows(30), row(30)]);
     await reconnect();
     await flush();
-    expect(actions.touchTeamChat).not.toHaveBeenCalledWith("idea", true);
+    expect(actions.touchTeamChat).not.toHaveBeenCalledWith("idea", expect.anything());
     actions.getTeamChatSummary.mockResolvedValue(summary(1));
     fireEvent.click(screen.getByText("close"));
     await flush();
@@ -381,7 +381,7 @@ describe("messages that reach a reader through a refresh (round 7)", () => {
     expect(actions.touchTeamChat).not.toHaveBeenCalled();
     setVisibility("visible");
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", expect.stringMatching(/^m\d+/));
   });
 
   it("fetches the unread number once more when a message lands while it is being fetched", async () => {
@@ -468,11 +468,11 @@ describe("card 1144 small fixes", () => {
     setVisibility("hidden");
     actions.touchTeamChat.mockClear();
     await incoming(row(30));
-    expect(actions.touchTeamChat).not.toHaveBeenCalledWith("idea", true);
+    expect(actions.touchTeamChat).not.toHaveBeenCalledWith("idea", expect.anything());
     expect(text("unread")).toBe("1");
     setVisibility("visible");
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", expect.stringMatching(/^m\d+/));
     await flush();
     expect(text("unread")).toBe("0");
   });
@@ -483,7 +483,79 @@ describe("card 1144 small fixes", () => {
     await reconnect();
     actions.touchTeamChat.mockClear();
     await incoming(row(30));
-    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", true);
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", expect.stringMatching(/^m\d+/));
     expect(text("unread")).toBe("0");
+  });
+});
+
+describe("a live event that never arrives (15 Dec)", () => {
+  const beatSummary = (unreadCount: number, newestId: string | null) => ({
+    lastReadAt: "2026-12-09T00:00:00Z", unreadCount, here: [], away: [], agentCount: 0,
+    newest: newestId ? { id: newestId, created_at: "2026-12-10T10:30:00Z" } : null,
+  });
+  const beat = () => act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }));
+  afterEach(() => vi.useRealTimers());
+
+  it("loads the missed message by itself and marks read only what it now holds", async () => {
+    mount();
+    await flush();
+    expect(text("count")).toBe("30");
+    actions.touchTeamChat.mockClear();
+    // The live event for m030 never fires. The server knows about it.
+    actions.getTeamChatSummary.mockResolvedValue(beatSummary(1, "m030"));
+    actions.loadTeamChat.mockResolvedValue([...rows(30), row(30)]);
+    await beat();
+    expect(text("count")).toBe("31");
+    const calls = actions.touchTeamChat.mock.calls;
+    // Never "read up to now" and never an id the browser did not hold at that moment.
+    expect(calls.every(([, id]) => id === undefined || /^m\d+$/.test(id))).toBe(true);
+    expect(calls.some(([, id]) => id === true)).toBe(false);
+    expect(calls.at(-1)).toEqual(["idea", "m030"]);
+  });
+
+  it("does not mark a message read that failed to load, and keeps the number honest", async () => {
+    mount();
+    await flush();
+    actions.touchTeamChat.mockClear();
+    actions.getTeamChatSummary.mockResolvedValue(beatSummary(1, "m030"));
+    actions.loadTeamChat.mockRejectedValue(new Error("down"));
+    await beat();
+    expect(text("count")).toBe("30");
+    for (const [, id] of actions.touchTeamChat.mock.calls) expect(id).not.toBe("m030");
+  });
+
+  it("recovers for a reader scrolled up without moving them, marks nothing and shows the real unread number", async () => {
+    mount();
+    await flush();
+    list().scrollTop = 500;
+    fireEvent.scroll(list());
+    actions.touchTeamChat.mockClear();
+    actions.getTeamChatSummary.mockResolvedValue(beatSummary(1, "m030"));
+    actions.loadTeamChat.mockResolvedValue([...rows(30), row(30)]);
+    await beat();
+    expect(text("count")).toBe("31");
+    expect(list().scrollTop).toBe(500);
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", undefined);
+    expect(text("unread")).toBe("1");
+  });
+
+  it("an empty chat marks nothing read", async () => {
+    actions.loadTeamChat.mockResolvedValue([]);
+    mount();
+    await flush();
+    actions.touchTeamChat.mockClear();
+    actions.getTeamChatSummary.mockResolvedValue(beatSummary(0, null));
+    await beat();
+    expect(actions.touchTeamChat).toHaveBeenCalledWith("idea", undefined);
+  });
+
+  it("when nothing newer exists it loads nothing", async () => {
+    mount();
+    await flush();
+    actions.loadTeamChat.mockClear();
+    actions.getTeamChatSummary.mockResolvedValue(beatSummary(0, "m029"));
+    await beat();
+    expect(actions.loadTeamChat).not.toHaveBeenCalled();
   });
 });

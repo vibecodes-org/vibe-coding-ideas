@@ -5,6 +5,8 @@ import { supabaseAdmin } from "../fixtures/supabase-admin";
 import { getTestUserId, createTestIdea, addCollaborator, cleanupIdeas } from "../fixtures/test-data";
 import { createHash } from "node:crypto";
 import { postTeamChatMessage } from "../../src/lib/team-chat/post";
+import { recordChatPresence } from "../../src/lib/team-chat/read-state";
+import { isAtOrAfter } from "../../src/lib/team-chat/timestamps";
 
 // Chat-app tables and functions are private to the server, and a fault in the sending queue must
 // never stop a chat message saving. Talks to the throwaway local database only (CI), no browser.
@@ -247,6 +249,43 @@ test.describe("names, own sessions and Telegram switches", () => {
     expect(await post("board")).toEqual([]);
     await supabaseAdmin.from("chat_app_mutes").upsert({ user_id: userA, app: "telegram", idea_id: idea });
     expect(await post("ai_session")).toEqual([]);
+  });
+
+  // A chat that missed a live event must not record the missed message as read, because a read
+  // time at or after a message cancels its Telegram copy. These go through the signed-in
+  // person's own client and the real row rules, as the site does.
+  test("the read time is a loaded message's stored time, forward only, never a message not in the project", async () => {
+    const c = await signedIn();
+    const idea = await mk();
+    const other = await mk(); // user B is not on this one
+    await addCollaborator(idea, userB);
+    const post = async (body: string, project = idea) => {
+      const { data } = await supabaseAdmin.from("team_chat_messages").insert({ idea_id: project, author_id: userA, body, posted_via: "board" }).select("id, created_at").single();
+      return data!;
+    };
+    const readAt = async () => {
+      const { data } = await supabaseAdmin.from("team_chat_reads").select("last_read_at").eq("idea_id", idea).eq("user_id", userB).single();
+      return data!.last_read_at as string;
+    };
+    await recordChatPresence(c as never, { ideaId: idea, userId: userB }); // first visit: row created
+    const m1 = await post("one");
+    const m2 = await post("two (the browser never got this one live)");
+
+    // Reading up to m1 marks m1 read and leaves m2 unread, to the microsecond.
+    await recordChatPresence(c as never, { ideaId: idea, userId: userB, readUpToMessageId: m1.id });
+    const afterM1 = await readAt();
+    expect(isAtOrAfter(afterM1, m1.created_at)).toBe(true);
+    expect(isAtOrAfter(afterM1, m2.created_at)).toBe(false);
+
+    // Forward only: reading up to m2, then a tab that is behind reporting m1, keeps m2.
+    await recordChatPresence(c as never, { ideaId: idea, userId: userB, readUpToMessageId: m2.id });
+    await recordChatPresence(c as never, { ideaId: idea, userId: userB, readUpToMessageId: m1.id });
+    expect(isAtOrAfter(await readAt(), m2.created_at)).toBe(true);
+
+    // A message from a project the person is not on, or from another project, is refused.
+    const foreign = await post("elsewhere", other);
+    await expect(recordChatPresence(c as never, { ideaId: idea, userId: userB, readUpToMessageId: foreign.id })).rejects.toThrow();
+    await expect(recordChatPresence(c as never, { ideaId: other, userId: userB, readUpToMessageId: foreign.id })).rejects.toThrow();
   });
 
   test("S1: first connection from a board switches on only that project", async () => {

@@ -122,8 +122,8 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   // fetched at that moment (and so may not include it) is fetched once more.
   const liveWhileCountingRef = useRef(false);
 
-  const refreshSummary = useCallback(async () => {
-    const run = async (canRetry: boolean): Promise<void> => {
+  const refreshSummary = useCallback(async (): Promise<TeamChatSummary | null> => {
+    const run = async (canRetry: boolean): Promise<TeamChatSummary | null> => {
       liveWhileCountingRef.current = false;
       try {
         const s = await getTeamChatSummary(ideaId);
@@ -135,21 +135,26 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
         if (!s.lastReadAt) {
           // First visit: create the read row now so nothing already posted shows as unread.
           lastReadRef.current = new Date().toISOString();
-          touchTeamChat(ideaId, true).catch(() => undefined);
+          // No message id: this only creates the read row (stamped now by the database).
+          touchTeamChat(ideaId).catch(() => undefined);
         }
+        return s;
       } catch {
         setSummaryFailed(true);
+        return null;
       }
     };
-    await run(true);
+    return run(true);
   }, [ideaId]);
 
   const markRead = useCallback(async () => {
     try {
-      await touchTeamChat(ideaId, true);
-      setUnread(0);
-      // Later "New" lines count only what arrived after this point (server clock, not ours).
+      // Read up to the newest message this browser actually holds, never "now": a message the
+      // live feed missed must stay unread (and its phone copy must still go out).
       const newest = messagesRef.current[messagesRef.current.length - 1];
+      await touchTeamChat(ideaId, newest?.id);
+      setUnread(0);
+      // Later "New" lines count only what arrived after this point (server time, not ours).
       if (newest && (!lastReadRef.current || newest.created_at > lastReadRef.current)) {
         lastReadRef.current = newest.created_at;
       }
@@ -336,26 +341,49 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     };
   }, [ideaId, currentUserId, markReadIfSeen, loadLatest, refreshSummary]);
 
-  // "Here now" heartbeat, paused while the tab is hidden.
+  // "Here now" heartbeat, paused while the tab is hidden. With the chat open it also checks
+  // whether something newer exists than what is shown (a live event can be missed without any
+  // sign) and loads it only then, so the cost is the summary query the beat already made.
+  // Edits and deletes made while an event was missed are not covered by this check: they show
+  // after the next reload or reconnect.
   useEffect(() => {
-    const beat = () => {
-      if (document.visibilityState !== "visible") return;
-      const markingRead = openRef.current && atNewestRef.current;
-      touchTeamChat(ideaId, markingRead)
-        .then(() => {
-          // Saving the read time is what a retry of a failed mark-as-read needs; clear the badge.
-          if (markingRead) setUnread(0);
-          return openRef.current ? refreshSummary() : undefined;
-        })
-        .catch(() => undefined);
+    let running = false;
+    const beat = async () => {
+      if (document.visibilityState !== "visible" || running) return;
+      running = true;
+      try {
+        let summaryNow: TeamChatSummary | null = null;
+        if (openRef.current) {
+          summaryNow = await refreshSummary();
+          const newest = summaryNow?.newest;
+          if (
+            newest &&
+            loadedOnceRef.current &&
+            !messagesRef.current.some((m) => m.id === newest.id)
+          ) {
+            await loadLatest();
+          }
+        }
+        const held = messagesRef.current[messagesRef.current.length - 1];
+        const markingRead = openRef.current && atNewestRef.current;
+        await touchTeamChat(ideaId, markingRead ? held?.id : undefined);
+        if (markingRead) setUnread(0);
+        // A reader scrolled up keeps their place; their number is the server's count.
+        else if (openRef.current && summaryNow) setUnread(summaryNow.unreadCount);
+      } catch {
+        // Try again at the next beat.
+      } finally {
+        running = false;
+      }
     };
     const t = window.setInterval(beat, HEARTBEAT_MS);
-    document.addEventListener("visibilitychange", beat);
+    const onVisible = () => void beat();
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearInterval(t);
-      document.removeEventListener("visibilitychange", beat);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [ideaId, refreshSummary]);
+  }, [ideaId, refreshSummary, loadLatest]);
 
   const loadOlder = useCallback(async () => {
     const oldest = messagesRef.current[0];

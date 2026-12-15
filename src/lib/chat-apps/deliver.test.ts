@@ -10,7 +10,7 @@ const delivery = (over: Partial<ChatAppDelivery> = {}): ChatAppDelivery => ({
   created_at: "", sent_at: null, ...over,
 });
 
-function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string; postedVia?: string; sessionTool?: string }) {
+function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string; postedVia?: string; sessionTool?: string; msgAt?: string }) {
   let claimed = false;
   const fake = fakeSupabase({
     rpc: () => {
@@ -19,7 +19,7 @@ function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolea
       return { data: [opts.d ?? delivery()] };
     },
     tables: {
-      team_chat_messages: () => ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: "hello", posted_via: opts.postedVia ?? "board", session_tool: opts.sessionTool ?? null, deleted_at: opts.deleted ? "x" : null, created_at: "2026-12-14T10:00:00Z" } }),
+      team_chat_messages: () => ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: "hello", posted_via: opts.postedVia ?? "board", session_tool: opts.sessionTool ?? null, deleted_at: opts.deleted ? "x" : null, created_at: opts.msgAt ?? "2026-12-14T10:00:00Z" } }),
       chat_app_links: (c: FakeCall) => ({ data: c.op === "select" ? { external_id: "555", blocked_at: opts.blockedLink ? "x" : null } : null }),
       chat_app_mutes: () => ({ data: opts.muted ? { idea_id: "i1" } : null }),
       team_chat_reads: () => ({ data: opts.read ? { last_read_at: opts.read } : null }),
@@ -62,6 +62,16 @@ describe("processDeliveries", () => {
     const call = await run(f, { kind: "ok", result: {} });
     expect(call).not.toHaveBeenCalled();
     expect(last(f)).toMatchObject({ state: "skipped" });
+  });
+  it("keeps the microseconds: a read time a hair before the message does not count as read", async () => {
+    // Both fall in the same millisecond, so a JS Date comparison would call them equal.
+    const f = setup({ read: "2026-12-14T10:00:00.000100Z", msgAt: "2026-12-14T10:00:00.000900Z" });
+    const call = await run(f, { kind: "ok", result: { message_id: 3 } });
+    expect(call).toHaveBeenCalled();
+    const g = setup({ read: "2026-12-14T10:00:00.000900+00:00", msgAt: "2026-12-14T10:00:00.000900Z" });
+    const call2 = await run(g, { kind: "ok", result: {} });
+    expect(call2).not.toHaveBeenCalled();
+    expect(last(g)).toMatchObject({ state: "skipped", reason: "already read" });
   });
   it("waits on a rate limit, retries a server fault, never resends an unknown result", async () => {
     let f = setup({});

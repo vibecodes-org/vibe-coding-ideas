@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAtOrAfter } from "@/lib/team-chat/timestamps";
 import type { Database } from "@/types/database";
 import type { ChatAppDelivery } from "@/types";
 import type { ChatApp } from "@/types/database";
@@ -118,7 +119,7 @@ async function handlePost(db: Client, d: ChatAppDelivery, call: Caller) {
   if (muteErr || readErr || ideaErr || authorErr || onTeam === null) return readFailed(db, d, "send checks");
   if (!onTeam) return finish(db, d, { state: "skipped", reason: "left the team" });
   if (mute) return finish(db, d, { state: "skipped", reason: "project switched off" });
-  if (read && new Date(read.last_read_at).getTime() >= new Date(msg.created_at).getTime()) {
+  if (read && isAtOrAfter(read.last_read_at, msg.created_at)) {
     return finish(db, d, { state: "skipped", reason: "already read" });
   }
   const kind = msg.posted_via === "ai_session" ? "ai_session" : author?.is_bot || msg.posted_via === "agent" ? "agent" : "person";
