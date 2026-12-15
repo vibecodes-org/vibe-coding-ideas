@@ -348,12 +348,12 @@ export function TelegramDialog({
                 )
               ) : (
                 <div>
-                  <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Projects</p>
                   {allOff && (
-                    <div className="mb-2">
+                    <div className="mb-4">
                       <Problem text="All your projects are switched off, so nothing will reach you yet. Switch on the ones you want, then press Save." />
                     </div>
                   )}
+                  <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Projects</p>
                   {status.projects.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
                       You&apos;re not on any projects yet. When you are, switch them on here.
@@ -471,7 +471,7 @@ function Info({ project, before }: { project?: string; before: boolean }) {
         You get the team chat of each project you switch on, privately on Telegram. Reply there and your reply appears in
         that project&apos;s chat.
       </p>
-      <p>{middle}</p>
+      <p className="text-foreground">{middle}</p>
       <p>
         Telegram keeps its own copy of these messages on its servers. We don&apos;t ask for your phone number. You can
         disconnect at any time.
