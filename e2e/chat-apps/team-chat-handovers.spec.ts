@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { test, expect } from "@playwright/test";
+import ws from "ws";
 import { supabaseAdmin } from "../fixtures/supabase-admin";
 import { getTestUserId, createTestIdea, addCollaborator, cleanupIdeas } from "../fixtures/test-data";
 
@@ -178,36 +179,57 @@ test.describe("replies through a signed-in person's own access", () => {
 });
 
 test.describe("live updates", () => {
-  test("the owner hears about their own hand-over, the teammate hears nothing", async () => {
+  // CI runs Node 20, which has no built-in WebSocket, so the live client is given one from `ws`.
+  async function liveClient(who: "A" | "B"): Promise<SupabaseClient> {
+    const c = createClient(URL_, ANON, { auth: { persistSession: false }, realtime: { transport: ws as never } });
+    const { data, error } = await c.auth.signInWithPassword({
+      email: process.env[`TEST_USER_${who}_EMAIL`] ?? `test-user-${who.toLowerCase()}@vibecodes-test.local`,
+      password: process.env[`TEST_USER_${who}_PASSWORD`] ?? "TestPassword123!",
+    });
+    if (error) throw new Error(error.message);
+    c.realtime.setAuth(data.session!.access_token);
+    return c;
+  }
+
+  test("the owner hears about their own hand-over, the teammate hears nothing (and can hear the project chat)", async () => {
     const { data: msg } = await supabaseAdmin
       .from("team_chat_messages").insert({ idea_id: ideaId, author_id: userA, body: "live probe", posted_via: "board" }).select("id").single();
     const { data: h } = await supabaseAdmin
       .from("team_chat_handovers")
       .insert({ message_id: msg!.id, idea_id: ideaId, owner_id: userA, tool: "codex", state: "waiting", target_sid: "live-sid" })
       .select("id").single();
-    const heard: Record<"A" | "B", number> = { A: 0, B: 0 };
+    const heard = { A: 0, B: 0, BChat: 0 };
     const clients: SupabaseClient[] = [];
-    async function listen(who: "A" | "B") {
-      const c = await signedIn(who);
-      clients.push(c);
-      const { data: sess } = await c.auth.getSession();
-      c.realtime.setAuth(sess.session!.access_token);
-      await new Promise<void>((resolve, reject) => {
-        const t = setTimeout(() => reject(new Error("realtime did not connect")), 15000);
-        c.channel(`handover-probe-${who}-${h!.id}`)
-          .on("postgres_changes", { event: "UPDATE", schema: "public", table: "team_chat_handovers", filter: `id=eq.${h!.id}` }, () => { heard[who] += 1; })
-          .subscribe((status) => {
-            if (status === "SUBSCRIBED") { clearTimeout(t); resolve(); }
-          });
+    function join(c: SupabaseClient, name: string, wire: (ch: ReturnType<SupabaseClient["channel"]>) => void) {
+      return new Promise<void>((resolve, reject) => {
+        const ch = c.channel(`${name}-${h!.id}`);
+        wire(ch);
+        const t = setTimeout(() => reject(new Error(`${name}: live channel did not connect in 15 s`)), 15000);
+        ch.subscribe((status, err) => {
+          if (status === "SUBSCRIBED") { clearTimeout(t); resolve(); }
+          else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            clearTimeout(t);
+            reject(new Error(`${name}: live channel ${status}${err ? ` (${err.message})` : ""}`));
+          }
+        });
       });
     }
+    const handoverFilter = { event: "UPDATE", schema: "public", table: "team_chat_handovers", filter: `id=eq.${h!.id}` } as const;
+    const chatFilter = { event: "INSERT", schema: "public", table: "team_chat_messages", filter: `idea_id=eq.${ideaId}` } as const;
     try {
-      await listen("A");
-      await listen("B");
+      const a = await liveClient("A");
+      const b = await liveClient("B");
+      clients.push(a, b);
+      await join(a, "handover-A", (ch) => ch.on("postgres_changes", handoverFilter, () => { heard.A += 1; }));
+      await join(b, "handover-B", (ch) => ch.on("postgres_changes", handoverFilter, () => { heard.B += 1; }));
+      // Proof that the teammate's connection works: it must receive a chat message it is allowed to see.
+      await join(b, "chat-B", (ch) => ch.on("postgres_changes", chatFilter, () => { heard.BChat += 1; }));
       await supabaseAdmin.from("team_chat_handovers").update({ state: "cancelled" }).eq("id", h!.id);
+      await supabaseAdmin.from("team_chat_messages").insert({ idea_id: ideaId, author_id: userA, body: "live probe 2", posted_via: "board" });
       const until = Date.now() + 10000;
-      while (heard.A === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
+      while ((heard.A === 0 || heard.BChat === 0) && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
       await new Promise((r) => setTimeout(r, 1500));
+      expect(heard.BChat).toBeGreaterThan(0);
       expect(heard.A).toBeGreaterThan(0);
       expect(heard.B).toBe(0);
     } finally {
