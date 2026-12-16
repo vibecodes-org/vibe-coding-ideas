@@ -109,6 +109,34 @@ export const finishingSessionParam = z
 export const CHAT_APPROVAL_REFUSAL =
   "Can't approve this step yet: a team chat message was just passed into a session of yours, and you haven't typed into that session since. A chat message is never an approval. Type your approval in the session yourself, then try again.";
 
+/**
+ * The sessions that are the SAME conversation as this one: the person's own sessions on this project,
+ * same tool, with the same non-empty conversation id (a resumed session gets a new session id but keeps
+ * its conversation). Always includes the session itself. An empty or missing conversation id never
+ * matches anything: the answer is then just the session itself. Returns null when it can't be read.
+ */
+async function sameConversationSids(ctx: McpContext, owner: string, sid: string): Promise<string[] | null> {
+  const { data: me, error } = await ctx.supabase
+    .from("terminal_sessions")
+    .select("agent, idea_id, chat_conversation_id")
+    .eq("sid", sid)
+    .eq("user_id", owner)
+    .maybeSingle();
+  if (error) return null;
+  const conv = typeof me?.chat_conversation_id === "string" ? me.chat_conversation_id.trim() : "";
+  if (!me || conv === "") return [sid];
+  const { data: same, error: sameError } = await ctx.supabase
+    .from("terminal_sessions")
+    .select("sid")
+    .eq("user_id", owner)
+    .eq("idea_id", me.idea_id)
+    .eq("agent", me.agent)
+    .eq("chat_conversation_id", conv)
+    .range(0, 199);
+  if (sameError) return null;
+  return Array.from(new Set([sid, ...((same ?? []) as { sid: string }[]).map((r) => r.sid)]));
+}
+
 export async function chatHandoverBlocksApproval(
   ctx: McpContext,
   ideaId: string,
@@ -116,12 +144,18 @@ export async function chatHandoverBlocksApproval(
 ): Promise<string | null> {
   const owner = ctx.ownerUserId ?? ctx.userId;
   const cantTell =
-    "Can't check whether a chat message was just passed into your session, so this step wasn't approved. Try again, or approve it from the board.";
+    "Can't check whether a chat message was just passed into your session, so this wasn't done. Try again, or do it from the board.";
   // Who is calling, when the caller can prove it. An unproven value counts as unknown.
   let callerSid: string | null = null;
   if (fromSession) {
     const caller = await verifyCallingSession(ctx, fromSession).catch(() => null);
     if (caller?.ok) callerSid = caller.sender.sid;
+  }
+  // A known caller is also the same conversation as any session it was resumed from.
+  let callerSids: string[] | null = null;
+  if (callerSid) {
+    callerSids = await sameConversationSids(ctx, owner, callerSid);
+    if (!callerSids) return cantTell;
   }
   let query = ctx.supabase
     .from("team_chat_handovers")
@@ -131,9 +165,9 @@ export async function chatHandoverBlocksApproval(
     .in("state", ["handing", "passed", "unsure"])
     .is("owner_spoke_at", null)
     .not("target_sid", "is", null);
-  // A known caller: ask about that session's own rows directly, so other sessions' rows can
-  // never push it out of the answer.
-  if (callerSid) query = query.eq("target_sid", callerSid);
+  // A known caller: ask about that session's own rows (and its earlier sessions of the same
+  // conversation) directly, so other sessions' rows can never push it out of the answer.
+  if (callerSids) query = callerSids.length === 1 ? query.eq("target_sid", callerSids[0]) : query.in("target_sid", callerSids);
   const { data, error } = await query.range(0, 999);
   // Fail closed: if we can't tell, don't approve on the strength of a session.
   if (error) {

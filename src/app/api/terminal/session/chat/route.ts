@@ -171,11 +171,36 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, state });
     }
 
-    // ownerSpoke
+    // ownerSpoke. The person typed into this session, so a message handed to it, or to an earlier session
+    // of the SAME conversation (this one was resumed from it), is no longer waiting for them. Same owner,
+    // project and tool, and only with a real (non-empty) conversation id: never matched on empty.
+    let sids = [sid];
+    const { data: me } = await service
+      .from("terminal_sessions")
+      .select("agent, idea_id, chat_conversation_id")
+      .eq("sid", sid)
+      .eq("user_id", ownerId)
+      .maybeSingle();
+    const conv = typeof me?.chat_conversation_id === "string" ? me.chat_conversation_id.trim() : "";
+    if (me && conv !== "") {
+      const { data: same, error: sameError } = await service
+        .from("terminal_sessions")
+        .select("sid")
+        .eq("user_id", ownerId)
+        .eq("idea_id", me.idea_id)
+        .eq("agent", me.agent)
+        .eq("chat_conversation_id", conv)
+        .range(0, 199);
+      if (sameError) {
+        logger.error("Chat owner-spoke lookup failed", { error: sameError.message });
+        return NextResponse.json({ error: "Couldn't save that" }, { status: 500 });
+      }
+      sids = Array.from(new Set([sid, ...(same ?? []).map((r) => r.sid as string)]));
+    }
     const { error } = await service
       .from("team_chat_handovers")
       .update({ owner_spoke_at: new Date().toISOString() })
-      .eq("target_sid", sid)
+      .in("target_sid", sids)
       .eq("owner_id", ownerId)
       .in("state", ["handing", "passed", "unsure"])
       .is("owner_spoke_at", null);

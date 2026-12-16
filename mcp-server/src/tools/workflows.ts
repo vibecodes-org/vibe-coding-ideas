@@ -3006,11 +3006,13 @@ export async function updateStep(
 
   // Card 1158: switching a person's OK off is the same way round it as skipping or approving.
   if (params.human_check_required === false) {
-    const { data: current } = await ctx.supabase
+    const { data: current, error: currentError } = await ctx.supabase
       .from("task_workflow_steps")
       .select("idea_id, human_check_required")
       .eq("id", params.step_id)
       .maybeSingle();
+    // Fail closed: a step we can't read must not have its OK switched off on the strength of nothing.
+    if (currentError) throw new Error(`Couldn't read the step to check it needs approval: ${currentError.message}`);
     const row = current as { idea_id: string; human_check_required: boolean } | null;
     if (row?.human_check_required) {
       const chatRefusal = await chatHandoverBlocksApproval(ctx, row.idea_id, undefined);
