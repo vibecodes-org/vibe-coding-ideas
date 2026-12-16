@@ -10,6 +10,7 @@ import { HelpLink } from "@/components/shared/help-link";
 import { KitSummaryStrip } from "@/components/kits/kit-summary-strip";
 import { TeamChatProvider, type ChatCard } from "./team-chat/team-chat-provider";
 import { TeamChatButton } from "./team-chat/team-chat-button";
+import type { RecordedProjectPath } from "@/lib/launch-claude-code";
 import { TeamChatPanel } from "./team-chat/team-chat-panel";
 import type { User } from "@/types";
 import type { BoardLabel, IdeaAgentWithDetails, BotProfile } from "@/types";
@@ -27,7 +28,14 @@ interface BoardPageTabsProps {
   /** Card #443: the kit this board was last set up with (for "Applied here"). */
   appliedKitId?: string | null;
   /** Team chat (card 1144 part 1): shown to team members only. */
-  chat?: { mentionable: User[]; cards: ChatCard[]; ideaTitle: string };
+  chat?: {
+    mentionable: User[];
+    cards: ChatCard[];
+    ideaTitle: string;
+    /** For the empty chat's launch button (the board's own launch rules). */
+    ideaGithubUrl: string | null;
+    recordedProjectPaths: RecordedProjectPath[];
+  };
   /** The kanban board content rendered as children */
   children: React.ReactNode;
 }
@@ -200,7 +208,10 @@ export function BoardPageTabs({
       cards={chat.cards}
     >
       {tabs}
-      <TeamChatPanel ideaTitle={chat.ideaTitle} />
+      <TeamChatPanel
+        ideaTitle={chat.ideaTitle}
+        launchInfo={isReadOnly ? undefined : { ideaGithubUrl: chat.ideaGithubUrl, recordedProjectPaths: chat.recordedProjectPaths }}
+      />
     </TeamChatProvider>
   );
 }

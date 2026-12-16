@@ -21,7 +21,7 @@ function useAnotherDialogOpen(): boolean {
 }
 
 export function TeamChatButton() {
-  const { open, setOpen, unread, canMessageSessions } = useTeamChat();
+  const { open, setOpen, unread, sessionsOffered } = useTeamChat();
   // Read after mount (never during render) so the server and browser agree on the first paint.
   const [seen, setSeen] = useState(true);
   const [hidden, setHidden] = useState(false);
@@ -36,7 +36,7 @@ export function TeamChatButton() {
     setSeen(true);
   }, [open]);
 
-  const showPointer = canMessageSessions && !open && !seen && !hidden && !dialogOpen;
+  const showPointer = sessionsOffered && !open && !seen && !hidden && !dialogOpen;
   useEffect(() => {
     if (!showPointer) return;
     const onKey = (e: KeyboardEvent) => {
@@ -47,7 +47,7 @@ export function TeamChatButton() {
   }, [showPointer]);
 
   const waiting = !open && unread > 0;
-  const hover = canMessageSessions ? "Message your team and AI sessions" : "Message your team";
+  const hover = sessionsOffered ? "Message your team and AI sessions" : "Message your team";
 
   return (
     // Phones: its own line under the tabs, so the board does not move when the number appears.

@@ -287,6 +287,36 @@ export async function touchTeamChat(ideaId: string, claim?: ReadClaim | null): P
   return recordChatPresence(supabase, { ideaId, userId: user.id, claim: parsed });
 }
 
+/**
+ * With NO session open there is no app version to check, so the chat guesses from the person's
+ * most recent session that recorded one, on any of their projects. Only the answer yes/no leaves
+ * the server: not the version, not a session id. It reads the signed-in person's own rows only,
+ * newest first, one row. Ended sessions keep the version (nothing clears it when a session ends),
+ * which is the point: the app they used last is the best evidence of the app on their Mac now.
+ *
+ * It is a guess. If the Mac the chat is later used from is older, the existing "app too old"
+ * message on the message itself covers it. A failed read answers an error, which the page treats
+ * the same as "no" (today's wording).
+ */
+export async function getMyChatAppGuess(): Promise<{ ok: true; recentEnough: boolean } | { ok: false; error: string }> {
+  const { user } = await requireAuth();
+  try {
+    const service = createServiceRoleClient();
+    const { data, error } = await service
+      .from("terminal_sessions")
+      .select("chat_app_version")
+      .eq("user_id", user.id)
+      .not("chat_app_version", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return { ok: true, recentEnough: helperCanTakeChatHandover(data?.chat_app_version) };
+  } catch (e) {
+    return refusal(e, "Could not check your Mac app version");
+  }
+}
+
 /** The sessions the signed-in person has ready to take a chat message here (a hint for the composer). */
 export async function listMyChatSessions(
   ideaId: string

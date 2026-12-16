@@ -31,7 +31,7 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 function setCtx(over: Record<string, unknown> = {}) {
-  ctx.value = { open: false, setOpen, unread: 0, canMessageSessions: false, ...over };
+  ctx.value = { open: false, setOpen, unread: 0, canMessageSessions: false, sessionsOffered: over.canMessageSessions ?? false, ...over };
 }
 
 beforeEach(() => {
@@ -111,6 +111,16 @@ describe("the Chat button", () => {
     cleanup();
     setCtx({ canMessageSessions: true });
     render(<TeamChatButton />);
+    fireEvent.focus(screen.getByRole("button", { name: "Chat" }));
+    expect(screen.getAllByText("Message your team and AI sessions").length).toBeGreaterThan(0);
+  });
+});
+
+describe("with no session open but a recent enough Mac app on record", () => {
+  it("the pointer and the hover text follow the same signal as an open session", () => {
+    setCtx({ canMessageSessions: false, sessionsOffered: true });
+    render(<TeamChatButton />);
+    expect(screen.getByRole("region", { name: POINTER })).toBeTruthy();
     fireEvent.focus(screen.getByRole("button", { name: "Chat" }));
     expect(screen.getAllByText("Message your team and AI sessions").length).toBeGreaterThan(0);
   });

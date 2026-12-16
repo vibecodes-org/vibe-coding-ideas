@@ -1211,3 +1211,51 @@ describe("LaunchClaudeCodeButton — task icon defaults to the in-app terminal",
     toastError.mockRestore();
   });
 });
+
+describe("LaunchClaudeCodeButton — the empty chat's launch button (appearance chat-guide)", () => {
+  function renderChatGuide() {
+    return render(
+      <LaunchClaudeCodeButton variant="board" appearance="chat-guide" ideaId="idea-1" ideaTitle="Idea One" ideaGithubUrl={null} />
+    );
+  }
+
+  it("is one plain button named for the remembered agent, with none of the toolbar's menu", () => {
+    mockRememberedAgent.mockReturnValue("codex");
+    renderChatGuide();
+    expect(screen.getByRole("button", { name: "Launch Codex" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More ways to launch" })).toBeNull();
+  });
+
+  it("launches exactly like the toolbar's primary button (supported Mac: browser terminal, no taskId)", async () => {
+    mockRememberedAgent.mockReturnValue("claude");
+    mockPlatformSupported.mockReturnValue(true);
+    const location = stubLocationAssign();
+    renderChatGuide();
+    const button = screen.getByRole("button", { name: "Launch Claude Code" });
+    expect(button).toHaveAttribute("title", BOARD_PRIMARY_TITLE_BROWSER);
+    fireEvent.click(button);
+    await waitFor(() => expect(mockRequestBrowserLaunch).toHaveBeenCalledTimes(1));
+    const payload = mockRequestBrowserLaunch.mock.calls[0][0] as { agent?: string; taskId?: string };
+    expect(payload.agent).toBe("claude");
+    expect(payload.taskId).toBeUndefined();
+    expect(location.assign).not.toHaveBeenCalled();
+    location.restore();
+  });
+
+  it("follows the existing rules for a machine that cannot run the browser terminal (terminal window link)", async () => {
+    mockRememberedAgent.mockReturnValue("claude");
+    mockPlatformSupported.mockReturnValue(false);
+    const location = stubLocationAssign();
+    renderChatGuide();
+    fireEvent.click(screen.getByRole("button", { name: "Launch Claude Code" }));
+    await waitFor(() => expect(location.assign).toHaveBeenCalledTimes(1));
+    expect(mockRequestBrowserLaunch).not.toHaveBeenCalled();
+    location.restore();
+  });
+
+  it("shows nothing on a phone, like the toolbar's button (launching runs on a computer)", () => {
+    mediaMatches.mockReturnValue(false);
+    renderChatGuide();
+    expect(screen.queryByRole("button", { name: /Launch/ })).toBeNull();
+  });
+});
