@@ -128,7 +128,7 @@ export type SendTeamChatResult = ChatActionResult<
 export async function sendTeamChatMessage(
   ideaId: string,
   body: string,
-  opts: { replyToMessageId?: string | null; chosenSid?: string | null; passOn?: boolean } = {}
+  opts: { replyToMessageId?: string | null; chosenSid?: string | null; chosenSids?: string[]; passOn?: boolean } = {}
 ): Promise<SendTeamChatResult> {
   const { user, supabase } = await requireAuth();
   if (!uuid.safeParse(ideaId).success) return { ok: false, error: "Could not find this project" };
@@ -144,8 +144,12 @@ export async function sendTeamChatMessage(
     // Ask before posting when an @name matches several of the person's own sessions.
     // "Don't pass it on" (passOn false) posts to the team only: no question, no hand-over.
     const passOn = opts.passOn !== false;
-    if (passOn && tools.length > 0 && !opts.chosenSid && !replyToSession) {
-      const plans = planHandover({ tools, sessions: await listReadySessions(service, user.id, ideaId) });
+    const picks = [...(opts.chosenSids ?? []), ...(opts.chosenSid ? [opts.chosenSid] : [])];
+    if (passOn && tools.length > 0 && !replyToSession) {
+      const open = await listReadySessions(service, user.id, ideaId);
+      // Ask only about tools that have several sessions and no pick yet: one question per tool.
+      const unanswered = tools.filter((t) => !open.some((s) => s.tool === t && picks.includes(s.sid)));
+      const plans = planHandover({ tools: unanswered, sessions: open });
       const choices = plans.flatMap((p) => (p.kind === "choose" ? [{ tool: p.tool, options: p.options }] : []));
       if (choices.length > 0) return { ok: true, needsChoice: choices };
     }
@@ -166,7 +170,7 @@ export async function sendTeamChatMessage(
       postedVia: message.posted_via,
       body: message.body,
       tools,
-      chosenSid: opts.chosenSid ?? null,
+      chosenSids: picks,
       replyToMessageId: message.reply_to_message_id,
     });
     return { ok: true, message, notifyFailed, handovers };

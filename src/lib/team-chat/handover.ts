@@ -236,6 +236,8 @@ export interface RouteInput {
   tools: SessionTool[];
   /** A session the owner chose in the form (website) before sending. */
   chosenSid?: string | null;
+  /** One picked session per named tool (the box asks once per tool that needs a choice). */
+  chosenSids?: string[];
   /** The message replied to, if any. */
   replyToMessageId?: string | null;
   /**
@@ -360,14 +362,19 @@ export async function routeChatToSessions(service: Client, input: RouteInput): P
       }
     }
 
+    // One chosen session per named tool. A tool with no pick (or a pick that is no longer open)
+    // is planned as usual, so "@Claude @Codex" with one pick still passes on to both tools.
     let plans: HandoverPlan[];
-    if (input.chosenSid && !reply) {
-      const chosen = sessions.find((s) => s.sid === input.chosenSid);
-      plans = chosen
-        ? [{ kind: "straight", tool: chosen.tool, sid: chosen.sid, label: choiceLabels(sessions.filter((s) => s.tool === chosen.tool)).find((l) => l.sid === chosen.sid)!.label }]
-        : input.tools.map((tool) => ({ kind: "refuse" as const, tool, reason: NO_SESSION_REASON(tool) }));
-    } else {
+    if (reply) {
       plans = planHandover({ tools: input.tools, sessions, reply, outdated });
+    } else {
+      const picks = [...(input.chosenSids ?? []), ...(input.chosenSid ? [input.chosenSid] : [])];
+      plans = input.tools.flatMap((tool): HandoverPlan[] => {
+        const chosen = sessions.find((x) => x.tool === tool && picks.includes(x.sid));
+        if (!chosen) return planHandover({ tools: [tool], sessions, outdated });
+        const label = choiceLabels(sessions.filter((x) => x.tool === tool)).find((l) => l.sid === chosen.sid)?.label ?? "";
+        return [{ kind: "straight", tool, sid: chosen.sid, label }];
+      });
     }
 
     const out: RoutedHandover[] = [];

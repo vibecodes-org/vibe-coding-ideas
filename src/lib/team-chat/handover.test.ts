@@ -329,6 +329,45 @@ describe("a message that names a tool, for people who cannot use sessions yet", 
   });
 });
 
+describe("two named tools, one session picked for each", () => {
+  const two = { ...plainIn, plainTelegram: false, postedVia: "board", tools: ["claude" as const, "codex" as const], body: "@Claude @Codex hi" };
+  const sess = [live({ sid: "c1", agent: "claude" }), live({ sid: "c2", agent: "claude", chat_machine: "Laptop", machine_label: "Laptop" }), live({ sid: "x1", agent: "codex" }), live({ sid: "x2", agent: "codex", chat_machine: "Laptop", machine_label: "Laptop" })];
+  beforeEach(() => nudge.mockClear());
+  it("passes on to both tools, one picked session each", async () => {
+    const f = plainSetup({ sessions: sess, lastApp: "0.4.16" });
+    await routeChatToSessions(f.client, { ...two, chosenSids: ["c2", "x1"] });
+    expect(inserted(f).map((r) => [r.tool, r.state, r.target_sid])).toEqual([["claude", "waiting", "c2"], ["codex", "waiting", "x1"]]);
+    expect(nudge).toHaveBeenCalledTimes(2);
+  });
+  it("one tool picked, the other has a single session: both are passed on", async () => {
+    const f = plainSetup({ sessions: [sess[0], sess[1], sess[2]], lastApp: "0.4.16" });
+    await routeChatToSessions(f.client, { ...two, chosenSids: ["c1"] });
+    expect(inserted(f).map((r) => [r.tool, r.target_sid])).toEqual([["claude", "c1"], ["codex", "x1"]]);
+  });
+  it("a pick for a session that is no longer open is not trusted: that tool is asked about again", async () => {
+    const f = plainSetup({ sessions: sess, lastApp: "0.4.16" });
+    await routeChatToSessions(f.client, { ...two, chosenSids: ["gone", "x2"] });
+    expect(inserted(f).map((r) => [r.tool, r.state])).toEqual([["claude", "choosing"], ["codex", "waiting"]]);
+  });
+});
+
+describe("a busy or sleeping session still counts as open", () => {
+  const named = { ...plainIn, plainTelegram: false, postedVia: "board", tools: ["claude" as const], body: "@Claude hi" };
+  beforeEach(() => nudge.mockClear());
+  it("a second message to a busy session waits for it, and is not called 'not open'", async () => {
+    const f = plainSetup({ sessions: [live({ sid: "b1", chat_state: "busy" } as never)], lastApp: "0.4.16" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(inserted(f)).toEqual([expect.objectContaining({ state: "waiting", target_sid: "b1" })]);
+    expect(out[0]).toMatchObject({ state: "waiting" });
+  });
+  it("a Mac that has not checked in for a while (asleep) still gets the message waiting", async () => {
+    const old = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    const f = plainSetup({ sessions: [live({ sid: "z1", chat_ready_at: old })], lastApp: "0.4.16" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(out[0]).toMatchObject({ state: "waiting" });
+  });
+});
+
 describe("planPlain", () => {
   it("one, several of one tool, several tools, none, old", () => {
     expect(planPlain({ sessions: [rs({ sid: "a" })], outdated: [] })).toMatchObject({ kind: "straight", sid: "a" });

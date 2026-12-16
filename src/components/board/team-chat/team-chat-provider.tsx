@@ -61,7 +61,7 @@ interface TeamChatContextValue {
   reload: () => void;
   loadOlder: () => Promise<void>;
   /** true = sent, false = failed (already toasted), or the sessions to choose between. */
-  send: (body: string, opts?: { replyToMessageId?: string | null; chosenSid?: string | null; passOn?: boolean }) => Promise<boolean | { needsChoice: SendChoice[] }>;
+  send: (body: string, opts?: { replyToMessageId?: string | null; chosenSids?: string[]; passOn?: boolean }) => Promise<boolean | { needsChoice: SendChoice[] }>;
   edit: (id: string, body: string) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
   upsertMessages: (rows: TeamChatMessageRow[]) => void;
@@ -611,7 +611,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   }, [ideaId, loadingMore, hold]);
 
   const send = useCallback(
-    async (body: string, opts?: { replyToMessageId?: string | null; chosenSid?: string | null; passOn?: boolean }) => {
+    async (body: string, opts?: { replyToMessageId?: string | null; chosenSids?: string[]; passOn?: boolean }) => {
       try {
         const res = await sendTeamChatMessage(ideaId, body, opts);
         if (!res.ok) {
