@@ -101,6 +101,67 @@ export function onInput(state, bytes) {
   return s;
 }
 
+// ── "the person spoke" bookkeeping (card 1158, rework) ───────────────────────────
+
+/** How long typed words plus Enter stay valid while waiting for the prompt to start (a prompt queued while busy). */
+export const PERSON_SPOKE_MAX_MS = 5 * 60_000;
+
+/** @typedef {{ text: boolean, enter: boolean, at: number }} PersonKeys */
+export const noPersonKeys = () => ({ text: false, enter: false, at: 0 });
+
+/**
+ * What the person pressed in THIS session: did they type (or paste) words, and then press Enter?
+ * Kept apart from the app's own typing and from anything an agent starts by itself. Terminal replies
+ * and stray keys (arrows, a lone Escape) count for nothing; Ctrl-C / Ctrl-U empty the box; keys
+ * pressed while a question is on screen answer the question and count for nothing. A paste counts
+ * as words, and an Enter inside the paste is part of the paste, not a press of Enter.
+ * @param {PersonKeys} prev @param {string} bytes @param {boolean} asking @param {number} now
+ * @returns {PersonKeys}
+ */
+export function scanPersonKeys(prev, bytes, asking, now) {
+  if (asking) return prev;
+  let keys = withoutTerminalReplies(bytes);
+  if (keys.length === 0) return prev;
+  let cur = prev;
+  // Bracketed pastes first: their content is words, their line breaks are not Enter.
+  keys = keys.replace(/\x1b\[200~([\s\S]*?)(?:\x1b\[201~|$)/g, (_m, body) => {
+    // eslint-disable-next-line no-control-regex
+    if (/[^\x00-\x1f\x7f]/.test(body)) cur = { text: true, enter: false, at: now };
+    return "";
+  });
+  keys = keys
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[[0-9;?<>]*[ -/]*[@-~]/g, "") // arrows, function keys
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1bO./g, "")
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b./g, ""); // Alt-keys and a lone Escape
+  for (const ch of keys) {
+    if (ch === "\x03" || ch === "\x15") cur = noPersonKeys();
+    else if (ch === "\r" || ch === "\n") {
+      if (cur.text) cur = { text: true, enter: true, at: now };
+    } else if (ch >= " " && ch !== "\x7f") cur = { text: true, enter: false, at: now };
+  }
+  return cur;
+}
+
+// Prompts an agent starts by itself or that arrive from elsewhere. They never mean the person spoke.
+// eslint-disable-next-line no-control-regex
+const NOT_THE_PERSON = /^\s*(?:<task-notification|<system-reminder|<command-name>|\[Chat message from|\[Message from session|\[VibeCodes)/i;
+
+/**
+ * A prompt just began. Did the person start it (typed words, then Enter, in this session, recently)?
+ * Unsure means no: the approval block stays on. Antigravity does not say what the prompt was, so only
+ * its keys can speak.
+ * @param {PersonKeys} keys @param {string | null | undefined} promptText @param {number} now
+ */
+export function personStartedPrompt(keys, promptText, now) {
+  if (!keys.text || !keys.enter) return false;
+  if (now - keys.at > PERSON_SPOKE_MAX_MS) return false;
+  if (typeof promptText === "string" && NOT_THE_PERSON.test(promptText)) return false;
+  return true;
+}
+
 /**
  * Is this a key the person pressed, as opposed to the terminal talking back (colour and cursor
  * replies, focus and mouse reports)? Any real key, an arrow or a lone Escape included, counts.
@@ -260,8 +321,13 @@ export function safeToSubmit(state) {
  * @param {PeerState} state @param {{ pasted: boolean, submitted: boolean }} r
  */
 export function endTyping(state, r) {
-  if (state.phase !== "typing") return r.pasted && !r.submitted ? { ...state, draft: true } : state;
-  return { ...state, phase: "unknown", draft: state.draft || (r.pasted && !r.submitted) };
+  const leftover = r.pasted && !r.submitted;
+  // Text we pasted and could not confirm is on screen: the chat rule must see it as half-typed words
+  // too (chatDraft), or the next chat message would be pasted on top of it. Only a real prompt start
+  // (UserPromptSubmit), a real clear (Ctrl-C / Ctrl-U) or the session ending takes it away.
+  const marked = leftover ? { chatDraft: true } : {};
+  if (state.phase !== "typing") return leftover ? { ...state, draft: true, ...marked } : state;
+  return { ...state, phase: "unknown", draft: state.draft || leftover, ...marked };
 }
 
 /** The reason text a Stop hook hands to Claude for the held messages. */

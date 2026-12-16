@@ -9,7 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { tomlEscapedString } from "./session-agents.js";
 import { cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
 import { appendScreen, readScreen } from "./screen-reader.js";
-import { antigravityHookEvent, chatSafe, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
+import { antigravityHookEvent, chatSafe, noPersonKeys, personStartedPrompt, scanPersonKeys, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
 import { carryOnSentence } from "../../shared/carry-on-frames.mjs";
 import { sanitizeConversationId } from "../../shared/control-frames.mjs";
 
@@ -32,8 +32,6 @@ export const CODEX_CHAT_TOOL = "mcp__vibecodes__post_team_chat";
 export const CODEX_CHAT_TOOL_MATCHER = "^mcp__vibecodes__post_team_chat$";
 export const CODEX_PRE_TOOL_MATCHER = "^mcp__(.+__(offer_next_card|claim_next_step)|vibecodes__post_team_chat)$";
 const CHAT_CONFIRM_MS = 3000;
-// A prompt that turns up this soon after the app pasted something is taken to be the app's own.
-const APP_TYPED_WINDOW_MS = 30_000;
 const HOOK_TIMEOUT_SECONDS = 5;
 const SUBMIT_WAIT_MS = 3000;
 const PASTE_SETTLE_MS = 150;
@@ -269,7 +267,9 @@ export function createPeerBridge(deps) {
   // Team chat hand-over: the text being confirmed (waiting for the agent to say a prompt began).
   /** @type {{ text: string, resolve: (v: "match"|"other") => void } | null} */
   let chatWait = null;
-  let lastAppTypedAt = -Infinity;
+  // What the person typed here and whether they pressed Enter. Separate from the hook bookkeeping,
+  // which forgets keys when a hook fires; cleared only when a prompt they started is reported.
+  let personKeys = noPersonKeys();
   let codexConversation = null;
 
   // Card 8d85be83: tell the bridge how many messages just reached the session
@@ -281,7 +281,6 @@ export function createPeerBridge(deps) {
   async function typeNow(id, formatted) {
     // Bracketed paste keeps a multi-line body as ONE message; Enter is a
     // separate write, only when it is still safe.
-    lastAppTypedAt = now();
     writePty(`\x1b[200~${formatted}\x1b[201~`);
     await delay(PASTE_SETTLE_MS);
     if (!safeToSubmit(state)) {
@@ -392,10 +391,13 @@ export function createPeerBridge(deps) {
       w.resolve(agent === "antigravity" || sameText(promptText, w.text) ? "match" : "other");
       return;
     }
-    const byApp = submitWaiters.length > 0 || now() - lastAppTypedAt < APP_TYPED_WINDOW_MS;
-    if (!byApp) {
-      try { deps.sendOwnerSpoke?.(); } catch { /* best effort */ }
-    }
+    // The app's own prompt (a message it is typing) says nothing about the person.
+    if (submitWaiters.length > 0) return;
+    // Only when the person typed words and pressed Enter in THIS session for this prompt. A helper
+    // finishing, a scheduled turn, another session's message: none of those lift the approval block.
+    if (!personStartedPrompt(personKeys, promptText, now())) return;
+    personKeys = noPersonKeys();
+    try { deps.sendOwnerSpoke?.(); } catch { /* best effort */ }
   }
 
   function handleAntigravityHook(json) {
@@ -486,6 +488,7 @@ export function createPeerBridge(deps) {
 
     /** The person's keystrokes (after decryption). */
     handleInput(bytes) {
+      personKeys = scanPersonKeys(personKeys, bytes, state.phase === "asking", now());
       state = onInput(state, bytes);
       refreshCarryOnReasons();
     },
@@ -644,7 +647,6 @@ export function createPeerBridge(deps) {
       if (!ready.ok) return { outcome: "not_typed", why: ready.why };
       const seq = state.keySeq;
       state = { ...state, phase: "typing" };
-      lastAppTypedAt = now();
       writePty(`\x1b[200~${cleaned.text}\x1b[201~`);
       await delay(PASTE_SETTLE_MS);
       // Anything at all since the paste (a hook, a key, a question) and the text stays unsent in the box.

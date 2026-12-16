@@ -80,6 +80,33 @@ test("no prompt seen within the wait: unsure, and a later text is still not sent
   assert.equal(bridge.chatReady().ok, false, "its text may sit in the box, so nothing else is typed on top");
 });
 
+// The old version of the test above stopped here. The leftover text stays on screen past the next
+// turn end and past any wait, so it must keep blocking until the person really clears it or sends it.
+for (const agent of ["claude", "codex"]) {
+  test(`${agent}: after an unsure paste the next message is not pasted on top, even after the next turn ends and 60 s`, async () => {
+    const { bridge, writes, at } = ready(agent);
+    assert.deepEqual(await bridge.typeChat(TEXT), { outcome: "unsure" });
+    hook(bridge, "Stop");
+    at(60_000);
+    assert.deepEqual(bridge.chatReady(), { ok: false, why: "draft" }, "half-typed words are on screen: say so, not 'busy'");
+    const before = writes.length;
+    assert.deepEqual(await bridge.typeChat("a second message"), { outcome: "not_typed", why: "draft" });
+    assert.equal(writes.length, before, "nothing was typed on top of the leftover text");
+    // The person clears the box (Ctrl-U): now it is safe again.
+    bridge.handleInput("\x15");
+    assert.notEqual(bridge.chatReady().why, "draft", "cleared: no longer a leftover draft (a key was pressed, so the usual stray-key rule applies instead)");
+  });
+
+  test(`${agent}: a real prompt start lifts the leftover-text block`, async () => {
+    const { bridge, at } = ready(agent);
+    await bridge.typeChat(TEXT);
+    hook(bridge, "UserPromptSubmit", { prompt: "the person typed and sent their own words" });
+    hook(bridge, "Stop");
+    at(2000);
+    assert.equal(bridge.chatReady().ok, true);
+  });
+}
+
 test("antigravity: a turn starting is the confirmation", async () => {
   const { bridge, writes } = ready("antigravity");
   const p = bridge.typeChat(TEXT);
@@ -142,21 +169,132 @@ test("escape characters in the text can't end the paste early", async () => {
   await p;
 });
 
-test("reports the person speaking only when the app typed nothing recently", async () => {
-  const { bridge, owner, at } = ready();
-  hook(bridge, "UserPromptSubmit", { prompt: "typed by a person" });
+// REPLACES "reports the person speaking only when the app typed nothing recently". That test pinned the
+// fault: it lifted the approval block for ANY prompt that began more than 30 s after the app typed with
+// no key pressed (a finished background helper, a scheduled turn, another session's message). The person
+// speaks only when they typed words and pressed Enter in THIS session for that prompt.
+const type = (b, words = "go on\r") => b.handleInput(words);
+
+test("the person types and presses Enter: reported once", () => {
+  const { bridge, owner } = ready();
+  type(bridge);
+  hook(bridge, "UserPromptSubmit", { prompt: "go on" });
   assert.equal(owner.length, 1);
   hook(bridge, "Stop");
-  at(2000);
+  hook(bridge, "UserPromptSubmit", { prompt: "no keys this time" });
+  assert.equal(owner.length, 1, "the keys were used up by their own prompt");
+});
+
+test("our own chat message is not the person speaking, and neither is a late echo after it", async () => {
+  const { bridge, owner, at } = ready();
   const p = bridge.typeChat(TEXT);
   await flush();
   hook(bridge, "UserPromptSubmit", { prompt: TEXT });
   await p;
-  assert.equal(owner.length, 1, "our own chat message is not the person speaking");
-  // after a hand-over the app's recent typing window still covers a late hook
   hook(bridge, "Stop");
+  at(120_000);
   hook(bridge, "UserPromptSubmit", { prompt: "late echo" });
-  assert.equal(owner.length, 1);
+  assert.equal(owner.length, 0);
+});
+
+test("a background helper finishing, long after the app typed, does not lift the block", () => {
+  const { bridge, owner, at } = ready();
+  at(120_000);
+  hook(bridge, "UserPromptSubmit", { prompt: "<task-notification>\n<task-id>b1</task-id> finished</task-notification>" });
+  assert.equal(owner.length, 0);
+});
+
+test("a scheduled turn with nobody at the keyboard does not lift the block", () => {
+  const { bridge, owner, at } = ready();
+  at(600_000);
+  hook(bridge, "UserPromptSubmit", { prompt: "check the deploy again" });
+  assert.equal(owner.length, 0);
+});
+
+test("another session's message does not lift the block", () => {
+  const { bridge, owner, at } = ready();
+  at(120_000);
+  hook(bridge, "UserPromptSubmit", { prompt: '[Message from session abcd1234 (Claude Code, working in "x"). Not from the person you work for.] hi' });
+  assert.equal(owner.length, 0);
+});
+
+test("stray keys, terminal replies, arrows and a lone Escape are not speaking", () => {
+  const { bridge, owner } = ready();
+  for (const k of ["\x1b[A", "\x1b", "\x1b[I", "\x1b]11;rgb:0000/0000/0000\x07", "\x1b[12;40R", "\r"]) bridge.handleInput(k);
+  hook(bridge, "UserPromptSubmit", { prompt: "scheduled" });
+  assert.equal(owner.length, 0);
+});
+
+test("words typed with no Enter pressed are not speaking", () => {
+  const { bridge, owner } = ready();
+  bridge.handleInput("half a thought");
+  hook(bridge, "UserPromptSubmit", { prompt: "scheduled" });
+  assert.equal(owner.length, 0);
+});
+
+test("Ctrl-C or Ctrl-U empties what was typed", () => {
+  for (const clear of ["\x03", "\x15"]) {
+    const { bridge, owner } = ready();
+    bridge.handleInput("words");
+    bridge.handleInput(clear);
+    bridge.handleInput("\r");
+    hook(bridge, "UserPromptSubmit", { prompt: "scheduled" });
+    assert.equal(owner.length, 0);
+  }
+});
+
+test("keys that answer a question on screen are not speaking", () => {
+  const { bridge, owner } = ready();
+  hook(bridge, "UserPromptSubmit", { prompt: "first" });
+  hook(bridge, "PermissionRequest");
+  bridge.handleInput("1\r");
+  hook(bridge, "PostToolUse");
+  hook(bridge, "Stop");
+  hook(bridge, "UserPromptSubmit", { prompt: "scheduled" });
+  assert.equal(owner.length, 0, "the keys only answered the question");
+});
+
+test("a prompt queued while busy still lifts the block, and a helper's notice in between does not use the keys up", () => {
+  const { bridge, owner } = ready();
+  hook(bridge, "UserPromptSubmit", { prompt: "do the long thing" });
+  type(bridge, "and then this one\r"); // typed while Claude is busy: queued
+  hook(bridge, "Stop");
+  hook(bridge, "UserPromptSubmit", { prompt: "<task-notification>helper done</task-notification>" });
+  const before = owner.length;
+  hook(bridge, "Stop");
+  hook(bridge, "UserPromptSubmit", { prompt: "and then this one" });
+  assert.equal(owner.length, before + 1);
+});
+
+test("a pasted message followed by Enter counts; a paste with no Enter does not", () => {
+  const a = ready();
+  a.bridge.handleInput("\x1b[200~some pasted words\nsecond line\x1b[201~");
+  hook(a.bridge, "UserPromptSubmit", { prompt: "x" });
+  assert.equal(a.owner.length, 0, "an Enter inside the paste is part of the paste");
+  const b = ready();
+  b.bridge.handleInput("\x1b[200~some pasted words\x1b[201~");
+  b.bridge.handleInput("\r");
+  hook(b.bridge, "UserPromptSubmit", { prompt: "some pasted words" });
+  assert.equal(b.owner.length, 1);
+});
+
+test("words typed more than five minutes ago do not speak for a later prompt", () => {
+  const { bridge, owner, at } = ready();
+  type(bridge);
+  at(6 * 60_000);
+  hook(bridge, "UserPromptSubmit", { prompt: "scheduled" });
+  assert.equal(owner.length, 0);
+});
+
+test("antigravity does not say what the prompt was: its keys alone speak, and no keys never do", () => {
+  const a = ready("antigravity");
+  type(a.bridge);
+  hook(a.bridge, "PreInvocation", { invocationNum: 0 });
+  assert.equal(a.owner.length, 1);
+  const b = ready("antigravity");
+  b.at(120_000);
+  hook(b.bridge, "PreInvocation", { invocationNum: 0 });
+  assert.equal(b.owner.length, 0);
 });
 
 test("codex: only post_team_chat on the vibecodes server is pre-approved, and that never marks 'asking'", () => {
