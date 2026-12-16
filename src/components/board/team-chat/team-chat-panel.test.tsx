@@ -13,6 +13,17 @@ vi.mock("@/actions/team-chat", () => ({
 }));
 
 const ctx = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+const launched = vi.hoisted(() => ({ props: [] as Record<string, unknown>[], click: vi.fn(), agent: undefined as string | undefined }));
+// The board's own launch button is a separate, already tested component: here it is a stand-in
+// that records what it was given and what a press does.
+vi.mock("next/dynamic", () => ({
+  default: () =>
+    function LaunchStandIn(props: Record<string, unknown>) {
+      launched.props.push(props);
+      return <button type="button" onClick={launched.click}>Launch {launched.agent === "codex" ? "Codex" : "Claude Code"}</button>;
+    },
+}));
+vi.mock("@/hooks/use-viewer-terminal-agent", () => ({ useViewerTerminalAgent: () => launched.agent }));
 vi.mock("./team-chat-provider", () => ({ useTeamChat: () => ctx.value }));
 
 import { TeamChatPanel, SearchPane } from "./team-chat-panel";
@@ -62,6 +73,7 @@ function setCtx(over: Record<string, unknown> = {}) {
     handovers: new Map(),
     sessions: [],
     canMessageSessions: false,
+    sessionsOffered: over.canMessageSessions ?? false,
     draftRequest: null,
     requestDraft: vi.fn(),
     replyTo: null,
@@ -644,6 +656,73 @@ describe("replying and passing messages to your sessions", () => {
   });
 });
 
+
+describe("the empty chat with no session open (a recent enough Mac app on record)", () => {
+  const info = { ideaGithubUrl: "https://github.com/acme/app", recordedProjectPaths: [] };
+  const offered = (over: Record<string, unknown> = {}) =>
+    setCtx({ messages: [], sessions: [], canMessageSessions: false, sessionsOffered: true, ...over });
+  beforeEach(() => {
+    launched.props.length = 0;
+    launched.agent = undefined;
+  });
+
+  it("offers to start one, names the tool, and shows the launch button", () => {
+    offered();
+    render(<TeamChatPanel ideaTitle="Northwind app" launchInfo={info} />);
+    expect(screen.getByText("What you can do here")).toBeTruthy();
+    expect(screen.getByText(/You don't have one open on this project\. Start one, then type/)).toBeTruthy();
+    expect(screen.getByText("@Claude")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Launch Claude Code" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Write to @/ })).toBeNull();
+    expect((screen.getByLabelText("Message the team") as HTMLTextAreaElement).placeholder).toBe("Message your team or @Claude...");
+    // Hands the board's own launch button this project and its folders, as the toolbar does.
+    expect(launched.props[0]).toMatchObject({ variant: "board", appearance: "chat-guide", ideaId: "idea", ideaTitle: "Northwind app", ideaGithubUrl: info.ideaGithubUrl });
+  });
+
+  it("names the tool the launch will actually start (Codex when that is the remembered agent)", () => {
+    launched.agent = "codex";
+    offered();
+    render(<TeamChatPanel ideaTitle="Northwind app" launchInfo={info} />);
+    expect(screen.getByText("@Codex")).toBeTruthy();
+    expect(screen.queryByText("@Claude")).toBeNull();
+    expect(screen.getByRole("button", { name: "Launch Codex" })).toBeTruthy();
+    expect((screen.getByLabelText("Message the team") as HTMLTextAreaElement).placeholder).toBe("Message your team or @Codex...");
+  });
+
+  it("someone who cannot launch here sees the same text without the button", () => {
+    offered();
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(screen.getByText(/You don't have one open on this project\. Start one, then type/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Launch/ })).toBeNull();
+  });
+
+  it("pressing the launch button launches and sends nothing", () => {
+    const send = vi.fn();
+    const requestDraft = vi.fn();
+    offered({ send, requestDraft });
+    render(<TeamChatPanel ideaTitle="Northwind app" launchInfo={info} />);
+    fireEvent.click(screen.getByRole("button", { name: "Launch Claude Code" }));
+    expect(launched.click).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    expect(requestDraft).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Message the team") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("with a session open the guide is the usual one with no launch button", () => {
+    setCtx({ messages: [], sessions: [{ sid: "s1", tool: "claude", label: "claude", machine: "Mac", old: false }], canMessageSessions: true, sessionsOffered: true });
+    render(<TeamChatPanel ideaTitle="Northwind app" launchInfo={info} />);
+    expect(screen.getByRole("button", { name: "Write to @Claude" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Launch/ })).toBeNull();
+  });
+
+  it("without the signal it keeps today's wording and shows no launch button", () => {
+    offered({ sessionsOffered: false });
+    render(<TeamChatPanel ideaTitle="Northwind app" launchInfo={info} />);
+    expect(screen.queryByText("What you can do here")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Launch/ })).toBeNull();
+    expect((screen.getByLabelText("Message the team") as HTMLTextAreaElement).placeholder).toBe("Message your team...");
+  });
+});
 
 describe("the empty chat and the message box (session wording only when it works)", () => {
   const session = (tool: "claude" | "codex" | "antigravity", sid: string, old = false) => ({

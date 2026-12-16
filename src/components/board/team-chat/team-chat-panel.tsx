@@ -3,6 +3,7 @@
 import { sessionLabel, parseSessionTool } from "@/lib/team-chat/session-label";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { formatDistanceToNowStrict } from "date-fns";
 import { TelegramPanelLine, telegramCountText, useTelegramPanelInfo } from "./telegram-panel-line";
@@ -33,6 +34,20 @@ import { buildChatEntries } from "./deleted-runs";
 import type { TeamChatSearchHit } from "@/lib/team-chat/read";
 import type { User } from "@/types";
 import { useTeamChat } from "./team-chat-provider";
+import { useViewerTerminalAgent } from "@/hooks/use-viewer-terminal-agent";
+import type { RecordedProjectPath } from "@/lib/launch-claude-code";
+
+// The same launch button the board toolbar uses (same rules), loaded the same way.
+const LaunchClaudeCodeButton = dynamic(
+  () => import("@/components/board/launch-claude-code-button").then((m) => m.LaunchClaudeCodeButton),
+  { ssr: false }
+);
+
+/** What the empty chat needs to offer the board's launch button. Absent on a read-only board. */
+export interface ChatLaunchInfo {
+  ideaGithubUrl: string | null;
+  recordedProjectPaths: RecordedProjectPath[];
+}
 
 /** ok = passed on; wait = still on its way; warn = it did not happen, or is unconfirmed. */
 function statusTone(state: string): "ok" | "wait" | "warn" {
@@ -477,7 +492,9 @@ function openTools(sessions: { tool: (typeof TOOL_ORDER)[number]; old: boolean }
 }
 
 function Composer() {
-  const { ideaId, mentionable, currentUserId, send, sessions, replyTo, setReplyTo, people, canMessageSessions, draftRequest } = useTeamChat();
+  const { ideaId, mentionable, currentUserId, send, sessions, replyTo, setReplyTo, people, canMessageSessions, sessionsOffered, draftRequest } = useTeamChat();
+  // With no session open the name is the tool a launch from here would start.
+  const launchTool = useViewerTerminalAgent() ?? "claude";
   const [content, setContent] = useState("");
   // Several of your sessions match an @name: the form that asks which one. Escape goes back to words.
   const [choice, setChoice] = useState<SendChoice[] | null>(null);
@@ -775,7 +792,9 @@ function Composer() {
             maxLength={TEAM_CHAT_MAX_LENGTH}
             rows={2}
             placeholder={
-              canMessageSessions ? `Message your team or @${SESSION_TOOL_NAMES[openTools(sessions)[0]]}...` : "Message your team..."
+              sessionsOffered
+                ? `Message your team or @${SESSION_TOOL_NAMES[canMessageSessions ? openTools(sessions)[0] : launchTool]}...`
+                : "Message your team..."
             }
             aria-label="Message the team"
             onChange={(e) => {
@@ -955,11 +974,17 @@ function EmptyChatGuide({
   tools,
   sessionCount,
   onWrite,
+  launch,
 }: {
   onlyMe: boolean;
   tools: (typeof TOOL_ORDER)[number][];
   sessionCount: number;
   onWrite: (text: string) => void;
+  /**
+   * Only when no session is open: offers to start one. `tool` is the tool the launch will start;
+   * `button` is the board's own launch button (absent where this person cannot launch from here).
+   */
+  launch?: { tool: (typeof TOOL_ORDER)[number]; button: React.ReactNode };
 }) {
   const names = tools.map((t) => `@${SESSION_TOOL_NAMES[t]}`);
   const nameList = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0];
@@ -977,10 +1002,18 @@ function EmptyChatGuide({
           <SquareTerminal className="mt-0.5 h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
           <div>
             <b className="text-[13px] font-semibold text-zinc-100">Ask your AI session</b>
-            <p className="mb-2 mt-0.5 text-[13px] text-zinc-400">
-              Type <code className="rounded bg-zinc-800 px-1 text-zinc-200">{nameList}</code> and your question. {where}
-            </p>
+            {launch ? (
+              <p className="mb-2 mt-0.5 text-[13px] text-zinc-400">
+                You don&apos;t have one open on this project. Start one, then type{" "}
+                <code className="rounded bg-zinc-800 px-1 text-zinc-200">@{SESSION_TOOL_NAMES[launch.tool]}</code> here to message it.
+              </p>
+            ) : (
+              <p className="mb-2 mt-0.5 text-[13px] text-zinc-400">
+                Type <code className="rounded bg-zinc-800 px-1 text-zinc-200">{nameList}</code> and your question. {where}
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
+              {launch?.button}
               {tools.map((t) => (
                 <button
                   key={t}
@@ -1010,12 +1043,13 @@ function EmptyChatGuide({
   );
 }
 
-export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
+export function TeamChatPanel({ ideaTitle, launchInfo }: { ideaTitle?: string; launchInfo?: ChatLaunchInfo }) {
   const {
     currentUserId, open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
     newFromId, focusMessageId, setFocusMessageId, mentionable, reportAtNewest, ideaId,
-    canMessageSessions, sessions, requestDraft,
+    canMessageSessions, sessionsOffered, sessions, requestDraft,
   } = useTeamChat();
+  const launchTool = useViewerTerminalAgent() ?? "claude";
   const telegram = useTelegramPanelInfo(ideaId, open);
   const me = currentUserId;
   const [searching, setSearching] = useState(false);
@@ -1245,8 +1279,30 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
                 <button type="button" className="underline" onClick={reload}>Try again</button>
               </div>
             ) : messages.length === 0 ? (
-              canMessageSessions ? (
-                <EmptyChatGuide onlyMe={onlyMe} tools={openTools(sessions)} sessionCount={sessions.filter((x) => !x.old).length} onWrite={requestDraft} />
+              sessionsOffered ? (
+                <EmptyChatGuide
+                  onlyMe={onlyMe}
+                  tools={openTools(sessions)}
+                  sessionCount={sessions.filter((x) => !x.old).length}
+                  onWrite={requestDraft}
+                  launch={
+                    canMessageSessions
+                      ? undefined
+                      : {
+                          tool: launchTool,
+                          button: launchInfo && (
+                            <LaunchClaudeCodeButton
+                              variant="board"
+                              appearance="chat-guide"
+                              ideaId={ideaId}
+                              ideaTitle={ideaTitle ?? ""}
+                              ideaGithubUrl={launchInfo.ideaGithubUrl}
+                              recordedProjectPaths={launchInfo.recordedProjectPaths}
+                            />
+                          ),
+                        }
+                  }
+                />
               ) : (
                 <div className="px-6 py-8 text-center text-sm text-zinc-400">
                   <p className="font-medium text-zinc-200">

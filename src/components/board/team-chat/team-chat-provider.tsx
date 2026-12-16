@@ -13,6 +13,7 @@ import {
   deleteTeamChatMessage,
   touchTeamChat,
   listMyChatSessions,
+  getMyChatAppGuess,
   type SendChoice,
   type TeamChatSummary,
 } from "@/actions/team-chat";
@@ -79,6 +80,14 @@ interface TeamChatContextValue {
    * there is no app version to check, so it is false.
    */
   canMessageSessions: boolean;
+  /**
+   * True when the chat may TALK about messaging sessions: a session of yours can take a message
+   * now, or none is open and your most recently used Mac app was new enough (a guess from the
+   * server; see getMyChatAppGuess). The pointer, the hover text, the message-box wording and the
+   * empty-chat guide all follow this one value, so they do not flicker as sessions open and close.
+   * With a session open, that session's own app version decides (canMessageSessions).
+   */
+  sessionsOffered: boolean;
   /** A request to put words in the message box ("Write to @Claude"). It sends nothing. */
   draftRequest: { text: string; n: number } | null;
   requestDraft: (text: string) => void;
@@ -140,6 +149,11 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   const [handoverRows, setHandoverRows] = useState<TeamChatHandover[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  // The list of open sessions has been read at least once (an empty list is only "none open" then).
+  const [sessionsKnown, setSessionsKnown] = useState(false);
+  // The last good answer about the Mac app from the person's newest session. Kept when a later
+  // read fails, so the wording does not flip back and forth on a bad connection.
+  const [appGuess, setAppGuess] = useState(false);
   const [replyTo, setReplyTo] = useState<TeamChatMessageRow | null>(null);
   const [draftRequest, setDraftRequest] = useState<{ text: string; n: number } | null>(null);
   const requestDraft = useCallback((text: string) => setDraftRequest((d) => ({ text, n: (d?.n ?? 0) + 1 })), []);
@@ -429,9 +443,18 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     const loadSessions = async () => {
       try {
         const r = await listMyChatSessions(ideaId);
-        if (!cancelled && r.ok) setSessions(r.sessions);
+        if (!cancelled && r.ok) {
+          setSessions(r.sessions);
+          setSessionsKnown(true);
+        }
       } catch {
         // A hint only: the composer still works without it.
+      }
+      try {
+        const g = await getMyChatAppGuess();
+        if (!cancelled && g.ok) setAppGuess(g.recentEnough);
+      } catch {
+        // A failed guess leaves the wording as it was (today's, until a read succeeds).
       }
     };
     void load();
@@ -655,6 +678,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     void loadLatest();
   }, [loadLatest]);
 
+  const canMessageSessions = sessions.some((x) => !x.old);
   const value: TeamChatContextValue = {
     ideaId,
     currentUserId,
@@ -683,7 +707,8 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     reportAtNewest,
     handovers,
     sessions,
-    canMessageSessions: sessions.some((x) => !x.old),
+    canMessageSessions,
+    sessionsOffered: canMessageSessions || (sessionsKnown && sessions.length === 0 && appGuess),
     draftRequest,
     requestDraft,
     replyTo,

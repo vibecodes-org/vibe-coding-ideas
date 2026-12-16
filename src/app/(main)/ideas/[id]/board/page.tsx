@@ -353,6 +353,8 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
             ? {
                 mentionable: ideaTeam.allMentionable,
                 ideaTitle: idea.title,
+                ideaGithubUrl: idea.github_url,
+                recordedProjectPaths: recordedProjectPaths ?? [],
                 cards: (rawTasks ?? [])
                   .filter((t) => !t.archived)
                   .map((t) => ({ id: t.id, number: t.task_number, title: t.title })),

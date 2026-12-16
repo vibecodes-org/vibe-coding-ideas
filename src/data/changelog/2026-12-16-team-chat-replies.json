@@ -20,6 +20,10 @@
     {
       "type": "improvement",
       "description": "On a project where you are the only person, a plain Telegram message now goes to your open AI session too, with no @name needed (needs the latest Mac app). If several sessions are open the bot asks which one. If none is open, the message stays in the chat and Telegram says so. With teammates, you still name the tool."
+    },
+    {
+      "type": "improvement",
+      "description": "With no AI session open, the chat now still mentions your sessions if the last one you ran used a recent Mac app. The empty chat says you have none open and has a Launch button (the same one as on the board) to start one."
     }
   ]
 }
