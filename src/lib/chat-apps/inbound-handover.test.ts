@@ -55,7 +55,7 @@ describe("Telegram: passing a message on", () => {
     expect(route).toHaveBeenCalledWith(fake.client, expect.objectContaining({ ownerId: "u1", authorId: "u1", postedVia: "telegram", tools: ["claude"] }));
     const q = call.mock.calls.filter((x) => x[0] === "sendMessage").map((x) => x[1] as { reply_markup?: { inline_keyboard: { text: string; callback_data: string }[][] }; disable_notification?: boolean })[0];
     expect(q.disable_notification).toBe(true);
-    expect(q.reply_markup?.inline_keyboard.map((r) => r[0].text)).toEqual(["Claude on Studio Mac", "Don't pass it on"]);
+    expect(q.reply_markup?.inline_keyboard.map((r) => r[0].text)).toEqual(["Claude · Studio Mac", "Don't pass it on"]);
     expect(q.reply_markup?.inline_keyboard.every((r) => r[0].callback_data.length <= 64)).toBe(true);
   });
 
@@ -91,7 +91,7 @@ describe("Telegram: passing a message on", () => {
     await handleTelegramUpdate(fake.client, press(`s:${H}:abcdef01`), call as never);
     expect(fake.rpcCalls[0]).toMatchObject({ name: "choose_team_chat_handover", args: { p_id: H, p_owner: "u1", p_sid: SID } });
     const edit = call.mock.calls.find((x) => x[0] === "editMessageText")?.[1] as { text: string };
-    expect(edit.text).toMatch(/^Claude is busy/);
+    expect(edit.text).toBe("Passing this on to Claude on Studio Mac...");
   });
 
   it("a prefix that matches no ready session is stale and never chooses", async () => {
@@ -111,7 +111,7 @@ describe("Telegram: passing a message on", () => {
     const { fake, call } = setup(live);
     await handleTelegramUpdate(fake.client, press(`n:${H}`), call as never);
     expect(cancel).toHaveBeenCalledWith(fake.client, H, "u1");
-    expect((call.mock.calls.find((x) => x[0] === "editMessageText")?.[1] as { text: string }).text).toBe("Not passed on.");
+    expect((call.mock.calls.find((x) => x[0] === "editMessageText")?.[1] as { text: string }).text).toBe("Not passed on. It is still in the project's chat.");
   });
 
   it("an unanswered question says so in words after 24 hours", async () => {
@@ -119,5 +119,19 @@ describe("Telegram: passing a message on", () => {
     await syncHandoverMessages(fake.client, call as never);
     const edit = call.mock.calls.find((x) => x[0] === "editMessageText")?.[1] as { text: string };
     expect(edit.text).toBe("Not passed on, because you didn't choose a Claude within 24 hours. Send it again if you still need it.");
+  });
+
+  it("a waiting line changes by itself when its session closes, names the session, and is edited once", async () => {
+    const row = { id: H, tool: "claude", state: "waiting", label: "Claude on Studio Mac", reason: "closed", expires_at: "2026-12-17T14:20:00.000Z", tg_shown_reason: null, passed_at: null, tg_chat_id: "7", tg_question_message_id: null, tg_status_message_id: "9" };
+    const { fake, call } = setup(row);
+    await syncHandoverMessages(fake.client, call as never);
+    const edits = call.mock.calls.filter((x) => x[0] === "editMessageText").map((x) => (x[1] as { text: string }).text);
+    expect(edits).toContain("Claude on Studio Mac has closed, so this is waiting. It gets this if you resume it before 14:20 tomorrow");
+    const marked = fake.writesTo("team_chat_handovers", "update").map((c) => JSON.stringify(c.payload ?? c));
+    expect(marked.some((m) => m.includes("tg_shown_reason") && m.includes("closed"))).toBe(true);
+    // Already shown: nothing more is sent for the same reason.
+    const again = setup({ ...row, tg_shown_reason: "closed" });
+    await syncHandoverMessages(again.fake.client, again.call as never);
+    expect(again.call.mock.calls.filter((x) => x[0] === "editMessageText" && String((x[1] as { text: string }).text).includes("before 14:20 tomorrow"))).toHaveLength(0);
   });
 });

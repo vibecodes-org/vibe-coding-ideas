@@ -1751,6 +1751,7 @@ export type Database = {
           tg_chat_id: string | null;
           tg_question_message_id: string | null;
           tg_status_message_id: string | null;
+          tg_shown_reason: string | null;
           created_at: string;
           expires_at: string;
         };
@@ -1771,6 +1772,7 @@ export type Database = {
           tg_chat_id?: string | null;
           tg_question_message_id?: string | null;
           tg_status_message_id?: string | null;
+          tg_shown_reason?: string | null;
           created_at?: string;
           expires_at?: string;
         };
@@ -1791,6 +1793,7 @@ export type Database = {
           tg_chat_id?: string | null;
           tg_question_message_id?: string | null;
           tg_status_message_id?: string | null;
+          tg_shown_reason?: string | null;
           created_at?: string;
           expires_at?: string;
         };

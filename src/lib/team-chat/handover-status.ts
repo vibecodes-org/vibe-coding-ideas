@@ -46,7 +46,7 @@ export function handoverStatusText(h: HandoverStatusInput, fmt: (iso: string) =>
       const until = h.expiresAt ? fmt(h.expiresAt) : null;
       switch (h.reason) {
         case "closed":
-          return `That ${tool} has closed, so this is waiting. It gets this if you resume it${until ? ` before ${until} tomorrow` : " within 24 hours"}`;
+          return `${h.label?.trim() ? target : `That ${tool}`} has closed, so this is waiting. It gets this if you resume it${until ? ` before ${until} tomorrow` : " within 24 hours"}`;
         case "offline":
           return `The Mac running ${tool} is asleep or offline. ${tool} gets this when it's back`;
         case "draft":

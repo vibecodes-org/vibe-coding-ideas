@@ -50,6 +50,8 @@ CREATE TABLE public.team_chat_handovers (
   tg_chat_id text,
   tg_question_message_id text,
   tg_status_message_id text,
+  -- The waiting reason the Telegram line last showed, so it is edited only when the reason changes.
+  tg_shown_reason text,
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours',
   CONSTRAINT team_chat_handovers_message_tool_key UNIQUE (message_id, tool),

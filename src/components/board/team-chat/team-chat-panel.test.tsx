@@ -3,7 +3,9 @@ import { render, screen, waitFor, fireEvent, cleanup } from "@testing-library/re
 import type { User } from "@/types";
 
 const getContext = vi.fn();
+const replyState = vi.fn();
 vi.mock("@/actions/team-chat", () => ({
+  getReplyTargetState: (...args: unknown[]) => replyState(...args),
   searchTeamChat: vi.fn().mockResolvedValue([
     { id: "m1", author_id: "p", created_at: "2026-12-10T09:00:00Z", snippet: "the <<rounding>> bug" },
   ]),
@@ -478,7 +480,7 @@ describe("replying and passing messages to your sessions", () => {
   it("quotes the message that was replied to", () => {
     setCtx({ messages: [row("a", { author_id: "p", body: "original words" }), row("b", { reply_to_message_id: "a" })] });
     render(<TeamChatPanel />);
-    expect(screen.getByTestId("reply-quote").textContent).toContain("Replying to Priya Shah: original words");
+    expect(screen.getByTestId("reply-quote").textContent).toContain("Priya Shahoriginal words");
   });
 
   it("shows the status line under your own message, and only there", () => {
@@ -496,14 +498,14 @@ describe("replying and passing messages to your sessions", () => {
     setCtx({});
     render(<TeamChatPanel />);
     fireEvent.change(screen.getByLabelText("Message the team"), { target: { value: "@Codex please look" } });
-    expect(screen.getByTestId("goes-to").textContent).toBe("Goes to Codex. The team sees it too.");
+    expect(screen.getByTestId("goes-to").textContent).toBe("Goes to CodexThe team sees it too.");
   });
 
   it("tells you a teammate's session only takes that teammate's replies", () => {
     const sess = row("s", { author_id: "p", posted_via: "ai_session", session_tool: "claude" });
     setCtx({ messages: [sess], replyTo: sess });
     render(<TeamChatPanel />);
-    expect(screen.getByTestId("goes-to").textContent).toBe("Only Priya's own replies go to Priya's sessions. The team will see yours.");
+    expect(screen.getByTestId("replying-to").textContent).toContain("Only Priya's own replies go to Priya's sessions. The team will see yours.");
   });
 
   it("lists your open sessions between people and agents, greyed when the app is old", () => {
@@ -513,8 +515,11 @@ describe("replying and passing messages to your sessions", () => {
     const text = document.body.textContent ?? "";
     expect(text.indexOf("Your open sessions")).toBeGreaterThan(text.indexOf("People on this project"));
     expect(text.indexOf("Your open sessions")).toBeLessThan(text.indexOf("Agents on this project"));
-    const old = screen.getByText("Claude on Laptop").closest("button")!;
+    const old = screen.getByText("Needs the new VibeCodes app").closest("button")!;
     expect(old.hasAttribute("disabled")).toBe(true);
+    // The tool name is the first line and the Mac the second, as in the approved mock.
+    const first = screen.getByText("Studio Mac").closest("button")!;
+    expect(first.textContent).toBe("CodexStudio Mac");
   });
 
   it("shows no sessions group to someone with no open sessions", () => {
@@ -535,9 +540,82 @@ describe("replying and passing messages to your sessions", () => {
     await screen.findByTestId("session-choice");
     expect(box.value).toBe("@Codex hi");
     send.mockResolvedValueOnce(true as never);
-    fireEvent.click(screen.getByText("Codex on Laptop"));
+    fireEvent.click(screen.getByText("Laptop"));
     await waitFor(() => expect(send).toHaveBeenLastCalledWith("@Codex hi", expect.objectContaining({ chosenSid: "s2" })));
     send.mockResolvedValueOnce({ needsChoice: choice } as never);
+  });
+
+  it("the which-one form ends with Don't pass it on, which posts it without passing it on", async () => {
+    const choice = [{ tool: "codex", options: [{ sid: "s1", label: "Codex on Studio Mac" }, { sid: "s2", label: "Codex on Laptop" }] }];
+    const send = vi.fn(() => Promise.resolve({ needsChoice: choice }));
+    setCtx({ send });
+    render(<TeamChatPanel />);
+    const box = screen.getByLabelText("Message the team");
+    fireEvent.change(box, { target: { value: "@Codex hi" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    const form = await screen.findByTestId("session-choice");
+    const rows = form.querySelectorAll("button");
+    expect(rows[rows.length - 1].textContent).toBe("Don't pass it onJust post it in the chat");
+    send.mockResolvedValueOnce(true as never);
+    fireEvent.click(rows[rows.length - 1]);
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith("@Codex hi", expect.objectContaining({ passOn: false })));
+    expect((send.mock.calls as unknown[][])[0]?.[1] ?? {}).not.toHaveProperty("passOn");
+  });
+
+  describe("the line above the box when replying to your own session's message", () => {
+    const mine = () => row("s", { author_id: "me", posted_via: "ai_session", session_tool: "codex" });
+    const lineFor = async (state: unknown) => {
+      replyState.mockResolvedValue(state);
+      const m = mine();
+      setCtx({ messages: [m], replyTo: m });
+      render(<TeamChatPanel />);
+      return m;
+    };
+    it("says it goes to the session when it is ready, and names the session in the title", async () => {
+      await lineFor({ ok: true, state: "ready" });
+      await waitFor(() => expect(screen.getByTestId("goes-to-line").textContent).toBe("Goes to that Codex session. The team sees it too."));
+      expect(screen.getByTestId("replying-to").textContent).toContain("Replying to Codex · Alex's session");
+      expect(replyState).toHaveBeenCalledWith("idea", "s");
+    });
+    it("R7: a closed session says it waits for a resume within 24 hours", async () => {
+      await lineFor({ ok: true, state: "closed" });
+      await waitFor(() => expect(screen.getByTestId("goes-to-line").textContent).toBe("That session has closed. It gets this if you resume it within 24 hours. The team sees it now."));
+    });
+    it("R15: an old app says only the team will see it", async () => {
+      await lineFor({ ok: true, state: "old" });
+      await waitFor(() => expect(screen.getByTestId("goes-to-line").textContent).toBe("Only the team will see this. The VibeCodes app on that Mac needs updating before Codex can get it."));
+    });
+    it("R15: a session that cannot be found says only the team will see it", async () => {
+      await lineFor({ ok: true, state: "gone" });
+      await waitFor(() => expect(screen.getByTestId("goes-to-line").textContent).toContain("Only the team will see this."));
+    });
+    it("shows a checking line while it asks, and an error line (never a promise) when it cannot find out", async () => {
+      replyState.mockReturnValue(new Promise(() => {}));
+      const m = mine();
+      setCtx({ messages: [m], replyTo: m });
+      render(<TeamChatPanel />);
+      expect(screen.getByTestId("goes-to-line").textContent).toBe("Checking where this goes...");
+      cleanup();
+      replyState.mockResolvedValue({ ok: false, error: "x" });
+      setCtx({ messages: [m], replyTo: m });
+      render(<TeamChatPanel />);
+      await waitFor(() => expect(screen.getByTestId("goes-to-line").textContent).toBe("Could not check whether that session is still open. The team will see this."));
+    });
+    it("does not ask the server about a teammate's session or a person's message", () => {
+      replyState.mockClear();
+      const sess = row("s", { author_id: "p", posted_via: "ai_session", session_tool: "claude" });
+      setCtx({ messages: [sess], replyTo: sess });
+      render(<TeamChatPanel />);
+      expect(replyState).not.toHaveBeenCalled();
+    });
+  });
+
+  it("colours and marks the small line under a message by what happened", () => {
+    const h = (id: string, state: string, over: object = {}) => ({ id, message_id: "a", tool: "codex", state, reason: null, target_label: null, passed_at: "2026-12-10T10:05:00Z", expires_at: "2026-12-11T10:00:00Z", ...over });
+    setCtx({ messages: [row("a")], handovers: new Map([["a", [h("1", "passed"), h("2", "waiting"), h("3", "refused", { reason: "x" }), h("4", "unsure")]]]) });
+    render(<TeamChatPanel />);
+    const tones = [...document.querySelectorAll("[data-testid=handover-status] li")].map((li) => li.getAttribute("data-tone"));
+    expect(tones).toEqual(["ok", "wait", "warn", "warn"]);
   });
 
   it("Escape closes the which-one form without sending", async () => {

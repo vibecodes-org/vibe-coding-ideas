@@ -129,6 +129,8 @@ export async function POST(req: Request) {
             body: row.body,
             replyBody: row.reply_body,
             replyWasMine: row.reply_was_mine ?? false,
+            sentVia: row.posted_via,
+            sentAt: row.sent_at,
           }),
         },
       });
