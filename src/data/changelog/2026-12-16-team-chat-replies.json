@@ -16,6 +16,10 @@
     {
       "type": "improvement",
       "description": "The button is now called Chat, on every tab and on phones, where it has its own line under the tabs. It is clear when nothing is waiting and solid blue with a number when messages are. People with a recent Mac app see a one-time tip about messaging their AI sessions, and an empty chat explains what you can do, with a Write to @Claude button that fills in the box but sends nothing."
+    },
+    {
+      "type": "improvement",
+      "description": "On a project where you are the only person, a plain Telegram message now goes to your open AI session too, with no @name needed (needs the latest Mac app). If several sessions are open the bot asks which one. If none is open, the message stays in the chat and Telegram says so. With teammates, you still name the tool."
     }
   ]
 }

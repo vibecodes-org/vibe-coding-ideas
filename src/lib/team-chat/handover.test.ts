@@ -1,5 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
-vi.mock("@/lib/terminal/chat-nudge", () => ({ nudgeSessionForChat: vi.fn(async () => 1) }));
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { fakeSupabase, type FakeCall } from "@/test/fake-supabase";
+const nudge = vi.hoisted(() => vi.fn(async () => 1));
+vi.mock("@/lib/terminal/chat-nudge", () => ({ nudgeSessionForChat: nudge }));
 import {
   readySessions,
   choiceLabels,
@@ -7,6 +9,9 @@ import {
   handoverStatusText,
   mayPassOn,
   routeChatToSessions,
+  planPlain,
+  NO_SESSION_OPEN_REASON,
+  OLD_APP_REASON,
   READY_FRESH_MS,
   type SessionRow,
   type ReadySession,
@@ -115,5 +120,153 @@ describe("routeChatToSessions", () => {
     const out = await routeChatToSessions(service, { messageId: "m", ideaId: "i", ownerId: "u", authorId: "u", postedVia: "ai_session", body: "@Claude hi", tools: ["claude"] });
     expect(out).toEqual([]);
     expect(inserted).toEqual([]);
+  });
+});
+
+// --- A plain Telegram message (no tool named, not a reply) from a person alone on the project ---
+const OWNER = "u-owner";
+const FRESH = new Date().toISOString();
+const live = (o: Partial<SessionRow>): SessionRow =>
+  row({ expires_at: new Date(Date.now() + 3_600_000).toISOString(), chat_ready_at: FRESH, ...o });
+
+function plainSetup(o: { people?: number; bots?: number; sessions?: SessionRow[]; failTeam?: boolean; duplicate?: boolean; limited?: boolean } = {}) {
+  const people = o.people ?? 1;
+  const extra = Array.from({ length: Math.max(0, people - 1) }, (_, i) => ({ user_id: `p${i}` }));
+  const users = [
+    { id: OWNER, full_name: "Ann", is_bot: false, notification_preferences: null },
+    ...extra.map((e) => ({ id: e.user_id, full_name: e.user_id, is_bot: false, notification_preferences: null })),
+    ...Array.from({ length: o.bots ?? 0 }, (_, i) => ({ id: `b${i}`, full_name: `Bot ${i}`, is_bot: true, notification_preferences: null })),
+  ];
+  const fake = fakeSupabase({
+    tables: {
+      ideas: () => ({ data: { author_id: OWNER } }),
+      collaborators: () => (o.failTeam ? { data: null, error: { message: "db down" } } : { data: extra }),
+      idea_agents: () => ({ data: Array.from({ length: o.bots ?? 0 }, (_, i) => ({ bot_id: `b${i}` })) }),
+      users: () => ({ data: users }),
+      terminal_sessions: () => ({ data: o.sessions ?? [] }),
+      team_chat_handovers: (c: FakeCall) => (c.op === "insert" ? (o.duplicate ? { data: null, error: { message: "dup", code: "23505" } as never } : { data: { id: "h1" } }) : ({ data: null, count: o.limited ? 10 : 0 } as never)),
+    },
+  });
+  return fake;
+}
+const plainIn = { messageId: "m1", ideaId: "i1", ownerId: OWNER, authorId: OWNER, postedVia: "telegram", body: "hello", tools: [] as never[], plainTelegram: true };
+const inserted = (f: ReturnType<typeof plainSetup>) => f.writesTo("team_chat_handovers", "insert").map((c) => c.payload as Record<string, unknown>);
+
+describe("a plain Telegram message from the only person on a project", () => {
+  beforeEach(() => nudge.mockClear());
+
+  it("one open session of any tool gets it", async () => {
+    for (const agent of ["claude", "codex", "antigravity"] as const) {
+      nudge.mockClear();
+      const f = plainSetup({ sessions: [live({ sid: "s-" + agent, agent })] });
+      const out = await routeChatToSessions(f.client, plainIn);
+      expect(inserted(f)).toEqual([expect.objectContaining({ tool: agent, state: "waiting", target_sid: "s-" + agent, owner_id: OWNER })]);
+      expect(out[0]).toMatchObject({ id: "h1", state: "waiting", tool: agent });
+      expect(nudge).toHaveBeenCalledWith(OWNER, "s-" + agent);
+    }
+  });
+
+  it("several sessions of one tool ask which one, picking nobody", async () => {
+    const f = plainSetup({ sessions: [live({ sid: "a", chat_machine: "Studio" }), live({ sid: "b", chat_machine: "Laptop", machine_label: "Laptop" })] });
+    const out = await routeChatToSessions(f.client, plainIn);
+    expect(inserted(f)).toEqual([expect.objectContaining({ state: "choosing", any_tool: true })]);
+    expect(inserted(f)[0]).not.toHaveProperty("target_sid");
+    expect(out[0].options?.map((o) => o.sid)).toEqual(["a", "b"]);
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("sessions of different tools ask which one across all of them", async () => {
+    const f = plainSetup({ sessions: [live({ sid: "a", agent: "claude" }), live({ sid: "b", agent: "codex", created_at: "2026-12-16T09:00:00Z" })] });
+    const out = await routeChatToSessions(f.client, plainIn);
+    expect(inserted(f)).toEqual([expect.objectContaining({ state: "choosing", any_tool: true })]);
+    expect(out[0]).toMatchObject({ state: "choose", anyTool: true });
+    expect(out[0].options?.map((o) => o.label).join("|")).toMatch(/Claude.*\|Codex|Codex.*\|Claude/);
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("none open: refused at once, never left waiting, and marked so no line names a tool", async () => {
+    const f = plainSetup({ sessions: [] });
+    const out = await routeChatToSessions(f.client, plainIn);
+    expect(inserted(f)).toEqual([expect.objectContaining({ state: "refused", reason: NO_SESSION_OPEN_REASON, any_tool: true })]);
+    expect(out[0]).toMatchObject({ state: "refused", reason: NO_SESSION_OPEN_REASON });
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("a session whose Mac app is too old is said so, not called none open", async () => {
+    const f = plainSetup({ sessions: [live({ chat_app_version: "0.4.15" })] });
+    const out = await routeChatToSessions(f.client, plainIn);
+    expect(out[0]).toMatchObject({ state: "refused", reason: OLD_APP_REASON });
+    expect(out[0].reason).not.toBe(NO_SESSION_OPEN_REASON);
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("too many passed on in a short time: refused with the reason, and nothing is typed into the session", async () => {
+    const f = plainSetup({ sessions: [live({})], limited: true });
+    const out = await routeChatToSessions(f.client, plainIn);
+    expect(out[0]).toMatchObject({ state: "refused", reason: "too many messages passed on in a short time" });
+    expect(inserted(f)).toEqual([expect.objectContaining({ state: "refused", any_tool: true })]);
+    expect(inserted(f)[0]).not.toHaveProperty("target_sid");
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("a second person on the team: nothing is passed on", async () => {
+    const f = plainSetup({ people: 2, sessions: [live({})] });
+    expect(await routeChatToSessions(f.client, plainIn)).toEqual([]);
+    expect(inserted(f)).toEqual([]);
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("an AI agent on the team does not count as a person", async () => {
+    const f = plainSetup({ bots: 3, sessions: [live({})] });
+    const out = await routeChatToSessions(f.client, plainIn);
+    expect(out[0]).toMatchObject({ state: "waiting" });
+  });
+
+  it("only the sender's own sessions are looked at", async () => {
+    const f = plainSetup({ sessions: [live({})] });
+    await routeChatToSessions(f.client, plainIn);
+    const q = f.calls.find((c) => c.table === "terminal_sessions")!;
+    expect(q.filters).toContainEqual(["eq", ["user_id", OWNER]]);
+    expect(q.filters).toContainEqual(["eq", ["idea_id", "i1"]]);
+  });
+
+  it("when the team cannot be counted, nothing is passed on", async () => {
+    const f = plainSetup({ failTeam: true, sessions: [live({})] });
+    expect(await routeChatToSessions(f.client, plainIn)).toEqual([]);
+    expect(inserted(f)).toEqual([]);
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("a repeated delivery is passed on once (the second finds the first's record)", async () => {
+    const f = plainSetup({ duplicate: true, sessions: [live({})] });
+    const out = await routeChatToSessions(f.client, plainIn);
+    expect(out[0].id).toBeNull();
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("is Telegram only: a website message, a named tool, a reply and an AI post are not covered", async () => {
+    const f = plainSetup({ sessions: [live({})] });
+    expect(await routeChatToSessions(f.client, { ...plainIn, postedVia: "board" })).toEqual([]);
+    expect(await routeChatToSessions(f.client, { ...plainIn, tools: ["codex"] })).toEqual([]);
+    expect(await routeChatToSessions(f.client, { ...plainIn, replyToMessageId: "r1" })).toEqual([]);
+    expect(await routeChatToSessions(f.client, { ...plainIn, postedVia: "ai_session" })).toEqual([]);
+    expect(await routeChatToSessions(f.client, { ...plainIn, authorId: "someone-else" })).toEqual([]);
+    expect(inserted(f)).toEqual([]);
+  });
+
+  it("without the flag a plain Telegram message is still not passed on (website and teammates unchanged)", async () => {
+    const f = plainSetup({ sessions: [live({})] });
+    expect(await routeChatToSessions(f.client, { ...plainIn, plainTelegram: false })).toEqual([]);
+    expect(inserted(f)).toEqual([]);
+  });
+});
+
+describe("planPlain", () => {
+  it("one, several of one tool, several tools, none, old", () => {
+    expect(planPlain({ sessions: [rs({ sid: "a" })], outdated: [] })).toMatchObject({ kind: "straight", sid: "a" });
+    expect(planPlain({ sessions: [rs({ sid: "a" }), rs({ sid: "b" })], outdated: [] })).toMatchObject({ kind: "choose", anyTool: true });
+    expect(planPlain({ sessions: [rs({ sid: "a" }), rs({ sid: "b", tool: "codex" })], outdated: [] })).toMatchObject({ kind: "choose", anyTool: true });
+    expect(planPlain({ sessions: [], outdated: [] })).toMatchObject({ kind: "refuse", reason: NO_SESSION_OPEN_REASON });
+    expect(planPlain({ sessions: [], outdated: ["codex"] })).toMatchObject({ kind: "refuse", tool: "codex", reason: OLD_APP_REASON });
   });
 });

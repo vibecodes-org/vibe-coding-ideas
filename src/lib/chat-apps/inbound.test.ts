@@ -427,3 +427,26 @@ describe("a database fault is never taken for 'no'", () => {
   });
 });
 
+
+describe("help text and sessions", () => {
+  it("mentions passing to sessions only for someone with an open session on a recent Mac app", async () => {
+    const ask = async (rows: { chat_app_version: string | null }[] | null, linked = true) => {
+      const { fake, call } = setup({ linked });
+      const orig = fake.client.from.bind(fake.client);
+      (fake.client as unknown as { from: unknown }).from = (t: string) => {
+        if (t !== "terminal_sessions") return orig(t as never);
+        const c: Record<string, unknown> = {};
+        for (const k of ["select", "eq", "gt", "limit"]) c[k] = () => c;
+        c.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(r);
+        return c;
+      };
+      await handleTelegramUpdate(fake.client, msg({ text: "/help" }), call as never);
+      return sent(call)[0].text;
+    };
+    expect(await ask([{ chat_app_version: "0.4.16" }])).toContain("@Claude");
+    expect(await ask([{ chat_app_version: "0.4.15" }, { chat_app_version: null }])).not.toContain("@Claude");
+    expect(await ask([])).not.toContain("session");
+    expect(await ask(null)).not.toContain("session");
+    expect(await ask([{ chat_app_version: "0.4.16" }], false)).not.toContain("session");
+  });
+});
