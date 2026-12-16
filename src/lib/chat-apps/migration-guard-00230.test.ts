@@ -44,4 +44,7 @@ describe("00230 migration", () => {
       expect(body.slice(0, body.indexOf("$$;", body.indexOf("$$") + 2))).toMatch(/EXCEPTION WHEN OTHERS THEN\s+RAISE WARNING/);
     }
   });
+  it("what a person sends themselves (website or Telegram) is never copied back to their own Telegram; only their AI session's posts are", () => {
+    expect(code).toContain("(l.user_id <> NEW.author_id OR NEW.posted_via = 'ai_session')");
+  });
 });

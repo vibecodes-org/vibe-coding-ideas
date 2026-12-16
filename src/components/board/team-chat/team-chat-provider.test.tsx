@@ -257,6 +257,17 @@ describe("the list and unread through loads and reconnects (provider and panel t
     await incoming({ ...row(31, "me"), posted_via: "ai_session" } as never);
     expect(text("unread")).toBe("1");
   });
+  it("my own Telegram message counts as unread while closed, and opening the chat clears it", async () => {
+    mount({ open: false, unread: 0 });
+    await flush();
+    await incoming({ ...row(30, "me"), posted_via: "telegram" } as never);
+    expect(text("unread")).toBe("1");
+    await incoming({ ...row(31, "me"), posted_via: "board" } as never);
+    expect(text("unread")).toBe("1");
+    fireEvent.click(screen.getByText("open"));
+    await flush();
+    expect(text("unread")).toBe("0");
+  });
   it("b. a failed refetch does not stop unread clearing at the newest message", async () => {
     mount({ open: false, unread: 0 });
     await flush();
