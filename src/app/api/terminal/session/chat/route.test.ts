@@ -141,11 +141,47 @@ describe("session/chat", () => {
     expect(lastFake.rpcCalls[0].name).toBe("finish_team_chat_handover");
   });
 
-  it("a check-in from an old app is saved as not ready", async () => {
+  // Replaces "a check-in from an old app is saved as not ready" (which pinned chat_ready_at: null):
+  // the check-in time and app version are now kept on EVERY check-in, so a busy or old session is
+  // still known to be there; only "safe right now" is said by chat_state.
+  it("a check-in from an old app is saved with its time and version, as not ready", async () => {
     setup();
+    const before = Date.now();
     const res = await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.15", machine: "Mac", conversationId: null, state: "ready" }));
     expect((await res.json()).ready).toBe(false);
     const upd = lastFake.calls.find((c: FakeCall) => c.op === "update");
-    expect(upd.payload).toMatchObject({ chat_state: "not_ready", chat_ready_at: null });
+    expect(upd.payload).toMatchObject({ chat_state: "not_ready", chat_app_version: "0.4.15" });
+    expect(Date.parse(upd.payload.chat_ready_at)).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  it("a busy session's check-in keeps its time and is saved as busy, not as gone", async () => {
+    setup();
+    const res = await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.16", machine: "Mac", conversationId: null, state: "busy" }));
+    expect((await res.json()).ready).toBe(false);
+    const upd = lastFake.calls.find((c: FakeCall) => c.op === "update");
+    expect(upd.payload).toMatchObject({ chat_state: "busy", chat_app_version: "0.4.16" });
+    expect(upd.payload.chat_ready_at).toEqual(expect.any(String));
+  });
+
+  it("a session that cannot take messages at all is saved as not ready, still with its time", async () => {
+    setup();
+    await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.16", machine: "Mac", conversationId: null, state: "not_ready" }));
+    const upd = lastFake.calls.find((c: FakeCall) => c.op === "update");
+    expect(upd.payload).toMatchObject({ chat_state: "not_ready" });
+    expect(upd.payload.chat_ready_at).toEqual(expect.any(String));
+  });
+
+  it("will not claim for a busy session", async () => {
+    setup({ readyState: { chat_state: "busy", chat_app_version: "0.4.16" } });
+    await POST(req(await claimBody()));
+    expect(lastFake.rpcCalls).toHaveLength(0);
+  });
+
+  it("a report that the text can never be typed ends the message with a reason", async () => {
+    setup();
+    state.rpc = () => ({ data: "refused", error: null });
+    const res = await POST(req({ action: "report", sid: SID, token: await bridgeToken(), handoverId: HID, claimId: CLAIM, result: "refused", reason: "too_long" }));
+    expect(res.status).toBe(200);
+    expect(lastFake.rpcCalls[0].args).toMatchObject({ p_result: "refused" });
   });
 });

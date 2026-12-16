@@ -39,7 +39,8 @@ export function handoverStatusText(h: HandoverStatusInput, fmt: (iso: string) =>
     case "unsure":
       return `Typed into ${tool}, but it didn't confirm it. Check there before you send it again`;
     case "cancelled":
-      return "Not passed on: the message was deleted";
+      // "owner": the person pressed "Don't pass it on". Anything else here is a deleted message.
+      return h.reason === "owner" ? "Not passed on: you chose not to pass it on" : "Not passed on: the message was deleted";
     case "expired":
       return h.label ? "Not passed on: it waited 24 hours. Send it again if you still need it" : "Not passed on: you didn't choose within 24 hours. Send it again if you still need it";
     case "refused":

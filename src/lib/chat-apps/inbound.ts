@@ -316,9 +316,11 @@ async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<Teleg
     await db.from("team_chat_handovers").update({ tg_question_message_id: null }).eq("id", handoverId);
     return void (await edit("Not passed on. It is still in the project's chat."));
   }
-  const { ready } = await listSessionsForChat(db, userId, h.idea_id);
-  // A plain Telegram message lists every open session; a named tool lists that tool's sessions.
-  const ofTool = h.any_tool ? ready : ready.filter((r) => r.tool === h.tool);
+  // The buttons were drawn from the sessions then offered. One that has closed since (or is busy) still
+  // takes the message: it waits for the person to resume it, so a late press never loses it.
+  const { choosable } = await listSessionsForChat(db, userId, h.idea_id);
+  // A plain Telegram message lists every session; a named tool lists that tool's sessions.
+  const ofTool = h.any_tool ? choosable : choosable.filter((r) => r.tool === h.tool);
   const hits = ofTool.filter((r) => r.sid.startsWith(prefix ?? "\0"));
   if (hits.length !== 1) return void (await stale());
   const label = choiceLabels(ofTool).find((l) => l.sid === hits[0].sid)?.label ?? "";
@@ -331,8 +333,12 @@ async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<Teleg
     .from("team_chat_handovers")
     .update({ tg_question_message_id: null, tg_status_message_id: String(cq.message!.message_id), tg_chat_id: String(chatId) })
     .eq("id", handoverId);
+  if (hits[0].closed) {
+    await edit(handoverStatusText({ state: "waiting", reason: "closed", tool: hits[0].tool, label, expiresAt: h.expires_at }));
+    return;
+  }
   await edit(handoverStatusText({ state: "handing", tool: hits[0].tool, label }));
-  void nudgeSessionForChat(userId, hits[0].sid);
+  await nudgeSessionForChat(userId, hits[0].sid);
 }
 
 /**

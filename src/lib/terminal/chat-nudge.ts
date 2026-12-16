@@ -19,6 +19,8 @@ export async function nudgeSessionForChat(ownerId: string, sid: string): Promise
     const res = await fetch(`${relayHttpBaseUrl()}/nudge?session=${encodeURIComponent(sid)}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${control}` },
+      // The caller waits for this (a serverless request may stop right after it answers), so it must be short.
+      signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return null;
     const body = (await res.json().catch(() => null)) as { reached?: number } | null;

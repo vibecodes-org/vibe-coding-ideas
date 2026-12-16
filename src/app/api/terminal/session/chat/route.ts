@@ -25,6 +25,12 @@ import { formatHandoverLine } from "@/lib/team-chat/handover-text";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// What the website shows after "Not passed on:" when the Mac app says the text can never be typed.
+const REFUSED_TEXT: Record<string, string> = {
+  too_long: "it is too long for the session to take",
+  failed: "it could not be typed into the session",
+};
+
 const base = { sid: z.string().min(1).max(128), token: z.string().min(1).max(4096) };
 const BodySchema = z.discriminatedUnion("action", [
   z
@@ -34,7 +40,9 @@ const BodySchema = z.discriminatedUnion("action", [
       appVersion: z.string().min(1).max(32),
       machine: z.string().max(200).nullable(),
       conversationId: z.string().min(1).max(128).nullable(),
-      state: z.enum(["ready", "not_ready"]),
+      // ready: safe to type now. busy: open and able, but not safe at this moment.
+      // not_ready: cannot take messages at all (its hooks did not start).
+      state: z.enum(["ready", "busy", "not_ready"]),
     })
     .strict(),
   z.object({ ...base, action: z.literal("claim") }).strict(),
@@ -44,8 +52,8 @@ const BodySchema = z.discriminatedUnion("action", [
       action: z.literal("report"),
       handoverId: z.string().uuid(),
       claimId: z.string().uuid(),
-      result: z.enum(["passed", "unsure", "not_typed"]),
-      reason: z.enum(["busy", "draft", "asking", "changed", "not_ready", "failed"]).nullable().optional(),
+      result: z.enum(["passed", "unsure", "not_typed", "refused"]),
+      reason: z.enum(["busy", "draft", "asking", "changed", "not_ready", "failed", "too_long"]).nullable().optional(),
     })
     .strict(),
   z.object({ ...base, action: z.literal("ownerSpoke") }).strict(),
@@ -74,15 +82,18 @@ export async function POST(req: Request) {
     const { user_id: ownerId, idea_id: ideaId } = auth.row;
 
     if (input.action === "check") {
-      const ready = input.state === "ready" && helperCanTakeChatHandover(input.appVersion);
+      const newEnough = helperCanTakeChatHandover(input.appVersion);
+      const ready = input.state === "ready" && newEnough;
       const { error } = await service
         .from("terminal_sessions")
         .update({
-          chat_ready_at: ready ? new Date().toISOString() : null,
+          // The time and version are saved on EVERY check-in: a busy or asleep-then-awake session is
+          // still known to be there. "Safe to type right now" is chat_state alone.
+          chat_ready_at: new Date().toISOString(),
           chat_app_version: input.appVersion,
           chat_machine: input.machine,
           chat_conversation_id: input.conversationId,
-          chat_state: ready ? "ready" : "not_ready",
+          chat_state: !newEnough ? "not_ready" : input.state,
         })
         .eq("sid", sid)
         .eq("user_id", ownerId);
@@ -151,7 +162,7 @@ export async function POST(req: Request) {
         p_id: input.handoverId,
         p_claim_id: input.claimId,
         p_result: input.result,
-        p_reason: input.reason ?? undefined,
+        p_reason: input.result === "refused" ? REFUSED_TEXT[input.reason ?? "failed"] ?? REFUSED_TEXT.failed : input.reason ?? undefined,
       });
       if (error) {
         logger.error("Chat report failed", { error: error.message });

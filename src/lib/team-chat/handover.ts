@@ -8,7 +8,7 @@ import { SESSION_TOOL_NAMES, parseSessionTool, type SessionTool } from "./sessio
 
 type Client = SupabaseClient<Database>;
 
-/** A session's "ready" check-in is trusted for this long. The Mac app repeats it every 5 minutes. */
+/** A check-in older than this means the Mac is asleep or offline (the Mac app repeats it every 5 minutes): the message waits and says so. */
 export const READY_FRESH_MS = 12 * 60 * 1000;
 /** A hand-over waits at most this long, then says "not passed on". */
 export const HANDOVER_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -44,9 +44,11 @@ export function readySessions(rows: SessionRow[], now = Date.now()): ReadySessio
       (r) =>
         r.status === "active" &&
         Date.parse(r.expires_at) > now &&
-        r.chat_state === "ready" &&
+        // Open and able to take a message: ready, or busy right now. A session that cannot take
+        // messages at all (not_ready) is left out. How long ago it last checked in does not decide
+        // this: a Mac that dozed off still has its session, and the message waits for it.
+        (r.chat_state === "ready" || r.chat_state === "busy") &&
         !!r.chat_ready_at &&
-        now - Date.parse(r.chat_ready_at) <= READY_FRESH_MS &&
         helperCanTakeChatHandover(r.chat_app_version) &&
         (r.agent === "claude" || r.agent === "codex" || r.agent === "antigravity"),
     )
@@ -56,6 +58,31 @@ export function readySessions(rows: SessionRow[], now = Date.now()): ReadySessio
       machine: (r.chat_machine ?? r.machine_label)?.trim() || null,
       tab: r.display_name?.trim() || null,
       createdAt: r.created_at,
+    }))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * Sessions a Telegram "which one?" button may still choose: the ones open now plus ones that have
+ * closed since the question was asked, so pressing the button never loses the message. Same
+ * checks as the list (able to take messages, new enough Mac app); `closed` says it is not open now.
+ */
+export function choosableSessions(rows: SessionRow[], now = Date.now()): (ReadySession & { closed: boolean })[] {
+  return rows
+    .filter(
+      (r) =>
+        (r.chat_state === "ready" || r.chat_state === "busy") &&
+        !!r.chat_ready_at &&
+        helperCanTakeChatHandover(r.chat_app_version) &&
+        (r.agent === "claude" || r.agent === "codex" || r.agent === "antigravity"),
+    )
+    .map((r) => ({
+      sid: r.sid,
+      tool: r.agent as SessionTool,
+      machine: (r.chat_machine ?? r.machine_label)?.trim() || null,
+      tab: r.display_name?.trim() || null,
+      createdAt: r.created_at,
+      closed: r.status !== "active" || Date.parse(r.expires_at) <= now,
     }))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
@@ -157,17 +184,45 @@ export async function listSessionsForChat(
   service: Client,
   ownerId: string,
   ideaId: string,
-): Promise<{ ready: ReadySession[]; outdated: SessionTool[] }> {
+): Promise<{ ready: ReadySession[]; choosable: (ReadySession & { closed: boolean })[]; outdated: SessionTool[] }> {
   const { data, error } = await service
     .from("terminal_sessions")
     .select("sid, agent, status, expires_at, chat_ready_at, chat_app_version, chat_machine, chat_state, machine_label, display_name, created_at")
     .eq("user_id", ownerId)
     .eq("idea_id", ideaId)
-    .eq("status", "active")
+    .order("created_at", { ascending: false })
     .limit(200);
   if (error) throw new Error(`Could not read your sessions: ${error.message}`);
   const rows = (data ?? []) as SessionRow[];
-  return { ready: readySessions(rows), outdated: outdatedTools(rows) };
+  return { ready: readySessions(rows), choosable: choosableSessions(rows), outdated: outdatedTools(rows) };
+}
+
+/**
+ * With NO session open there is no app version to check, so this guesses from the person's most
+ * recent session that recorded one, on any of their projects (ended sessions keep it). A failed read
+ * answers false: say nothing about sessions rather than something untrue.
+ */
+export async function appGuessRecent(service: Client, ownerId: string): Promise<boolean> {
+  const { data, error } = await service
+    .from("terminal_sessions")
+    .select("chat_app_version")
+    .eq("user_id", ownerId)
+    .not("chat_app_version", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) return false;
+  return helperCanTakeChatHandover((data as { chat_app_version: string | null }[] | null)?.[0]?.chat_app_version);
+}
+
+/**
+ * The one test for "this person can use sessions from the chat" (the website's sessionsOffered, on
+ * the server for Telegram): a session that can take a message is open, or none is open at all and
+ * their last session ran a Mac app that can. Only an old app open, or no session ever, is false.
+ */
+export async function sessionsOffered(service: Client, ownerId: string, listed: { ready: ReadySession[]; outdated: SessionTool[] }): Promise<boolean> {
+  if (listed.ready.length > 0) return true;
+  if (listed.outdated.length > 0) return false;
+  return appGuessRecent(service, ownerId);
 }
 
 export interface RouteInput {
@@ -181,6 +236,8 @@ export interface RouteInput {
   tools: SessionTool[];
   /** A session the owner chose in the form (website) before sending. */
   chosenSid?: string | null;
+  /** One picked session per named tool (the box asks once per tool that needs a choice). */
+  chosenSids?: string[];
   /** The message replied to, if any. */
   replyToMessageId?: string | null;
   /**
@@ -240,6 +297,9 @@ async function routePlain(service: Client, input: RouteInput): Promise<RoutedHan
     if (people !== 1) return []; // two or more people, or the count failed: a tool must be named
     const { ready, outdated } = await listSessionsForChat(service, input.ownerId, input.ideaId);
     const plan = planPlain({ sessions: ready, outdated });
+    // Say nothing about sessions to a person who cannot use them: the approved "no session is open"
+    // reply is only for someone whose Mac app could take the message.
+    if (plan.kind === "refuse" && !(plan.reason === NO_SESSION_OPEN_REASON && (await sessionsOffered(service, input.ownerId, { ready, outdated })))) return [];
     // "tool" is a stand-in on a question or a refusal (no tool was named); any_tool keeps every
     // visible line from naming it. It is the chosen session's real tool once one is picked.
     const base = { message_id: input.messageId, idea_id: input.ideaId, owner_id: input.ownerId, tool: plan.tool };
@@ -249,7 +309,7 @@ async function routePlain(service: Client, input: RouteInput): Promise<RoutedHan
         return [{ id: await insertHandover(service, { ...base, state: "refused", reason, any_tool: true }), tool: plan.tool, state: "refused", label: null, reason, anyTool: true }];
       }
       const id = await insertHandover(service, { ...base, state: "waiting", target_sid: plan.sid, target_label: plan.label || null });
-      if (id) void nudgeSessionForChat(input.ownerId, plan.sid);
+      if (id) await nudgeSessionForChat(input.ownerId, plan.sid);
       return [{ id, tool: plan.tool, state: "waiting", label: plan.label || null, reason: null }];
     }
     if (plan.kind === "choose") {
@@ -302,18 +362,30 @@ export async function routeChatToSessions(service: Client, input: RouteInput): P
       }
     }
 
+    // One chosen session per named tool. A tool with no pick (or a pick that is no longer open)
+    // is planned as usual, so "@Claude @Codex" with one pick still passes on to both tools.
     let plans: HandoverPlan[];
-    if (input.chosenSid && !reply) {
-      const chosen = sessions.find((s) => s.sid === input.chosenSid);
-      plans = chosen
-        ? [{ kind: "straight", tool: chosen.tool, sid: chosen.sid, label: choiceLabels(sessions.filter((s) => s.tool === chosen.tool)).find((l) => l.sid === chosen.sid)!.label }]
-        : input.tools.map((tool) => ({ kind: "refuse" as const, tool, reason: NO_SESSION_REASON(tool) }));
-    } else {
+    if (reply) {
       plans = planHandover({ tools: input.tools, sessions, reply, outdated });
+    } else {
+      const picks = [...(input.chosenSids ?? []), ...(input.chosenSid ? [input.chosenSid] : [])];
+      plans = input.tools.flatMap((tool): HandoverPlan[] => {
+        const chosen = sessions.find((x) => x.tool === tool && picks.includes(x.sid));
+        if (!chosen) return planHandover({ tools: [tool], sessions, outdated });
+        const label = choiceLabels(sessions.filter((x) => x.tool === tool)).find((l) => l.sid === chosen.sid)?.label ?? "";
+        return [{ kind: "straight", tool, sid: chosen.sid, label }];
+      });
     }
 
     const out: RoutedHandover[] = [];
+    let offered: boolean | null = null;
     for (const plan of plans) {
+      // "X isn't open on this project" only for a person who can use sessions at all; the
+      // "needs updating" line (a session with an old app is open) is always kept.
+      if (plan.kind === "refuse" && plan.reason === NO_SESSION_REASON(plan.tool)) {
+        offered ??= await sessionsOffered(service, input.ownerId, { ready: sessions, outdated });
+        if (!offered) continue;
+      }
       const base = { message_id: input.messageId, idea_id: input.ideaId, owner_id: input.ownerId, tool: plan.tool };
       if (plan.kind === "straight") {
         if (await overLimit(service, plan.sid)) {
@@ -323,7 +395,7 @@ export async function routeChatToSessions(service: Client, input: RouteInput): P
         }
         const id = await insertHandover(service, { ...base, state: "waiting", target_sid: plan.sid, target_label: plan.label || null });
         out.push({ id, tool: plan.tool, state: "waiting", label: plan.label || null, reason: null });
-        if (id) void nudgeSessionForChat(input.ownerId, plan.sid);
+        if (id) await nudgeSessionForChat(input.ownerId, plan.sid);
       } else if (plan.kind === "choose") {
         const id = await insertHandover(service, { ...base, state: "choosing" });
         out.push({ id, tool: plan.tool, state: "choose", label: null, reason: null, options: plan.options });

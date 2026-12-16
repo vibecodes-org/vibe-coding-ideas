@@ -500,6 +500,8 @@ function Composer() {
   const [choice, setChoice] = useState<SendChoice[] | null>(null);
   // A session picked from the @ list, per tool.
   const picked = useRef<Record<string, string>>({});
+  // The session chosen in the "which one?" form, per tool. The form stays up until every tool it asks about has one.
+  const [answered, setAnswered] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(0);
   const sending = pending > 0;
   // Sends go out one after another, in the order typed, so a message typed while an earlier one is
@@ -590,16 +592,25 @@ function Composer() {
     });
   }
 
-  async function submit(chosenSid?: string | null, passOn = true) {
+  function answerChoice(tool: string, sid: string) {
+    const next = { ...answered, [tool]: sid };
+    if (choice && choice.every((c) => next[c.tool])) void submit(next);
+    else setAnswered(next);
+  }
+
+  async function submit(answers: Record<string, string> = {}, passOn = true) {
     const text = content.trim();
     if (!text) return;
     setChoice(null);
+    setAnswered({});
+    // One session per tool: those picked from the @ list, then those chosen in the form.
+    const chosenSids = Object.values({ ...picked.current, ...answers });
     // Empty the box now, so words typed while this one is sending are never wiped when it finishes.
     update("");
     restored.current = "";
     setPending((n) => n + 1);
     const replyId = replyTo?.id ?? null;
-    const run = chain.current.then(() => send(text, { replyToMessageId: replyId, chosenSid: chosenSid ?? null, ...(passOn ? {} : { passOn: false }) }));
+    const run = chain.current.then(() => send(text, { replyToMessageId: replyId, chosenSids, ...(passOn ? {} : { passOn: false }) }));
     chain.current = run.catch(() => false);
     const result = await run.catch(() => false);
     setPending((n) => n - 1);
@@ -628,6 +639,7 @@ function Composer() {
       e.preventDefault();
       e.stopPropagation();
       setChoice(null);
+      setAnswered({});
       return;
     }
     if (mentionQuery !== null && entries.length > 0) {
@@ -708,7 +720,13 @@ function Composer() {
       }
       return { icon: "reply" as const, title: `Replying to ${author?.full_name ?? "someone"}`, small: replyTo.body.slice(0, 80) };
     }
-    const names = extractToolMentions(content, mentionable).map((t) => SESSION_TOOL_NAMES[t]);
+    // Promise delivery only to a tool that has a session to deliver to, and say nothing about
+    // sessions to a person who cannot use them (no session ever, or only an old Mac app).
+    const names = sessionsOffered
+      ? extractToolMentions(content, mentionable)
+          .filter((t) => sessions.some((x) => x.tool === t && !x.old))
+          .map((t) => SESSION_TOOL_NAMES[t])
+      : [];
     if (names.length > 0) return { icon: "session" as const, title: `Goes to ${names.join(" and ")}`, small: "The team sees it too." };
     return null;
   })();
@@ -737,14 +755,14 @@ function Composer() {
       <div className="relative">
         {choice && (
           <div role="group" aria-label="Which session" data-testid="session-choice" className="absolute bottom-full left-0 z-50 mb-1 w-[272px] max-w-full rounded-lg border bg-popover p-1 shadow-md">
-            {choice.map((c) => (
+            {choice.filter((c) => !answered[c.tool]).map((c) => (
               <div key={c.tool}>
                 <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Which {SESSION_TOOL_NAMES[c.tool]} is this for?</div>
                 {c.options.map((o) => (
                   <button
                     key={o.sid}
                     type="button"
-                    onClick={() => void submit(o.sid)}
+                    onClick={() => answerChoice(c.tool, o.sid)}
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent/50"
                   >
                     <span className="flex h-5 w-5 items-center justify-center rounded-full bg-violet-500/15 text-violet-300">
@@ -761,7 +779,7 @@ function Composer() {
             <div className="mt-1 border-t border-border pt-1">
               <button
                 type="button"
-                onClick={() => void submit(null, false)}
+                onClick={() => void submit({}, false)}
                 className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent/50"
               >
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-700/50 text-zinc-300">

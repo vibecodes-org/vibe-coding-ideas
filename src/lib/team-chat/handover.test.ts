@@ -41,14 +41,31 @@ describe("readySessions", () => {
   it.each([
     ["ended", { status: "ended" }],
     ["expired", { expires_at: "2026-12-16T09:00:00Z" }],
-    ["not ready", { chat_state: "not_ready" }],
+    // "Can't take messages at all" (its hooks did not start): never offered.
+    ["can't-take-messages", { chat_state: "not_ready" }],
     ["never checked in", { chat_ready_at: null }],
-    ["stale check-in", { chat_ready_at: new Date(NOW - READY_FRESH_MS - 1000).toISOString() }],
     ["old app", { chat_app_version: "0.4.15" }],
     ["no app version", { chat_app_version: null }],
     ["unknown tool", { agent: "other" }],
   ] as [string, Partial<SessionRow>][])("does not offer a %s session", (_n, o) => {
     expect(readySessions([row(o)], NOW)).toEqual([]);
+  });
+});
+
+// Replaces the old rows "not ready" and "stale check-in" above. The one flag used to mean both "open
+// and new enough" and "safe to type right now", so a session busy at its last check-in, or one whose
+// Mac had dozed off for a while, was treated as not open and a message to it was refused. Now the
+// list means "open and new enough"; whether it is safe now only decides whether the claim waits.
+describe("readySessions: open and able, not just safe this second", () => {
+  it("offers a busy session (it takes the message when it is free)", () => {
+    expect(readySessions([row({ chat_state: "busy" })], NOW).map((s) => s.sid)).toEqual(["s1"]);
+  });
+  it("offers a session whose Mac has been quiet for longer than the check-in window (it waits, then gets it)", () => {
+    expect(readySessions([row({ chat_ready_at: new Date(NOW - READY_FRESH_MS - 1000).toISOString() })], NOW).map((s) => s.sid)).toEqual(["s1"]);
+  });
+  it("two sessions of one tool, one of them busy, still asks which one", () => {
+    const sessions = readySessions([row({ sid: "a" }), row({ sid: "b", chat_state: "busy" })], NOW);
+    expect(planHandover({ tools: ["claude"], sessions })[0].kind).toBe("choose");
   });
 });
 
@@ -91,6 +108,15 @@ describe("planHandover", () => {
   });
 });
 
+describe("handoverStatusText: cancelled", () => {
+  it("says the person chose not to pass it on when they pressed the button", () => {
+    expect(handoverStatusText({ state: "cancelled", tool: "claude", reason: "owner" })).toBe("Not passed on: you chose not to pass it on");
+  });
+  it("says the message was deleted only when it was", () => {
+    expect(handoverStatusText({ state: "cancelled", tool: "claude", reason: "deleted" })).toBe("Not passed on: the message was deleted");
+  });
+});
+
 describe("handoverStatusText", () => {
   it("says what happened in plain words", () => {
     expect(handoverStatusText({ state: "passed", tool: "claude", label: "Claude on Studio", passedAt: "2026-12-16T14:06:00Z" })).toBe("Passed to Claude on Studio at 14:06");
@@ -129,7 +155,7 @@ const FRESH = new Date().toISOString();
 const live = (o: Partial<SessionRow>): SessionRow =>
   row({ expires_at: new Date(Date.now() + 3_600_000).toISOString(), chat_ready_at: FRESH, ...o });
 
-function plainSetup(o: { people?: number; bots?: number; sessions?: SessionRow[]; failTeam?: boolean; duplicate?: boolean; limited?: boolean } = {}) {
+function plainSetup(o: { lastApp?: string | null; people?: number; bots?: number; sessions?: SessionRow[]; failTeam?: boolean; duplicate?: boolean; limited?: boolean } = {}) {
   const people = o.people ?? 1;
   const extra = Array.from({ length: Math.max(0, people - 1) }, (_, i) => ({ user_id: `p${i}` }));
   const users = [
@@ -143,7 +169,8 @@ function plainSetup(o: { people?: number; bots?: number; sessions?: SessionRow[]
       collaborators: () => (o.failTeam ? { data: null, error: { message: "db down" } } : { data: extra }),
       idea_agents: () => ({ data: Array.from({ length: o.bots ?? 0 }, (_, i) => ({ bot_id: `b${i}` })) }),
       users: () => ({ data: users }),
-      terminal_sessions: () => ({ data: o.sessions ?? [] }),
+      // The "which app did their last session use" guess asks for the version column alone.
+      terminal_sessions: (c: FakeCall) => ({ data: c.columns === "chat_app_version" ? (o.lastApp ? [{ chat_app_version: o.lastApp }] : []) : (o.sessions ?? []) }),
       team_chat_handovers: (c: FakeCall) => (c.op === "insert" ? (o.duplicate ? { data: null, error: { message: "dup", code: "23505" } as never } : { data: { id: "h1" } }) : ({ data: null, count: o.limited ? 10 : 0 } as never)),
     },
   });
@@ -184,20 +211,33 @@ describe("a plain Telegram message from the only person on a project", () => {
     expect(nudge).not.toHaveBeenCalled();
   });
 
-  it("none open: refused at once, never left waiting, and marked so no line names a tool", async () => {
-    const f = plainSetup({ sessions: [] });
+  it("none open, for a person whose last session ran an app that can do this: refused at once, never left waiting, and marked so no line names a tool", async () => {
+    const f = plainSetup({ sessions: [], lastApp: "0.4.16" });
     const out = await routeChatToSessions(f.client, plainIn);
     expect(inserted(f)).toEqual([expect.objectContaining({ state: "refused", reason: NO_SESSION_OPEN_REASON, any_tool: true })]);
     expect(out[0]).toMatchObject({ state: "refused", reason: NO_SESSION_OPEN_REASON });
     expect(nudge).not.toHaveBeenCalled();
   });
 
-  it("a session whose Mac app is too old is said so, not called none open", async () => {
-    const f = plainSetup({ sessions: [live({ chat_app_version: "0.4.15" })] });
-    const out = await routeChatToSessions(f.client, plainIn);
-    expect(out[0]).toMatchObject({ state: "refused", reason: OLD_APP_REASON });
-    expect(out[0].reason).not.toBe(NO_SESSION_OPEN_REASON);
+  // Replaces "a session whose Mac app is too old is said so": that line is only for a person who
+  // named a tool or replied to a session. A plain message from someone with only an old app, or with
+  // no session ever, is just posted to the chat and nothing about sessions is said.
+  it("no session ever: nothing about sessions is recorded or said", async () => {
+    const f = plainSetup({ sessions: [], lastApp: null });
+    expect(await routeChatToSessions(f.client, plainIn)).toEqual([]);
+    expect(inserted(f)).toEqual([]);
+  });
+
+  it("only an old Mac app open: nothing about sessions is recorded or said", async () => {
+    const f = plainSetup({ sessions: [live({ chat_app_version: "0.4.15" })], lastApp: "0.4.15" });
+    expect(await routeChatToSessions(f.client, plainIn)).toEqual([]);
+    expect(inserted(f)).toEqual([]);
     expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("last session ran an old app and none is open: nothing is said", async () => {
+    const f = plainSetup({ sessions: [], lastApp: "0.4.15" });
+    expect(await routeChatToSessions(f.client, plainIn)).toEqual([]);
   });
 
   it("too many passed on in a short time: refused with the reason, and nothing is typed into the session", async () => {
@@ -258,6 +298,73 @@ describe("a plain Telegram message from the only person on a project", () => {
     const f = plainSetup({ sessions: [live({})] });
     expect(await routeChatToSessions(f.client, { ...plainIn, plainTelegram: false })).toEqual([]);
     expect(inserted(f)).toEqual([]);
+  });
+});
+
+describe("a message that names a tool, for people who cannot use sessions yet", () => {
+  const named = { ...plainIn, plainTelegram: false, tools: ["claude" as const], body: "@Claude hi" };
+  it("no session ever: no refusal line is recorded", async () => {
+    const f = plainSetup({ sessions: [], lastApp: null });
+    expect(await routeChatToSessions(f.client, named)).toEqual([]);
+    expect(inserted(f)).toEqual([]);
+  });
+  it("new app, none open: the approved \"isn't open\" line stays", async () => {
+    const f = plainSetup({ sessions: [], lastApp: "0.4.16" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(out[0]).toMatchObject({ state: "refused", reason: "Claude isn't open on this project" });
+  });
+  it("only an old app open and that tool named: the approved \"needs updating\" line stays", async () => {
+    const f = plainSetup({ sessions: [live({ chat_app_version: "0.4.15" })], lastApp: "0.4.15" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(out[0]).toMatchObject({ state: "refused", reason: OLD_APP_REASON });
+  });
+  it("only an old app open and a different tool named: nothing is said", async () => {
+    const f = plainSetup({ sessions: [live({ chat_app_version: "0.4.15" })], lastApp: "0.4.15" });
+    expect(await routeChatToSessions(f.client, { ...named, tools: ["codex"] })).toEqual([]);
+  });
+  it("a new-app session of another tool is open: naming a tool that is not open still says so", async () => {
+    const f = plainSetup({ sessions: [live({ agent: "codex" })], lastApp: "0.4.16" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(out[0]).toMatchObject({ state: "refused", reason: "Claude isn't open on this project" });
+  });
+});
+
+describe("two named tools, one session picked for each", () => {
+  const two = { ...plainIn, plainTelegram: false, postedVia: "board", tools: ["claude" as const, "codex" as const], body: "@Claude @Codex hi" };
+  const sess = [live({ sid: "c1", agent: "claude" }), live({ sid: "c2", agent: "claude", chat_machine: "Laptop", machine_label: "Laptop" }), live({ sid: "x1", agent: "codex" }), live({ sid: "x2", agent: "codex", chat_machine: "Laptop", machine_label: "Laptop" })];
+  beforeEach(() => nudge.mockClear());
+  it("passes on to both tools, one picked session each", async () => {
+    const f = plainSetup({ sessions: sess, lastApp: "0.4.16" });
+    await routeChatToSessions(f.client, { ...two, chosenSids: ["c2", "x1"] });
+    expect(inserted(f).map((r) => [r.tool, r.state, r.target_sid])).toEqual([["claude", "waiting", "c2"], ["codex", "waiting", "x1"]]);
+    expect(nudge).toHaveBeenCalledTimes(2);
+  });
+  it("one tool picked, the other has a single session: both are passed on", async () => {
+    const f = plainSetup({ sessions: [sess[0], sess[1], sess[2]], lastApp: "0.4.16" });
+    await routeChatToSessions(f.client, { ...two, chosenSids: ["c1"] });
+    expect(inserted(f).map((r) => [r.tool, r.target_sid])).toEqual([["claude", "c1"], ["codex", "x1"]]);
+  });
+  it("a pick for a session that is no longer open is not trusted: that tool is asked about again", async () => {
+    const f = plainSetup({ sessions: sess, lastApp: "0.4.16" });
+    await routeChatToSessions(f.client, { ...two, chosenSids: ["gone", "x2"] });
+    expect(inserted(f).map((r) => [r.tool, r.state])).toEqual([["claude", "choosing"], ["codex", "waiting"]]);
+  });
+});
+
+describe("a busy or sleeping session still counts as open", () => {
+  const named = { ...plainIn, plainTelegram: false, postedVia: "board", tools: ["claude" as const], body: "@Claude hi" };
+  beforeEach(() => nudge.mockClear());
+  it("a second message to a busy session waits for it, and is not called 'not open'", async () => {
+    const f = plainSetup({ sessions: [live({ sid: "b1", chat_state: "busy" } as never)], lastApp: "0.4.16" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(inserted(f)).toEqual([expect.objectContaining({ state: "waiting", target_sid: "b1" })]);
+    expect(out[0]).toMatchObject({ state: "waiting" });
+  });
+  it("a Mac that has not checked in for a while (asleep) still gets the message waiting", async () => {
+    const old = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    const f = plainSetup({ sessions: [live({ sid: "z1", chat_ready_at: old })], lastApp: "0.4.16" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(out[0]).toMatchObject({ state: "waiting" });
   });
 });
 

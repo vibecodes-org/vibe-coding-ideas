@@ -53,6 +53,19 @@ describe("Don't pass it on", () => {
     expect(route).not.toHaveBeenCalled();
   });
 
+  it("a session already picked (from the @ list) for that tool means no question, and it travels to the router", async () => {
+    setupSend();
+    const r = await sendTeamChatMessage(IDEA, "@Codex hello", { chosenSids: ["s2"] });
+    expect(r.ok && r.needsChoice).toBeUndefined();
+    expect(route).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ chosenSids: ["s2"] }));
+  });
+
+  it("a pick for another tool does not answer this tool's question", async () => {
+    setupSend();
+    const r = await sendTeamChatMessage(IDEA, "@Codex hello", { chosenSids: ["some-claude-session"] });
+    expect(r.ok && r.needsChoice?.[0].tool).toBe("codex");
+  });
+
   it("posts it to the team with no question and no hand-over when passOn is false", async () => {
     setupSend();
     const r = await sendTeamChatMessage(IDEA, "@Codex hello", { passOn: false });

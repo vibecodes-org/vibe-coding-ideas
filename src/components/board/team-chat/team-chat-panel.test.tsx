@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, cleanup, within } from "@testing-library/react";
 import type { User } from "@/types";
 
 const getContext = vi.fn();
@@ -509,11 +509,34 @@ describe("replying and passing messages to your sessions", () => {
     expect(screen.queryByTestId("handover-status")).toBeNull();
   });
 
-  it("says where a message goes before it is sent", () => {
-    setCtx({});
-    render(<TeamChatPanel />);
-    fireEvent.change(screen.getByLabelText("Message the team"), { target: { value: "@Codex please look" } });
-    expect(screen.getByTestId("goes-to").textContent).toBe("Goes to CodexThe team sees it too.");
+  // Replaces "says where a message goes before it is sent": that test had no session open at all and
+  // still expected the promise "Goes to Codex", which was untrue (and for someone with no session ever, off-topic).
+  describe("says where a message goes before it is sent", () => {
+    const type = (v: string) => fireEvent.change(screen.getByLabelText("Message the team"), { target: { value: v } });
+    it("a session of that tool is open: promises it", () => {
+      setCtx({ sessions: [sessionRow("s1", "Codex on Studio Mac")], canMessageSessions: true, sessionsOffered: true });
+      render(<TeamChatPanel />);
+      type("@Codex please look");
+      expect(screen.getByTestId("goes-to").textContent).toBe("Goes to CodexThe team sees it too.");
+    });
+    it("only the tools that have a session are promised", () => {
+      setCtx({ sessions: [sessionRow("s1", "Codex on Studio Mac")], canMessageSessions: true, sessionsOffered: true });
+      render(<TeamChatPanel />);
+      type("@Codex @Claude please look");
+      expect(screen.getByTestId("goes-to").textContent).toBe("Goes to CodexThe team sees it too.");
+    });
+    it("new app, none open: no promise", () => {
+      setCtx({ sessions: [], canMessageSessions: false, sessionsOffered: true });
+      render(<TeamChatPanel />);
+      type("@Codex please look");
+      expect(screen.queryByTestId("goes-to")).toBeNull();
+    });
+    it("no session ever or only an old app: nothing about sessions", () => {
+      setCtx({ sessions: [sessionRow("s1", "Codex on Studio Mac", { old: true })], canMessageSessions: false, sessionsOffered: false });
+      render(<TeamChatPanel />);
+      type("@Codex please look");
+      expect(screen.queryByTestId("goes-to")).toBeNull();
+    });
   });
 
   it("tells you a teammate's session only takes that teammate's replies", () => {
@@ -556,8 +579,48 @@ describe("replying and passing messages to your sessions", () => {
     expect(box.value).toBe("@Codex hi");
     send.mockResolvedValueOnce(true as never);
     fireEvent.click(screen.getByText("Laptop"));
-    await waitFor(() => expect(send).toHaveBeenLastCalledWith("@Codex hi", expect.objectContaining({ chosenSid: "s2" })));
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith("@Codex hi", expect.objectContaining({ chosenSids: ["s2"] })));
     send.mockResolvedValueOnce({ needsChoice: choice } as never);
+  });
+
+  it("two tools that both need a choice: asks once per tool and sends one session for each", async () => {
+    const choice = [
+      { tool: "claude", options: [{ sid: "c1", label: "Claude on Studio Mac" }, { sid: "c2", label: "Claude on Laptop" }] },
+      { tool: "codex", options: [{ sid: "x1", label: "Codex on Studio Mac" }, { sid: "x2", label: "Codex on Laptop" }] },
+    ];
+    const send = vi.fn(() => Promise.resolve({ needsChoice: choice }));
+    setCtx({ send });
+    render(<TeamChatPanel />);
+    const box = screen.getByLabelText("Message the team");
+    fireEvent.change(box, { target: { value: "@Claude @Codex hi" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await screen.findByTestId("session-choice");
+    expect(send).toHaveBeenCalledTimes(1);
+    send.mockResolvedValueOnce(true as never);
+    const form = screen.getByTestId("session-choice");
+    fireEvent.click(within(form).getAllByText("Laptop")[0]); // Claude on Laptop: still one tool to answer
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("session-choice").textContent).toContain("Which Codex is this for?");
+    expect(screen.getByTestId("session-choice").textContent).not.toContain("Which Claude is this for?");
+    fireEvent.click(within(screen.getByTestId("session-choice")).getByText("Studio Mac"));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect((send.mock.calls[1] as unknown[])[1]).toMatchObject({ chosenSids: expect.arrayContaining(["c2", "x1"]) });
+  });
+
+  it("one tool needs a choice and the other was picked from the @ list: asks only about the first", async () => {
+    setCtx({ sessions: [sessionRow("x1", "Codex on Studio Mac")] });
+    const send = vi.fn(() => Promise.resolve(true));
+    setCtx({ send, sessions: [sessionRow("x1", "Codex on Studio Mac")] });
+    render(<TeamChatPanel />);
+    const box = screen.getByLabelText("Message the team") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "@Cod" } });
+    box.setSelectionRange(4, 4);
+    fireEvent.mouseDown(screen.getByText("Studio Mac").closest("button")!);
+    fireEvent.change(box, { target: { value: "@Codex @Claude hi" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    // The session picked from the list travels with the message, so the server does not ask again.
+    expect((send.mock.calls[0] as unknown[])[1]).toMatchObject({ chosenSids: ["x1"] });
   });
 
   it("the which-one form ends with Don't pass it on, which posts it without passing it on", async () => {
