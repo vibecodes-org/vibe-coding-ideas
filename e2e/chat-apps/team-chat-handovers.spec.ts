@@ -325,3 +325,31 @@ test.describe("claiming a waiting message", () => {
   });
 });
 
+test.describe("the unread number (the site's own query, through a signed-in person's access)", () => {
+  // The same filter as getTeamChatSummary in src/actions/team-chat.ts.
+  async function unreadFor(who: "A" | "B", me: string, since: string): Promise<number> {
+    const c = await signedIn(who);
+    const { count, error } = await c
+      .from("team_chat_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("idea_id", ideaId)
+      .is("deleted_at", null)
+      .like("body", "own % probe") // only this test's two messages, whatever else runs at the same time
+      .or(`author_id.neq.${me},posted_via.in.(ai_session,telegram)`)
+      .gt("created_at", since);
+    expect(error).toBeNull();
+    return count ?? 0;
+  }
+
+  test("my own Telegram message counts for me, my own website message does not, a teammate sees both", async () => {
+    const since = new Date(Date.now() - 1000).toISOString();
+    const ins = await supabaseAdmin.from("team_chat_messages").insert([
+      { idea_id: ideaId, author_id: userA, body: "own telegram probe", posted_via: "telegram" },
+      { idea_id: ideaId, author_id: userA, body: "own website probe", posted_via: "board" },
+    ]);
+    expect(ins.error).toBeNull();
+    expect(await unreadFor("A", userA, since)).toBe(1);
+    expect(await unreadFor("B", userB, since)).toBe(2);
+  });
+});
+

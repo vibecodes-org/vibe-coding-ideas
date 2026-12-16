@@ -8,6 +8,10 @@
     {
       "type": "improvement",
       "description": "The warnings before ending sessions now say the AI tools stop on your machine, instead of naming only Claude."
+    },
+    {
+      "type": "improvement",
+      "description": "The Team chat button now shows a number for messages you sent yourself from Telegram, until you open the chat on the website. Messages you type on the website still do not count, and your own Telegram messages are still never sent back to your Telegram."
     }
   ]
 }

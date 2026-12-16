@@ -52,8 +52,9 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
         .select("id", { count: "exact", head: true })
         .eq("idea_id", ideaId)
         .is("deleted_at", null)
-        // My own typing is read; my own AI session's posts are not.
-        .or(`author_id.neq.${user.id},posted_via.eq.ai_session`)
+        // What I typed on the website is read; my own AI session's posts and what I sent from
+        // Telegram are not (same rule as countsAsUnread in src/lib/team-chat/unread.ts).
+        .or(`author_id.neq.${user.id},posted_via.in.(ai_session,telegram)`)
         .gt("created_at", lastReadAt)
     : Promise.resolve({ count: 0, error: null });
 
