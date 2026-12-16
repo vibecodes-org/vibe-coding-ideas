@@ -155,7 +155,7 @@ const FRESH = new Date().toISOString();
 const live = (o: Partial<SessionRow>): SessionRow =>
   row({ expires_at: new Date(Date.now() + 3_600_000).toISOString(), chat_ready_at: FRESH, ...o });
 
-function plainSetup(o: { people?: number; bots?: number; sessions?: SessionRow[]; failTeam?: boolean; duplicate?: boolean; limited?: boolean } = {}) {
+function plainSetup(o: { lastApp?: string | null; people?: number; bots?: number; sessions?: SessionRow[]; failTeam?: boolean; duplicate?: boolean; limited?: boolean } = {}) {
   const people = o.people ?? 1;
   const extra = Array.from({ length: Math.max(0, people - 1) }, (_, i) => ({ user_id: `p${i}` }));
   const users = [
@@ -169,7 +169,8 @@ function plainSetup(o: { people?: number; bots?: number; sessions?: SessionRow[]
       collaborators: () => (o.failTeam ? { data: null, error: { message: "db down" } } : { data: extra }),
       idea_agents: () => ({ data: Array.from({ length: o.bots ?? 0 }, (_, i) => ({ bot_id: `b${i}` })) }),
       users: () => ({ data: users }),
-      terminal_sessions: () => ({ data: o.sessions ?? [] }),
+      // The "which app did their last session use" guess asks for the version column alone.
+      terminal_sessions: (c: FakeCall) => ({ data: c.columns === "chat_app_version" ? (o.lastApp ? [{ chat_app_version: o.lastApp }] : []) : (o.sessions ?? []) }),
       team_chat_handovers: (c: FakeCall) => (c.op === "insert" ? (o.duplicate ? { data: null, error: { message: "dup", code: "23505" } as never } : { data: { id: "h1" } }) : ({ data: null, count: o.limited ? 10 : 0 } as never)),
     },
   });
@@ -210,20 +211,33 @@ describe("a plain Telegram message from the only person on a project", () => {
     expect(nudge).not.toHaveBeenCalled();
   });
 
-  it("none open: refused at once, never left waiting, and marked so no line names a tool", async () => {
-    const f = plainSetup({ sessions: [] });
+  it("none open, for a person whose last session ran an app that can do this: refused at once, never left waiting, and marked so no line names a tool", async () => {
+    const f = plainSetup({ sessions: [], lastApp: "0.4.16" });
     const out = await routeChatToSessions(f.client, plainIn);
     expect(inserted(f)).toEqual([expect.objectContaining({ state: "refused", reason: NO_SESSION_OPEN_REASON, any_tool: true })]);
     expect(out[0]).toMatchObject({ state: "refused", reason: NO_SESSION_OPEN_REASON });
     expect(nudge).not.toHaveBeenCalled();
   });
 
-  it("a session whose Mac app is too old is said so, not called none open", async () => {
-    const f = plainSetup({ sessions: [live({ chat_app_version: "0.4.15" })] });
-    const out = await routeChatToSessions(f.client, plainIn);
-    expect(out[0]).toMatchObject({ state: "refused", reason: OLD_APP_REASON });
-    expect(out[0].reason).not.toBe(NO_SESSION_OPEN_REASON);
+  // Replaces "a session whose Mac app is too old is said so": that line is only for a person who
+  // named a tool or replied to a session. A plain message from someone with only an old app, or with
+  // no session ever, is just posted to the chat and nothing about sessions is said.
+  it("no session ever: nothing about sessions is recorded or said", async () => {
+    const f = plainSetup({ sessions: [], lastApp: null });
+    expect(await routeChatToSessions(f.client, plainIn)).toEqual([]);
+    expect(inserted(f)).toEqual([]);
+  });
+
+  it("only an old Mac app open: nothing about sessions is recorded or said", async () => {
+    const f = plainSetup({ sessions: [live({ chat_app_version: "0.4.15" })], lastApp: "0.4.15" });
+    expect(await routeChatToSessions(f.client, plainIn)).toEqual([]);
+    expect(inserted(f)).toEqual([]);
     expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("last session ran an old app and none is open: nothing is said", async () => {
+    const f = plainSetup({ sessions: [], lastApp: "0.4.15" });
+    expect(await routeChatToSessions(f.client, plainIn)).toEqual([]);
   });
 
   it("too many passed on in a short time: refused with the reason, and nothing is typed into the session", async () => {
@@ -284,6 +298,34 @@ describe("a plain Telegram message from the only person on a project", () => {
     const f = plainSetup({ sessions: [live({})] });
     expect(await routeChatToSessions(f.client, { ...plainIn, plainTelegram: false })).toEqual([]);
     expect(inserted(f)).toEqual([]);
+  });
+});
+
+describe("a message that names a tool, for people who cannot use sessions yet", () => {
+  const named = { ...plainIn, plainTelegram: false, tools: ["claude" as const], body: "@Claude hi" };
+  it("no session ever: no refusal line is recorded", async () => {
+    const f = plainSetup({ sessions: [], lastApp: null });
+    expect(await routeChatToSessions(f.client, named)).toEqual([]);
+    expect(inserted(f)).toEqual([]);
+  });
+  it("new app, none open: the approved \"isn't open\" line stays", async () => {
+    const f = plainSetup({ sessions: [], lastApp: "0.4.16" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(out[0]).toMatchObject({ state: "refused", reason: "Claude isn't open on this project" });
+  });
+  it("only an old app open and that tool named: the approved \"needs updating\" line stays", async () => {
+    const f = plainSetup({ sessions: [live({ chat_app_version: "0.4.15" })], lastApp: "0.4.15" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(out[0]).toMatchObject({ state: "refused", reason: OLD_APP_REASON });
+  });
+  it("only an old app open and a different tool named: nothing is said", async () => {
+    const f = plainSetup({ sessions: [live({ chat_app_version: "0.4.15" })], lastApp: "0.4.15" });
+    expect(await routeChatToSessions(f.client, { ...named, tools: ["codex"] })).toEqual([]);
+  });
+  it("a new-app session of another tool is open: naming a tool that is not open still says so", async () => {
+    const f = plainSetup({ sessions: [live({ agent: "codex" })], lastApp: "0.4.16" });
+    const out = await routeChatToSessions(f.client, named);
+    expect(out[0]).toMatchObject({ state: "refused", reason: "Claude isn't open on this project" });
   });
 });
 

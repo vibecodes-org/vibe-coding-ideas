@@ -197,6 +197,34 @@ export async function listSessionsForChat(
   return { ready: readySessions(rows), choosable: choosableSessions(rows), outdated: outdatedTools(rows) };
 }
 
+/**
+ * With NO session open there is no app version to check, so this guesses from the person's most
+ * recent session that recorded one, on any of their projects (ended sessions keep it). A failed read
+ * answers false: say nothing about sessions rather than something untrue.
+ */
+export async function appGuessRecent(service: Client, ownerId: string): Promise<boolean> {
+  const { data, error } = await service
+    .from("terminal_sessions")
+    .select("chat_app_version")
+    .eq("user_id", ownerId)
+    .not("chat_app_version", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) return false;
+  return helperCanTakeChatHandover((data as { chat_app_version: string | null }[] | null)?.[0]?.chat_app_version);
+}
+
+/**
+ * The one test for "this person can use sessions from the chat" (the website's sessionsOffered, on
+ * the server for Telegram): a session that can take a message is open, or none is open at all and
+ * their last session ran a Mac app that can. Only an old app open, or no session ever, is false.
+ */
+export async function sessionsOffered(service: Client, ownerId: string, listed: { ready: ReadySession[]; outdated: SessionTool[] }): Promise<boolean> {
+  if (listed.ready.length > 0) return true;
+  if (listed.outdated.length > 0) return false;
+  return appGuessRecent(service, ownerId);
+}
+
 export interface RouteInput {
   messageId: string;
   ideaId: string;
@@ -267,6 +295,9 @@ async function routePlain(service: Client, input: RouteInput): Promise<RoutedHan
     if (people !== 1) return []; // two or more people, or the count failed: a tool must be named
     const { ready, outdated } = await listSessionsForChat(service, input.ownerId, input.ideaId);
     const plan = planPlain({ sessions: ready, outdated });
+    // Say nothing about sessions to a person who cannot use them: the approved "no session is open"
+    // reply is only for someone whose Mac app could take the message.
+    if (plan.kind === "refuse" && !(plan.reason === NO_SESSION_OPEN_REASON && (await sessionsOffered(service, input.ownerId, { ready, outdated })))) return [];
     // "tool" is a stand-in on a question or a refusal (no tool was named); any_tool keeps every
     // visible line from naming it. It is the chosen session's real tool once one is picked.
     const base = { message_id: input.messageId, idea_id: input.ideaId, owner_id: input.ownerId, tool: plan.tool };
@@ -340,7 +371,14 @@ export async function routeChatToSessions(service: Client, input: RouteInput): P
     }
 
     const out: RoutedHandover[] = [];
+    let offered: boolean | null = null;
     for (const plan of plans) {
+      // "X isn't open on this project" only for a person who can use sessions at all; the
+      // "needs updating" line (a session with an old app is open) is always kept.
+      if (plan.kind === "refuse" && plan.reason === NO_SESSION_REASON(plan.tool)) {
+        offered ??= await sessionsOffered(service, input.ownerId, { ready: sessions, outdated });
+        if (!offered) continue;
+      }
       const base = { message_id: input.messageId, idea_id: input.ideaId, owner_id: input.ownerId, tool: plan.tool };
       if (plan.kind === "straight") {
         if (await overLimit(service, plan.sid)) {
