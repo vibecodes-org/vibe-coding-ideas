@@ -6,7 +6,8 @@ const post = vi.hoisted(() => vi.fn());
 const route = vi.hoisted(() => vi.fn());
 const cancel = vi.hoisted(() => vi.fn());
 const listSessions = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/team-chat/post", () => ({ postTeamChatMessage: post, fetchChatRoster: async () => [] }));
+const roster = vi.hoisted(() => ({ value: [] as { id: string; full_name: string; is_bot: boolean }[] }));
+vi.mock("@/lib/team-chat/post", () => ({ postTeamChatMessage: post, fetchChatRoster: async () => roster.value }));
 vi.mock("@/lib/terminal/chat-nudge", () => ({ nudgeSessionForChat: vi.fn(async () => {}) }));
 vi.mock("@/lib/team-chat/handover", async (orig) => ({
   ...(await orig<typeof import("@/lib/team-chat/handover")>()),
@@ -41,6 +42,7 @@ const live = { id: H, idea_id: P1, tool: "claude", state: "choosing", expires_at
 const popup = (c: ReturnType<typeof vi.fn>) => c.mock.calls.filter((x) => x[0] === "answerCallbackQuery").map((x) => (x[1] as { text?: string }).text);
 
 beforeEach(() => {
+  roster.value = [];
   post.mockReset().mockResolvedValue({});
   route.mockReset().mockResolvedValue([]);
   cancel.mockReset().mockResolvedValue(true);
@@ -59,10 +61,71 @@ describe("Telegram: passing a message on", () => {
     expect(q.reply_markup?.inline_keyboard.every((r) => r[0].callback_data.length <= 64)).toBe(true);
   });
 
-  it("a message that names no tool and replies to nothing is not passed on", async () => {
+  const send = (text: string, extra: Record<string, unknown> = {}): TelegramUpdate => ({ update_id: 1, message: { message_id: 10, from: { id: 7 }, chat: { id: 7, type: "private" }, text, ...extra } });
+
+  it("a plain message (no tool named, not a reply) goes to the router marked plain; the router decides who is on the team", async () => {
     const { fake, call } = setup(null);
-    await handleTelegramUpdate(fake.client, { update_id: 1, message: { message_id: 10, from: { id: 7 }, chat: { id: 7, type: "private" }, text: "hello team" } }, call as never);
+    await handleTelegramUpdate(fake.client, send("hello team"), call as never);
+    expect(route).toHaveBeenCalledWith(fake.client, expect.objectContaining({ tools: [], plainTelegram: true, postedVia: "telegram", ownerId: "u1" }));
+  });
+
+  it("a plain message that is a reply (even to something we cannot trace) is not plain", async () => {
+    const { fake, call } = setup(null);
+    await handleTelegramUpdate(fake.client, send("thanks", { reply_to_message: { message_id: 2 } }), call as never);
     expect(route).not.toHaveBeenCalled();
+  });
+
+  it("a plain message that mentions an AI agent on the team is not passed on", async () => {
+    roster.value = [{ id: "bot1", full_name: "Reviewer", is_bot: true }];
+    const { fake, call } = setup(null);
+    await handleTelegramUpdate(fake.client, send("@Reviewer please look"), call as never);
+    expect(route).not.toHaveBeenCalled();
+  });
+
+  it("a message that names a tool is the named kind, not the plain kind", async () => {
+    const { fake, call } = setup(null);
+    await handleTelegramUpdate(fake.client, send("@Codex hi"), call as never);
+    expect(route).toHaveBeenCalledWith(fake.client, expect.objectContaining({ tools: ["codex"], plainTelegram: false }));
+  });
+
+  it("a question for a plain message lists every open session and is worded for sessions, not a tool", async () => {
+    route.mockResolvedValue([{ id: H, tool: "claude", state: "choose", label: null, reason: null, anyTool: true, options: [{ sid: SID, label: "Claude on Studio Mac" }, { sid: "ffff0000ffff0000", label: "Codex on Laptop" }] }]);
+    const { fake, call } = setup(null);
+    await handleTelegramUpdate(fake.client, send("hello"), call as never);
+    const q = call.mock.calls.filter((x) => x[0] === "sendMessage").map((x) => x[1] as { text: string; reply_markup?: { inline_keyboard: { text: string }[][] } })[0];
+    expect(q.text).toBe("Which session is this for?");
+    expect(q.reply_markup?.inline_keyboard.map((r) => r[0].text)).toEqual(["Claude · Studio Mac", "Codex · Laptop", "Don't pass it on"]);
+  });
+
+  it("none open says so in Telegram, quietly", async () => {
+    route.mockResolvedValue([{ id: H, tool: "claude", state: "refused", label: null, reason: "no session is open on this project" }]);
+    const { fake, call } = setup(null);
+    await handleTelegramUpdate(fake.client, send("hello"), call as never);
+    const m = call.mock.calls.filter((x) => x[0] === "sendMessage").map((x) => x[1] as { text: string; disable_notification?: boolean })[0];
+    expect(m.text).toBe("Not passed on: no session is open on this project");
+    expect(m.disable_notification).toBe(true);
+  });
+
+  it("choosing from a plain question can pick a session of any tool, and the line names that tool", async () => {
+    listSessions.mockResolvedValue({ ready: [{ sid: SID, tool: "claude", machine: "A", tab: null, createdAt: "1" }, { sid: "ffff0000ffff0000", tool: "codex", machine: "B", tab: null, createdAt: "2" }], outdated: [] });
+    const { fake, call } = setup({ ...live, any_tool: true });
+    await handleTelegramUpdate(fake.client, press(`s:${H}:ffff0000`), call as never);
+    expect(fake.rpcCalls[0]).toMatchObject({ name: "choose_team_chat_handover", args: { p_id: H, p_owner: "u1", p_sid: "ffff0000ffff0000" } });
+    expect((call.mock.calls.find((x) => x[0] === "editMessageText")?.[1] as { text: string }).text).toBe("Passing this on to Codex on B...");
+  });
+
+  it("a named-tool question still only offers that tool's sessions", async () => {
+    listSessions.mockResolvedValue({ ready: [{ sid: SID, tool: "claude", machine: "A", tab: null, createdAt: "1" }, { sid: "ffff0000ffff0000", tool: "codex", machine: "B", tab: null, createdAt: "2" }], outdated: [] });
+    const { fake, call } = setup({ ...live, any_tool: false });
+    await handleTelegramUpdate(fake.client, press(`s:${H}:ffff0000`), call as never);
+    expect(fake.rpcCalls).toHaveLength(0);
+    expect(popup(call)[0]).toMatch(/already been handled/);
+  });
+
+  it("an unanswered plain question says a session, not a tool, after 24 hours", async () => {
+    const { fake, call } = setup({ id: H, tool: "claude", any_tool: true, state: "expired", label: null, reason: null, passed_at: null, tg_chat_id: "7", tg_question_message_id: "3", tg_status_message_id: null });
+    await syncHandoverMessages(fake.client, call as never);
+    expect((call.mock.calls.find((x) => x[0] === "editMessageText")?.[1] as { text: string }).text).toBe("Not passed on, because you didn't choose a session within 24 hours. Send it again if you still need it.");
   });
 
   it("a button for a question that no longer exists is stale", async () => {

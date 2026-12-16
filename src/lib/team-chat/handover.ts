@@ -3,6 +3,7 @@ import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { nudgeSessionForChat } from "@/lib/terminal/chat-nudge";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
+import { fetchChatRoster } from "./post";
 import { SESSION_TOOL_NAMES, parseSessionTool, type SessionTool } from "./session-label";
 
 type Client = SupabaseClient<Database>;
@@ -107,6 +108,31 @@ export function planHandover(input: {
   });
 }
 
+export const NO_SESSION_OPEN_REASON = "no session is open on this project";
+
+export type PlainPlan =
+  | { kind: "straight"; tool: SessionTool; sid: string; label: string }
+  | { kind: "choose"; tool: SessionTool; anyTool: true; options: { sid: string; label: string }[] }
+  | { kind: "refuse"; tool: SessionTool; reason: string };
+
+/**
+ * A plain Telegram message from a person alone on the project (no tool named, not a reply): one
+ * open session of any tool gets it; several are asked which (nobody is picked for them); none is
+ * refused at once, because no tool was named there is nothing to wait for. A session whose Mac app
+ * is too old to take it is said so, not called "none open".
+ */
+export function planPlain(input: { sessions: ReadySession[]; outdated: SessionTool[] }): PlainPlan {
+  const { sessions, outdated } = input;
+  if (sessions.length === 0) {
+    return outdated.length > 0
+      ? { kind: "refuse", tool: outdated[0], reason: OLD_APP_REASON }
+      : { kind: "refuse", tool: "claude", reason: NO_SESSION_OPEN_REASON };
+  }
+  const labels = choiceLabels(sessions);
+  if (sessions.length === 1) return { kind: "straight", tool: sessions[0].tool, sid: sessions[0].sid, label: labels[0].label };
+  return { kind: "choose", tool: sessions[0].tool, anyTool: true, options: labels };
+}
+
 export { handoverStatusText, type HandoverStatusInput, type HandoverState } from "./handover-status";
 import type { HandoverState } from "./handover-status";
 
@@ -157,6 +183,11 @@ export interface RouteInput {
   chosenSid?: string | null;
   /** The message replied to, if any. */
   replyToMessageId?: string | null;
+  /**
+   * Telegram only: pass a plain message (no @tool, not a reply) to the sender's own open session
+   * when the sender is the only person on the project. Counted here, on the server, at send time.
+   */
+  plainTelegram?: boolean;
 }
 
 export interface RoutedHandover {
@@ -166,6 +197,8 @@ export interface RoutedHandover {
   label: string | null;
   reason: string | null;
   options?: { sid: string; label: string }[];
+  /** A plain Telegram message: the question lists every open session, whatever the tool. */
+  anyTool?: boolean;
 }
 
 /** Only a person's own message typed on the website or sent from their linked Telegram. */
@@ -189,6 +222,49 @@ async function overLimit(service: Client, sid: string): Promise<boolean> {
 }
 
 /**
+ * People on the project (owner and collaborators; AI agents do not count), counted from the same
+ * team list that decides who can see the chat. Null when it cannot be read: then nothing is passed on.
+ */
+export async function countTeamPeople(service: Client, ideaId: string): Promise<number | null> {
+  try {
+    const roster = await fetchChatRoster(service, ideaId);
+    return roster.filter((m) => !m.is_bot).length;
+  } catch {
+    return null;
+  }
+}
+
+async function routePlain(service: Client, input: RouteInput): Promise<RoutedHandover[]> {
+  try {
+    const people = await countTeamPeople(service, input.ideaId);
+    if (people !== 1) return []; // two or more people, or the count failed: a tool must be named
+    const { ready, outdated } = await listSessionsForChat(service, input.ownerId, input.ideaId);
+    const plan = planPlain({ sessions: ready, outdated });
+    // "tool" is a stand-in on a question or a refusal (no tool was named); any_tool keeps every
+    // visible line from naming it. It is the chosen session's real tool once one is picked.
+    const base = { message_id: input.messageId, idea_id: input.ideaId, owner_id: input.ownerId, tool: plan.tool };
+    if (plan.kind === "straight") {
+      if (await overLimit(service, plan.sid)) {
+        const reason = "too many messages passed on in a short time";
+        return [{ id: await insertHandover(service, { ...base, state: "refused", reason, any_tool: true }), tool: plan.tool, state: "refused", label: null, reason, anyTool: true }];
+      }
+      const id = await insertHandover(service, { ...base, state: "waiting", target_sid: plan.sid, target_label: plan.label || null });
+      if (id) void nudgeSessionForChat(input.ownerId, plan.sid);
+      return [{ id, tool: plan.tool, state: "waiting", label: plan.label || null, reason: null }];
+    }
+    if (plan.kind === "choose") {
+      const id = await insertHandover(service, { ...base, state: "choosing", any_tool: true });
+      return [{ id, tool: plan.tool, state: "choose", label: null, reason: null, options: plan.options, anyTool: true }];
+    }
+    const id = await insertHandover(service, { ...base, state: "refused", reason: plan.reason, any_tool: true });
+    return [{ id, tool: plan.tool, state: "refused", label: null, reason: plan.reason, anyTool: true }];
+  } catch (e) {
+    logger.error("Passing a plain chat message on failed", { error: e instanceof Error ? e.message : "unknown" });
+    return [];
+  }
+}
+
+/**
  * Plans and records the hand-overs for one saved message, then nudges the Mac app(s).
  * Called from server code only (the website's send action and the Telegram inbound handler),
  * never from a database trigger, so an AI post or a row inserted straight into the table can
@@ -196,6 +272,11 @@ async function overLimit(service: Client, sid: string): Promise<boolean> {
  */
 export async function routeChatToSessions(service: Client, input: RouteInput): Promise<RoutedHandover[]> {
   if (!mayPassOn(input)) return [];
+  if (input.plainTelegram) {
+    // Only a plain Telegram message: no tool named, not a reply, typed by the person themselves.
+    if (input.postedVia !== "telegram" || input.tools.length > 0 || input.replyToMessageId) return [];
+    return routePlain(service, input);
+  }
   try {
     const { ready: sessions, outdated } = await listSessionsForChat(service, input.ownerId, input.ideaId);
 

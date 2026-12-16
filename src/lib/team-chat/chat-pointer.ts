@@ -9,18 +9,19 @@
 export const CHAT_POINTER_KEY = "vc-chat-pointer-seen";
 
 /** True when the pointer has been dealt with, or when this browser will not say. */
-export function chatPointerSeen(): boolean {
+export function chatPointerSeen(storage?: Pick<Storage, "getItem">): boolean {
   try {
-    return window.localStorage.getItem(CHAT_POINTER_KEY) === "1";
+    // Reading `window.localStorage` itself can throw in a browser that blocks storage, so it sits inside the try.
+    return (storage ?? window.localStorage).getItem(CHAT_POINTER_KEY) === "1";
   } catch {
     return true;
   }
 }
 
 /** Remember for good that the pointer is done. A blocked store is ignored (the page still hides it). */
-export function markChatPointerSeen(): void {
+export function markChatPointerSeen(storage?: Pick<Storage, "setItem">): void {
   try {
-    window.localStorage.setItem(CHAT_POINTER_KEY, "1");
+    (storage ?? window.localStorage).setItem(CHAT_POINTER_KEY, "1");
   } catch {
     // Blocked or full storage: nothing to do.
   }

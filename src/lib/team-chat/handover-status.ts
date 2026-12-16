@@ -11,6 +11,8 @@ export interface HandoverStatusInput {
   /** Why it is waiting or not passed on: busy, draft, closed, offline, or a plain sentence. */
   reason?: string | null;
   passedAt?: string | null;
+  /** A plain Telegram message: no tool was named, so a question asks which session, not which tool. */
+  anyTool?: boolean;
   expiresAt?: string | null;
   /** Set when the message was edited after it was passed on. */
   editedAfterPassed?: boolean;
@@ -27,7 +29,7 @@ export function handoverStatusText(h: HandoverStatusInput, fmt: (iso: string) =>
   const target = h.label?.trim() || tool;
   switch (h.state) {
     case "choosing":
-      return `Which ${tool} is this for?`;
+      return h.anyTool ? "Which session is this for?" : `Which ${tool} is this for?`;
     case "handing":
       return `Passing this on to ${target}...`;
     case "passed": {

@@ -352,6 +352,7 @@ function MessageItem({
                     {
                       state: h.state,
                       tool: h.tool,
+                      anyTool: h.any_tool,
                       label: h.target_label,
                       reason: h.reason,
                       passedAt: h.passed_at,

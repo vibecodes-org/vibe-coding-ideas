@@ -2,10 +2,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { postTeamChatMessage, fetchChatRoster } from "@/lib/team-chat/post";
-import { TEAM_CHAT_MAX_LENGTH, extractToolMentions } from "@/lib/team-chat/validate";
+import { TEAM_CHAT_MAX_LENGTH, extractToolMentions, extractMentions } from "@/lib/team-chat/validate";
 import { routeChatToSessions, listSessionsForChat, choiceLabels, cancelHandover, type RoutedHandover } from "@/lib/team-chat/handover";
 import { handoverStatusText } from "@/lib/team-chat/handover-status";
 import { SESSION_TOOL_NAMES } from "@/lib/team-chat/session-label";
+import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
 import { nudgeSessionForChat } from "@/lib/terminal/chat-nudge";
 import { callTelegram } from "./telegram/api";
 import { escapeHtml, cutText } from "./telegram/format";
@@ -68,10 +69,33 @@ export const MSG = {
     "Your VibeCodes account is already connected to a different Telegram account. Disconnect that one in Settings on VibeCodes first, then try again.",
   stopFailed: "Something went wrong, so you're still connected. Please send /stop again.",
   slowDown: "You're sending messages too fast, so this was not posted. Please slow down and try again in a minute.",
-  help: () =>
-    `This bot sends you the chat of each project you've switched on in Settings on VibeCodes. Reply to a message and your words go to that project's chat.\n\nSend /stop to disconnect. How we handle your data: ${siteUrl()}/privacy`,
+  // The sessions sentence is added only for someone with an open session on a recent Mac app (see helpText).
+  help: (withSessions = false) =>
+    `This bot sends you the chat of each project you've switched on in Settings on VibeCodes. Reply to a message and your words go to that project's chat.${withSessions ? " Add @Claude, @Codex or @Antigravity to also pass it to your open session. On a project where you're the only person, a plain message goes to your open session too." : ""}\n\nSend /stop to disconnect. How we handle your data: ${siteUrl()}/privacy`,
   failed: "Something went wrong and this was not posted. Please try again.",
 };
+
+/**
+ * Whether this Telegram user has an open session on a Mac app recent enough to take a message
+ * (the same version test as everywhere else). Only then does the help text mention sessions, so it
+ * never promises something that cannot work for them. Any trouble reading counts as no.
+ */
+async function canPassToSessions(db: Client, tgId: number): Promise<boolean> {
+  try {
+    const link = await findLink(db, tgId);
+    if (!link) return false;
+    const { data } = await db
+      .from("terminal_sessions")
+      .select("chat_app_version")
+      .eq("user_id", link.user_id)
+      .eq("status", "active")
+      .gt("expires_at", new Date().toISOString())
+      .limit(50);
+    return ((data ?? []) as { chat_app_version: string | null }[]).some((r) => helperCanTakeChatHandover(r.chat_app_version));
+  } catch {
+    return false;
+  }
+}
 
 const displayName = (u: TgUser) => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || null;
 
@@ -208,6 +232,7 @@ async function postTo(
   body: string,
   messageId: string,
   replyToMessageId: string | null = null,
+  isReply = false,
 ) {
   try {
     await postTeamChatMessage(db, { ideaId, authorId: userId, body, postedVia: "telegram", id: messageId, ...(replyToMessageId ? { replyToMessageId } : {}) });
@@ -222,7 +247,7 @@ async function postTo(
   }
   // Passing on is best-effort and never undoes the saved message.
   try {
-    await passOn(db, call, chatId, userId, ideaId, body, messageId, replyToMessageId);
+    await passOn(db, call, chatId, userId, ideaId, body, messageId, replyToMessageId, isReply);
   } catch (e) {
     logger.error("telegram pass-on failed", { error: e instanceof Error ? e.message : "unknown" });
   }
@@ -232,10 +257,14 @@ async function postTo(
 const QUIET = { disable_notification: true };
 
 /** Hands a posted Telegram message to the person's own sessions and says what happened, quietly. */
-async function passOn(db: Client, call: Caller, chatId: number, userId: string, ideaId: string, body: string, messageId: string, replyToMessageId: string | null) {
+async function passOn(db: Client, call: Caller, chatId: number, userId: string, ideaId: string, body: string, messageId: string, replyToMessageId: string | null, isReply: boolean) {
   const roster = await fetchChatRoster(db, ideaId);
   const tools = extractToolMentions(body, roster);
-  if (tools.length === 0 && !replyToMessageId) return;
+  // A plain message (no @tool, not a reply of any kind, no AI agent mentioned) may still go to the
+  // sender's own session when they are the only person on the project; the router counts the team.
+  const agentIds = new Set(roster.filter((r) => r.is_bot).map((r) => r.id));
+  const plain = tools.length === 0 && !replyToMessageId && !isReply && !extractMentions(body, roster).some((id) => agentIds.has(id));
+  if (tools.length === 0 && !replyToMessageId && !plain) return;
   const routed = await routeChatToSessions(db, {
     messageId,
     ideaId,
@@ -245,6 +274,7 @@ async function passOn(db: Client, call: Caller, chatId: number, userId: string, 
     body,
     tools,
     replyToMessageId,
+    plainTelegram: plain,
   });
   for (const h of routed) {
     if (!h.id) continue;
@@ -258,7 +288,7 @@ async function passOn(db: Client, call: Caller, chatId: number, userId: string, 
 }
 
 function statusOf(h: RoutedHandover): string {
-  return handoverStatusText({ state: h.state === "choose" ? "choosing" : h.state, tool: h.tool, label: h.label, reason: h.reason });
+  return handoverStatusText({ state: h.state === "choose" ? "choosing" : h.state, tool: h.tool, anyTool: h.anyTool, label: h.label, reason: h.reason });
 }
 
 function askWhich(call: Caller, chatId: number, h: RoutedHandover) {
@@ -273,7 +303,7 @@ async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<Teleg
   const stale = () => call("answerCallbackQuery", { callback_query_id: cq.id, text: "That one has already been handled or has run out." });
   const { data: h, error } = await db
     .from("team_chat_handovers")
-    .select("id, idea_id, tool, state, expires_at")
+    .select("id, idea_id, tool, any_tool, state, expires_at")
     .eq("id", handoverId)
     .eq("owner_id", userId)
     .maybeSingle();
@@ -287,7 +317,8 @@ async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<Teleg
     return void (await edit("Not passed on. It is still in the project's chat."));
   }
   const { ready } = await listSessionsForChat(db, userId, h.idea_id);
-  const ofTool = ready.filter((r) => r.tool === h.tool);
+  // A plain Telegram message lists every open session; a named tool lists that tool's sessions.
+  const ofTool = h.any_tool ? ready : ready.filter((r) => r.tool === h.tool);
   const hits = ofTool.filter((r) => r.sid.startsWith(prefix ?? "\0"));
   if (hits.length !== 1) return void (await stale());
   const label = choiceLabels(ofTool).find((l) => l.sid === hits[0].sid)?.label ?? "";
@@ -300,7 +331,7 @@ async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<Teleg
     .from("team_chat_handovers")
     .update({ tg_question_message_id: null, tg_status_message_id: String(cq.message!.message_id), tg_chat_id: String(chatId) })
     .eq("id", handoverId);
-  await edit(handoverStatusText({ state: "handing", tool: h.tool as keyof typeof SESSION_TOOL_NAMES, label }));
+  await edit(handoverStatusText({ state: "handing", tool: hits[0].tool, label }));
   void nudgeSessionForChat(userId, hits[0].sid);
 }
 
@@ -311,7 +342,7 @@ async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<Teleg
 export async function syncHandoverMessages(db: Client, call: Caller = callTelegram): Promise<void> {
   const { data, error } = await db
     .from("team_chat_handovers")
-    .select("id, tool, state, label:target_label, reason, passed_at, tg_chat_id, tg_question_message_id, tg_status_message_id")
+    .select("id, tool, any_tool, state, label:target_label, reason, passed_at, tg_chat_id, tg_question_message_id, tg_status_message_id")
     .not("tg_chat_id", "is", null)
     .or("tg_question_message_id.not.is.null,tg_status_message_id.not.is.null")
     .in("state", ["passed", "unsure", "cancelled", "expired", "refused"])
@@ -325,8 +356,8 @@ export async function syncHandoverMessages(db: Client, call: Caller = callTelegr
     if (!messageId || !h.tg_chat_id) continue;
     const text =
       question && h.state === "expired"
-        ? `Not passed on, because you didn't choose a ${SESSION_TOOL_NAMES[tool]} within 24 hours. Send it again if you still need it.`
-        : handoverStatusText({ state: h.state, tool, label: h.label, reason: h.reason, passedAt: h.passed_at });
+        ? `Not passed on, because you didn't choose ${h.any_tool ? "a session" : `a ${SESSION_TOOL_NAMES[tool]}`} within 24 hours. Send it again if you still need it.`
+        : handoverStatusText({ state: h.state, tool, anyTool: h.any_tool, label: h.label, reason: h.reason, passedAt: h.passed_at });
     const out = await call("editMessageText", { chat_id: h.tg_chat_id, message_id: Number(messageId), text: escapeHtml(text), parse_mode: "HTML" });
     // Done, or the message is gone: either way do not try again.
     if (out.kind === "ok" || (out.kind === "failed" && out.code === 400) || out.kind === "blocked") {
@@ -436,7 +467,7 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
   }
 
   if (ideaId) {
-    const ok = await postTo(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id, replyToMessageId);
+    const ok = await postTo(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id, replyToMessageId, !!m.reply_to_message);
     await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: ideaId, body: null }).eq("id", row.id);
     // With one project switched on there is no question to answer, so say where it went.
     if (ok && !m.reply_to_message) {
@@ -575,7 +606,7 @@ export async function handleTelegramUpdate(db: Client, update: TelegramUpdate, c
       if (command === "/start") return await handleStart(db, call, m, arg);
       if (command === "/stop") return await stop(db, call, m.chat.id, m.from.id);
       // Any other command is not a message for the team.
-      if (command.startsWith("/")) return void (await send(call, m.chat.id, MSG.help()));
+      if (command.startsWith("/")) return void (await send(call, m.chat.id, MSG.help(await canPassToSessions(db, m.from.id))));
     }
     const link = await findLink(db, m.from.id);
     if (!link) return void (await send(call, m.chat.id, MSG.notConnected));

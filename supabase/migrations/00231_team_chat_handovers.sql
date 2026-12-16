@@ -52,6 +52,9 @@ CREATE TABLE public.team_chat_handovers (
   tg_status_message_id text,
   -- The waiting reason the Telegram line last showed, so it is edited only when the reason changes.
   tg_shown_reason text,
+  -- A plain Telegram message (no tool named) from a person alone on a project. "tool" then holds a
+  -- placeholder until the owner picks a session (the choose function below sets the real tool).
+  any_tool boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours',
   CONSTRAINT team_chat_handovers_message_tool_key UNIQUE (message_id, tool),
@@ -238,13 +241,16 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM terminal_sessions s
      WHERE s.sid = p_sid AND s.user_id = p_owner AND s.status = 'active' AND s.expires_at > now()
-       AND s.agent = v_h.tool AND s.idea_id = v_h.idea_id
+       AND s.agent IN ('claude', 'codex', 'antigravity')
+       AND (v_h.any_tool OR s.agent = v_h.tool) AND s.idea_id = v_h.idea_id
        AND s.chat_ready_at IS NOT NULL AND s.chat_app_version IS NOT NULL
   ) THEN
     RETURN false;
   END IF;
   UPDATE team_chat_handovers
-     SET state = 'waiting', target_sid = p_sid, target_label = left(p_label, 80), reason = NULL
+     SET state = 'waiting', target_sid = p_sid, target_label = left(p_label, 80), reason = NULL,
+         tool = (SELECT s.agent FROM terminal_sessions s WHERE s.sid = p_sid AND s.user_id = p_owner),
+         any_tool = false
    WHERE id = p_id;
   RETURN true;
 END;

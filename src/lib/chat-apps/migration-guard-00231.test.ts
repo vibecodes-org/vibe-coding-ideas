@@ -9,6 +9,15 @@ const code = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n"
 const callable = ["claim_team_chat_handover", "finish_team_chat_handover", "choose_team_chat_handover", "sweep_team_chat_handovers"];
 
 describe("00231 migration", () => {
+  it("choosing for a plain Telegram message still only takes the owner's own live session of a real tool on that project, and records its tool", () => {
+    const fn = code.slice(code.indexOf("FUNCTION public.choose_team_chat_handover"), code.indexOf("FUNCTION public.sweep_team_chat_handovers"));
+    expect(fn).toContain("any_tool boolean".slice(0, 0) + "(v_h.any_tool OR s.agent = v_h.tool)");
+    expect(fn).toContain("s.user_id = p_owner");
+    expect(fn).toContain("s.idea_id = v_h.idea_id");
+    expect(fn).toContain("s.agent IN ('claude', 'codex', 'antigravity')");
+    expect(fn).toMatch(/tool = \(SELECT s\.agent FROM terminal_sessions s WHERE s\.sid = p_sid AND s\.user_id = p_owner\)/);
+    expect(code).toContain("any_tool boolean NOT NULL DEFAULT false");
+  });
   it("the hand-over table can only be read by its owner, from a browser", () => {
     expect(code).toContain("ALTER TABLE public.team_chat_handovers ENABLE ROW LEVEL SECURITY");
     expect(code).toMatch(/REVOKE ALL ON public\.team_chat_handovers FROM PUBLIC, anon, authenticated/);

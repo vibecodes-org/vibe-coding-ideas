@@ -4,6 +4,22 @@ import { render, screen, fireEvent, cleanup, act } from "@testing-library/react"
 const ctx = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock("./team-chat-provider", () => ({ useTeamChat: () => ctx.value }));
 
+// A browser that blocks storage is made by handing the real helpers a store that throws. (Spying on
+// jsdom's own localStorage does not behave the same on every Node version, which is how a version of
+// this test passed locally on Node 26 and failed in CI on Node 20.)
+const blocked = vi.hoisted(() => ({ read: false, write: false }));
+vi.mock("@/lib/team-chat/chat-pointer", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/team-chat/chat-pointer")>();
+  const boom = () => {
+    throw new Error("blocked");
+  };
+  return {
+    ...real,
+    chatPointerSeen: () => real.chatPointerSeen(blocked.read ? { getItem: boom } : undefined),
+    markChatPointerSeen: () => real.markChatPointerSeen(blocked.write ? { setItem: boom } : undefined),
+  };
+});
+
 import { TeamChatButton } from "./team-chat-button";
 import { CHAT_POINTER_KEY } from "@/lib/team-chat/chat-pointer";
 
@@ -21,6 +37,8 @@ function setCtx(over: Record<string, unknown> = {}) {
 beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
+  blocked.read = false;
+  blocked.write = false;
   window.localStorage.clear();
   document.body.innerHTML = "";
   setCtx();
@@ -184,24 +202,18 @@ describe("the first-time pointer", () => {
   });
 
   it("a browser that blocks its store does not break the page and is not nagged", () => {
-    const get = vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
+    blocked.read = true;
     setCtx({ canMessageSessions: true });
     render(<TeamChatButton />);
     expect(screen.getByRole("button", { name: "Chat" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: POINTER })).toBeNull();
-    get.mockRestore();
   });
 
   it("a store that blocks saving still hides the pointer for this page view", () => {
-    const set = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
+    blocked.write = true;
     setCtx({ canMessageSessions: true });
     render(<TeamChatButton />);
     fireEvent.click(screen.getByRole("button", { name: "Got it" }));
     expect(screen.queryByRole("region", { name: POINTER })).toBeNull();
-    set.mockRestore();
   });
 });
