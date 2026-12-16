@@ -114,25 +114,41 @@ export async function chatHandoverBlocksApproval(
   ideaId: string,
   fromSession: string | undefined,
 ): Promise<string | null> {
-  const { data, error } = await ctx.supabase
+  const owner = ctx.ownerUserId ?? ctx.userId;
+  const cantTell =
+    "Can't check whether a chat message was just passed into your session, so this step wasn't approved. Try again, or approve it from the board.";
+  // Who is calling, when the caller can prove it. An unproven value counts as unknown.
+  let callerSid: string | null = null;
+  if (fromSession) {
+    const caller = await verifyCallingSession(ctx, fromSession).catch(() => null);
+    if (caller?.ok) callerSid = caller.sender.sid;
+  }
+  let query = ctx.supabase
     .from("team_chat_handovers")
     .select("target_sid")
-    .eq("owner_id", ctx.userId)
+    .eq("owner_id", owner)
     .eq("idea_id", ideaId)
     .in("state", ["handing", "passed", "unsure"])
     .is("owner_spoke_at", null)
-    .not("target_sid", "is", null)
-    .limit(50);
+    .not("target_sid", "is", null);
+  // A known caller: ask about that session's own rows directly, so other sessions' rows can
+  // never push it out of the answer.
+  if (callerSid) query = query.eq("target_sid", callerSid);
+  const { data, error } = await query.range(0, 999);
   // Fail closed: if we can't tell, don't approve on the strength of a session.
   if (error) {
     logger.error("approve_step: chat hand-over check failed", { error: error.message });
-    return "Can't check whether a chat message was just passed into your session, so this step wasn't approved. Try again, or approve it from the board.";
+    return cantTell;
   }
   const sids = new Set((data ?? []).map((r) => r.target_sid as string));
   if (sids.size === 0) return null;
-  if (fromSession) {
-    const caller = await verifyCallingSession(ctx, fromSession).catch(() => null);
-    if (caller?.ok) return sids.has(caller.sender.sid) ? CHAT_APPROVAL_REFUSAL : null;
+  if (callerSid) return CHAT_APPROVAL_REFUSAL;
+  // Unknown caller: any of the person's sessions that is still open and holds one blocks it.
+  // A session that has ended cannot be the one asking, so it must not block for good.
+  try {
+    const open = await activeRows(ctx, owner);
+    return open.some((r) => sids.has(r.sid) && Date.parse(r.expires_at) > Date.now()) ? CHAT_APPROVAL_REFUSAL : null;
+  } catch {
+    return cantTell;
   }
-  return CHAT_APPROVAL_REFUSAL;
 }

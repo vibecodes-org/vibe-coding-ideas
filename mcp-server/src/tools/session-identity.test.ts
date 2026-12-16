@@ -17,7 +17,11 @@ const row = (sid: string) => ({ sid, display_name: null, task_title: null, agent
 
 let lastCalls: { table: string; filters: [string, unknown][] }[] = [];
 function ctx(handovers: FakeResult = { data: [] }, sessions = [row(SID), row(OTHER)]): McpContext {
-  const fake = fakeSupabase({ tables: { terminal_sessions: () => ({ data: sessions }), team_chat_handovers: () => handovers } });
+  const fake = fakeSupabase({ tables: { terminal_sessions: () => ({ data: sessions }), team_chat_handovers: (call) => {
+    // The fake records filters without applying them, so apply the one that matters here.
+    const only = call.filters.find(([k, v]) => k === "eq" && (v as unknown[])[0] === "target_sid")?.[1] as unknown[] | undefined;
+    return only && Array.isArray(handovers.data) ? { ...handovers, data: (handovers.data as { target_sid: string }[]).filter((r) => r.target_sid === only[1]) } : handovers;
+  } } });
   lastCalls = fake.calls;
   return { supabase: fake.client as never, serverSupabase: fake.client as never, userId: "u1" };
 }
@@ -74,6 +78,25 @@ describe("approve_step guard after a chat hand-over", () => {
     const c = ctx({ data: [{ target_sid: SID }] });
     expect(await chatHandoverBlocksApproval(c, IDEA, buildSessionEnvValue(KEY_BYTES, SID))).toBe(CHAT_APPROVAL_REFUSAL);
     expect(await chatHandoverBlocksApproval(c, IDEA, buildSessionEnvValue(KEY_BYTES, OTHER))).toBeNull();
+  });
+  it("asks for the identified caller's own rows directly (no arbitrary cap), so many other rows cannot hide it", async () => {
+    const c = ctx({ data: [{ target_sid: SID }] });
+    await chatHandoverBlocksApproval(c, IDEA, buildSessionEnvValue(KEY_BYTES, SID));
+    const f = lastCalls.find((x) => x.table === "team_chat_handovers")!.filters;
+    expect(f).toContainEqual(["eq", ["target_sid", SID]]);
+    expect(f.some(([k]) => k === "limit")).toBe(false);
+  });
+  it("an unknown caller is blocked only by sessions that are still open, not by long-closed ones", async () => {
+    // The only holder is a session that is no longer among the person's open sessions.
+    expect(await chatHandoverBlocksApproval(ctx({ data: [{ target_sid: "closed-long-ago" }] }), IDEA, undefined)).toBeNull();
+    expect(await chatHandoverBlocksApproval(ctx({ data: [{ target_sid: "closed-long-ago" }, { target_sid: OTHER }] }), IDEA, undefined)).toBe(CHAT_APPROVAL_REFUSAL);
+  });
+  it("uses the owner id when the connection acts for an owner", async () => {
+    const fake = fakeSupabase({ tables: { terminal_sessions: () => ({ data: [row(SID)] }), team_chat_handovers: () => ({ data: [] }) } });
+    const c = { supabase: fake.client as never, serverSupabase: fake.client as never, userId: "bot", ownerUserId: "u1" } as unknown as McpContext;
+    await chatHandoverBlocksApproval(c, IDEA, undefined);
+    const f = fake.calls.find((x) => x.table === "team_chat_handovers")!.filters;
+    expect(f).toContainEqual(["eq", ["owner_id", "u1"]]);
   });
   it("refuses when it cannot tell (never approves on a failed check)", async () => {
     const r = await chatHandoverBlocksApproval(ctx({ data: null, error: { message: "boom" } }), IDEA, undefined);
