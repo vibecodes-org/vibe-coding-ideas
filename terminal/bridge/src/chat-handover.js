@@ -6,11 +6,12 @@
 //
 // The order, every time something might have changed (the relay's nudge, connecting, each turn end,
 // waking, and every 5 minutes):
-//   1. check in: "ready" or "not_ready", the app's version, the Mac's name, the conversation id
+//   1. check in: "ready", "busy" (open, not safe this second) or "not_ready", the app's version, the Mac's name, the conversation id
 //   2. if ready and the site says something is waiting: check again, then CLAIM (the database picks
 //      the oldest waiting message and gives it out exactly once)
 //   3. type it (peer.typeChat re-checks after the claim and again before Enter)
-//   4. report what happened: passed, unsure (never sent again), or not_typed (back to waiting)
+//   4. report what happened: passed, unsure (never sent again; passed later if its own prompt turns up),
+//      refused (can never be typed, e.g. too long) or not_typed (back to waiting)
 
 /**
  * @param {{
@@ -41,7 +42,9 @@ export function createChatHandover(deps) {
       appVersion: deps.appVersion,
       machine: deps.machine(),
       conversationId: deps.conversationId(),
-      state: r.ok ? "ready" : "not_ready",
+      // ready: safe to type now. busy: open and able, just not this second (working, a question, words
+      // being typed). not_ready: cannot take messages at all. The site keeps busy sessions in its list.
+      state: r.ok ? "ready" : r.why === "not_ready" ? "not_ready" : "busy",
     });
     if (!res.ok) {
       log("warn", "chat check-in failed", { status: res.status });
@@ -66,15 +69,21 @@ export function createChatHandover(deps) {
     if (!h || typeof h.id !== "string" || typeof h.claimId !== "string" || typeof h.text !== "string") return;
     let outcome;
     try {
-      outcome = await deps.peer.typeChat(h.text);
+      // If the message's own prompt shows up after we gave up waiting, tell the site once: it was passed.
+      outcome = await deps.peer.typeChat(h.text, () => {
+        deps.post({ action: "report", handoverId: h.id, claimId: h.claimId, result: "passed" }).then(
+          (r) => log(r.ok ? "info" : "warn", "chat message confirmed late", { status: r.status }),
+          (e) => log("warn", "late chat confirmation failed", { err: String(e?.name || "error") }),
+        );
+      });
     } catch (e) {
       // We can't tell whether anything was typed: never resend.
       log("warn", "typing a chat message failed", { err: String(e?.name || "error") });
       outcome = { outcome: "unsure" };
     }
-    const result = outcome.outcome === "typed" ? "passed" : outcome.outcome === "unsure" ? "unsure" : "not_typed";
+    const result = outcome.outcome === "typed" ? "passed" : outcome.outcome === "unsure" ? "unsure" : outcome.outcome === "refused" ? "refused" : "not_typed";
     const body = { action: "report", handoverId: h.id, claimId: h.claimId, result };
-    if (result === "not_typed") body.reason = outcome.why;
+    if (result === "not_typed" || result === "refused") body.reason = outcome.why;
     // Told twice at most: a report that never arrives leaves the claim to run out as "unsure" on the site.
     let rep = await deps.post(body);
     if (!rep.ok && rep.status !== 404) rep = await deps.post(body);

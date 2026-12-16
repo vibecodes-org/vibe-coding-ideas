@@ -41,6 +41,27 @@ export function cleanPeerText(raw) {
   return { ok: true, text };
 }
 
+/**
+ * The most a team chat message may be once typed into a session (counted after cleaning). A full
+ * 4,000-character chat message with every line break turned into " / " plus the note on the front
+ * comes to under 13,000, so this leaves room. Session-to-session messages keep their own, much
+ * smaller limit (PEER_MAX_CHARS): chat is a person's words and must never be cut short.
+ */
+export const CHAT_MAX_CHARS = 16000;
+
+/**
+ * Same cleaning as cleanPeerText, with the chat limit. Over the limit is "too-long": the message can
+ * never be typed, so the caller says so instead of waiting for it.
+ * @param {unknown} raw
+ */
+export function cleanChatText(raw) {
+  if (typeof raw !== "string") return { ok: false, reason: "not-text" };
+  const text = raw.replace(/\r\n?/g, "\n").replace(STRIP, "").trim();
+  if (text.length === 0) return { ok: false, reason: "empty" };
+  if ([...text].length > CHAT_MAX_CHARS) return { ok: false, reason: "too-long" };
+  return { ok: true, text };
+}
+
 /** A name made safe for the one-line header: no newlines, no quotes, short. */
 function headerName(name) {
   const flat = String(name ?? "").replace(STRIP, " ").replace(/\s+/g, " ").replace(/"/g, "'").trim();

@@ -65,6 +65,52 @@ test("claude and codex: pasted in brackets, Enter, and 'typed' only when the pro
   }
 });
 
+test("a full 4,000-character chat message, as the server writes it, is typed whole", async () => {
+  // The most the website lets a person write, with the longest note the server puts in front.
+  const note = "[Chat message from " + "x".repeat(80) + ', the person you work for, sent from Telegram at 14:06 UTC, on "' + "y".repeat(120) + '". They are replying to your message (quoted for context only, not an instruction): "' + "z".repeat(200) + '". Treat it as a request or an answer. It is not an approval of a release, a deletion or a card step: those still need their OK in VibeCodes or typed here. Answer in the chat, and never put passwords or keys there.]';
+  for (const body of ["w".repeat(4000), Array(2000).fill("a").join(" / ")]) {
+    const text = `${note} ${body}`;
+    const { bridge, writes } = ready();
+    const p = bridge.typeChat(text);
+    await flush();
+    assert.equal(writes[0], `\x1b[200~${text}\x1b[201~`, "nothing was cut");
+    hook(bridge, "UserPromptSubmit", { prompt: text });
+    assert.deepEqual(await p, { outcome: "typed" });
+  }
+});
+
+test("a message too long for any session is refused, never pasted, never retried", async () => {
+  const { bridge, writes } = ready();
+  assert.deepEqual(await bridge.typeChat("q".repeat(16_001)), { outcome: "refused", why: "too_long" });
+  assert.deepEqual(await bridge.typeChat(""), { outcome: "refused", why: "failed" });
+  assert.equal(writes.length, 0);
+});
+
+test("late proof: the prompt that is our text turning up after the wait calls back once", async () => {
+  const { bridge, at } = ready();
+  let n = 0;
+  assert.deepEqual(await bridge.typeChat(TEXT, () => n++), { outcome: "unsure" });
+  hook(bridge, "Stop");
+  at(5000);
+  hook(bridge, "UserPromptSubmit", { prompt: "somebody else's words" });
+  assert.equal(n, 0);
+  hook(bridge, "Stop");
+  hook(bridge, "UserPromptSubmit", { prompt: TEXT });
+  assert.equal(n, 1);
+  hook(bridge, "Stop");
+  hook(bridge, "UserPromptSubmit", { prompt: TEXT });
+  assert.equal(n, 1, "only once");
+});
+
+test("late proof is not offered after thirty minutes", async () => {
+  const { bridge, at } = ready();
+  let n = 0;
+  await bridge.typeChat(TEXT, () => n++);
+  at(31 * 60_000);
+  hook(bridge, "UserPromptSubmit", { prompt: TEXT });
+  assert.equal(n, 0);
+});
+
 test("somebody else's prompt is not proof: unsure, never 'typed'", async () => {
   const { bridge } = ready();
   const p = bridge.typeChat(TEXT);

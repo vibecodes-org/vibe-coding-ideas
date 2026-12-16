@@ -36,7 +36,39 @@ test("not ready: says so and never claims", async () => {
   const { c, calls } = make({ ready: { ok: false, why: "busy" } });
   await c.poke();
   assert.deepEqual(actions(calls), ["check"]);
-  assert.equal(calls[0].state, "not_ready");
+  // Busy is open and able, just not this second: it is said differently from "cannot take messages",
+  // so the site still offers the session and the message waits for it.
+  assert.equal(calls[0].state, "busy");
+});
+
+test("busy, a draft or a question on screen check in as busy; only 'cannot take messages' is not_ready", async () => {
+  for (const [why, state] of [["busy", "busy"], ["draft", "busy"], ["asking", "busy"], ["changed", "busy"], ["not_ready", "not_ready"]]) {
+    const { c, calls } = make({ ready: { ok: false, why } });
+    await c.poke();
+    assert.equal(calls[0].state, state, why);
+  }
+});
+
+test("a message that can never be typed is reported refused with the reason, once, never retried", async () => {
+  const { c, calls } = make({ typed: { outcome: "refused", why: "too_long" } });
+  await c.poke();
+  assert.deepEqual(actions(calls), ["check", "claim", "report:refused"]);
+  assert.equal(calls[2].reason, "too_long");
+});
+
+test("late proof: the message's own prompt turning up after the wait reports passed once, with the same ids", async () => {
+  let late;
+  const calls = [];
+  const c = createChatHandover({
+    post: async (b) => (calls.push(b), b.action === "claim" ? { ok: true, status: 200, json: { handover: { id: "h1", claimId: "c1", text: "t" } } } : { ok: true, status: 200, json: { ready: true, pending: true } }),
+    peer: { chatReady: () => ({ ok: true }), typeChat: async (_t, cb) => ((late = cb), { outcome: "unsure" }) },
+    appVersion: "0.4.16", machine: () => null, conversationId: () => null, resumed: false,
+  });
+  await c.poke();
+  assert.deepEqual(actions(calls), ["check", "claim", "report:unsure"]);
+  late();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(calls.at(-1), { action: "report", handoverId: "h1", claimId: "c1", result: "passed" });
 });
 
 test("nothing waiting: only the check-in", async () => {

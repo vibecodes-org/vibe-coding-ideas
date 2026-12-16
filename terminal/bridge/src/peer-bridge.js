@@ -7,7 +7,7 @@
 import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { tomlEscapedString } from "./session-agents.js";
-import { cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
+import { cleanChatText, cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
 import { appendScreen, readScreen } from "./screen-reader.js";
 import { antigravityHookEvent, chatSafe, noPersonKeys, personStartedPrompt, scanPersonKeys, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
 import { carryOnSentence } from "../../shared/carry-on-frames.mjs";
@@ -32,6 +32,8 @@ export const CODEX_CHAT_TOOL = "mcp__vibecodes__post_team_chat";
 export const CODEX_CHAT_TOOL_MATCHER = "^mcp__vibecodes__post_team_chat$";
 export const CODEX_PRE_TOOL_MATCHER = "^mcp__(.+__(offer_next_card|claim_next_step)|vibecodes__post_team_chat)$";
 const CHAT_CONFIRM_MS = 3000;
+// How long after an unconfirmed paste its own prompt still counts as late proof.
+const LATE_PROOF_MS = 30 * 60_000;
 const HOOK_TIMEOUT_SECONDS = 5;
 const SUBMIT_WAIT_MS = 3000;
 const PASTE_SETTLE_MS = 150;
@@ -270,6 +272,10 @@ export function createPeerBridge(deps) {
   // What the person typed here and whether they pressed Enter. Separate from the hook bookkeeping,
   // which forgets keys when a hook fires; cleared only when a prompt they started is reported.
   let personKeys = noPersonKeys();
+  // A chat message that was typed but not confirmed in time. If the prompt that IS that text turns up
+  // later (the agent was slow), the site is told once, so "unsure" can become "passed".
+  /** @type {{ text: string, cb: () => void, until: number } | null} */
+  let pendingLate = null;
   let codexConversation = null;
 
   // Card 8d85be83: tell the bridge how many messages just reached the session
@@ -384,6 +390,15 @@ export function createPeerBridge(deps) {
   // A prompt began (UserPromptSubmit). Tells the chat confirmation about it, and tells the site when
   // the PERSON typed it (not the app, not a hand-over), so a later approval is theirs.
   function notePromptStarted(promptText) {
+    if (!chatWait && pendingLate) {
+      const late = pendingLate;
+      if (now() > late.until) pendingLate = null;
+      else if (typeof promptText === "string" && sameText(promptText, late.text)) {
+        pendingLate = null;
+        try { late.cb(); } catch { /* best effort */ }
+        return;
+      }
+    }
     if (chatWait) {
       const w = chatWait;
       chatWait = null;
@@ -637,12 +652,14 @@ export function createPeerBridge(deps) {
      * Enter if anything changed after the paste. "typed": the agent confirmed this very prompt began.
      * "not_typed": nothing was pasted (the message can wait). "unsure": it was pasted, or Enter was
      * pressed, and we can't prove it was taken: it is never sent again.
+     * "refused": this text can never be typed (too long, or not text), so it is never retried.
      * @param {string} text
-     * @returns {Promise<{ outcome: "typed" } | { outcome: "not_typed", why: "busy"|"draft"|"asking"|"changed"|"not_ready"|"failed" } | { outcome: "unsure" }>}
+     * @param {() => void} [onLate] called once if an unconfirmed message's own prompt turns up later
+     * @returns {Promise<{ outcome: "typed" } | { outcome: "not_typed", why: "busy"|"draft"|"asking"|"changed"|"not_ready"|"failed" } | { outcome: "refused", why: "too_long"|"failed" } | { outcome: "unsure" }>}
      */
-    async typeChat(text) {
-      const cleaned = cleanPeerText(text);
-      if (!cleaned.ok) return { outcome: "not_typed", why: "failed" };
+    async typeChat(text, onLate) {
+      const cleaned = cleanChatText(text);
+      if (!cleaned.ok) return { outcome: "refused", why: cleaned.reason === "too-long" ? "too_long" : "failed" };
       const ready = api.chatReady();
       if (!ready.ok) return { outcome: "not_typed", why: ready.why };
       const seq = state.keySeq;
@@ -662,6 +679,9 @@ export function createPeerBridge(deps) {
       const result = await Promise.race([confirmed, delay(CHAT_CONFIRM_MS).then(() => "none")]);
       chatWait = null;
       state = endTyping(state, { pasted: true, submitted: result === "match" });
+      if (result !== "match" && result === "none" && onLate && agent !== "antigravity") {
+        pendingLate = { text: cleaned.text, cb: onLate, until: now() + LATE_PROOF_MS };
+      }
       return result === "match" ? { outcome: "typed" } : { outcome: "unsure" };
     },
 
