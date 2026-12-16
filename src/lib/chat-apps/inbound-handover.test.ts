@@ -46,7 +46,8 @@ beforeEach(() => {
   post.mockReset().mockResolvedValue({});
   route.mockReset().mockResolvedValue([]);
   cancel.mockReset().mockResolvedValue(true);
-  listSessions.mockReset().mockResolvedValue({ ready: [{ sid: SID, tool: "claude", machine: "Studio Mac", tab: null, createdAt: "2026-12-16T00:00:00Z" }], outdated: [] });
+  const studio = { sid: SID, tool: "claude", machine: "Studio Mac", tab: null, createdAt: "2026-12-16T00:00:00Z" };
+  listSessions.mockReset().mockResolvedValue({ ready: [studio], choosable: [{ ...studio, closed: false }], outdated: [] });
 });
 
 describe("Telegram: passing a message on", () => {
@@ -107,7 +108,8 @@ describe("Telegram: passing a message on", () => {
   });
 
   it("choosing from a plain question can pick a session of any tool, and the line names that tool", async () => {
-    listSessions.mockResolvedValue({ ready: [{ sid: SID, tool: "claude", machine: "A", tab: null, createdAt: "1" }, { sid: "ffff0000ffff0000", tool: "codex", machine: "B", tab: null, createdAt: "2" }], outdated: [] });
+    const both = [{ sid: SID, tool: "claude", machine: "A", tab: null, createdAt: "1" }, { sid: "ffff0000ffff0000", tool: "codex", machine: "B", tab: null, createdAt: "2" }];
+    listSessions.mockResolvedValue({ ready: both, choosable: both.map((x) => ({ ...x, closed: false })), outdated: [] });
     const { fake, call } = setup({ ...live, any_tool: true });
     await handleTelegramUpdate(fake.client, press(`s:${H}:ffff0000`), call as never);
     expect(fake.rpcCalls[0]).toMatchObject({ name: "choose_team_chat_handover", args: { p_id: H, p_owner: "u1", p_sid: "ffff0000ffff0000" } });
@@ -115,7 +117,8 @@ describe("Telegram: passing a message on", () => {
   });
 
   it("a named-tool question still only offers that tool's sessions", async () => {
-    listSessions.mockResolvedValue({ ready: [{ sid: SID, tool: "claude", machine: "A", tab: null, createdAt: "1" }, { sid: "ffff0000ffff0000", tool: "codex", machine: "B", tab: null, createdAt: "2" }], outdated: [] });
+    const both = [{ sid: SID, tool: "claude", machine: "A", tab: null, createdAt: "1" }, { sid: "ffff0000ffff0000", tool: "codex", machine: "B", tab: null, createdAt: "2" }];
+    listSessions.mockResolvedValue({ ready: both, choosable: both.map((x) => ({ ...x, closed: false })), outdated: [] });
     const { fake, call } = setup({ ...live, any_tool: false });
     await handleTelegramUpdate(fake.client, press(`s:${H}:ffff0000`), call as never);
     expect(fake.rpcCalls).toHaveLength(0);
@@ -162,6 +165,28 @@ describe("Telegram: passing a message on", () => {
     await handleTelegramUpdate(fake.client, press(`s:${H}:ffffffff`), call as never);
     expect(popup(call)[0]).toMatch(/already been handled/);
     expect(fake.rpcCalls).toHaveLength(0);
+  });
+
+  // Fault 6: the question offered this session, and it has closed (or was busy) since. The message
+  // must wait for it, not be lost behind a pop-up.
+  it("pressing the button for a session that has closed since the question keeps the message, waiting as closed", async () => {
+    const gone = { sid: SID, tool: "claude", machine: "Studio Mac", tab: null, createdAt: "1", closed: true };
+    listSessions.mockResolvedValue({ ready: [], choosable: [gone], outdated: [] });
+    const { fake, call } = setup(live);
+    await handleTelegramUpdate(fake.client, press(`s:${H}:abcdef01`), call as never);
+    expect(fake.rpcCalls[0]).toMatchObject({ name: "choose_team_chat_handover", args: { p_id: H, p_owner: "u1", p_sid: SID } });
+    expect(popup(call)[0]).toBeUndefined();
+    const edit = call.mock.calls.find((x) => x[0] === "editMessageText")?.[1] as { text: string };
+    expect(edit.text).toMatch(/^Claude on Studio Mac has closed, so this is waiting\. It gets this if you resume it/);
+  });
+
+  it("a closed session of a different tool than the question named is still refused", async () => {
+    const gone = { sid: SID, tool: "codex", machine: "Studio Mac", tab: null, createdAt: "1", closed: true };
+    listSessions.mockResolvedValue({ ready: [], choosable: [gone], outdated: [] });
+    const { fake, call } = setup({ ...live, any_tool: false });
+    await handleTelegramUpdate(fake.client, press(`s:${H}:abcdef01`), call as never);
+    expect(fake.rpcCalls).toHaveLength(0);
+    expect(popup(call)[0]).toMatch(/already been handled/);
   });
 
   it("the database refusing the choice is stale", async () => {

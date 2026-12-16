@@ -62,6 +62,31 @@ export function readySessions(rows: SessionRow[], now = Date.now()): ReadySessio
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+/**
+ * Sessions a Telegram "which one?" button may still choose: the ones open now plus ones that have
+ * closed since the question was asked, so pressing the button never loses the message. Same
+ * checks as the list (able to take messages, new enough Mac app); `closed` says it is not open now.
+ */
+export function choosableSessions(rows: SessionRow[], now = Date.now()): (ReadySession & { closed: boolean })[] {
+  return rows
+    .filter(
+      (r) =>
+        (r.chat_state === "ready" || r.chat_state === "busy") &&
+        !!r.chat_ready_at &&
+        helperCanTakeChatHandover(r.chat_app_version) &&
+        (r.agent === "claude" || r.agent === "codex" || r.agent === "antigravity"),
+    )
+    .map((r) => ({
+      sid: r.sid,
+      tool: r.agent as SessionTool,
+      machine: (r.chat_machine ?? r.machine_label)?.trim() || null,
+      tab: r.display_name?.trim() || null,
+      createdAt: r.created_at,
+      closed: r.status !== "active" || Date.parse(r.expires_at) <= now,
+    }))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
 /** How a session is named in a list. Mac name; the tab name when the Macs match or are unknown. */
 export function choiceLabels(options: ReadySession[]): { sid: string; label: string }[] {
   const macs = new Set(options.map((o) => (o.machine ?? "").toLowerCase()));
@@ -159,17 +184,17 @@ export async function listSessionsForChat(
   service: Client,
   ownerId: string,
   ideaId: string,
-): Promise<{ ready: ReadySession[]; outdated: SessionTool[] }> {
+): Promise<{ ready: ReadySession[]; choosable: (ReadySession & { closed: boolean })[]; outdated: SessionTool[] }> {
   const { data, error } = await service
     .from("terminal_sessions")
     .select("sid, agent, status, expires_at, chat_ready_at, chat_app_version, chat_machine, chat_state, machine_label, display_name, created_at")
     .eq("user_id", ownerId)
     .eq("idea_id", ideaId)
-    .eq("status", "active")
+    .order("created_at", { ascending: false })
     .limit(200);
   if (error) throw new Error(`Could not read your sessions: ${error.message}`);
   const rows = (data ?? []) as SessionRow[];
-  return { ready: readySessions(rows), outdated: outdatedTools(rows) };
+  return { ready: readySessions(rows), choosable: choosableSessions(rows), outdated: outdatedTools(rows) };
 }
 
 export interface RouteInput {
@@ -251,7 +276,7 @@ async function routePlain(service: Client, input: RouteInput): Promise<RoutedHan
         return [{ id: await insertHandover(service, { ...base, state: "refused", reason, any_tool: true }), tool: plan.tool, state: "refused", label: null, reason, anyTool: true }];
       }
       const id = await insertHandover(service, { ...base, state: "waiting", target_sid: plan.sid, target_label: plan.label || null });
-      if (id) void nudgeSessionForChat(input.ownerId, plan.sid);
+      if (id) await nudgeSessionForChat(input.ownerId, plan.sid);
       return [{ id, tool: plan.tool, state: "waiting", label: plan.label || null, reason: null }];
     }
     if (plan.kind === "choose") {
@@ -325,7 +350,7 @@ export async function routeChatToSessions(service: Client, input: RouteInput): P
         }
         const id = await insertHandover(service, { ...base, state: "waiting", target_sid: plan.sid, target_label: plan.label || null });
         out.push({ id, tool: plan.tool, state: "waiting", label: plan.label || null, reason: null });
-        if (id) void nudgeSessionForChat(input.ownerId, plan.sid);
+        if (id) await nudgeSessionForChat(input.ownerId, plan.sid);
       } else if (plan.kind === "choose") {
         const id = await insertHandover(service, { ...base, state: "choosing" });
         out.push({ id, tool: plan.tool, state: "choose", label: null, reason: null, options: plan.options });

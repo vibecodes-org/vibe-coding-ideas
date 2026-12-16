@@ -108,6 +108,15 @@ describe("planHandover", () => {
   });
 });
 
+describe("handoverStatusText: cancelled", () => {
+  it("says the person chose not to pass it on when they pressed the button", () => {
+    expect(handoverStatusText({ state: "cancelled", tool: "claude", reason: "owner" })).toBe("Not passed on: you chose not to pass it on");
+  });
+  it("says the message was deleted only when it was", () => {
+    expect(handoverStatusText({ state: "cancelled", tool: "claude", reason: "deleted" })).toBe("Not passed on: the message was deleted");
+  });
+});
+
 describe("handoverStatusText", () => {
   it("says what happened in plain words", () => {
     expect(handoverStatusText({ state: "passed", tool: "claude", label: "Claude on Studio", passedAt: "2026-12-16T14:06:00Z" })).toBe("Passed to Claude on Studio at 14:06");
