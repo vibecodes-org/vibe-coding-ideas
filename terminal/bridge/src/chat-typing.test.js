@@ -143,9 +143,10 @@ for (const agent of ["claude", "codex"]) {
     assert.notEqual(bridge.chatReady().why, "draft", "cleared: no longer a leftover draft (a key was pressed, so the usual stray-key rule applies instead)");
   });
 
-  test(`${agent}: a real prompt start lifts the leftover-text block`, async () => {
+  test(`${agent}: the person's own prompt lifts the leftover-text block`, async () => {
     const { bridge, at } = ready(agent);
     await bridge.typeChat(TEXT);
+    bridge.handleInput("the person typed and sent their own words\r");
     hook(bridge, "UserPromptSubmit", { prompt: "the person typed and sent their own words" });
     hook(bridge, "Stop");
     at(2000);
@@ -384,4 +385,195 @@ test("codex: the conversation id comes from the hook's session_id, once, and onl
   bridge.handleHook({ hook_event_name: "Stop", session_id: id });
   assert.equal(bridge.codexConversationId, id);
   assert.deepEqual(seen, [id]);
+});
+
+// ── Round 3 rework (card 1158): the rule, then every sequence the review ran ────────────────────────
+// (a) The approval block lifts only on a prompt the person sent after the chat message went in.
+// (b) Leftover text clears only when the box is known to be empty.
+const NOTICE = "<task-notification>\n<task-id>b1</task-id> finished</task-notification>";
+const helperTurn = (b) => {
+  hook(b, "UserPromptSubmit", { prompt: NOTICE });
+  hook(b, "Stop");
+};
+async function handOver(m, text = TEXT) {
+  const p = m.bridge.typeChat(text);
+  await flush();
+  hook(m.bridge, "UserPromptSubmit", { prompt: text });
+  assert.deepEqual(await p, { outcome: "typed" });
+  hook(m.bridge, "Stop");
+  m.at(2000);
+}
+
+for (const agent of ["claude", "codex"]) {
+  for (const line of ["/model\r", "!ls\r"]) {
+    test(`${agent}: ${JSON.stringify(line)} typed BEFORE the hand-over, a helper turn, the hand-over, then a scheduled prompt: nobody spoke`, async () => {
+      const m = ready(agent);
+      m.bridge.handleInput(line); // starts no prompt
+      helperTurn(m.bridge);
+      m.at(10);
+      if (agent === "claude") {
+        m.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n"); // the box is visibly empty
+        m.at(2000);
+        await handOver(m);
+        m.at(60_000);
+        hook(m.bridge, "UserPromptSubmit", { prompt: "check the deploy again" });
+        assert.equal(m.owner.length, 0);
+      } else {
+        // Codex cannot be read off the screen: the typed words keep blocking, so no hand-over happens at all.
+        m.at(2000);
+        assert.deepEqual(await m.bridge.typeChat(TEXT), { outcome: "not_typed", why: "draft" });
+      }
+    });
+
+    test(`${agent}: ${JSON.stringify(line)} typed AFTER the hand-over, then a scheduled prompt inside five minutes: nobody spoke`, async () => {
+      const m = ready(agent);
+      await handOver(m);
+      m.bridge.handleInput(line);
+      m.at(60_000);
+      hook(m.bridge, "UserPromptSubmit", { prompt: "check the deploy again" });
+      assert.equal(m.owner.length, 0);
+    });
+  }
+
+  for (const [label, keys] of [["Option+Enter", "half a thought\x1b\r"], ["backslash then Enter", "half a thought\\\r"], ["Ctrl+J", "half a thought\n"]]) {
+    test(`${agent}: ${label} is a new line, not a send: the next scheduled prompt does not lift the block`, async () => {
+      const m = ready(agent);
+      await handOver(m);
+      m.bridge.handleInput(keys);
+      hook(m.bridge, "UserPromptSubmit", { prompt: "check the deploy again" });
+      assert.equal(m.owner.length, 0);
+    });
+  }
+
+  test(`${agent}: keys typed before a late-proof prompt are forgotten too`, async () => {
+    const m = ready(agent);
+    let late = 0;
+    assert.deepEqual(await m.bridge.typeChat(TEXT, () => late++), { outcome: "unsure" });
+    m.bridge.handleInput("\x15"); // the person empties the box
+    m.bridge.handleInput("go on\r");
+    hook(m.bridge, "UserPromptSubmit", { prompt: TEXT }); // our text turns up late
+    assert.equal(late, 1);
+    hook(m.bridge, "Stop");
+    hook(m.bridge, "UserPromptSubmit", { prompt: "check the deploy again" });
+    assert.equal(m.owner.length, 0, "the typed keys were used up on, or forgotten at, the late proof");
+  });
+
+  // Both directions: real speech after the hand-over still lifts the block, so nobody is stuck.
+  for (const [label, keys, prompt] of [
+    ["one word", "go\r", "go"],
+    ["one digit", "2\r", "2"],
+    ["a paste", "\x1b[200~some pasted words\x1b[201~\r", "some pasted words"],
+    ["a slash command that starts a prompt", "/review the build\r", "/review the build"],
+  ]) {
+    test(`${agent}: after the hand-over, ${label} then Enter still lifts the block`, async () => {
+      const m = ready(agent);
+      await handOver(m);
+      m.bridge.handleInput(keys);
+      hook(m.bridge, "UserPromptSubmit", { prompt });
+      assert.equal(m.owner.length, 1);
+    });
+  }
+
+  test(`${agent}: after the hand-over, a prompt queued while busy still lifts the block`, async () => {
+    const m = ready(agent);
+    await handOver(m);
+    hook(m.bridge, "UserPromptSubmit", { prompt: "do the long thing" });
+    m.bridge.handleInput("and then this one\r");
+    hook(m.bridge, "Stop");
+    helperTurn(m.bridge);
+    hook(m.bridge, "UserPromptSubmit", { prompt: "and then this one" });
+    assert.equal(m.owner.length, 1, "the helper's notice in between did not use the keys up");
+  });
+
+  // Fault 2 of this round: a helper's notice must not clear the leftover-text block.
+  test(`${agent}: half a sentence in the box, then a helper's notice turn: still blocked, nothing is pasted`, async () => {
+    const m = ready(agent);
+    m.bridge.handleInput("please do not del");
+    assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
+    helperTurn(m.bridge);
+    m.at(2000);
+    assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
+    const before = m.writes.length;
+    assert.deepEqual(await m.bridge.typeChat(TEXT), { outcome: "not_typed", why: "draft" });
+    assert.equal(m.writes.length, before);
+    // an unprefixed scheduled prompt is no better
+    hook(m.bridge, "UserPromptSubmit", { prompt: "check the deploy again" });
+    hook(m.bridge, "Stop");
+    m.at(2000);
+    assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
+  });
+
+  test(`${agent}: an unconfirmed first message, then a helper's notice turn: the second message is not pasted after it`, async () => {
+    const m = ready(agent);
+    assert.deepEqual(await m.bridge.typeChat(TEXT), { outcome: "unsure" });
+    helperTurn(m.bridge);
+    m.at(2000);
+    hook(m.bridge, "UserPromptSubmit", { prompt: "check the deploy again" });
+    hook(m.bridge, "Stop");
+    m.at(2000);
+    const before = m.writes.length;
+    assert.deepEqual(await m.bridge.typeChat("a second message"), { outcome: "not_typed", why: "draft" });
+    assert.equal(m.writes.length, before);
+  });
+
+  // Both directions: the box really is emptied, so nobody stays stuck.
+  test(`${agent}: the person's own prompt, Ctrl-U and a prompt carrying our own pasted text all clear the block`, async () => {
+    const own = ready(agent);
+    own.bridge.handleInput("half a thought");
+    own.bridge.handleInput("and sent\r");
+    hook(own.bridge, "UserPromptSubmit", { prompt: "half a thoughtand sent" });
+    hook(own.bridge, "Stop");
+    own.at(2000);
+    assert.equal(own.bridge.chatReady().ok, true);
+    assert.equal(own.owner.length, 1);
+
+    const ctrl = ready(agent);
+    ctrl.bridge.handleInput("half a thought");
+    ctrl.bridge.handleInput("\x15");
+    helperTurn(ctrl.bridge);
+    ctrl.at(2000);
+    assert.equal(ctrl.bridge.chatReady().ok, true);
+
+    const ours = ready(agent);
+    assert.deepEqual(await ours.bridge.typeChat(TEXT), { outcome: "unsure" });
+    hook(ours.bridge, "UserPromptSubmit", { prompt: TEXT }); // somebody pressed Enter: our own text went in
+    hook(ours.bridge, "Stop");
+    ours.at(2000);
+    assert.equal(ours.bridge.chatReady().ok, true, "our pasted text started as a prompt: the box is empty");
+    assert.equal(ours.owner.length, 0, "and that is not the person speaking");
+  });
+}
+
+test("claude: an empty box visibly on screen after the person's last key was echoed clears the half-typed block", () => {
+  const m = ready("claude");
+  m.bridge.handleInput("abc\x7f\x7f\x7f");
+  assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
+  m.at(10);
+  m.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n"); // the box redrawn, empty
+  m.at(2000);
+  assert.deepEqual(m.bridge.chatReady(), { ok: true });
+});
+
+test("claude: words still in the box, or a screen older than the last key, do not clear the block", () => {
+  const a = ready("claude");
+  a.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n"); // empty box BEFORE the key
+  a.at(10);
+  a.bridge.handleInput("abc"); // no echo seen yet
+  a.at(2000);
+  assert.deepEqual(a.bridge.chatReady(), { ok: false, why: "draft" });
+  const b = ready("claude");
+  b.bridge.handleInput("abc");
+  b.at(10);
+  b.bridge.noteOutput("\x1b[2J> abc\n  ? for shortcuts\n");
+  b.at(2000);
+  assert.deepEqual(b.bridge.chatReady(), { ok: false, why: "draft" });
+});
+
+test("codex: an empty-looking box never clears the half-typed block (it cannot be read reliably)", () => {
+  const m = ready("codex");
+  m.bridge.handleInput("abc");
+  m.at(10);
+  m.bridge.noteOutput("\x1b[2J› \n  100% context left\n");
+  m.at(2000);
+  assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
 });

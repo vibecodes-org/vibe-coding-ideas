@@ -106,15 +106,18 @@ export function onInput(state, bytes) {
 /** How long typed words plus Enter stay valid while waiting for the prompt to start (a prompt queued while busy). */
 export const PERSON_SPOKE_MAX_MS = 5 * 60_000;
 
-/** @typedef {{ text: boolean, enter: boolean, at: number }} PersonKeys */
-export const noPersonKeys = () => ({ text: false, enter: false, at: 0 });
+/** @typedef {{ text: boolean, enter: boolean, at: number, line: string, cmd: string | null }} PersonKeys */
+export const noPersonKeys = () => ({ text: false, enter: false, at: 0, line: "", cmd: null });
 
 /**
  * What the person pressed in THIS session: did they type (or paste) words, and then press Enter?
  * Kept apart from the app's own typing and from anything an agent starts by itself. Terminal replies
- * and stray keys (arrows, a lone Escape) count for nothing; Ctrl-C / Ctrl-U empty the box; keys
- * pressed while a question is on screen answer the question and count for nothing. A paste counts
- * as words, and an Enter inside the paste is part of the paste, not a press of Enter.
+ * and stray keys (arrows, a lone Escape, Alt-keys) count for nothing; Ctrl-C / Ctrl-U empty the box;
+ * keys pressed while a question is on screen answer the question and count for nothing. A paste counts
+ * as words, and an Enter inside the paste is part of the paste, not a press of Enter. Option+Enter
+ * (Escape then Enter), Ctrl+J and a backslash before Enter make a new line: they send nothing. A line
+ * that starts with / or ! may start no prompt at all (/model, !ls), so it counts only when the prompt
+ * that begins starts with the same line (`cmd`).
  * @param {PersonKeys} prev @param {string} bytes @param {boolean} asking @param {number} now
  * @returns {PersonKeys}
  */
@@ -126,7 +129,7 @@ export function scanPersonKeys(prev, bytes, asking, now) {
   // Bracketed pastes first: their content is words, their line breaks are not Enter.
   keys = keys.replace(/\x1b\[200~([\s\S]*?)(?:\x1b\[201~|$)/g, (_m, body) => {
     // eslint-disable-next-line no-control-regex
-    if (/[^\x00-\x1f\x7f]/.test(body)) cur = { text: true, enter: false, at: now };
+    if (/[^\x00-\x1f\x7f]/.test(body)) cur = { ...cur, text: true, enter: false, at: now, line: (cur.line + body).slice(-2000) };
     return "";
   });
   keys = keys
@@ -135,12 +138,22 @@ export function scanPersonKeys(prev, bytes, asking, now) {
     // eslint-disable-next-line no-control-regex
     .replace(/\x1bO./g, "")
     // eslint-disable-next-line no-control-regex
-    .replace(/\x1b./g, ""); // Alt-keys and a lone Escape
+    .replace(/\x1b[\s\S]/g, ""); // Alt-keys (Option+Enter included) and a lone Escape
   for (const ch of keys) {
     if (ch === "\x03" || ch === "\x15") cur = noPersonKeys();
-    else if (ch === "\r" || ch === "\n") {
-      if (cur.text) cur = { text: true, enter: true, at: now };
-    } else if (ch >= " " && ch !== "\x7f") cur = { text: true, enter: false, at: now };
+    else if (ch === "\r") {
+      if (cur.line.endsWith("\\")) cur = { ...cur, line: cur.line.slice(0, -1) + "\n", at: now }; // backslash + Enter: a new line
+      else if (cur.text) {
+        const line = cur.line.trim();
+        cur = { text: true, enter: true, at: now, line: "", cmd: line === "" ? cur.cmd : /^[/!]/.test(line) ? line : null };
+      }
+    } else if (ch === "\n") {
+      if (cur.text) cur = { ...cur, enter: false, line: cur.line + "\n", at: now }; // Ctrl+J: a new line
+    } else if (ch === "\x7f") {
+      cur = { ...cur, line: cur.line.slice(0, -1) };
+    } else if (ch >= " ") {
+      cur = { ...cur, text: true, enter: false, at: now, line: (cur.line + ch).slice(-2000) };
+    }
   }
   return cur;
 }
@@ -159,6 +172,8 @@ export function personStartedPrompt(keys, promptText, now) {
   if (!keys.text || !keys.enter) return false;
   if (now - keys.at > PERSON_SPOKE_MAX_MS) return false;
   if (typeof promptText === "string" && NOT_THE_PERSON.test(promptText)) return false;
+  // A /command or !shell line may start no prompt at all. Only a prompt that begins with it is the person's.
+  if (keys.cmd && !(typeof promptText === "string" && promptText.trimStart().startsWith(keys.cmd))) return false;
   return true;
 }
 
@@ -192,8 +207,10 @@ export function withoutTerminalReplies(bytes) {
  */
 export function onHook(state, ev, now) {
   const r = onHookCore(state, ev, now);
-  // A turn starting means the box was submitted; a turn ending clears "a key was pressed since".
-  if (ev.name === "UserPromptSubmit") return { ...r, state: { ...r.state, keyed: false, chatDraft: false } };
+  // A turn starting clears "a key was pressed since". It does NOT clear the half-typed-text block
+  // (chatDraft): a helper's notice or a scheduled prompt starts turns without emptying the box. The
+  // bridge clears chatDraft only when the box is known to be empty (see peer-bridge notePromptStarted).
+  if (ev.name === "UserPromptSubmit") return { ...r, state: { ...r.state, keyed: false } };
   if (ev.name === "Stop" || ev.name === "StopHeld") return { ...r, state: { ...r.state, keyed: false } };
   return r;
 }

@@ -9,7 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { tomlEscapedString } from "./session-agents.js";
 import { cleanChatText, cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
 import { appendScreen, readScreen } from "./screen-reader.js";
-import { antigravityHookEvent, chatSafe, noPersonKeys, personStartedPrompt, scanPersonKeys, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
+import { antigravityHookEvent, chatSafe, isRealKey, noPersonKeys, personStartedPrompt, scanPersonKeys, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
 import { carryOnSentence } from "../../shared/carry-on-frames.mjs";
 import { sanitizeConversationId } from "../../shared/control-frames.mjs";
 
@@ -276,6 +276,13 @@ export function createPeerBridge(deps) {
   // later (the agent was slow), the site is told once, so "unsure" can become "passed".
   /** @type {{ text: string, cb: () => void, until: number } | null} */
   let pendingLate = null;
+  // The chat text we pasted and could not prove went in. While it may still sit in the box, only the
+  // person's own prompt, a prompt that carries this text, Ctrl-C / Ctrl-U or (Claude) a visibly empty
+  // box clear the half-typed block. A helper's notice proves nothing about the box.
+  let leftoverText = null;
+  // When the person last pressed a key here, or the app last pasted: a screen older than this says
+  // nothing about what is in the box now.
+  let boxTouchedAt = 0;
   let codexConversation = null;
 
   // Card 8d85be83: tell the bridge how many messages just reached the session
@@ -385,6 +392,7 @@ export function createPeerBridge(deps) {
     refreshCarryOnReasons();
   }
 
+  const normalizeText = (a) => String(a ?? "").replace(/\r\n?/g, "\n").trim();
   const sameText = (a, b) => String(a ?? "").replace(/\r\n?/g, "\n").trim() === String(b ?? "").replace(/\r\n?/g, "\n").trim();
 
   // A prompt began (UserPromptSubmit). Tells the chat confirmation about it, and tells the site when
@@ -395,6 +403,9 @@ export function createPeerBridge(deps) {
       if (now() > late.until) pendingLate = null;
       else if (typeof promptText === "string" && sameText(promptText, late.text)) {
         pendingLate = null;
+        // Our own text went in as a prompt: the box is empty, and the keys from before say nothing.
+        personKeys = noPersonKeys();
+        clearLeftover();
         try { late.cb(); } catch { /* best effort */ }
         return;
       }
@@ -402,6 +413,8 @@ export function createPeerBridge(deps) {
     if (chatWait) {
       const w = chatWait;
       chatWait = null;
+      // Keys pressed before our message went in are not speech after it.
+      personKeys = noPersonKeys();
       // Claude and Codex say what the prompt was: only OUR text proves it. Antigravity doesn't say.
       w.resolve(agent === "antigravity" || sameText(promptText, w.text) ? "match" : "other");
       return;
@@ -410,9 +423,27 @@ export function createPeerBridge(deps) {
     if (submitWaiters.length > 0) return;
     // Only when the person typed words and pressed Enter in THIS session for this prompt. A helper
     // finishing, a scheduled turn, another session's message: none of those lift the approval block.
-    if (!personStartedPrompt(personKeys, promptText, now())) return;
+    const person = personStartedPrompt(personKeys, promptText, now());
+    // A prompt that carries the text we pasted: it went in, so the box is empty. It is not the person speaking.
+    const ours = leftoverText != null && typeof promptText === "string" && normalizeText(promptText).includes(normalizeText(leftoverText));
+    // The box is known to be empty only after the person's own prompt or our own text. A helper's notice
+    // or a scheduled prompt does not say anything about it.
+    if (state.chatDraft && (person || ours)) {
+      state = { ...state, chatDraft: false };
+      leftoverText = null;
+    }
+    if (ours) {
+      personKeys = noPersonKeys();
+      return;
+    }
+    if (!person) return;
     personKeys = noPersonKeys();
     try { deps.sendOwnerSpoke?.(); } catch { /* best effort */ }
+  }
+
+  function clearLeftover() {
+    leftoverText = null;
+    if (state.chatDraft) state = { ...state, chatDraft: false };
   }
 
   function handleAntigravityHook(json) {
@@ -503,6 +534,7 @@ export function createPeerBridge(deps) {
 
     /** The person's keystrokes (after decryption). */
     handleInput(bytes) {
+      if (isRealKey(bytes)) boxTouchedAt = now();
       personKeys = scanPersonKeys(personKeys, bytes, state.phase === "asking", now());
       state = onInput(state, bytes);
       refreshCarryOnReasons();
@@ -644,6 +676,12 @@ export function createPeerBridge(deps) {
       const quietMs = now() - (lastOutputAt ?? createdAt);
       // Antigravity can't be read off the screen; Claude and Codex are, but only Claude is trusted after a stray key.
       const screen = readScreen(screenTail, agent);
+      // Claude only: an empty box visibly on screen, drawn after the last key or paste, means the
+      // half-typed text is gone (backspaced away, recalled and cleared). Codex and Antigravity cannot be
+      // read that way, so they never clear on it.
+      if (state.chatDraft && agent === "claude" && screen === "prompt" && state.phase === "idle" && lastOutputAt != null && lastOutputAt >= boxTouchedAt) {
+        clearLeftover();
+      }
       return chatSafe(state, { agent, screen, quietMs });
     },
 
@@ -663,13 +701,18 @@ export function createPeerBridge(deps) {
       const ready = api.chatReady();
       if (!ready.ok) return { outcome: "not_typed", why: ready.why };
       const seq = state.keySeq;
+      // Keys from before this message went in are not speech after it.
+      personKeys = noPersonKeys();
       state = { ...state, phase: "typing" };
+      boxTouchedAt = now();
       writePty(`\x1b[200~${cleaned.text}\x1b[201~`);
       await delay(PASTE_SETTLE_MS);
       // Anything at all since the paste (a hook, a key, a question) and the text stays unsent in the box.
       if (state.phase !== "typing" || state.keySeq !== seq || state.draft || state.chatDraft) {
         log("warn", "chat message pasted but not submitted (state changed)", { phase: state.phase });
         state = endTyping(state, { pasted: true, submitted: false });
+        leftoverText = cleaned.text;
+        personKeys = noPersonKeys();
         return { outcome: "unsure" };
       }
       const confirmed = new Promise((resolve) => {
@@ -681,6 +724,10 @@ export function createPeerBridge(deps) {
       state = endTyping(state, { pasted: true, submitted: result === "match" });
       if (result !== "match" && result === "none" && onLate && agent !== "antigravity") {
         pendingLate = { text: cleaned.text, cb: onLate, until: now() + LATE_PROOF_MS };
+      }
+      if (result !== "match") {
+        leftoverText = cleaned.text;
+        personKeys = noPersonKeys();
       }
       return result === "match" ? { outcome: "typed" } : { outcome: "unsure" };
     },
