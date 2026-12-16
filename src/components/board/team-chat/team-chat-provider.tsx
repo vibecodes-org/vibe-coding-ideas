@@ -73,6 +73,15 @@ interface TeamChatContextValue {
   handovers: Map<string, TeamChatHandover[]>;
   /** Your open sessions on this project (empty for people who have none). */
   sessions: ChatSession[];
+  /**
+   * True when one of your open sessions can really take a message from here (its Mac app is new
+   * enough). Everything that promises messaging a session is gated on this. With no session open
+   * there is no app version to check, so it is false.
+   */
+  canMessageSessions: boolean;
+  /** A request to put words in the message box ("Write to @Claude"). It sends nothing. */
+  draftRequest: { text: string; n: number } | null;
+  requestDraft: (text: string) => void;
   /** The message being replied to, if any. */
   replyTo: TeamChatMessageRow | null;
   setReplyTo: (m: TeamChatMessageRow | null) => void;
@@ -132,6 +141,8 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   const [handoverRows, setHandoverRows] = useState<TeamChatHandover[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [replyTo, setReplyTo] = useState<TeamChatMessageRow | null>(null);
+  const [draftRequest, setDraftRequest] = useState<{ text: string; n: number } | null>(null);
+  const requestDraft = useCallback((text: string) => setDraftRequest((d) => ({ text, n: (d?.n ?? 0) + 1 })), []);
   const openRef = useRef(false);
   const lastReadRef = useRef<string | null>(null);
   const atNewestRef = useRef(false);
@@ -672,6 +683,9 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     reportAtNewest,
     handovers,
     sessions,
+    canMessageSessions: sessions.some((x) => !x.old),
+    draftRequest,
+    requestDraft,
     replyTo,
     setReplyTo,
   };

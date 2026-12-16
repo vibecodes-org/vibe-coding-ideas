@@ -30,7 +30,7 @@ const inAppLabels: Record<string, string> = {
   status_changes: "Idea status updates",
   task_mentions: "Task mentions",
   comment_mentions: "Comment mentions",
-  team_chat_mentions: "Team chat mentions",
+  team_chat_mentions: "Chat mentions",
   discussions: "New discussions & replies",
   discussion_mentions: "Discussion mentions",
   collaboration_requests: "Collaboration requests",

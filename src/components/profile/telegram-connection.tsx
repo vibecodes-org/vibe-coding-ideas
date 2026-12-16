@@ -61,7 +61,7 @@ const CONNECT_PROBLEMS = {
     button: "Try again",
   },
   unreachable: {
-    text: "We couldn't reach Telegram just now. Your team chat still works as normal.",
+    text: "We couldn't reach Telegram just now. Your chat still works as normal.",
     button: "Try again",
   },
 } as const;
@@ -232,7 +232,7 @@ export function TelegramDialog({
               <TelegramPlane className="h-5 w-5" />
               Telegram
             </DialogTitle>
-            <DialogDescription>Get team chat messages on Telegram and reply from there.</DialogDescription>
+            <DialogDescription>Get chat messages on Telegram and reply from there.</DialogDescription>
           </DialogHeader>
 
           {phase.k === "loading" && <p className="py-4 text-sm text-muted-foreground">Loading…</p>}
@@ -413,7 +413,7 @@ export function TelegramDialog({
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect Telegram?</AlertDialogTitle>
             <AlertDialogDescription>
-              You&apos;ll stop getting team chat messages on Telegram, and you won&apos;t be able to reply from there. Messages
+              You&apos;ll stop getting chat messages on Telegram, and you won&apos;t be able to reply from there. Messages
               already sent stay in your Telegram until you delete them. We keep your project switches, so they&apos;re the same
               if you connect again.
             </AlertDialogDescription>
@@ -468,7 +468,7 @@ function Info({ project, before }: { project?: string; before: boolean }) {
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
       <p>
-        You get the team chat of each project you switch on, privately on Telegram. Reply there and your reply appears in
+        You get the chat of each project you switch on, privately on Telegram. Reply there and your reply appears in
         that project&apos;s chat.
       </p>
       <p className="text-foreground">{middle}</p>

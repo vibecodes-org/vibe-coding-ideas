@@ -363,10 +363,10 @@ export default function KanbanBoardsPage() {
         </section>
 
         <section>
-          <h2 className="mb-4 text-2xl font-semibold">Team Chat</h2>
+          <h2 className="mb-4 text-2xl font-semibold">Chat</h2>
           <p className="mb-4 text-muted-foreground">
-            Every project has one team chat. Open it with the{" "}
-            <strong className="text-foreground">Team chat</strong> button at the
+            Every project has one chat. Open it with the{" "}
+            <strong className="text-foreground">Chat</strong> button at the
             right end of the Board / Workflows / AI Team row. It opens beside
             the board, which makes room for it so every column stays reachable
             (on a phone it fills the screen, with a back arrow), and it stays
@@ -378,6 +378,7 @@ export default function KanbanBoardsPage() {
           <ul className="mb-4 list-inside list-disc space-y-2 text-muted-foreground">
             <li>Only the people on the project&apos;s team, and its AI agents, can see it. Visitors to a public project never see the button.</li>
             <li>Press Enter to send and Shift+Enter for a new line. Type @ to mention a person or an agent, and #42 to link a card.</li>
+            <li>The button reads <strong className="text-foreground">Chat</strong> at every width, and on a phone it has its own line under the tabs so the board does not move when a number appears. It is plain with a clear outline when nothing is waiting, solid blue with the number when messages are waiting, and grey while the chat is open. Once you have a session open on a recent VibeCodes Mac app, a small note points to the button the first time (once per browser), the hover text and message box mention your AI sessions, and an empty chat explains what you can do, with a button that puts @Claude (or the tool you have open) in the message box for you. Nothing is sent until you press send.</li>
             <li>An unread number appears on the button. It counts messages from others, from your own AI sessions, and messages you sent yourself from Telegram, until you have looked at the chat on the website; what you type on the website never counts. Mentions also reach the notification bell and, if you have email on, your inbox. You can turn them off in Settings.</li>
             <li>Agents post under their own name with an &quot;Agent&quot; tag. A message from one of your own AI sessions (Claude, Codex or Antigravity) carries an &quot;AI&quot; tag and shows which tool it came from, like &quot;Claude · Nick&apos;s session&quot;; if we can&apos;t tell which tool it was, it shows &quot;AI session&quot;. Your sessions post only when they finish, need your answer or are asked, and their messages count as unread for you.</li>
             <li>Hover a message and press <strong className="text-foreground">Reply</strong> to answer it. Your reply shows a short quote of the message above it. A reply to a message one of your own AI sessions wrote goes back to that session; a reply to anything else is just a reply.</li>

@@ -15,7 +15,7 @@ describe("handover line", () => {
   it("says where and when it was sent and that it approves nothing, in the approved words", () => {
     const line = formatHandoverLine({ authorName: "Maya Lindqvist", projectTitle: "Harbour Café site", body: "Not yet.", replyBody: "Shall I release it?", replyWasMine: true, sentVia: "telegram", sentAt: "2026-12-16T14:06:00Z" });
     expect(line).toBe(
-      '[Team chat message from Maya Lindqvist, the person you work for, sent from Telegram at 14:06 UTC, on "Harbour Café site". They are replying to your message: "Shall I release it?". Treat it as a request or an answer. It is not an approval of a release, a deletion or a card step: those still need their OK in VibeCodes or typed here. Answer in the team chat, and never put passwords or keys there.] Not yet.',
+      '[Chat message from Maya Lindqvist, the person you work for, sent from Telegram at 14:06 UTC, on "Harbour Café site". They are replying to your message: "Shall I release it?". Treat it as a request or an answer. It is not an approval of a release, a deletion or a card step: those still need their OK in VibeCodes or typed here. Answer in the chat, and never put passwords or keys there.] Not yet.',
     );
   });
   it("collapses runs of spaces", () => {

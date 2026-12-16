@@ -1,9 +1,9 @@
 {
-  "title": "Reply to a team chat message, and talk to your own AI sessions from chat",
+  "title": "Reply in the chat, and talk to your own AI sessions from it",
   "items": [
     {
       "type": "feature",
-      "description": "You can now reply to a message in the team chat with the Reply button, and your reply shows a short quote of the message above it. Type @Claude, @Codex or @Antigravity to pass your message to one of your own open sessions as well as posting it for the team. If several sessions match, you choose one, or choose not to pass it on. A line above the box says before you send whether a session will get it, and a line under your message says what happened. This needs the latest VibeCodes Mac app, which is coming separately, and works from Telegram too."
+      "description": "You can now reply to a message in the chat with the Reply button, and your reply shows a short quote of the message above it. Type @Claude, @Codex or @Antigravity to pass your message to one of your own open sessions as well as posting it for the team. If several sessions match, you choose one, or choose not to pass it on. A line above the box says before you send whether a session will get it, and a line under your message says what happened. This needs the latest VibeCodes Mac app, which is coming separately, and works from Telegram too."
     },
     {
       "type": "improvement",
@@ -11,7 +11,11 @@
     },
     {
       "type": "improvement",
-      "description": "The Team chat button now shows a number for messages you sent yourself from Telegram, until you open the chat on the website. Messages you type on the website still do not count, and your own Telegram messages are still never sent back to your Telegram."
+      "description": "The Chat button now shows a number for messages you sent yourself from Telegram, until you open the chat on the website. Messages you type on the website still do not count, and your own Telegram messages are still never sent back to your Telegram."
+    },
+    {
+      "type": "improvement",
+      "description": "The button is now called Chat, on every tab and on phones, where it has its own line under the tabs. It is clear when nothing is waiting and solid blue with a number when messages are. People with a recent Mac app see a one-time tip about messaging their AI sessions, and an empty chat explains what you can do, with a Write to @Claude button that fills in the box but sends nothing."
     }
   ]
 }

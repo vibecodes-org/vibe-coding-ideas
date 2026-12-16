@@ -12,7 +12,7 @@ function setWidth(w: number) {
   Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
 }
 
-describe("team chat beside the terminal (full-height chat)", () => {
+describe("chat beside the terminal (full-height chat)", () => {
   afterEach(() => {
     document.documentElement.style.removeProperty("--vc-chat-inset");
     setWidth(1024);
@@ -32,13 +32,13 @@ describe("team chat beside the terminal (full-height chat)", () => {
     expect(teamChatCoversTerminal()).toBe(false);
   });
 
-  it("the tabs notices say closing the team chat makes room", () => {
+  it("the tabs notices say closing the chat makes room", () => {
     for (const text of [
       formatWidthFloorAnnouncement("fallback"),
       formatThirdPaneWidthBlockedAnnouncement(),
       formatWidthFallbackThreeAnnouncement(),
     ]) {
-      expect(text).toMatch(/team chat is closed/);
+      expect(text).toMatch(/chat is closed/);
     }
   });
 });

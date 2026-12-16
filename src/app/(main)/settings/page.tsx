@@ -135,7 +135,7 @@ export default async function SettingsPage() {
           <SettingsRow
             icon={TelegramPlane}
             title="Telegram"
-            description="Get team chat messages on Telegram and reply from there."
+            description="Get chat messages on Telegram and reply from there."
             action={<TelegramConnection />}
           />
         )}

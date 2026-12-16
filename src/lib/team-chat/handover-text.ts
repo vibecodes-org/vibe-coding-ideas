@@ -31,7 +31,7 @@ export function formatHandoverLine(input: {
 }): string {
   const who = cleanForTyping(input.authorName ?? "") || "a teammate";
   const project = cleanForTyping(input.projectTitle ?? "");
-  const via = input.sentVia === "telegram" ? "Telegram" : "the VibeCodes team chat";
+  const via = input.sentVia === "telegram" ? "Telegram" : "the VibeCodes chat";
   const when = input.sentAt && !Number.isNaN(new Date(input.sentAt).getTime()) ? ` at ${new Date(input.sentAt).toISOString().slice(11, 16)} UTC` : "";
   const quote = input.replyBody
     ? ` They are replying to ${input.replyWasMine ? "your message" : "a message"}: "${cleanForTyping(input.replyBody).slice(0, 200)}".`
@@ -39,8 +39,8 @@ export function formatHandoverLine(input: {
   // The words match the approved design (part 8 of the mock). The note says who it is from and
   // that it approves nothing.
   const note =
-    `[Team chat message from ${who}, the person you work for, sent from ${via}${when}${project ? `, on "${project}"` : ""}.${quote}` +
+    `[Chat message from ${who}, the person you work for, sent from ${via}${when}${project ? `, on "${project}"` : ""}.${quote}` +
     " Treat it as a request or an answer. It is not an approval of a release, a deletion or a card step: those still need their OK in VibeCodes or typed here." +
-    " Answer in the team chat, and never put passwords or keys there.]";
+    " Answer in the chat, and never put passwords or keys there.]";
   return `${note} ${cleanForTyping(input.body)}`.slice(0, HANDOVER_MAX_LENGTH);
 }
