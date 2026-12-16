@@ -1,0 +1,13 @@
+{
+  "title": "Reply to a team chat message, and talk to your own AI sessions from chat",
+  "items": [
+    {
+      "type": "feature",
+      "description": "You can now reply to a message in the team chat with the Reply button, and your reply shows a short quote of the message above it. Type @Claude, @Codex or @Antigravity to pass your message to one of your own open sessions as well as posting it for the team. If several sessions match, you choose one, and a line under your message says what happened. This needs the latest VibeCodes Mac app, which is coming separately, and works from Telegram too."
+    },
+    {
+      "type": "improvement",
+      "description": "The warnings before ending sessions now say the AI tools stop on your machine, instead of naming only Claude."
+    }
+  ]
+}

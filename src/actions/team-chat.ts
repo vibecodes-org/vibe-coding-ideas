@@ -2,8 +2,10 @@
 
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
-import { teamChatBodySchema } from "@/lib/team-chat/validate";
-import { postTeamChatMessage, type TeamChatMessageRow } from "@/lib/team-chat/post";
+import { teamChatBodySchema, extractToolMentions } from "@/lib/team-chat/validate";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
+import { listReadySessions, listSessionsForChat, choiceLabels, planHandover, routeChatToSessions, type RoutedHandover } from "@/lib/team-chat/handover";
+import { postTeamChatMessage, fetchChatRoster, type TeamChatMessageRow } from "@/lib/team-chat/post";
 import { recordChatPresence, MAX_HELD_IDS, type ReadClaim, type ReadResult } from "@/lib/team-chat/read-state";
 import {
   listTeamChat,
@@ -110,25 +112,74 @@ function refusal(e: unknown, fallback: string): { ok: false; error: string } {
   return { ok: false, error: e instanceof Error && e.message ? e.message : fallback };
 }
 
+export interface SendChoice {
+  tool: "claude" | "codex" | "antigravity";
+  options: { sid: string; label: string }[];
+}
+
+export type SendTeamChatResult = ChatActionResult<
+  | { message: TeamChatMessageRow; notifyFailed: boolean; handovers: RoutedHandover[]; needsChoice?: undefined }
+  // Several of your sessions match an @name: nothing was posted yet; pick one and send again.
+  | { needsChoice: SendChoice[]; message?: undefined }
+>;
+
 export async function sendTeamChatMessage(
   ideaId: string,
-  body: string
-): Promise<ChatActionResult<{ message: TeamChatMessageRow; notifyFailed: boolean }>> {
+  body: string,
+  opts: { replyToMessageId?: string | null; chosenSid?: string | null } = {}
+): Promise<SendTeamChatResult> {
   const { user, supabase } = await requireAuth();
   if (!uuid.safeParse(ideaId).success) return { ok: false, error: "Could not find this project" };
+  if (opts.replyToMessageId && !uuid.safeParse(opts.replyToMessageId).success) return { ok: false, error: "Could not find the message you are replying to" };
   const check = teamChatBodySchema.safeParse(body);
   if (!check.success) return { ok: false, error: check.error.issues[0]?.message ?? "Write a message first" };
   try {
+    const roster = await fetchChatRoster(supabase, ideaId);
+    const tools = extractToolMentions(check.data, roster);
+    const service = createServiceRoleClient();
+    const replyToSession = opts.replyToMessageId ? await isOwnSessionMessage(service, opts.replyToMessageId, user.id) : false;
+
+    // Ask before posting when an @name matches several of the person's own sessions.
+    if (tools.length > 0 && !opts.chosenSid && !replyToSession) {
+      const plans = planHandover({ tools, sessions: await listReadySessions(service, user.id, ideaId) });
+      const choices = plans.flatMap((p) => (p.kind === "choose" ? [{ tool: p.tool, options: p.options }] : []));
+      if (choices.length > 0) return { ok: true, needsChoice: choices };
+    }
+
     const { message, notifyFailed } = await postTeamChatMessage(supabase, {
       ideaId,
       authorId: user.id,
       body,
       postedVia: "board",
+      replyToMessageId: opts.replyToMessageId ?? null,
     });
-    return { ok: true, message, notifyFailed };
+    // Passing on is best-effort and never undoes the saved message.
+    const handovers = await routeChatToSessions(service, {
+      messageId: message.id,
+      ideaId,
+      ownerId: user.id,
+      authorId: message.author_id,
+      postedVia: message.posted_via,
+      body: message.body,
+      tools,
+      chosenSid: opts.chosenSid ?? null,
+      replyToMessageId: message.reply_to_message_id,
+    });
+    return { ok: true, message, notifyFailed, handovers };
   } catch (e) {
     return refusal(e, "Could not send the message");
   }
+}
+
+/** Is this message one that one of the caller's own AI sessions wrote? Private table, server only. */
+async function isOwnSessionMessage(service: ReturnType<typeof createServiceRoleClient>, messageId: string, userId: string): Promise<boolean> {
+  const { data } = await service
+    .from("team_chat_message_sessions")
+    .select("sid")
+    .eq("message_id", messageId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  return !!data;
 }
 
 export async function editTeamChatMessage(messageId: string, body: string): Promise<ChatActionResult> {
@@ -192,4 +243,30 @@ export async function touchTeamChat(ideaId: string, claim?: ReadClaim | null): P
   const parsed = claim ? readClaimSchema.parse(claim) : null;
   const { user, supabase } = await requireAuth();
   return recordChatPresence(supabase, { ideaId, userId: user.id, claim: parsed });
+}
+
+/** The sessions the signed-in person has ready to take a chat message here (a hint for the composer). */
+export async function listMyChatSessions(
+  ideaId: string
+): Promise<{ ok: true; sessions: { sid: string; tool: "claude" | "codex" | "antigravity"; label: string; machine: string | null; old: boolean }[] } | { ok: false; error: string }> {
+  const { user } = await requireAuth();
+  if (!uuid.safeParse(ideaId).success) return { ok: false, error: "Could not find this project" };
+  try {
+    const service = createServiceRoleClient();
+    const { ready, outdated } = await listSessionsForChat(service, user.id, ideaId);
+    const labels = choiceLabels(ready);
+    const sessions: { sid: string; tool: "claude" | "codex" | "antigravity"; label: string; machine: string | null; old: boolean }[] = ready.map((r, i) => ({
+      sid: r.sid,
+      tool: r.tool,
+      label: labels[i].label,
+      machine: r.machine,
+      old: false,
+    }));
+    for (const tool of outdated) {
+      if (!ready.some((r) => r.tool === tool)) sessions.push({ sid: `old-${tool}`, tool, label: tool, machine: null, old: true });
+    }
+    return { ok: true, sessions };
+  } catch (e) {
+    return refusal(e, "Could not check your open sessions");
+  }
 }

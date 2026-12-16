@@ -85,10 +85,10 @@ describe("shouldShowStopButton / stopButtonLabel", () => {
 describe("copy strings", () => {
   it("stopConfirmBody pluralizes correctly", () => {
     expect(stopConfirmBody(1)).toBe(
-      "This ends your 1 session. Claude stops on your machine — your files and unpushed changes stay on disk.",
+      "This ends your 1 session. The AI tools stop on your machine — your files and unpushed changes stay on disk.",
     );
     expect(stopConfirmBody(2)).toBe(
-      "This ends your 2 sessions. Claude stops on your machine — your files and unpushed changes stay on disk.",
+      "This ends your 2 sessions. The AI tools stop on your machine — your files and unpushed changes stay on disk.",
     );
   });
 

@@ -1,0 +1,284 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database";
+import { logger } from "@/lib/logger";
+import { nudgeSessionForChat } from "@/lib/terminal/chat-nudge";
+import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
+import { SESSION_TOOL_NAMES, parseSessionTool, type SessionTool } from "./session-label";
+
+type Client = SupabaseClient<Database>;
+
+/** A session's "ready" check-in is trusted for this long. The Mac app repeats it every 5 minutes. */
+export const READY_FRESH_MS = 12 * 60 * 1000;
+/** A hand-over waits at most this long, then says "not passed on". */
+export const HANDOVER_LIFETIME_MS = 24 * 60 * 60 * 1000;
+export const HANDOVER_LIMIT_PER_MINUTE = 10;
+export const HANDOVER_LIMIT_PER_HOUR = 60;
+
+export interface ReadySession {
+  sid: string;
+  tool: SessionTool;
+  machine: string | null;
+  tab: string | null;
+  createdAt: string;
+}
+
+export interface SessionRow {
+  sid: string;
+  agent: string;
+  status: string;
+  expires_at: string;
+  chat_ready_at: string | null;
+  chat_app_version: string | null;
+  chat_machine: string | null;
+  chat_state: string | null;
+  machine_label: string | null;
+  display_name: string | null;
+  created_at: string;
+}
+
+/** Which sessions may be offered. A hint only: the Mac app's claim is what really decides. */
+export function readySessions(rows: SessionRow[], now = Date.now()): ReadySession[] {
+  return rows
+    .filter(
+      (r) =>
+        r.status === "active" &&
+        Date.parse(r.expires_at) > now &&
+        r.chat_state === "ready" &&
+        !!r.chat_ready_at &&
+        now - Date.parse(r.chat_ready_at) <= READY_FRESH_MS &&
+        helperCanTakeChatHandover(r.chat_app_version) &&
+        (r.agent === "claude" || r.agent === "codex" || r.agent === "antigravity"),
+    )
+    .map((r) => ({
+      sid: r.sid,
+      tool: r.agent as SessionTool,
+      machine: (r.chat_machine ?? r.machine_label)?.trim() || null,
+      tab: r.display_name?.trim() || null,
+      createdAt: r.created_at,
+    }))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** How a session is named in a list. Mac name; the tab name when the Macs match or are unknown. */
+export function choiceLabels(options: ReadySession[]): { sid: string; label: string }[] {
+  const macs = new Set(options.map((o) => (o.machine ?? "").toLowerCase()));
+  const macsDiffer = macs.size > 1 && !macs.has("");
+  return options.map((o, i) => {
+    const name = SESSION_TOOL_NAMES[o.tool];
+    const detail = macsDiffer ? o.machine : (o.tab ?? o.machine);
+    return { sid: o.sid, label: detail ? `${name} on ${detail}` : `${name} (${i + 1})` };
+  });
+}
+
+export type HandoverPlan =
+  | { kind: "straight"; tool: SessionTool; sid: string; label: string }
+  | { kind: "choose"; tool: SessionTool; options: { sid: string; label: string }[] }
+  | { kind: "refuse"; tool: SessionTool; reason: string };
+
+export const NO_SESSION_REASON = (tool: SessionTool) => `${SESSION_TOOL_NAMES[tool]} isn't open on this project`;
+
+/**
+ * What to do for each tool named in a message. One ready session passes straight; several ask
+ * which; none is refused with a plain reason (a tool that isn't open at all stays a refusal in
+ * this stage). A reply to one of the owner's own sessions goes to that session only.
+ */
+export function planHandover(input: {
+  tools: SessionTool[];
+  sessions: ReadySession[];
+  /** The owner's own session whose message is being replied to, if it is one. */
+  reply?: { sid: string; tool: SessionTool; outdated?: boolean } | null;
+  outdated?: SessionTool[];
+}): HandoverPlan[] {
+  if (input.reply) {
+    const r = input.reply;
+    // Any @name beside a reply is ignored: it goes to the session replied to, and only that one.
+    // A closed or asleep session still gets the row: it waits for that same conversation to resume.
+    if (r.outdated) return [{ kind: "refuse", tool: r.tool, reason: OLD_APP_REASON }];
+    return [{ kind: "straight", tool: r.tool, sid: r.sid, label: "" }];
+  }
+  return input.tools.map((tool): HandoverPlan => {
+    const matching = input.sessions.filter((s) => s.tool === tool);
+    if (matching.length === 0) {
+      return { kind: "refuse", tool, reason: input.outdated?.includes(tool) ? OLD_APP_REASON : NO_SESSION_REASON(tool) };
+    }
+    const labels = choiceLabels(matching);
+    if (matching.length === 1) return { kind: "straight", tool, sid: matching[0].sid, label: labels[0].label };
+    return { kind: "choose", tool, options: labels };
+  });
+}
+
+export { handoverStatusText, type HandoverStatusInput, type HandoverState } from "./handover-status";
+import type { HandoverState } from "./handover-status";
+
+export const OLD_APP_REASON = "the VibeCodes app on that Mac needs updating. Update it, resume it, then send this again";
+
+/** Tools the owner has open on this project whose Mac app is too old to take a message. */
+export function outdatedTools(rows: SessionRow[], now = Date.now()): SessionTool[] {
+  const out = new Set<SessionTool>();
+  for (const r of rows) {
+    if (r.status !== "active" || Date.parse(r.expires_at) <= now) continue;
+    if (r.agent !== "claude" && r.agent !== "codex" && r.agent !== "antigravity") continue;
+    if (!helperCanTakeChatHandover(r.chat_app_version)) out.add(r.agent);
+  }
+  return [...out];
+}
+
+export async function listReadySessions(service: Client, ownerId: string, ideaId: string): Promise<ReadySession[]> {
+  return (await listSessionsForChat(service, ownerId, ideaId)).ready;
+}
+
+export async function listSessionsForChat(
+  service: Client,
+  ownerId: string,
+  ideaId: string,
+): Promise<{ ready: ReadySession[]; outdated: SessionTool[] }> {
+  const { data, error } = await service
+    .from("terminal_sessions")
+    .select("sid, agent, status, expires_at, chat_ready_at, chat_app_version, chat_machine, chat_state, machine_label, display_name, created_at")
+    .eq("user_id", ownerId)
+    .eq("idea_id", ideaId)
+    .eq("status", "active")
+    .limit(200);
+  if (error) throw new Error(`Could not read your sessions: ${error.message}`);
+  const rows = (data ?? []) as SessionRow[];
+  return { ready: readySessions(rows), outdated: outdatedTools(rows) };
+}
+
+export interface RouteInput {
+  messageId: string;
+  ideaId: string;
+  ownerId: string;
+  /** The message's author. Only the owner's OWN message may be passed on. */
+  authorId: string;
+  postedVia: string;
+  body: string;
+  tools: SessionTool[];
+  /** A session the owner chose in the form (website) before sending. */
+  chosenSid?: string | null;
+  /** The message replied to, if any. */
+  replyToMessageId?: string | null;
+}
+
+export interface RoutedHandover {
+  id: string | null;
+  tool: SessionTool;
+  state: HandoverState | "choose";
+  label: string | null;
+  reason: string | null;
+  options?: { sid: string; label: string }[];
+}
+
+/** Only a person's own message typed on the website or sent from their linked Telegram. */
+export function mayPassOn(i: { postedVia: string; authorId: string; ownerId: string }): boolean {
+  return (i.postedVia === "board" || i.postedVia === "telegram") && i.authorId === i.ownerId;
+}
+
+async function overLimit(service: Client, sid: string): Promise<boolean> {
+  const now = Date.now();
+  const [min, hour] = await Promise.all(
+    [60_000, 3_600_000].map((ms) =>
+      service
+        .from("team_chat_handovers")
+        .select("id", { count: "exact", head: true })
+        .eq("target_sid", sid)
+        .gte("created_at", new Date(now - ms).toISOString()),
+    ),
+  );
+  if (min.error || hour.error) return true; // cannot count: wait rather than pass on
+  return (min.count ?? 0) >= HANDOVER_LIMIT_PER_MINUTE || (hour.count ?? 0) >= HANDOVER_LIMIT_PER_HOUR;
+}
+
+/**
+ * Plans and records the hand-overs for one saved message, then nudges the Mac app(s).
+ * Called from server code only (the website's send action and the Telegram inbound handler),
+ * never from a database trigger, so an AI post or a row inserted straight into the table can
+ * never reach a session. Never throws: a failure here must not undo a saved message.
+ */
+export async function routeChatToSessions(service: Client, input: RouteInput): Promise<RoutedHandover[]> {
+  if (!mayPassOn(input)) return [];
+  try {
+    const { ready: sessions, outdated } = await listSessionsForChat(service, input.ownerId, input.ideaId);
+
+    // A reply to the message one of the owner's own sessions wrote goes to that session only.
+    let reply: { sid: string; tool: SessionTool; outdated?: boolean } | null = null;
+    if (input.replyToMessageId) {
+      const { data: link } = await service
+        .from("team_chat_message_sessions")
+        .select("sid")
+        .eq("message_id", input.replyToMessageId)
+        .eq("user_id", input.ownerId)
+        .maybeSingle();
+      if (link?.sid) {
+        const { data: sess } = await service
+          .from("terminal_sessions")
+          .select("agent, chat_app_version")
+          .eq("sid", link.sid)
+          .eq("user_id", input.ownerId)
+          .eq("idea_id", input.ideaId)
+          .maybeSingle();
+        const tool = parseSessionTool(sess?.agent);
+        if (tool) reply = { sid: link.sid, tool, outdated: !helperCanTakeChatHandover(sess?.chat_app_version) };
+      }
+    }
+
+    let plans: HandoverPlan[];
+    if (input.chosenSid && !reply) {
+      const chosen = sessions.find((s) => s.sid === input.chosenSid);
+      plans = chosen
+        ? [{ kind: "straight", tool: chosen.tool, sid: chosen.sid, label: choiceLabels(sessions.filter((s) => s.tool === chosen.tool)).find((l) => l.sid === chosen.sid)!.label }]
+        : input.tools.map((tool) => ({ kind: "refuse" as const, tool, reason: NO_SESSION_REASON(tool) }));
+    } else {
+      plans = planHandover({ tools: input.tools, sessions, reply, outdated });
+    }
+
+    const out: RoutedHandover[] = [];
+    for (const plan of plans) {
+      const base = { message_id: input.messageId, idea_id: input.ideaId, owner_id: input.ownerId, tool: plan.tool };
+      if (plan.kind === "straight") {
+        if (await overLimit(service, plan.sid)) {
+          const row = await insertHandover(service, { ...base, state: "refused", reason: "too many messages passed on in a short time" });
+          out.push({ id: row, tool: plan.tool, state: "refused", label: null, reason: "too many messages passed on in a short time" });
+          continue;
+        }
+        const id = await insertHandover(service, { ...base, state: "waiting", target_sid: plan.sid, target_label: plan.label || null });
+        out.push({ id, tool: plan.tool, state: "waiting", label: plan.label || null, reason: null });
+        if (id) void nudgeSessionForChat(input.ownerId, plan.sid);
+      } else if (plan.kind === "choose") {
+        const id = await insertHandover(service, { ...base, state: "choosing" });
+        out.push({ id, tool: plan.tool, state: "choose", label: null, reason: null, options: plan.options });
+      } else {
+        const id = await insertHandover(service, { ...base, state: "refused", reason: plan.reason });
+        out.push({ id, tool: plan.tool, state: "refused", label: null, reason: plan.reason });
+      }
+    }
+    return out;
+  } catch (e) {
+    logger.error("Passing a chat message on failed", { error: e instanceof Error ? e.message : "unknown" });
+    return input.tools.map((tool) => ({ id: null, tool, state: "refused" as const, label: null, reason: "something went wrong passing it on" }));
+  }
+}
+
+async function insertHandover(
+  service: Client,
+  row: Database["public"]["Tables"]["team_chat_handovers"]["Insert"],
+): Promise<string | null> {
+  const { data, error } = await service.from("team_chat_handovers").insert(row).select("id").maybeSingle();
+  if (error) {
+    // 23505: this message already has a hand-over for this tool (a repeated send). Nothing more to do.
+    if (error.code !== "23505") logger.error("Could not record a hand-over", { error: error.message });
+    return null;
+  }
+  return data?.id ?? null;
+}
+
+/** Cancel one still-waiting hand-over the owner no longer wants (the "Don't pass it on" button). */
+export async function cancelHandover(service: Client, id: string, ownerId: string): Promise<boolean> {
+  const { data } = await service
+    .from("team_chat_handovers")
+    .update({ state: "cancelled", reason: "owner" })
+    .eq("id", id)
+    .eq("owner_id", ownerId)
+    .in("state", ["choosing", "waiting"])
+    .select("id");
+  return (data?.length ?? 0) > 0;
+}

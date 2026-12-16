@@ -6,7 +6,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { formatDistanceToNowStrict } from "date-fns";
 import { TelegramPanelLine, telegramCountText, useTelegramPanelInfo } from "./telegram-panel-line";
-import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal } from "lucide-react";
+import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal, Reply } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
@@ -21,10 +21,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { MentionAutocomplete } from "@/components/board/mention-autocomplete";
+import { MentionAutocomplete, orderMentionEntries, type MentionSession } from "@/components/board/mention-autocomplete";
+import { handoverStatusText } from "@/lib/team-chat/handover-status";
+import { SESSION_TOOL_NAMES } from "@/lib/team-chat/session-label";
 import { cn, getInitials } from "@/lib/utils";
-import { linkifyChat, mentionCandidates, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
-import { searchTeamChat, getTeamChatContext } from "@/actions/team-chat";
+import { linkifyChat, mentionCandidates, extractToolMentions, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
+import { searchTeamChat, getTeamChatContext, type SendChoice } from "@/actions/team-chat";
 import type { TeamChatMessageRow } from "@/lib/team-chat/post";
 import { buildChatEntries } from "./deleted-runs";
 import type { TeamChatSearchHit } from "@/lib/team-chat/read";
@@ -143,7 +145,7 @@ function MessageItem({
   highlighted: boolean;
   readOnly?: boolean;
 }) {
-  const { people, currentUserId, isOwner, edit, remove } = useTeamChat();
+  const { people, currentUserId, isOwner, edit, remove, handovers, messages, setReplyTo } = useTeamChat();
   const author = people.get(m.author_id);
   const isMine = m.author_id === currentUserId;
   const isBot = !!author?.is_bot;
@@ -156,6 +158,10 @@ function MessageItem({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const mentionsMe = m.mentions.includes(currentUserId);
+  const canReply = !readOnly && !m.deleted_at;
+  const quoted = m.reply_to_message_id ? messages.find((x) => x.id === m.reply_to_message_id) : undefined;
+  const passed = isMine ? (handovers.get(m.id) ?? []) : [];
+  const alreadyGiven = passed.some((h) => h.state === "passed" || h.state === "unsure");
 
   const grouped =
     !!prev &&
@@ -175,6 +181,15 @@ function MessageItem({
 
   const actions = (
     <>
+      {canReply && (
+        <button
+          type="button"
+          onClick={() => setReplyTo(m)}
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
+        >
+          <Reply className="h-3 w-3" /> Reply
+        </button>
+      )}
       {canEdit && (
         <button
           type="button"
@@ -226,8 +241,9 @@ function MessageItem({
               "flex flex-wrap items-baseline gap-1.5",
               // Mouse: leave room at the right end of this line for the Edit/Delete bar, so the bar
               // sits on this line and never over the name, time or the line above.
-              canEdit && "[@media(hover:hover)]:pr-36",
-              !canEdit && canDelete && "[@media(hover:hover)]:pr-20"
+              canEdit && "[@media(hover:hover)]:pr-48",
+              !canEdit && canDelete && "[@media(hover:hover)]:pr-32",
+              !canEdit && !canDelete && canReply && "[@media(hover:hover)]:pr-16"
             )}
           >
             <span className="text-sm font-semibold text-zinc-100">
@@ -250,6 +266,20 @@ function MessageItem({
             )}
             <span className="text-[11px] text-zinc-500">{timeLabel(m.created_at)}</span>
           </div>
+        )}
+        {m.reply_to_message_id && !m.deleted_at && (
+          <button
+            type="button"
+            data-testid="reply-quote"
+            onClick={() => quoted && document.getElementById(`chat-msg-${quoted.id}`)?.scrollIntoView({ block: "center" })}
+            className="mb-0.5 block max-w-full truncate border-l-2 border-zinc-600 pl-2 text-left text-xs text-zinc-400"
+          >
+            {quoted
+              ? quoted.deleted_at
+                ? "Replying to a deleted message"
+                : `Replying to ${people.get(quoted.author_id)?.full_name ?? "someone"}: ${quoted.body.slice(0, 100)}`
+              : "Replying to an earlier message"}
+          </button>
         )}
         {m.deleted_at ? (
           <p className="text-sm italic text-zinc-500">Message deleted</p>
@@ -278,14 +308,40 @@ function MessageItem({
             {m.edited_at && <span className="text-[11px] text-zinc-500"> (edited)</span>}
           </div>
         )}
-        {(canEdit || canDelete) && !editing && (
+        {passed.length > 0 && !m.deleted_at && (
+          <ul className="mt-0.5 space-y-0.5" data-testid="handover-status">
+            {passed.map((h) => (
+              <li
+                key={h.id}
+                className={cn(
+                  "text-[11px]",
+                  h.state === "passed" ? "text-emerald-400" : h.state === "unsure" ? "text-amber-400" : h.state === "waiting" || h.state === "handing" || h.state === "choosing" ? "text-zinc-400" : "text-zinc-500"
+                )}
+              >
+                {handoverStatusText(
+                  {
+                    state: h.state,
+                    tool: h.tool,
+                    label: h.target_label,
+                    reason: h.reason,
+                    passedAt: h.passed_at,
+                    expiresAt: h.expires_at,
+                    editedAfterPassed: !!(m.edited_at && h.passed_at && m.edited_at > h.passed_at),
+                  },
+                  timeLabel
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {(canEdit || canDelete || canReply) && !editing && (
           // Touch: no hover, so the controls take their own row under the text and never cover it.
           <div className="mt-1 hidden gap-1 text-xs [@media(hover:none)]:flex" data-testid="message-actions-touch">
             {actions}
           </div>
         )}
       </div>
-      {(canEdit || canDelete) && !editing && (
+      {(canEdit || canDelete || canReply) && !editing && (
         // Mouse: with a name line the bar sits on that line, at its right end (the line keeps room for
         // it), so it covers no words. On a grouped message there is no name line, so the bar sits
         // just above the top edge, over the gap; it can then cover the right end of the line above
@@ -311,6 +367,12 @@ function MessageItem({
             <AlertDialogTitle>Delete this message?</AlertDialogTitle>
             <AlertDialogDescription>
               Everyone on the team will see &quot;Message deleted&quot; in its place. This cannot be undone.
+              {alreadyGiven && (
+                <>
+                  {" "}
+                  {[...new Set(passed.filter((h) => h.state === "passed" || h.state === "unsure").map((h) => SESSION_TOOL_NAMES[h.tool]))].join(" and ")} has already been given this message. Deleting it doesn&apos;t take it back.
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -376,8 +438,12 @@ function MessageList({
 }
 
 function Composer() {
-  const { mentionable, currentUserId, send } = useTeamChat();
+  const { mentionable, currentUserId, send, sessions, replyTo, setReplyTo, people } = useTeamChat();
   const [content, setContent] = useState("");
+  // Several of your sessions match an @name: the form that asks which one. Escape goes back to words.
+  const [choice, setChoice] = useState<SendChoice[] | null>(null);
+  // A session picked from the @ list, per tool.
+  const picked = useRef<Record<string, string>>({});
   const [pending, setPending] = useState(0);
   const sending = pending > 0;
   // Sends go out one after another, in the order typed, so a message typed while an earlier one is
@@ -398,6 +464,32 @@ function Composer() {
     if (mentionQuery === null) return [];
     return mentionCandidates(mentionable, mentionQuery, currentUserId);
   }, [mentionable, mentionQuery, currentUserId]);
+
+  const sessionOptions: MentionSession[] = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return sessions.filter((x) => x.label.toLowerCase().startsWith(q) || SESSION_TOOL_NAMES[x.tool].toLowerCase().startsWith(q));
+  }, [sessions, mentionQuery]);
+  const entries = useMemo(() => orderMentionEntries(filtered, sessionOptions), [filtered, sessionOptions]);
+
+  function selectSession(x: MentionSession) {
+    if (x.old) return;
+    picked.current[x.tool] = x.sid;
+    const ta = ref.current;
+    if (!ta) return;
+    const pos = ta.selectionStart;
+    const before = content.slice(0, pos);
+    const at = before.lastIndexOf("@");
+    if (at === -1) return;
+    const name = SESSION_TOOL_NAMES[x.tool];
+    update(before.slice(0, at) + `@${name} ` + content.slice(pos));
+    setMentionQuery(null);
+    requestAnimationFrame(() => {
+      ta.focus();
+      const p = at + name.length + 2;
+      ta.setSelectionRange(p, p);
+    });
+  }
 
   function detectMention(value: string, pos: number) {
     const match = value.slice(0, pos).match(/(?:^|[\s])@(\S*)$/);
@@ -426,17 +518,26 @@ function Composer() {
     });
   }
 
-  async function submit() {
+  async function submit(chosenSid?: string | null) {
     const text = content.trim();
     if (!text) return;
+    setChoice(null);
     // Empty the box now, so words typed while this one is sending are never wiped when it finishes.
     update("");
     restored.current = "";
     setPending((n) => n + 1);
-    const run = chain.current.then(() => send(text));
+    const replyId = replyTo?.id ?? null;
+    const run = chain.current.then(() => send(text, { replyToMessageId: replyId, chosenSid: chosenSid ?? null }));
     chain.current = run.catch(() => false);
-    const ok = await run.catch(() => false);
+    const result = await run.catch(() => false);
     setPending((n) => n - 1);
+    // Asked which session: nothing was sent. The words come back and the form shows.
+    const ok = result === true;
+    if (typeof result === "object") setChoice(result.needsChoice);
+    else if (ok) {
+      setReplyTo(null);
+      picked.current = {};
+    }
     // A failed send puts the words back (in front of anything typed since), so nothing is lost.
     // Two sends that both fail come back in the order typed: after the words already put back.
     if (!ok) {
@@ -451,20 +552,28 @@ function Composer() {
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (mentionQuery !== null && filtered.length > 0) {
+    if (choice && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setChoice(null);
+      return;
+    }
+    if (mentionQuery !== null && entries.length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setMentionIndex((i) => (i < filtered.length - 1 ? i + 1 : 0));
+        setMentionIndex((i) => (i < entries.length - 1 ? i + 1 : 0));
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
-        setMentionIndex((i) => (i > 0 ? i - 1 : filtered.length - 1));
+        setMentionIndex((i) => (i > 0 ? i - 1 : entries.length - 1));
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
-        selectMention(filtered[mentionIndex]);
+        const entry = entries[Math.min(mentionIndex, entries.length - 1)];
+        if (entry.kind === "user") selectMention(entry.user);
+        else selectSession(entry.session);
         return;
       }
       if (e.key === "Escape") {
@@ -480,11 +589,66 @@ function Composer() {
     }
   }
 
+  // The line that says where this goes, so nothing is passed on by surprise.
+  const goesToLine = (() => {
+    const names = extractToolMentions(content, mentionable).map((t) => SESSION_TOOL_NAMES[t]);
+    const replyAuthor = replyTo ? people.get(replyTo.author_id) : undefined;
+    if (replyTo?.posted_via === "ai_session") {
+      const tool = parseSessionTool(replyTo.session_tool);
+      if (replyTo.author_id !== currentUserId) {
+        const first = replyAuthor?.full_name?.split(" ")[0] ?? "that person";
+        return `Only ${first}'s own replies go to ${first}'s sessions. The team will see yours.`;
+      }
+      const toolName = tool ? SESSION_TOOL_NAMES[tool] : "that session";
+      return sessions.some((x) => x.tool === tool && !x.old)
+        ? `Goes to ${toolName}. The team sees it too.`
+        : sessions.some((x) => x.tool === tool && x.old)
+          ? `Only the team will see this. The VibeCodes app on that Mac needs updating before ${toolName} can get it.`
+          : `That session may have closed. It gets this if you resume it within 24 hours. The team sees it now.`;
+    }
+    if (names.length > 0) return `Goes to ${names.join(" and ")}. The team sees it too.`;
+    return null;
+  })();
+
   return (
     <div className="shrink-0 border-t border-zinc-800 p-3">
+      {choice && (
+        <div role="group" aria-label="Which session" data-testid="session-choice" className="mb-2 space-y-2 rounded-md border border-zinc-700 bg-zinc-900 p-2">
+          {choice.map((c) => (
+            <div key={c.tool}>
+              <p className="mb-1 text-xs text-zinc-300">Which {SESSION_TOOL_NAMES[c.tool]} is this for?</p>
+              <div className="flex flex-wrap gap-1.5">
+                {c.options.map((o) => (
+                  <Button key={o.sid} size="sm" variant="secondary" onClick={() => void submit(o.sid)}>
+                    {o.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <p className="text-[11px] text-zinc-500">Press Escape to go back to your words. Nothing has been sent.</p>
+        </div>
+      )}
+      {replyTo && (
+        <div className="mb-1.5 flex items-center gap-2 rounded-md bg-zinc-800/60 px-2 py-1 text-xs text-zinc-300" data-testid="replying-to">
+          <span className="min-w-0 flex-1 truncate">
+            Replying to {people.get(replyTo.author_id)?.full_name ?? "someone"}: {replyTo.body.slice(0, 80)}
+          </span>
+          <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="shrink-0 text-zinc-400 hover:text-zinc-100">
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
       <div className="relative">
         {mentionQuery !== null && (
-          <MentionAutocomplete filteredMembers={filtered} selectedIndex={mentionIndex} onSelect={selectMention} peopleFirst />
+          <MentionAutocomplete
+            filteredMembers={filtered}
+            selectedIndex={mentionIndex}
+            onSelect={selectMention}
+            peopleFirst
+            sessions={sessionOptions}
+            onSelectSession={selectSession}
+          />
         )}
         <div className="flex items-end gap-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2">
           <textarea
@@ -506,6 +670,11 @@ function Composer() {
           </Button>
         </div>
       </div>
+      {goesToLine && (
+        <p className="mt-1.5 text-[11px] text-sky-300" data-testid="goes-to">
+          {goesToLine}
+        </p>
+      )}
       <div className="mt-1.5 flex justify-between text-[11px] text-zinc-500">
         <span>Enter to send · Shift+Enter for a new line · #42 links a card</span>
         {content.length >= COUNTER_FROM && (

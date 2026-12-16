@@ -1,8 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
-import { postTeamChatMessage } from "@/lib/team-chat/post";
-import { TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
+import { postTeamChatMessage, fetchChatRoster } from "@/lib/team-chat/post";
+import { TEAM_CHAT_MAX_LENGTH, extractToolMentions } from "@/lib/team-chat/validate";
+import { routeChatToSessions, listSessionsForChat, choiceLabels, cancelHandover, type RoutedHandover } from "@/lib/team-chat/handover";
+import { handoverStatusText } from "@/lib/team-chat/handover-status";
+import { SESSION_TOOL_NAMES } from "@/lib/team-chat/session-label";
+import { nudgeSessionForChat } from "@/lib/terminal/chat-nudge";
 import { callTelegram } from "./telegram/api";
 import { escapeHtml, cutText } from "./telegram/format";
 import { siteUrl } from "./telegram/config";
@@ -195,10 +199,18 @@ async function myProjects(db: Client, userId: string) {
   return [...map].map(([id, title]) => ({ id, title, on: !off.has(id) })).sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
 }
 
-async function postTo(db: Client, call: Caller, chatId: number, userId: string, ideaId: string, body: string, messageId: string) {
+async function postTo(
+  db: Client,
+  call: Caller,
+  chatId: number,
+  userId: string,
+  ideaId: string,
+  body: string,
+  messageId: string,
+  replyToMessageId: string | null = null,
+) {
   try {
-    await postTeamChatMessage(db, { ideaId, authorId: userId, body, postedVia: "telegram", id: messageId });
-    return true;
+    await postTeamChatMessage(db, { ideaId, authorId: userId, body, postedVia: "telegram", id: messageId, ...(replyToMessageId ? { replyToMessageId } : {}) });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg.includes("Only the project team")) await send(call, chatId, MSG.notOnTeam);
@@ -207,6 +219,118 @@ async function postTo(db: Client, call: Caller, chatId: number, userId: string, 
       await send(call, chatId, MSG.failed);
     }
     return false;
+  }
+  // Passing on is best-effort and never undoes the saved message.
+  try {
+    await passOn(db, call, chatId, userId, ideaId, body, messageId, replyToMessageId);
+  } catch (e) {
+    logger.error("telegram pass-on failed", { error: e instanceof Error ? e.message : "unknown" });
+  }
+  return true;
+}
+
+const QUIET = { disable_notification: true };
+
+/** Hands a posted Telegram message to the person's own sessions and says what happened, quietly. */
+async function passOn(db: Client, call: Caller, chatId: number, userId: string, ideaId: string, body: string, messageId: string, replyToMessageId: string | null) {
+  const roster = await fetchChatRoster(db, ideaId);
+  const tools = extractToolMentions(body, roster);
+  if (tools.length === 0 && !replyToMessageId) return;
+  const routed = await routeChatToSessions(db, {
+    messageId,
+    ideaId,
+    ownerId: userId,
+    authorId: userId,
+    postedVia: "telegram",
+    body,
+    tools,
+    replyToMessageId,
+  });
+  for (const h of routed) {
+    if (!h.id) continue;
+    const out = h.state === "choose" ? await askWhich(call, chatId, h) : await send(call, chatId, escapeHtml(statusOf(h)), QUIET);
+    const mid = out.kind === "ok" ? (out.result as { message_id?: number })?.message_id : undefined;
+    await db
+      .from("team_chat_handovers")
+      .update(h.state === "choose" ? { tg_chat_id: String(chatId), tg_question_message_id: mid != null ? String(mid) : null } : { tg_chat_id: String(chatId), tg_status_message_id: mid != null ? String(mid) : null })
+      .eq("id", h.id);
+  }
+}
+
+function statusOf(h: RoutedHandover): string {
+  return handoverStatusText({ state: h.state === "choose" ? "choosing" : h.state, tool: h.tool, label: h.label, reason: h.reason });
+}
+
+function askWhich(call: Caller, chatId: number, h: RoutedHandover) {
+  const rows = (h.options ?? []).map((o) => [{ text: cutText(o.label, 60), callback_data: `s:${h.id}:${o.sid.slice(0, 8)}` }]);
+  rows.push([{ text: "Don't pass it on", callback_data: `n:${h.id}` }]);
+  return send(call, chatId, escapeHtml(statusOf(h)), { ...QUIET, reply_markup: { inline_keyboard: rows } });
+}
+
+/** The two buttons under a "which one?" question. A stale or repeated press only gets the pop-up. */
+async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<TelegramUpdate["callback_query"]>, userId: string, kind: "s" | "n", handoverId: string, prefix: string | undefined) {
+  const chatId = cq.message!.chat.id;
+  const stale = () => call("answerCallbackQuery", { callback_query_id: cq.id, text: "That one has already been handled or has run out." });
+  const { data: h, error } = await db
+    .from("team_chat_handovers")
+    .select("id, idea_id, tool, state, expires_at")
+    .eq("id", handoverId)
+    .eq("owner_id", userId)
+    .maybeSingle();
+  if (error) throw new RetryUpdate("reading the question");
+  if (!h || h.state !== "choosing" || Date.parse(h.expires_at) <= Date.now()) return void (await stale());
+  const edit = (text: string) => call("editMessageText", { chat_id: chatId, message_id: cq.message!.message_id, text: escapeHtml(text), parse_mode: "HTML" });
+  if (kind === "n") {
+    if (!(await cancelHandover(db, handoverId, userId))) return void (await stale());
+    await call("answerCallbackQuery", { callback_query_id: cq.id });
+    await db.from("team_chat_handovers").update({ tg_question_message_id: null }).eq("id", handoverId);
+    return void (await edit("Not passed on."));
+  }
+  const { ready } = await listSessionsForChat(db, userId, h.idea_id);
+  const ofTool = ready.filter((r) => r.tool === h.tool);
+  const hits = ofTool.filter((r) => r.sid.startsWith(prefix ?? "\0"));
+  if (hits.length !== 1) return void (await stale());
+  const label = choiceLabels(ofTool).find((l) => l.sid === hits[0].sid)?.label ?? "";
+  const { data: ok, error: rpcErr } = await db.rpc("choose_team_chat_handover", { p_id: handoverId, p_owner: userId, p_sid: hits[0].sid, p_label: label });
+  if (rpcErr) throw new RetryUpdate("choosing the session");
+  if (!ok) return void (await stale());
+  await call("answerCallbackQuery", { callback_query_id: cq.id });
+  // The question message becomes the status line, edited again as the message moves on.
+  await db
+    .from("team_chat_handovers")
+    .update({ tg_question_message_id: null, tg_status_message_id: String(cq.message!.message_id), tg_chat_id: String(chatId) })
+    .eq("id", handoverId);
+  await edit(handoverStatusText({ state: "waiting", tool: h.tool as keyof typeof SESSION_TOOL_NAMES, label }));
+  void nudgeSessionForChat(userId, hits[0].sid);
+}
+
+/**
+ * Brings the quiet status lines up to date: a passed, refused, cancelled or expired hand-over
+ * edits its message once, and a question nobody answered in 24 hours says so.
+ */
+export async function syncHandoverMessages(db: Client, call: Caller = callTelegram): Promise<void> {
+  const { data, error } = await db
+    .from("team_chat_handovers")
+    .select("id, tool, state, label:target_label, reason, passed_at, tg_chat_id, tg_question_message_id, tg_status_message_id")
+    .not("tg_chat_id", "is", null)
+    .or("tg_question_message_id.not.is.null,tg_status_message_id.not.is.null")
+    .in("state", ["passed", "unsure", "cancelled", "expired", "refused"])
+    .limit(50);
+  if (error) return void logger.error("handover message sync failed", { error: error.message });
+  for (const h of data ?? []) {
+    const tool = h.tool as keyof typeof SESSION_TOOL_NAMES;
+    const question = h.tg_question_message_id;
+    const messageId = question ?? h.tg_status_message_id;
+    if (!messageId || !h.tg_chat_id) continue;
+    const text =
+      question && h.state === "expired"
+        ? `Not passed on, because you didn't choose a ${SESSION_TOOL_NAMES[tool]} within 24 hours. Send it again if you still need it.`
+        : handoverStatusText({ state: h.state, tool, label: h.label, reason: h.reason, passedAt: h.passed_at });
+    const out = await call("editMessageText", { chat_id: h.tg_chat_id, message_id: Number(messageId), text: escapeHtml(text), parse_mode: "HTML" });
+    // Done, or the message is gone: either way do not try again.
+    if (out.kind === "ok" || (out.kind === "failed" && out.code === 400) || out.kind === "blocked") {
+      await db.from("team_chat_handovers").update({ tg_question_message_id: null, tg_status_message_id: null }).eq("id", h.id);
+    }
   }
 }
 
@@ -281,11 +405,12 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
 
   const projects = await myProjects(db, userId);
   let ideaId: string | null = null;
+  let replyToMessageId: string | null = null;
 
   if (m.reply_to_message) {
     const { data: orig } = await db
       .from("chat_app_deliveries")
-      .select("idea_id")
+      .select("idea_id, message_id")
       .eq("app", "telegram")
       .eq("user_id", userId)
       .eq("external_chat_id", String(m.chat.id))
@@ -297,6 +422,7 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
         return void (await send(call, m.chat.id, MSG.notOnTeam));
       }
       ideaId = orig.idea_id;
+      replyToMessageId = orig.message_id;
     }
   }
   // A new message only goes to switched-on projects. A reply to a copy still goes to that copy's project.
@@ -309,7 +435,7 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
   }
 
   if (ideaId) {
-    const ok = await postTo(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id);
+    const ok = await postTo(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id, replyToMessageId);
     await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: ideaId, body: null }).eq("id", row.id);
     // With one project switched on there is no question to answer, so say where it went.
     if (ok && !m.reply_to_message) {
@@ -342,7 +468,7 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
     return void (await send(call, chatId, MSG.notConnected));
   }
   const [kind, inboundId, prefix] = data.split(":");
-  if ((kind !== "p" && kind !== "x" && kind !== "m") || !/^[0-9a-f-]{36}$/.test(inboundId ?? "")) return void (await answer());
+  if ((kind !== "p" && kind !== "x" && kind !== "m" && kind !== "s" && kind !== "n") || !/^[0-9a-f-]{36}$/.test(inboundId ?? "")) return void (await answer());
   const projects = await myProjects(db, link.user_id);
 
   // A button press counts as one incoming post. The marker row also keeps a repeat of the same press from counting twice.
@@ -351,6 +477,8 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
     .insert({ app: "telegram", update_id: updateId, user_id: link.user_id, state: "refused", prompt_message_id: "cb" });
   if (markErr && !isDup(markErr)) throw new RetryUpdate("saving the button press");
   if (!markErr && (await overLimit(db, call, chatId, link.user_id, null, () => answer()))) return;
+
+  if (kind === "s" || kind === "n") return await handlePassOnPress(db, call, cq, link.user_id, kind, inboundId, prefix);
 
   if (kind === "m") {
     const { data: waiting, error: wErr } = await db

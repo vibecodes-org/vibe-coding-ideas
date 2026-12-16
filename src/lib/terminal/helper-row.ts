@@ -149,7 +149,7 @@ export const HELPER_ROW_STOP_FAILED_TOAST =
 
 export const STOP_CONFIRM_HEADING = "Stop the helper?";
 export function stopConfirmBody(sessionCount: number): string {
-  return `This ends your ${sessionCount} session${sessionCount === 1 ? "" : "s"}. Claude stops on your machine — your files and unpushed changes stay on disk.`;
+  return `This ends your ${sessionCount} session${sessionCount === 1 ? "" : "s"}. The AI tools stop on your machine — your files and unpushed changes stay on disk.`;
 }
 
 export function updateNudgeCopy(newVersion: string): string {

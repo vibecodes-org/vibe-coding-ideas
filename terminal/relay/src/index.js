@@ -86,6 +86,7 @@ import {
   parseAlwaysOnValue,
   encodeOpenTerminalAuthorizedFrame,
   encodeQuitHelperFrame,
+  encodeChatNudgeFrame,
   sanitizeBridgeEndReason,
   bridgeEndDetail,
   sanitizeMachineList,
@@ -171,6 +172,18 @@ export default {
       const session = url.searchParams.get("session");
       if (!isValidSession(session)) {
         return jsonResponse({ ended: false, reason: "bad-session" }, 400);
+      }
+      const id = env.TERMINAL_RELAY.idFromName(session);
+      const stub = env.TERMINAL_RELAY.get(id);
+      return stub.fetch(request);
+    }
+
+    // Card 1158: "check for a chat message now". Same shape as /end: routed to the
+    // session's DO, which checks the control token.
+    if (url.pathname === "/nudge" && request.method === "POST") {
+      const session = url.searchParams.get("session");
+      if (!isValidSession(session)) {
+        return jsonResponse({ reached: 0, reason: "bad-session" }, 400);
       }
       const id = env.TERMINAL_RELAY.idFromName(session);
       const stub = env.TERMINAL_RELAY.get(id);
@@ -489,6 +502,35 @@ export class TerminalRelay {
     await this.endSession("ended-by-user");
     this.log("end: session ended", { session, helperCloseSent });
     return jsonResponse(helperCloseSent ? { ended: true, helperCloseSent: true } : { ended: true }, 200);
+  }
+
+  /**
+   * Card 1158: tell this session's bridge(s) to look for a chat message now. Control-token
+   * auth like handleEnd. The frame carries nothing; the answer says how many bridges were
+   * reached so the website can tell "nudged" from "nobody there" (the session still checks on
+   * its own at the next turn end, wake and every few minutes).
+   * @param {Request} request @param {URL} url
+   */
+  async handleNudge(request, url) {
+    const session = url.searchParams.get("session");
+    const authHeader = request.headers.get("Authorization") || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : null;
+    const auth = await authorizeControl({ token, secret: this.env.TERMINAL_SESSION_SECRET, session });
+    if (!auth.ok) {
+      this.log("nudge rejected (auth)", { session, reason: auth.reason });
+      return jsonResponse({ reached: 0, reason: "unauthorized" }, 401);
+    }
+    let reached = 0;
+    for (const ws of this.liveSockets("role:bridge")) {
+      try {
+        ws.send(encodeChatNudgeFrame());
+        reached += 1;
+      } catch (e) {
+        this.log("chat-nudge send failed", { session, err: String(e) });
+      }
+    }
+    this.log("nudge", { session, reached });
+    return jsonResponse({ reached }, 200);
   }
 
   // ── Helper lifecycle (card cc74a067) ──────────────────────────────────────
@@ -848,6 +890,9 @@ export class TerminalRelay {
     const url = new URL(request.url);
     if (url.pathname === "/end" && request.method === "POST") {
       return this.handleEnd(request, url);
+    }
+    if (url.pathname === "/nudge" && request.method === "POST") {
+      return this.handleNudge(request, url);
     }
     if (url.pathname === "/helper/status" && request.method === "GET") {
       return this.handleHelperStatus(request, url);

@@ -1,0 +1,178 @@
+// Terminal session CHAT hand-over (card 1158, stage 2): the Mac app's one door for team chat
+// messages passed on to a session.
+//
+// `POST { action, sid, token, ... }`, strict. Actions:
+//   check      the app says whether this session is ready to take a message (and its version, Mac
+//              name and conversation id). Answers only "is something waiting", never any text.
+//   claim      the app is at a safe moment to type. The database picks the oldest waiting message
+//              for this session, re-checks everything, and hands over the text exactly once.
+//   report     what happened to a claim: passed, unsure, or not_typed (goes back to waiting).
+//   ownerSpoke the person typed into the session themselves (so a later approval is theirs).
+//
+// AUTH: the bridge's own session token (authorizeBridgeSession), same as session/usage. The owner
+// and project come from the registry row, never from the request. A claim is refused unless this
+// session has said "ready" with a new enough app. Nothing here ever logs the text, the token or
+// the session value; only ids and outcomes.
+
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
+import { logger } from "@/lib/logger";
+import { authorizeBridgeSession } from "@/lib/terminal/bridge-session-auth";
+import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
+import { formatHandoverLine } from "@/lib/team-chat/handover-text";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const base = { sid: z.string().min(1).max(128), token: z.string().min(1).max(4096) };
+const BodySchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      ...base,
+      action: z.literal("check"),
+      appVersion: z.string().min(1).max(32),
+      machine: z.string().max(200).nullable(),
+      conversationId: z.string().min(1).max(128).nullable(),
+      state: z.enum(["ready", "not_ready"]),
+    })
+    .strict(),
+  z.object({ ...base, action: z.literal("claim") }).strict(),
+  z
+    .object({
+      ...base,
+      action: z.literal("report"),
+      handoverId: z.string().uuid(),
+      claimId: z.string().uuid(),
+      result: z.enum(["passed", "unsure", "not_typed"]),
+      reason: z.enum(["busy", "draft", "asking", "changed", "not_ready", "failed"]).nullable().optional(),
+    })
+    .strict(),
+  z.object({ ...base, action: z.literal("ownerSpoke") }).strict(),
+]);
+
+export async function POST(req: Request) {
+  try {
+    const secret = process.env.TERMINAL_SESSION_SECRET;
+    if (!secret) {
+      logger.error("Chat hand-over failed: TERMINAL_SESSION_SECRET not configured");
+      return NextResponse.json({ error: "Terminal sessions are not configured" }, { status: 503 });
+    }
+    const parsed = BodySchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    const input = parsed.data;
+    const { sid, token } = input;
+
+    const service = createServiceRoleClient();
+    const auth = await authorizeBridgeSession(service, { sid, token, secret });
+    if (!auth.ok) {
+      if (auth.status === 500) return NextResponse.json({ error: "Couldn't read the session registry" }, { status: 500 });
+      logger.warn("Chat hand-over rejected (auth)", { reason: auth.reason });
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!auth.row || !auth.live) return NextResponse.json({ error: "session-not-live" }, { status: 409 });
+    const { user_id: ownerId, idea_id: ideaId } = auth.row;
+
+    if (input.action === "check") {
+      const ready = input.state === "ready" && helperCanTakeChatHandover(input.appVersion);
+      const { error } = await service
+        .from("terminal_sessions")
+        .update({
+          chat_ready_at: ready ? new Date().toISOString() : null,
+          chat_app_version: input.appVersion,
+          chat_machine: input.machine,
+          chat_conversation_id: input.conversationId,
+          chat_state: ready ? "ready" : "not_ready",
+        })
+        .eq("sid", sid)
+        .eq("user_id", ownerId);
+      if (error) {
+        logger.error("Chat check-in failed", { error: error.message });
+        return NextResponse.json({ error: "Couldn't save the check-in" }, { status: 500 });
+      }
+      const { count } = await service
+        .from("team_chat_handovers")
+        .select("id", { count: "exact", head: true })
+        .eq("state", "waiting")
+        .eq("owner_id", ownerId)
+        .eq("idea_id", ideaId)
+        .gt("expires_at", new Date().toISOString());
+      return NextResponse.json({ ok: true, ready, pending: (count ?? 0) > 0 });
+    }
+
+    if (input.action === "claim") {
+      // Only a session that checked in as ready, with a new enough app, may be handed anything.
+      const { data: s } = await service
+        .from("terminal_sessions")
+        .select("chat_state, chat_app_version")
+        .eq("sid", sid)
+        .maybeSingle();
+      if (!s || s.chat_state !== "ready" || !helperCanTakeChatHandover(s.chat_app_version)) {
+        return NextResponse.json({ ok: true, handover: null });
+      }
+      const { data, error } = await service.rpc("claim_team_chat_handover", { p_sid: sid });
+      if (error) {
+        logger.error("Chat claim failed", { error: error.message });
+        return NextResponse.json({ error: "Couldn't claim a message" }, { status: 500 });
+      }
+      const row = data?.[0];
+      if (!row) return NextResponse.json({ ok: true, handover: null });
+      return NextResponse.json({
+        ok: true,
+        handover: {
+          id: row.handover_id,
+          claimId: row.claim_id,
+          tool: row.tool,
+          text: formatHandoverLine({
+            authorName: row.author_name,
+            projectTitle: row.project_title,
+            body: row.body,
+            replyBody: row.reply_body,
+            replyWasMine: row.reply_was_mine ?? false,
+          }),
+        },
+      });
+    }
+
+    if (input.action === "report") {
+      // The claim must be one this session made: the id AND the claim id AND the session match.
+      const { data: h } = await service
+        .from("team_chat_handovers")
+        .select("id")
+        .eq("id", input.handoverId)
+        .eq("claim_id", input.claimId)
+        .eq("target_sid", sid)
+        .eq("owner_id", ownerId)
+        .maybeSingle();
+      if (!h) return NextResponse.json({ error: "not-found" }, { status: 404 });
+      const { data: state, error } = await service.rpc("finish_team_chat_handover", {
+        p_id: input.handoverId,
+        p_claim_id: input.claimId,
+        p_result: input.result,
+        p_reason: input.reason ?? undefined,
+      });
+      if (error) {
+        logger.error("Chat report failed", { error: error.message });
+        return NextResponse.json({ error: "Couldn't save the result" }, { status: 500 });
+      }
+      return NextResponse.json({ ok: true, state });
+    }
+
+    // ownerSpoke
+    const { error } = await service
+      .from("team_chat_handovers")
+      .update({ owner_spoke_at: new Date().toISOString() })
+      .eq("target_sid", sid)
+      .eq("owner_id", ownerId)
+      .in("state", ["handing", "passed", "unsure"])
+      .is("owner_spoke_at", null);
+    if (error) {
+      logger.error("Chat owner-spoke failed", { error: error.message });
+      return NextResponse.json({ error: "Couldn't save that" }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    logger.error("Chat hand-over error", { error: err instanceof Error ? err.message : String(err) });
+    return NextResponse.json({ error: "An unexpected error occurred" }, { status: 500 });
+  }
+}

@@ -106,3 +106,38 @@ export function verifySenderProof(key, sid, proof) {
   if (!key || typeof proof !== "string") return false;
   return safeEqualHex(proof, senderProof(key, sid));
 }
+
+// --- chat pass ---------------------------------------------------------------
+//
+// A Codex session's team-chat post must not carry the long-lived session value (Codex shows and
+// saves the changed tool input). The Mac app instead fills in a short-lived "chat pass": the same
+// session id plus an expiry and a proof over purpose, id and expiry. It is accepted only by
+// post_team_chat, and only for about two minutes.
+
+export const CHAT_PASS_PREFIX = "chatpass-";
+export const CHAT_PASS_TTL_MS = 2 * 60 * 1000;
+
+function chatPassMac(key, sid, exp) {
+  return createHmac("sha256", String(key)).update(`chat-pass:post_team_chat:${sid}:${exp}`).digest("base64url");
+}
+
+/** @returns {string} `<sid>.chatpass-<expiryMs>-<proof>` */
+export function buildChatPass(key, sid, now = Date.now(), ttlMs = CHAT_PASS_TTL_MS) {
+  const exp = now + ttlMs;
+  return `${sid}.${CHAT_PASS_PREFIX}${exp}-${chatPassMac(key, sid, exp)}`;
+}
+
+/** True for a proof part that is shaped like a chat pass (it still has to verify). */
+export function looksLikeChatPass(proof) {
+  return typeof proof === "string" && proof.startsWith(CHAT_PASS_PREFIX);
+}
+
+export function verifyChatPass(key, sid, proof, now = Date.now()) {
+  if (!key || !looksLikeChatPass(proof)) return false;
+  const rest = proof.slice(CHAT_PASS_PREFIX.length);
+  const dash = rest.indexOf("-");
+  if (dash <= 0) return false;
+  const exp = Number(rest.slice(0, dash));
+  if (!Number.isSafeInteger(exp) || exp < now || exp > now + CHAT_PASS_TTL_MS + 5_000) return false;
+  return safeEqualHex(rest.slice(dash + 1), chatPassMac(key, sid, exp));
+}

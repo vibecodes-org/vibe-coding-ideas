@@ -242,6 +242,23 @@ export function helperCanCarryOn(raw: string | null | undefined): boolean {
   return have !== null && min !== null && compareHelperVersions(have, min) >= 0;
 }
 
+/**
+ * The first helper that can take a chat message from the team chat and type it into a session
+ * (card 1158, stage 2). Only a session that checked in with this version or newer is offered
+ * for a hand-over; an older helper would never fetch the message. This is NOT the "latest
+ * helper" the download button and update nudge use (MINIMUM_RECOMMENDED_HELPER_VERSION), so
+ * merging the website cannot announce a release that does not exist yet. The helper release
+ * that carries this change must have this exact number.
+ */
+export const CHAT_HANDOVER_MIN_HELPER_VERSION = "0.4.16";
+
+/** True when a helper (its reported version) can take a chat hand-over. */
+export function helperCanTakeChatHandover(raw: string | null | undefined): boolean {
+  const have = parseHelperVersion(raw);
+  const min = parseHelperVersion(CHAT_HANDOVER_MIN_HELPER_VERSION);
+  return have !== null && min !== null && compareHelperVersions(have, min) >= 0;
+}
+
 export type HelperVersionParts = readonly [number, number, number];
 
 /**

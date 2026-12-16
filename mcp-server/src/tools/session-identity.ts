@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { logger } from "../../../src/lib/logger";
 import { reapExpiredSessions } from "../../../src/lib/terminal/session-reap";
-import { splitSessionEnvValue, verifySenderProof } from "../../../terminal/shared/peer-message.mjs";
+import { splitSessionEnvValue, verifySenderProof, verifyChatPass, looksLikeChatPass } from "../../../terminal/shared/peer-message.mjs";
 import type { McpContext } from "../context";
 
 // --- Which in-browser session is calling ---
@@ -63,13 +63,23 @@ export type CallingSession =
  * Who is calling: the session id plus a proof only that session's own helper can
  * make, checked against the live session rows of the same person.
  */
-export async function verifyCallingSession(ctx: McpContext, fromSession: string | undefined): Promise<CallingSession> {
+export async function verifyCallingSession(
+  ctx: McpContext,
+  fromSession: string | undefined,
+  opts: { allowChatPass?: boolean } = {},
+): Promise<CallingSession> {
   const owner = ctx.ownerUserId ?? ctx.userId;
   const parts = splitSessionEnvValue(fromSession ?? "");
   if (!parts) return { ok: false, message: MISSING_FROM };
   const rows = await activeRows(ctx, owner);
   const sender = rows.find((r) => r.sid === parts.sid);
-  if (!sender || !sender.e2ee_session_key || !verifySenderProof(helperKey(sender.e2ee_session_key), parts.sid, parts.proof)) {
+  // A short-lived chat pass is accepted only where the caller says so (post_team_chat).
+  const proofOk =
+    !!sender?.e2ee_session_key &&
+    (opts.allowChatPass && looksLikeChatPass(parts.proof)
+      ? verifyChatPass(helperKey(sender.e2ee_session_key), parts.sid, parts.proof)
+      : verifySenderProof(helperKey(sender.e2ee_session_key), parts.sid, parts.proof));
+  if (!sender || !proofOk) {
     logger.warn("Session identity: sender proof refused", { userId: owner });
     return { ok: false, message: WRONG_FROM };
   }
@@ -88,3 +98,41 @@ export const finishingSessionParam = z
   .describe(
     "Only in VibeCodes' browser terminal: your session value (the VIBECODES_SESSION environment variable), so that when this call finishes the card's whole workflow the board shows the \"Start in a new tab\" bar in your own tab. Claude Code sessions fill this in automatically: leave it out. Codex tabs on a recent Mac helper fill it in automatically on claim_next_step and offer_next_card; on complete_step, approve_step and skip_step Codex can pass it (run `printenv VIBECODES_SESSION` once). Outside the browser terminal, leave it out."
   );
+
+/**
+ * Card 1158: a session that was just handed a team chat message must not approve a step on the
+ * strength of it. While a session holds such a message and its person has not typed into it since
+ * (owner_spoke_at is empty), approve_step is refused. If the calling session is known, only that
+ * session is checked; if it is unknown, any of the person's sessions on this project in that state
+ * blocks it. Returns the refusal text, or null when approval may go ahead.
+ */
+export const CHAT_APPROVAL_REFUSAL =
+  "Can't approve this step yet: a team chat message was just passed into a session of yours, and you haven't typed into that session since. A chat message is never an approval. Type your approval in the session yourself, then try again.";
+
+export async function chatHandoverBlocksApproval(
+  ctx: McpContext,
+  ideaId: string,
+  fromSession: string | undefined,
+): Promise<string | null> {
+  const { data, error } = await ctx.supabase
+    .from("team_chat_handovers")
+    .select("target_sid")
+    .eq("owner_id", ctx.userId)
+    .eq("idea_id", ideaId)
+    .in("state", ["handing", "passed", "unsure"])
+    .is("owner_spoke_at", null)
+    .not("target_sid", "is", null)
+    .limit(50);
+  // Fail closed: if we can't tell, don't approve on the strength of a session.
+  if (error) {
+    logger.error("approve_step: chat hand-over check failed", { error: error.message });
+    return "Can't check whether a chat message was just passed into your session, so this step wasn't approved. Try again, or approve it from the board.";
+  }
+  const sids = new Set((data ?? []).map((r) => r.target_sid as string));
+  if (sids.size === 0) return null;
+  if (fromSession) {
+    const caller = await verifyCallingSession(ctx, fromSession).catch(() => null);
+    if (caller?.ok) return sids.has(caller.sender.sid) ? CHAT_APPROVAL_REFUSAL : null;
+  }
+  return CHAT_APPROVAL_REFUSAL;
+}

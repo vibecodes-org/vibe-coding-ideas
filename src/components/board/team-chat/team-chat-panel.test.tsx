@@ -57,6 +57,10 @@ function setCtx(over: Record<string, unknown> = {}) {
     remove: vi.fn(),
     upsertMessages: vi.fn(),
     reportAtNewest: vi.fn(),
+    handovers: new Map(),
+    sessions: [],
+    replyTo: null,
+    setReplyTo: vi.fn(),
     ...over,
   };
 }
@@ -212,7 +216,7 @@ describe("deleted messages and message controls", () => {
     expect(bar.className).toContain("[@media(hover:hover)]:block");
     expect(bar.firstElementChild!.className).not.toContain("-translate-y-full");
     // The name line keeps room at its right end so the bar never covers the name, time or edited label.
-    expect(screen.getByTestId("message-header").className).toContain("[@media(hover:hover)]:pr-36");
+    expect(screen.getByTestId("message-header").className).toContain("[@media(hover:hover)]:pr-48");
   });
 
   it("mouse: the bar sticks at the list's top edge, not 32px down where it would hide the first line", () => {
@@ -453,5 +457,108 @@ describe("scrolling to the newest message", () => {
     fireEvent.change(box, { target: { value: "two" } });
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(box.value).toBe("one\ntwo"));
+  });
+});
+
+describe("replying and passing messages to your sessions", () => {
+  const row = (id: string, over: Record<string, unknown> = {}) => ({
+    id, idea_id: "idea", author_id: "me", body: `hello ${id}`, mentions: [], posted_via: "board",
+    created_at: "2026-12-10T10:00:00Z", edited_at: null, deleted_at: null, reply_to_message_id: null, ...over,
+  });
+  const sessionRow = (sid: string, label: string, over: Record<string, unknown> = {}) => ({ sid, tool: "codex", label, machine: label, old: false, ...over });
+
+  it("has a Reply button on a message and hands that message to the provider", () => {
+    const setReplyTo = vi.fn();
+    setCtx({ messages: [row("a", { author_id: "p" })], setReplyTo });
+    render(<TeamChatPanel />);
+    fireEvent.click(screen.getAllByText("Reply")[0].closest("button")!);
+    expect(setReplyTo).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
+  });
+
+  it("quotes the message that was replied to", () => {
+    setCtx({ messages: [row("a", { author_id: "p", body: "original words" }), row("b", { reply_to_message_id: "a" })] });
+    render(<TeamChatPanel />);
+    expect(screen.getByTestId("reply-quote").textContent).toContain("Replying to Priya Shah: original words");
+  });
+
+  it("shows the status line under your own message, and only there", () => {
+    const h = (over: object) => ({ id: "h1", message_id: "a", tool: "codex", state: "waiting", reason: "busy", target_label: null, passed_at: null, expires_at: "2026-12-11T10:00:00Z", ...over });
+    setCtx({ messages: [row("a")], handovers: new Map([["a", [h({})]]]) });
+    render(<TeamChatPanel />);
+    expect(screen.getByTestId("handover-status").textContent).toContain("Codex is busy. It gets this when it finishes");
+    cleanup();
+    setCtx({ messages: [row("a", { author_id: "p" })], handovers: new Map([["a", [h({})]]]) });
+    render(<TeamChatPanel />);
+    expect(screen.queryByTestId("handover-status")).toBeNull();
+  });
+
+  it("says where a message goes before it is sent", () => {
+    setCtx({});
+    render(<TeamChatPanel />);
+    fireEvent.change(screen.getByLabelText("Message the team"), { target: { value: "@Codex please look" } });
+    expect(screen.getByTestId("goes-to").textContent).toBe("Goes to Codex. The team sees it too.");
+  });
+
+  it("tells you a teammate's session only takes that teammate's replies", () => {
+    const sess = row("s", { author_id: "p", posted_via: "ai_session", session_tool: "claude" });
+    setCtx({ messages: [sess], replyTo: sess });
+    render(<TeamChatPanel />);
+    expect(screen.getByTestId("goes-to").textContent).toBe("Only Priya's own replies go to Priya's sessions. The team will see yours.");
+  });
+
+  it("lists your open sessions between people and agents, greyed when the app is old", () => {
+    setCtx({ sessions: [sessionRow("s1", "Codex on Studio Mac"), sessionRow("s2", "Claude on Laptop", { tool: "claude", old: true })] });
+    render(<TeamChatPanel />);
+    fireEvent.change(screen.getByLabelText("Message the team"), { target: { value: "@" } });
+    const text = document.body.textContent ?? "";
+    expect(text.indexOf("Your open sessions")).toBeGreaterThan(text.indexOf("People on this project"));
+    expect(text.indexOf("Your open sessions")).toBeLessThan(text.indexOf("Agents on this project"));
+    const old = screen.getByText("Claude on Laptop").closest("button")!;
+    expect(old.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("shows no sessions group to someone with no open sessions", () => {
+    setCtx({ sessions: [] });
+    render(<TeamChatPanel />);
+    fireEvent.change(screen.getByLabelText("Message the team"), { target: { value: "@" } });
+    expect(screen.queryByText("Your open sessions")).toBeNull();
+  });
+
+  it("asks which session when several match, keeps your words, and Escape goes back", async () => {
+    const choice = [{ tool: "codex", options: [{ sid: "s1", label: "Codex on Studio Mac" }, { sid: "s2", label: "Codex on Laptop" }] }];
+    const send = vi.fn(() => Promise.resolve({ needsChoice: choice }));
+    setCtx({ send });
+    render(<TeamChatPanel />);
+    const box = screen.getByLabelText("Message the team") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "@Codex hi" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await screen.findByTestId("session-choice");
+    expect(box.value).toBe("@Codex hi");
+    send.mockResolvedValueOnce(true as never);
+    fireEvent.click(screen.getByText("Codex on Laptop"));
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith("@Codex hi", expect.objectContaining({ chosenSid: "s2" })));
+    send.mockResolvedValueOnce({ needsChoice: choice } as never);
+  });
+
+  it("Escape closes the which-one form without sending", async () => {
+    const choice = [{ tool: "codex", options: [{ sid: "s1", label: "A" }, { sid: "s2", label: "B" }] }];
+    const send = vi.fn(() => Promise.resolve({ needsChoice: choice }));
+    setCtx({ send });
+    render(<TeamChatPanel />);
+    const box = screen.getByLabelText("Message the team");
+    fireEvent.change(box, { target: { value: "@Codex hi" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await screen.findByTestId("session-choice");
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.queryByTestId("session-choice")).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("adds a warning to the delete box when a session has already been given the message", () => {
+    const h = { id: "h1", message_id: "a", tool: "codex", state: "passed", reason: null, target_label: null, passed_at: "2026-12-10T10:05:00Z", expires_at: "2026-12-11T10:00:00Z" };
+    setCtx({ messages: [row("a")], handovers: new Map([["a", [h]]]) });
+    render(<TeamChatPanel />);
+    fireEvent.click(screen.getAllByText("Delete")[0].closest("button")!);
+    expect(document.body.textContent).toContain("Codex has already been given this message. Deleting it doesn't take it back.");
   });
 });

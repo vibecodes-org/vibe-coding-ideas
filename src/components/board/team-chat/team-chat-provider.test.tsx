@@ -15,6 +15,7 @@ const actions = vi.hoisted(() => ({
   deleteTeamChatMessage: vi.fn(),
   searchTeamChat: vi.fn(),
   getTeamChatContext: vi.fn(),
+  listMyChatSessions: vi.fn().mockResolvedValue({ ok: true, sessions: [] }),
 }));
 vi.mock("@/actions/team-chat", () => actions);
 
@@ -24,17 +25,27 @@ const realtime = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => {
-    const channel = {
-      on: (_e: string, _f: unknown, cb: (payload: unknown) => void) => {
-        realtime.onChange = cb;
-        return channel;
-      },
-      subscribe: (cb: (status: string) => void) => {
-        realtime.onStatus = cb;
-        return channel;
-      },
+    // Only the messages channel drives these tests; the hand-over status channel is a quiet stub.
+    const make = (live: boolean) => {
+      const channel = {
+        on: (_e: string, _f: unknown, cb: (payload: unknown) => void) => {
+          if (live) realtime.onChange = cb;
+          return channel;
+        },
+        subscribe: (cb?: (status: string) => void) => {
+          if (live && cb) realtime.onStatus = cb;
+          return channel;
+        },
+      };
+      return channel;
     };
-    return { channel: () => channel, removeChannel: vi.fn() };
+    const rows = {
+      select: () => rows,
+      eq: () => rows,
+      order: () => rows,
+      limit: () => Promise.resolve({ data: [], error: null }),
+    };
+    return { channel: (name: string) => make(name.startsWith("team-chat:")), removeChannel: vi.fn(), from: () => rows };
   },
 }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));

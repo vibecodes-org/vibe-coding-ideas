@@ -48,6 +48,33 @@ export function extractMentions(body: string, roster: ChatRosterMember[]): strin
   return [...found];
 }
 
+const TOOL_MENTION_NAMES = { claude: "claude", codex: "codex", antigravity: "antigravity" } as const;
+export type ToolMention = keyof typeof TOOL_MENTION_NAMES;
+
+/**
+ * Finds "@Claude", "@Codex" and "@Antigravity" in a body: a request to pass the message on to
+ * one of the author's own AI sessions. A name held by a person or agent on the team is theirs
+ * (an agent called "Codex" is mentioned, not a session), so nothing comes back for it.
+ */
+export function extractToolMentions(body: string, roster: ChatRosterMember[]): ToolMention[] {
+  const taken = new Set(roster.map((m) => (m.full_name ?? "").trim().toLowerCase()).filter(Boolean));
+  const lower = body.toLowerCase();
+  const found = new Set<ToolMention>();
+  for (let at = lower.indexOf("@"); at !== -1; at = lower.indexOf("@", at + 1)) {
+    if (at > 0 && WORD_CHAR.test(body[at - 1])) continue;
+    for (const name of Object.keys(TOOL_MENTION_NAMES) as ToolMention[]) {
+      const end = at + 1 + name.length;
+      if (!lower.startsWith(name, at + 1)) continue;
+      if (end < lower.length && WORD_CHAR.test(body[end])) continue;
+      // A teammate whose full name starts with the tool name ("@Claude Smith") is a person.
+      const heldByTeammate = [...taken].some((n) => n === name || (n.startsWith(`${name} `) && lower.startsWith(n, at + 1)));
+      if (!heldByTeammate) found.add(name);
+      break;
+    }
+  }
+  return [...found];
+}
+
 export type ChatSegment =
   | { type: "text"; text: string }
   | { type: "card"; number: number; text: string }

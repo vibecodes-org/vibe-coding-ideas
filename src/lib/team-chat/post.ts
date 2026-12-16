@@ -26,10 +26,11 @@ export interface TeamChatMessageRow {
   deleted_at: string | null;
   created_at: string;
   session_tool: SessionTool | null;
+  reply_to_message_id: string | null;
 }
 
 export const TEAM_CHAT_COLUMNS =
-  "id, idea_id, author_id, body, posted_via, mentions, edited_at, deleted_at, created_at, session_tool";
+  "id, idea_id, author_id, body, posted_via, mentions, edited_at, deleted_at, created_at, session_tool, reply_to_message_id";
 
 const ROSTER_COLUMNS = "id, full_name, is_bot, notification_preferences";
 
@@ -75,6 +76,8 @@ export interface PostTeamChatInput {
    * incoming call posts once.
    */
   id?: string;
+  /** The message this one replies to (same project; the database refuses another project's). */
+  replyToMessageId?: string | null;
   /**
    * A session whose proof the SERVER has already checked. Never pass a value from a browser.
    * Sets the visible tool name (session_tool) and records the session id privately.
@@ -128,6 +131,7 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
     body,
     posted_via: input.postedVia,
     mentions: mentioned,
+    ...(input.replyToMessageId ? { reply_to_message_id: input.replyToMessageId } : {}),
   };
   // The server-only insert skips row rules, so do here everything the browser rule checks:
   // the caller is on the team (checked above), posted_via is ai_session, the author is the

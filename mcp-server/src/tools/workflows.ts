@@ -41,7 +41,7 @@ import { noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } from "../lib/no-wo
 import { workflowFinishedReply } from "./next-card";
 import { recordCardSession } from "./session-offers";
 import { APPROVAL_SHOWN_SENTENCE, closeApprovalNotice, raiseApprovalNotice } from "./session-approvals";
-import { finishingSessionParam } from "./session-identity";
+import { finishingSessionParam, chatHandoverBlocksApproval } from "./session-identity";
 import {
   buildApprovalNotes,
   type ApprovalNote,
@@ -3100,6 +3100,10 @@ export async function approveStep(
   if (step.status !== "awaiting_approval") {
     throw new Error(`Step is not awaiting approval (current status: ${step.status})`);
   }
+
+  // Card 1158: a chat message handed to a session is never an approval.
+  const chatRefusal = await chatHandoverBlocksApproval(ctx, step.idea_id, params.from_session);
+  if (chatRefusal) throw new Error(chatRefusal);
 
   // Card 688: approved from the session, so close the approval bar first
   // (the trigger only touches waiting ones: it never flashes "Approved").

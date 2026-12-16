@@ -1,0 +1,82 @@
+import { describe, it, expect, vi } from "vitest";
+import { fakeSupabase, type FakeResult } from "../../../src/test/fake-supabase";
+import { buildSessionEnvValue, buildChatPass } from "../../../terminal/shared/peer-message.mjs";
+import type { McpContext } from "../context";
+
+vi.mock("../../../src/lib/terminal/session-reap", () => ({ reapExpiredSessions: vi.fn() }));
+vi.mock("../../../src/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
+
+import { verifyCallingSession, chatHandoverBlocksApproval, CHAT_APPROVAL_REFUSAL } from "./session-identity";
+
+const KEY_BYTES = Buffer.alloc(32, 7);
+const KEY = KEY_BYTES.toString("base64");
+const SID = "sid-one";
+const OTHER = "sid-two";
+const IDEA = "11111111-1111-4111-8111-111111111111";
+const row = (sid: string) => ({ sid, display_name: null, task_title: null, agent: "codex", idea_id: IDEA, task_id: null, machine_label: null, e2ee_session_key: KEY, expires_at: "2099-01-01T00:00:00Z", user_id: "u1" });
+
+let lastCalls: { table: string; filters: [string, unknown][] }[] = [];
+function ctx(handovers: FakeResult = { data: [] }, sessions = [row(SID), row(OTHER)]): McpContext {
+  const fake = fakeSupabase({ tables: { terminal_sessions: () => ({ data: sessions }), team_chat_handovers: () => handovers } });
+  lastCalls = fake.calls;
+  return { supabase: fake.client as never, serverSupabase: fake.client as never, userId: "u1" };
+}
+
+describe("chat pass", () => {
+  it("is refused by anything that does not allow it (every other tool)", async () => {
+    const pass = buildChatPass(KEY_BYTES, SID);
+    expect((await verifyCallingSession(ctx(), pass)).ok).toBe(false);
+  });
+  it("is accepted where allowed", async () => {
+    const r = await verifyCallingSession(ctx(), buildChatPass(KEY_BYTES, SID), { allowChatPass: true });
+    expect(r.ok && r.sender.sid).toBe(SID);
+  });
+  it("is refused once expired", async () => {
+    const old = buildChatPass(KEY_BYTES, SID, Date.now() - 10 * 60_000);
+    expect((await verifyCallingSession(ctx(), old, { allowChatPass: true })).ok).toBe(false);
+  });
+  it("is refused when its own lifetime is longer than two minutes, even with a correct proof", async () => {
+    const long = buildChatPass(KEY_BYTES, SID, Date.now(), 60 * 60_000);
+    expect((await verifyCallingSession(ctx(), long, { allowChatPass: true })).ok).toBe(false);
+  });
+  it("is refused for a different session id, a wrong key and a stretched expiry", async () => {
+    const pass = buildChatPass(KEY_BYTES, SID);
+    expect((await verifyCallingSession(ctx(), pass.replace(SID, OTHER), { allowChatPass: true })).ok).toBe(false);
+    expect((await verifyCallingSession(ctx(), buildChatPass(Buffer.alloc(32, 9), SID), { allowChatPass: true })).ok).toBe(false);
+    const [sid, rest] = [SID, pass.slice(SID.length + 1)];
+    const parts = rest.split("-");
+    const stretched = `${sid}.chatpass-${Number(parts[1]) + 3_600_000}-${parts.slice(2).join("-")}`;
+    expect((await verifyCallingSession(ctx(), stretched, { allowChatPass: true })).ok).toBe(false);
+  });
+  it("the normal session value still works with and without the option", async () => {
+    const v = buildSessionEnvValue(KEY_BYTES, SID);
+    expect((await verifyCallingSession(ctx(), v)).ok).toBe(true);
+    expect((await verifyCallingSession(ctx(), v, { allowChatPass: true })).ok).toBe(true);
+  });
+});
+
+describe("approve_step guard after a chat hand-over", () => {
+  it("allows approval when no session holds an unanswered chat message", async () => {
+    expect(await chatHandoverBlocksApproval(ctx({ data: [] }), IDEA, undefined)).toBeNull();
+  });
+  it("only counts messages the person has not typed after (asks for owner_spoke_at empty, own rows, this project)", async () => {
+    await chatHandoverBlocksApproval(ctx({ data: [] }), IDEA, undefined);
+    const f = lastCalls.find((c) => c.table === "team_chat_handovers")!.filters;
+    expect(f).toContainEqual(["is", ["owner_spoke_at", null]]);
+    expect(f).toContainEqual(["eq", ["owner_id", "u1"]]);
+    expect(f).toContainEqual(["eq", ["idea_id", IDEA]]);
+    expect(f).toContainEqual(["in", ["state", ["handing", "passed", "unsure"]]]);
+  });
+  it("refuses when the caller is unknown and any session holds one", async () => {
+    expect(await chatHandoverBlocksApproval(ctx({ data: [{ target_sid: OTHER }] }), IDEA, undefined)).toBe(CHAT_APPROVAL_REFUSAL);
+  });
+  it("refuses the session that holds one, but not a different known session", async () => {
+    const c = ctx({ data: [{ target_sid: SID }] });
+    expect(await chatHandoverBlocksApproval(c, IDEA, buildSessionEnvValue(KEY_BYTES, SID))).toBe(CHAT_APPROVAL_REFUSAL);
+    expect(await chatHandoverBlocksApproval(c, IDEA, buildSessionEnvValue(KEY_BYTES, OTHER))).toBeNull();
+  });
+  it("refuses when it cannot tell (never approves on a failed check)", async () => {
+    const r = await chatHandoverBlocksApproval(ctx({ data: null, error: { message: "boom" } }), IDEA, undefined);
+    expect(r).toMatch(/Can't check/);
+  });
+});

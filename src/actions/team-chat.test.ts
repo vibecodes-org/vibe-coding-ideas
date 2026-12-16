@@ -3,6 +3,12 @@ import { fakeSupabase, type FakeCall } from "@/test/fake-supabase";
 import { fakeChatDb } from "@/lib/team-chat/fake-chat-db";
 
 vi.mock("@/lib/auth", () => ({ requireAuth: vi.fn() }));
+vi.mock("@/lib/supabase/service-role", () => ({ createServiceRoleClient: () => ({}) }));
+vi.mock("@/lib/team-chat/handover", async (orig) => ({
+  ...(await orig<typeof import("@/lib/team-chat/handover")>()),
+  routeChatToSessions: vi.fn(async () => []),
+  listReadySessions: vi.fn(async () => []),
+}));
 vi.mock("@/lib/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
@@ -50,7 +56,7 @@ describe("team chat actions", () => {
     const fake = setup();
     const r = await sendTeamChatMessage(IDEA, "  hello  ");
     expect(r.ok).toBe(true);
-    if (!r.ok) return;
+    if (!r.ok || !r.message) return;
     expect(r.message.id).toBe(MSG);
     const insert = fake.calls.find((c) => c.table === "team_chat_messages" && c.op === "insert");
     expect(insert?.payload).toMatchObject({ idea_id: IDEA, author_id: USER, body: "hello", posted_via: "board" });

@@ -540,6 +540,22 @@ export function isQuitHelperFrame(text) {
   return isControlFrame(text, "quit-helper");
 }
 
+// ── Card 1158: "check for a chat message now" ──────────────────────────────
+//
+// A chat message was passed to one of the owner's sessions. The relay tells that
+// session's bridge to look now instead of waiting for its next turn. The frame
+// carries NOTHING (no text, no ids): the bridge asks the website itself, and the
+// website decides if anything may be typed. An old bridge ignores an unknown frame.
+/** @returns {string} */
+export function encodeChatNudgeFrame() {
+  return JSON.stringify({ t: "chat-nudge" });
+}
+
+/** @param {unknown} text @returns {boolean} */
+export function isChatNudgeFrame(text) {
+  return isControlFrame(text, "chat-nudge");
+}
+
 // ── Card 6b2cb8ac: bridge end reasons, the bridge-cwd frame, machine lists ───
 //
 // BRIDGE END REASONS. A bridge that stops on purpose closes its relay leg with

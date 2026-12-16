@@ -89,10 +89,10 @@ describe("updateConfirmBody", () => {
   // helper, so the confirm says "on this Mac".
   it("pluralizes the session count and says 'on this Mac'", () => {
     expect(updateConfirmBody(1)).toBe(
-      "Your 1 running session on this Mac will end first — Claude stops on your machine, and your files stay where they are. You can start fresh sessions as soon as the update finishes.",
+      "Your 1 running session on this Mac will end first — the AI tools stop on your machine, and your files stay where they are. You can start fresh sessions as soon as the update finishes.",
     );
     expect(updateConfirmBody(2)).toBe(
-      "Your 2 running sessions on this Mac will end first — Claude stops on your machine, and your files stay where they are. You can start fresh sessions as soon as the update finishes.",
+      "Your 2 running sessions on this Mac will end first — the AI tools stop on your machine, and your files stay where they are. You can start fresh sessions as soon as the update finishes.",
     );
   });
 });
