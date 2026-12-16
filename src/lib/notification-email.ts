@@ -117,7 +117,7 @@ export interface SnippetSourceInputs {
   replyBody: string | null;
   taskDescription: string | null;
   discussionBody: string | null;
-  /** Body of the team chat message that triggered a team_chat_mention. */
+  /** Body of the chat message that triggered a team_chat_mention. */
   teamChatBody?: string | null;
 }
 
@@ -370,14 +370,14 @@ export function buildNotificationEmail({
     case "team_chat_mention": {
       return {
         subject: ideaSubjectFragment
-          ? `${actorName} mentioned you in team chat on "${ideaSubjectFragment}"`
-          : `${actorName} mentioned you in team chat`,
+          ? `${actorName} mentioned you in chat on "${ideaSubjectFragment}"`
+          : `${actorName} mentioned you in chat`,
         html: buildEmailHtml({
           heading: "You were mentioned",
-          bodyHtml: `<p style="margin:0;">${escapeHtml(actorName)} mentioned you in team chat on ${ideaDisplay}.</p>${snippetHtml}`,
-          ctaText: "Open Team Chat",
+          bodyHtml: `<p style="margin:0;">${escapeHtml(actorName)} mentioned you in chat on ${ideaDisplay}.</p>${snippetHtml}`,
+          ctaText: "Open Chat",
           ctaUrl,
-          footerText: "You received this because you were mentioned in a project's team chat.",
+          footerText: "You received this because you were mentioned in a project's chat.",
           preheaderText,
         }),
       };

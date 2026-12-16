@@ -3271,7 +3271,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           carries moves into the merged tab row below (card 1140). */}
       {!mergedRow && (
       /* The bar's own width decides what shows (container query), not the
-         window's: with the team chat open beside the terminal the bar is much
+         window's: with the chat open beside the terminal the bar is much
          narrower than the window. The container sits on this wrapper, not the
          dock root, so fixed children keep their placement. */
       <div className="@container">
@@ -3878,7 +3878,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                 aria-label={splitPreferred === true ? "Split view — back to tabs" : "Split view: show two sessions side by side"}
                 title={
                   mobileViewport
-                    ? "Split view (needs a wider window, or close the team chat)"
+                    ? "Split view (needs a wider window, or close the chat)"
                     : "Split view · Ctrl+Shift+←/→ moves typing"
                 }
                 onClick={toggleSplitView}
@@ -4055,7 +4055,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                 <span aria-hidden="true">ⓘ</span>
                 <span className="flex-1">
                   {paneCount === 2
-                    ? "Not enough room side by side, so showing tabs. It comes back when the window is wider or the team chat is closed."
+                    ? "Not enough room side by side, so showing tabs. It comes back when the window is wider or the chat is closed."
                     : forcedTabsNotice === "width-entry"
                       ? formatThirdPaneWidthBlockedAnnouncement()
                       : formatWidthFallbackThreeAnnouncement()}

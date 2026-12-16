@@ -56,7 +56,7 @@ function getMessage(type: string): string {
     case "discussion_mention":
       return "mentioned you in a discussion on";
     case "team_chat_mention":
-      return "mentioned you in team chat on";
+      return "mentioned you in chat on";
     case "discussion":
       return "started a discussion on";
     case "discussion_reply":

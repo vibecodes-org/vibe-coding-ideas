@@ -12,7 +12,7 @@ import {
   scopedTitle,
 } from "../fixtures/test-data";
 
-// Team chat: send, live delivery, edit and delete rules, search, mentions, and who is kept out.
+// Chat: send, live delivery, edit and delete rules, search, mentions, and who is kept out.
 // Runs on Desktop Chrome and Mobile Chrome (where the chat panel fills the screen).
 
 let memberIdeaId: string; // A owns it, B is a collaborator
@@ -35,13 +35,13 @@ const userBEmail = process.env.TEST_USER_B_EMAIL ?? "test-user-b@vibecodes-test.
 const userBPassword = process.env.TEST_USER_B_PASSWORD ?? "TestPassword123!";
 
 function panel(page: Page) {
-  return page.getByRole("complementary", { name: "Team chat" });
+  return page.getByRole("complementary", { name: "Chat" });
 }
 
 async function openChat(page: Page, ideaId: string) {
   await page.goto(`/ideas/${ideaId}/board`);
   await page.waitForLoadState("domcontentloaded");
-  const button = page.getByRole("button", { name: /^Team chat/ });
+  const button = page.getByRole("button", { name: /^Chat/ });
   await expect(button).toBeVisible({ timeout: EXPECT_TIMEOUT });
   // The button is drawn before the page finishes loading, and a click before then does nothing.
   // Click until the button reports pressed (open), so a swallowed click is retried and an
@@ -87,7 +87,7 @@ test.beforeAll(async () => {
   userAId = await getTestUserId("userA");
   userBId = await getTestUserId("userB");
 
-  const member = await createTestIdea(userAId, { title: scopedTitle("Team chat") });
+  const member = await createTestIdea(userAId, { title: scopedTitle("Chat") });
   memberIdeaId = member.id;
   const board = await createTestBoardWithTasks(memberIdeaId, 2);
   const first = board.tasks.find((t) => t.title.endsWith("Task 1")) ?? board.tasks[0];
@@ -95,7 +95,7 @@ test.beforeAll(async () => {
   await addCollaborator(memberIdeaId, userBId);
 
   const outsider = await createTestIdea(userAId, {
-    title: scopedTitle("Team chat private"),
+    title: scopedTitle("Chat private"),
     visibility: "public",
   });
   outsiderIdeaId = outsider.id;
@@ -114,7 +114,7 @@ test.afterAll(async () => {
   await cleanupIdeas([memberIdeaId, outsiderIdeaId].filter(Boolean));
 });
 
-test.describe("Team chat", () => {
+test.describe("Chat", () => {
   test.describe.configure({ mode: "serial" });
 
   test("a message sent by one person shows up for the other", async ({ userAPage: a, userBPage: b }) => {
@@ -135,6 +135,23 @@ test.describe("Team chat", () => {
     await expect(row(a, reply)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
+  test("the Chat button says Chat at every width and has its own line on a phone", async ({ userAPage: a }) => {
+    for (const [width, ownLine] of [[375, true], [1280, false]] as const) {
+      await a.setViewportSize({ width, height: 800 });
+      await a.goto(`/ideas/${memberIdeaId}/board`);
+      await a.waitForLoadState("domcontentloaded");
+      const button = a.getByRole("button", { name: /^Chat/ });
+      await expect(button, `button at ${width}px`).toBeVisible({ timeout: EXPECT_TIMEOUT });
+      await expect(button.getByText("Chat", { exact: true })).toBeVisible();
+      const tabs = await a.getByRole("tab", { name: "AI Team" }).boundingBox();
+      const box = await button.boundingBox();
+      expect(tabs && box).toBeTruthy();
+      // On a phone the button sits below the tabs; on a computer it shares their row.
+      if (ownLine) expect(box!.y, "own line under the tabs").toBeGreaterThan(tabs!.y + tabs!.height - 1);
+      else expect(box!.y, "same row as the tabs").toBeLessThan(tabs!.y + tabs!.height);
+    }
+  });
+
   test("on a wide screen the board sits beside the chat: buttons stay clickable and the last column can be reached", async ({
     userAPage: a,
   }, testInfo) => {
@@ -142,7 +159,7 @@ test.describe("Team chat", () => {
     await a.setViewportSize({ width: 1280, height: 800 });
     await openChat(a, memberIdeaId);
 
-    const chatBtn = a.getByRole("button", { name: /^Team chat/ });
+    const chatBtn = a.getByRole("button", { name: /^Chat/ });
     await expect(chatBtn).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await expect(chatBtn).toHaveAttribute("aria-pressed", "true");
     const launch = a.getByRole("main").getByRole("button", { name: /^Launch / }).first();
@@ -306,7 +323,7 @@ test.describe("Team chat", () => {
   }, testInfo) => {
     test.skip(testInfo.project.name === "Mobile Chrome", "The hover bar is for mouse screens");
     // A fresh chat, so this message is the first one and certainly has a name line.
-    const own = await createTestIdea(userAId, { title: scopedTitle("Team chat hover bar") });
+    const own = await createTestIdea(userAId, { title: scopedTitle("Chat hover bar") });
     await createTestBoardWithTasks(own.id, 1);
     await a.setViewportSize({ width: 1280, height: 800 });
     await openChat(a, own.id);
@@ -335,7 +352,7 @@ test.describe("Team chat", () => {
 
   test("the chat opens at the newest message again after closing it or leaving search", async ({ userAPage: a }) => {
     // A list taller than the panel, seeded directly so the test is quick.
-    const own = await createTestIdea(userAId, { title: scopedTitle("Team chat reopen") });
+    const own = await createTestIdea(userAId, { title: scopedTitle("Chat reopen") });
     await createTestBoardWithTasks(own.id, 1);
     const stamp = Date.now();
     const rows = Array.from({ length: 40 }, (_, i) => ({
@@ -364,16 +381,16 @@ test.describe("Team chat", () => {
     await newestInView();
 
     // Close and reopen without reloading the page.
-    await panel(a).getByRole("button", { name: "Close team chat" }).click();
+    await panel(a).getByRole("button", { name: "Close chat" }).click();
     await expect(panel(a)).toBeHidden({ timeout: EXPECT_TIMEOUT });
-    await a.getByRole("button", { name: /^Team chat/ }).click();
+    await a.getByRole("button", { name: /^Chat/ }).click();
     await expect(row(a, newest)).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await newestInView();
 
     // Scrolled up, then closed and reopened: still starts at the newest.
     await list().evaluate((el) => { el.scrollTop = 0; });
-    await panel(a).getByRole("button", { name: "Close team chat" }).click();
-    await a.getByRole("button", { name: /^Team chat/ }).click();
+    await panel(a).getByRole("button", { name: "Close chat" }).click();
+    await a.getByRole("button", { name: /^Chat/ }).click();
     await expect(row(a, newest)).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await newestInView();
 
@@ -397,7 +414,7 @@ test.describe("Team chat", () => {
     userAPage: a,
   }, testInfo) => {
     test.skip(testInfo.project.name === "Mobile Chrome", "The hover bar is for mouse screens");
-    const own = await createTestIdea(userAId, { title: scopedTitle("Team chat scrolled bar") });
+    const own = await createTestIdea(userAId, { title: scopedTitle("Chat scrolled bar") });
     await createTestBoardWithTasks(own.id, 1);
     await addCollaborator(own.id, userBId);
     const stamp = Date.now();
@@ -445,7 +462,7 @@ test.describe("Team chat", () => {
     await openChat(a, memberIdeaId);
     const main = a.getByRole("main");
     const buttons = {
-      "Team chat": a.getByRole("button", { name: /^Team chat/ }),
+      "Chat": a.getByRole("button", { name: /^Chat/ }),
       Import: a.getByTestId("import-button"),
       Launch: main.getByRole("button", { name: /^Launch / }).first(),
       "AI Generate Tasks": main.getByRole("button", { name: /AI Generate Tasks/ }).first(),
@@ -466,8 +483,8 @@ test.describe("Team chat", () => {
         const clipped = await btn.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
         expect(clipped, `${name} is clipped at ${width}px`).toBe(false);
       }
-      // The Team chat label itself is shown (not collapsed to the icon) from 768px.
-      await expect(buttons["Team chat"].getByText("Team chat")).toBeVisible();
+      // The word "Chat" itself is shown (not just the icon) at every width.
+      await expect(buttons["Chat"].getByText("Chat")).toBeVisible();
     }
   });
 
@@ -545,7 +562,7 @@ test.describe("Team chat", () => {
     await b.goto("/dashboard");
     await b.waitForLoadState("domcontentloaded");
     await b.locator('[data-testid="notification-bell"]:visible').click({ timeout: EXPECT_TIMEOUT });
-    await expect(b.getByText(/mentioned you in team chat on/).first()).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(b.getByText(/mentioned you in chat on/).first()).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
   test("a #number link opens that card, with the card window usable above the chat", async ({
@@ -608,12 +625,12 @@ test.describe("Team chat", () => {
     await b.goto(`/ideas/${outsiderIdeaId}/board`);
     await b.waitForLoadState("domcontentloaded");
     await expect(b.getByRole("main").getByText("To Do").first()).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    await expect(b.getByRole("button", { name: /^Team chat/ })).toHaveCount(0);
+    await expect(b.getByRole("button", { name: /^Chat/ })).toHaveCount(0);
 
     // Signed out: no chat either.
     await anon.goto(`/ideas/${outsiderIdeaId}/board`);
     await anon.waitForLoadState("domcontentloaded");
-    await expect(anon.getByRole("button", { name: /^Team chat/ })).toHaveCount(0);
+    await expect(anon.getByRole("button", { name: /^Chat/ })).toHaveCount(0);
 
     // The database itself says no, even to someone who asks directly.
     const clientB = await signedInClient(userBEmail, userBPassword);

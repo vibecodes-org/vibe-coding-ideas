@@ -61,6 +61,9 @@ function setCtx(over: Record<string, unknown> = {}) {
     reportAtNewest: vi.fn(),
     handovers: new Map(),
     sessions: [],
+    canMessageSessions: false,
+    draftRequest: null,
+    requestDraft: vi.fn(),
     replyTo: null,
     setReplyTo: vi.fn(),
     ...over,
@@ -84,7 +87,7 @@ describe("TeamChatPanel layout and header", () => {
 
   it("runs the full window height from 1024px up, and stays above the terminal below that", () => {
     render(<TeamChatPanel ideaTitle="Northwind app" />);
-    const cls = screen.getByRole("complementary", { name: "Team chat" }).className;
+    const cls = screen.getByRole("complementary", { name: "Chat" }).className;
     expect(cls).toContain("bottom-0");
     expect(cls).toContain("md:bottom-[var(--vc-term-dock-inset,0px)]");
     expect(cls).toContain("lg:bottom-0");
@@ -638,5 +641,94 @@ describe("replying and passing messages to your sessions", () => {
     render(<TeamChatPanel />);
     fireEvent.click(screen.getAllByText("Delete")[0].closest("button")!);
     expect(document.body.textContent).toContain("Codex has already been given this message. Deleting it doesn't take it back.");
+  });
+});
+
+
+describe("the empty chat and the message box (session wording only when it works)", () => {
+  const session = (tool: "claude" | "codex" | "antigravity", sid: string, old = false) => ({
+    sid, tool, label: tool, machine: "Studio Mac", old,
+  });
+
+  it("with no usable session keeps today's wording and promises nothing about sessions", () => {
+    setCtx({ messages: [], sessions: [], canMessageSessions: false });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(screen.queryByText("What you can do here")).toBeNull();
+    expect(screen.getByText("No messages yet.")).toBeTruthy();
+    const box = screen.getByLabelText("Message the team") as HTMLTextAreaElement;
+    expect(box.placeholder).toBe("Message your team...");
+    expect(screen.queryByText(/Write to @/)).toBeNull();
+  });
+
+  it("with a usable Claude session explains what you can do and names Claude", () => {
+    setCtx({ messages: [], sessions: [session("claude", "s1")], canMessageSessions: true });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(screen.getByText("What you can do here")).toBeTruthy();
+    expect(screen.getByText("Ask your AI session")).toBeTruthy();
+    expect(screen.getByText("Talk to your team")).toBeTruthy();
+    expect(screen.getByText(/It goes to the session you have open on this project\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Write to @Claude" })).toBeTruthy();
+    expect((screen.getByLabelText("Message the team") as HTMLTextAreaElement).placeholder).toBe("Message your team or @Claude...");
+  });
+
+  it("names the tool that is actually open (Codex only)", () => {
+    setCtx({ messages: [], sessions: [session("codex", "s1")], canMessageSessions: true });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(screen.getByRole("button", { name: "Write to @Codex" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Write to @Claude" })).toBeNull();
+    expect((screen.getByLabelText("Message the team") as HTMLTextAreaElement).placeholder).toBe("Message your team or @Codex...");
+  });
+
+  it("several tools open: lists them and offers one button each", () => {
+    setCtx({ messages: [], sessions: [session("antigravity", "a"), session("claude", "c")], canMessageSessions: true });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(screen.getByText("@Claude or @Antigravity")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Write to @Claude" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Write to @Antigravity" })).toBeTruthy();
+  });
+
+  it("two sessions of one tool: says you choose which before it is sent", () => {
+    setCtx({ messages: [], sessions: [session("claude", "c1"), session("claude", "c2")], canMessageSessions: true });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(screen.getByText(/you choose which before it is sent/)).toBeTruthy();
+  });
+
+  it("an old Mac app's session alone does not unlock any session wording", () => {
+    setCtx({ messages: [], sessions: [session("claude", "old-claude", true)], canMessageSessions: false });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(screen.queryByText("What you can do here")).toBeNull();
+    expect((screen.getByLabelText("Message the team") as HTMLTextAreaElement).placeholder).toBe("Message your team...");
+  });
+
+  it("keeps the current team wording when other people are on the project", () => {
+    setCtx({ messages: [], sessions: [session("claude", "s1")], canMessageSessions: true });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(screen.getByText(/No messages yet\. Say hello, or @mention an agent/)).toBeTruthy();
+  });
+
+  it("on a team of one says to invite people", () => {
+    setCtx({ messages: [], sessions: [session("claude", "s1")], canMessageSessions: true, mentionable: [me] });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    expect(screen.getByText(/You're the only person on this team so far\. Invite people from the project page\./)).toBeTruthy();
+  });
+
+  it("Write to @Claude asks for the name in the box and sends nothing", () => {
+    const requestDraft = vi.fn();
+    const send = vi.fn();
+    setCtx({ messages: [], sessions: [session("claude", "s1")], canMessageSessions: true, requestDraft, send });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    fireEvent.click(screen.getByRole("button", { name: "Write to @Claude" }));
+    expect(requestDraft).toHaveBeenCalledWith("@Claude ");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("a draft request puts the name in the box, focuses it and sends nothing", () => {
+    const send = vi.fn();
+    setCtx({ messages: [], sessions: [session("claude", "s1")], canMessageSessions: true, send, draftRequest: { text: "@Claude ", n: 1 } });
+    render(<TeamChatPanel ideaTitle="Northwind app" />);
+    const box = screen.getByLabelText("Message the team") as HTMLTextAreaElement;
+    expect(box.value).toBe("@Claude ");
+    expect(document.activeElement).toBe(box);
+    expect(send).not.toHaveBeenCalled();
   });
 });

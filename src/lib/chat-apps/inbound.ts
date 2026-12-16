@@ -52,16 +52,16 @@ const PAGE_SIZE = 8;
 const RATE_LIMIT_PER_MINUTE = 20;
 
 export const MSG = {
-  notConnected: "Open Team chat or Settings on VibeCodes to connect.",
-  textOnly: "Only text can go to the team chat for now, so this was not posted.",
+  notConnected: "Open Chat or Settings on VibeCodes to connect.",
+  textOnly: "Only text can go to the chat for now, so this was not posted.",
   notOnTeam: "You're no longer on that project's team, so this was not posted.",
-  edited: "Changes made here don't reach the team chat. Edit it on VibeCodes.",
+  edited: "Changes made here don't reach the chat. Edit it on VibeCodes.",
   stopped:
-    "You're disconnected. You won't get any more team chat messages here. Your project switches are kept for next time. To connect again, open Team chat or Settings on VibeCodes.",
-  tooLong: `That's over the ${TEAM_CHAT_MAX_LENGTH.toLocaleString("en-GB")}-character limit for team chat, so it was not posted. Please shorten it and send it again.`,
+    "You're disconnected. You won't get any more chat messages here. Your project switches are kept for next time. To connect again, open Chat or Settings on VibeCodes.",
+  tooLong: `That's over the ${TEAM_CHAT_MAX_LENGTH.toLocaleString("en-GB")}-character limit for one chat message, so it was not posted. Please shorten it and send it again.`,
   noProjects: "You're not on a project's team yet, so there's nowhere to post this.",
   allOff: "All your projects are switched off for Telegram, so this was not posted. Switch one on in Settings on VibeCodes.",
-  badCode: "That link has run out or was already used. Open Team chat or Settings on VibeCodes to get a new one.",
+  badCode: "That link has run out or was already used. Open Chat or Settings on VibeCodes to get a new one.",
   otherAccount:
     "This Telegram account is already connected to a different VibeCodes account. Send /stop here first, then try again.",
   otherTelegram:
@@ -69,7 +69,7 @@ export const MSG = {
   stopFailed: "Something went wrong, so you're still connected. Please send /stop again.",
   slowDown: "You're sending messages too fast, so this was not posted. Please slow down and try again in a minute.",
   help: () =>
-    `This bot sends you the team chat of each project you've switched on in Settings on VibeCodes. Reply to a message and your words go to that project's chat.\n\nSend /stop to disconnect. How we handle your data: ${siteUrl()}/privacy`,
+    `This bot sends you the chat of each project you've switched on in Settings on VibeCodes. Reply to a message and your words go to that project's chat.\n\nSend /stop to disconnect. How we handle your data: ${siteUrl()}/privacy`,
   failed: "Something went wrong and this was not posted. Please try again.",
 };
 
@@ -167,7 +167,7 @@ async function handleStart(db: Client, call: Caller, m: TgMessage, arg: string) 
 
 /** The welcome's middle paragraph, from the person's projects (null when the list could not be read). */
 export function welcomeMiddle(projects: { title: string; on: boolean }[] | null): string {
-  if (!projects) return "Team chat messages from the projects you've switched on will arrive here.";
+  if (!projects) return "Chat messages from the projects you've switched on will arrive here.";
   if (projects.length === 0) {
     return "Nothing will arrive here yet, because you're not on any projects. When you are, switch them on in Settings on VibeCodes.";
   }
@@ -176,10 +176,10 @@ export function welcomeMiddle(projects: { title: string; on: boolean }[] | null)
     return "Nothing will arrive here yet, because all your projects are switched off. To choose the ones you want, open Settings on VibeCodes.";
   }
   if (on.length === 1) {
-    const first = `Team chat messages from <b>${escapeHtml(on[0].title)}</b> will arrive here.`;
+    const first = `Chat messages from <b>${escapeHtml(on[0].title)}</b> will arrive here.`;
     return projects.length === 1 ? first : `${first} Your other projects are switched off. To switch one on, open Settings on VibeCodes.`;
   }
-  return `Team chat messages from the ${on.length} projects you've switched on will arrive here. To change them, open Settings on VibeCodes.`;
+  return `Chat messages from the ${on.length} projects you've switched on will arrive here. To change them, open Settings on VibeCodes.`;
 }
 
 /** Every project the person is on. `on` is false when they switched it off for Telegram. */

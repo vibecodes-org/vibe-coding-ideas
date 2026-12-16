@@ -6,7 +6,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { formatDistanceToNowStrict } from "date-fns";
 import { TelegramPanelLine, telegramCountText, useTelegramPanelInfo } from "./telegram-panel-line";
-import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal, Reply, Check, Clock, TriangleAlert } from "lucide-react";
+import { Users, Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal, Reply, Check, Clock, TriangleAlert } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
@@ -468,8 +468,15 @@ function MessageList({
   );
 }
 
+const TOOL_ORDER = ["claude", "codex", "antigravity"] as const;
+
+/** The tools you have a usable session open in, in a steady order. */
+function openTools(sessions: { tool: (typeof TOOL_ORDER)[number]; old: boolean }[]): (typeof TOOL_ORDER)[number][] {
+  return TOOL_ORDER.filter((t) => sessions.some((x) => x.tool === t && !x.old));
+}
+
 function Composer() {
-  const { ideaId, mentionable, currentUserId, send, sessions, replyTo, setReplyTo, people } = useTeamChat();
+  const { ideaId, mentionable, currentUserId, send, sessions, replyTo, setReplyTo, people, canMessageSessions, draftRequest } = useTeamChat();
   const [content, setContent] = useState("");
   // Several of your sessions match an @name: the form that asks which one. Escape goes back to words.
   const [choice, setChoice] = useState<SendChoice[] | null>(null);
@@ -490,6 +497,22 @@ function Composer() {
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
+
+  // "Write to @Claude" in the empty chat: put the name in the box and focus it. Nothing is sent.
+  const lastDraft = useRef(0);
+  useEffect(() => {
+    if (!draftRequest || draftRequest.n === lastDraft.current) return;
+    lastDraft.current = draftRequest.n;
+    const cur = contentRef.current;
+    const next = cur.startsWith(draftRequest.text) ? cur : draftRequest.text + cur;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- answering a request from the empty chat
+    update(next);
+    const ta = ref.current;
+    if (ta) {
+      ta.focus();
+      ta.setSelectionRange(draftRequest.text.length, draftRequest.text.length);
+    }
+  }, [draftRequest]);
 
   const filtered = useMemo(() => {
     if (mentionQuery === null) return [];
@@ -750,7 +773,9 @@ function Composer() {
             value={content}
             maxLength={TEAM_CHAT_MAX_LENGTH}
             rows={2}
-            placeholder="Message the team..."
+            placeholder={
+              canMessageSessions ? `Message your team or @${SESSION_TOOL_NAMES[openTools(sessions)[0]]}...` : "Message your team..."
+            }
             aria-label="Message the team"
             onChange={(e) => {
               update(e.target.value);
@@ -923,10 +948,72 @@ export function SearchPane({ onClose }: { onClose: () => void }) {
 
 export const CHAT_PANEL_WIDTH_PX = 380;
 
+/** The empty chat when you have a session open that can take a message (the approved design). */
+function EmptyChatGuide({
+  onlyMe,
+  tools,
+  sessionCount,
+  onWrite,
+}: {
+  onlyMe: boolean;
+  tools: (typeof TOOL_ORDER)[number][];
+  sessionCount: number;
+  onWrite: (text: string) => void;
+}) {
+  const names = tools.map((t) => `@${SESSION_TOOL_NAMES[t]}`);
+  const nameList = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0];
+  const where =
+    tools.length > 1
+      ? "It goes to the matching session you have open on this project."
+      : sessionCount > 1
+        ? `It goes to one of your open ${SESSION_TOOL_NAMES[tools[0]]} sessions, and you choose which before it is sent.`
+        : "It goes to the session you have open on this project.";
+  return (
+    <div className="px-4 py-3" data-testid="chat-empty-guide">
+      <h3 className="mb-3.5 text-sm font-semibold text-zinc-100">What you can do here</h3>
+      <ul className="m-0 list-none space-y-[18px] p-0">
+        <li className="flex gap-3">
+          <SquareTerminal className="mt-0.5 h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
+          <div>
+            <b className="text-[13px] font-semibold text-zinc-100">Ask your AI session</b>
+            <p className="mb-2 mt-0.5 text-[13px] text-zinc-400">
+              Type <code className="rounded bg-zinc-800 px-1 text-zinc-200">{nameList}</code> and your question. {where}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {tools.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => onWrite(`@${SESSION_TOOL_NAMES[t]} `)}
+                  className="min-h-10 rounded-md border border-zinc-700 px-3 text-xs font-medium text-zinc-100 hover:bg-zinc-800 sm:min-h-8"
+                >
+                  Write to @{SESSION_TOOL_NAMES[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </li>
+        <li className="flex gap-3">
+          <Users className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" aria-hidden="true" />
+          <div>
+            <b className="text-[13px] font-semibold text-zinc-100">Talk to your team</b>
+            <p className="mt-0.5 text-[13px] text-zinc-400">
+              {onlyMe
+                ? "You're the only person on this team so far. Invite people from the project page."
+                : "No messages yet. Say hello, or @mention an agent to ask it something. Agents can read and post here too."}
+            </p>
+          </div>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   const {
     currentUserId, open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
     newFromId, focusMessageId, setFocusMessageId, mentionable, reportAtNewest, ideaId,
+    canMessageSessions, sessions, requestDraft,
   } = useTeamChat();
   const telegram = useTelegramPanelInfo(ideaId, open);
   const me = currentUserId;
@@ -944,7 +1031,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   // From 768px up the panel sits beside the board, not over it (from 1024px it runs the full
   // window height and the terminal dock stops at its left edge; below that it sits above the dock): the board page reserves this
   // much room on its right (see the board page's root) so columns, the Launch button and the
-  // Team chat button stay in view. Below 768px the panel fills the screen and the board page
+  // Chat button stay in view. Below 768px the panel fills the screen and the board page
   // ignores the variable.
   useEffect(() => {
     if (!open) return;
@@ -1040,7 +1127,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
 
   return (
     <aside
-      aria-label="Team chat"
+      aria-label="Chat"
       className="fixed inset-x-0 top-0 bottom-0 md:bottom-[var(--vc-term-dock-inset,0px)] lg:bottom-0 z-[60] flex flex-col border-zinc-800 bg-zinc-950 shadow-2xl md:z-40 md:inset-x-auto md:right-0 md:top-16 md:w-[380px] md:border-l"
     >
       <header className="shrink-0 border-b border-zinc-800 px-3 py-2">
@@ -1055,7 +1142,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
           </button>
           <MessageSquare className="hidden h-4 w-4 text-zinc-300 md:block" />
           <h2 className="min-w-0 truncate text-sm font-semibold text-zinc-100">
-            Team chat
+            Chat
             {ideaTitle && (
               <span className="font-normal text-zinc-400 md:hidden">
                 {" "}
@@ -1076,7 +1163,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              aria-label="Close team chat"
+              aria-label="Close chat"
               className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800"
             >
               <X className="h-4 w-4" />
@@ -1157,16 +1244,20 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
                 <button type="button" className="underline" onClick={reload}>Try again</button>
               </div>
             ) : messages.length === 0 ? (
-              <div className="px-6 py-8 text-center text-sm text-zinc-400">
-                <p className="font-medium text-zinc-200">
-                  {onlyMe ? "You're the only person on this team so far." : "No messages yet."}
-                </p>
-                <p className="mt-1">
-                  {onlyMe
-                    ? "Invite people from the project page. Meanwhile, @mention an agent to ask it something: agents can read and post here too."
-                    : "Say hello, or @mention an agent to ask it something. Agents can read and post here too."}
-                </p>
-              </div>
+              canMessageSessions ? (
+                <EmptyChatGuide onlyMe={onlyMe} tools={openTools(sessions)} sessionCount={sessions.filter((x) => !x.old).length} onWrite={requestDraft} />
+              ) : (
+                <div className="px-6 py-8 text-center text-sm text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    {onlyMe ? "You're the only person on this team so far." : "No messages yet."}
+                  </p>
+                  <p className="mt-1">
+                    {onlyMe
+                      ? "Invite people from the project page. Meanwhile, @mention an agent to ask it something: agents can read and post here too."
+                      : "Say hello, or @mention an agent to ask it something. Agents can read and post here too."}
+                  </p>
+                </div>
+              )
             ) : (
               <>
                 {hasMore && (

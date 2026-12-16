@@ -122,7 +122,7 @@ export async function startTelegramConnect(ideaId?: string): Promise<StartResult
     board = parsedIdea.data;
   }
   const username = await ensureTelegramRegistered(db);
-  if (!username) return { ok: false, error: "We couldn't reach Telegram just now. Your team chat still works as normal." };
+  if (!username) return { ok: false, error: "We couldn't reach Telegram just now. Your chat still works as normal." };
   const code = generateConnectCode();
   const expiresAt = new Date(Date.now() + CONNECT_CODE_TTL_MS).toISOString();
   const { error } = await db.from("chat_app_connect_codes").upsert(
