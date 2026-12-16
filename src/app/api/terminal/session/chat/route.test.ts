@@ -184,4 +184,49 @@ describe("session/chat", () => {
     expect(res.status).toBe(200);
     expect(lastFake.rpcCalls[0].args).toMatchObject({ p_result: "refused" });
   });
+
+  describe("ownerSpoke follows a resumed conversation", () => {
+    const OLD_SID = "99999999-2222-4333-8444-555555555555";
+    function spokeSetup(conv: string | null, lookupError = false) {
+      setup();
+      const base = state.tables.terminal_sessions;
+      state.tables.terminal_sessions = (c) => {
+        if (c.columns?.startsWith("agent, idea_id")) return { data: { agent: "codex", idea_id: IDEA, chat_conversation_id: conv } };
+        if (c.columns === "sid") return lookupError ? { data: null, error: { message: "boom" } } : { data: [{ sid: OLD_SID }, { sid: SID }] };
+        return base(c);
+      };
+    }
+    const spokeCall = () => lastFake.calls.find((c: FakeCall) => c.table === "team_chat_handovers" && c.op === "update");
+    const targets = (c: FakeCall) => (c.filters.find(([k, v]) => k === "in" && (v as unknown[])[0] === "target_sid")![1] as unknown[])[1];
+    const body = async () => ({ action: "ownerSpoke", sid: SID, token: await bridgeToken() });
+
+    it("marks this session's and its earlier sessions' unanswered messages as answered", async () => {
+      spokeSetup("conv-1");
+      expect((await POST(req(await body()))).status).toBe(200);
+      expect(targets(spokeCall())).toEqual(expect.arrayContaining([SID, OLD_SID]));
+      expect(spokeCall().filters).toContainEqual(["eq", ["owner_id", OWNER]]);
+    });
+    it("looks the earlier sessions up by the same person, project, tool and conversation", async () => {
+      spokeSetup("conv-1");
+      await POST(req(await body()));
+      const f = lastFake.calls.find((c: FakeCall) => c.columns === "sid").filters;
+      expect(f).toContainEqual(["eq", ["user_id", OWNER]]);
+      expect(f).toContainEqual(["eq", ["idea_id", IDEA]]);
+      expect(f).toContainEqual(["eq", ["agent", "codex"]]);
+      expect(f).toContainEqual(["eq", ["chat_conversation_id", "conv-1"]]);
+    });
+    it("never matches on an empty conversation id: only this session's own messages", async () => {
+      for (const conv of [null, "", "  "]) {
+        spokeSetup(conv);
+        await POST(req(await body()));
+        expect(targets(spokeCall())).toEqual([SID]);
+        expect(lastFake.calls.some((c: FakeCall) => c.columns === "sid")).toBe(false);
+      }
+    });
+    it("tells the Mac app it failed (and marks nothing) when the earlier sessions can't be looked up", async () => {
+      spokeSetup("conv-1", true);
+      expect((await POST(req(await body()))).status).toBe(500);
+      expect(spokeCall()).toBeUndefined();
+    });
+  });
 });

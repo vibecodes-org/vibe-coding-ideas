@@ -101,5 +101,62 @@ describe("approve_step guard after a chat hand-over", () => {
   it("refuses when it cannot tell (never approves on a failed check)", async () => {
     const r = await chatHandoverBlocksApproval(ctx({ data: null, error: { message: "boom" } }), IDEA, undefined);
     expect(r).toMatch(/Can't check/);
+    // The wording fits every tool that asks (approve, skip, update), not only approve.
+    expect(r).not.toMatch(/approved/);
+  });
+  it("refuses when the caller's own session row can't be read", async () => {
+    const c = convCtx({ conv: "c1", meError: true });
+    expect(await chatHandoverBlocksApproval(c, IDEA, buildSessionEnvValue(KEY_BYTES, SID))).toMatch(/Can't check/);
+  });
+});
+
+// A resumed session gets a new session id but keeps its conversation id.
+const OLD = "sid-old-resumed-from";
+function convCtx(o: { conv: string | null; meError?: boolean; unanswered?: string[] }): McpContext {
+  const fake = fakeSupabase({
+    tables: {
+      terminal_sessions: (call) => {
+        if (call.columns?.startsWith("agent, idea_id")) {
+          return o.meError ? { data: null, error: { message: "boom" } } : { data: { agent: "codex", idea_id: IDEA, chat_conversation_id: o.conv } };
+        }
+        if (call.columns === "sid") return { data: [{ sid: OLD }, { sid: SID }] };
+        return { data: [row(SID), row(OTHER)] };
+      },
+      team_chat_handovers: (call) => {
+        const eq = call.filters.find(([k, v]) => k === "eq" && (v as unknown[])[0] === "target_sid")?.[1] as unknown[] | undefined;
+        const inn = call.filters.find(([k, v]) => k === "in" && (v as unknown[])[0] === "target_sid")?.[1] as unknown[] | undefined;
+        const all = (o.unanswered ?? [OLD]).map((t) => ({ target_sid: t }));
+        if (eq) return { data: all.filter((r) => r.target_sid === eq[1]) };
+        if (inn) return { data: all.filter((r) => (inn[1] as string[]).includes(r.target_sid)) };
+        return { data: all };
+      },
+    },
+  });
+  lastCalls = fake.calls;
+  return { supabase: fake.client as never, serverSupabase: fake.client as never, userId: "u1" };
+}
+
+describe("approve_step guard follows a resumed conversation", () => {
+  const from = () => buildSessionEnvValue(KEY_BYTES, SID);
+  it("blocks the resumed session while its earlier session holds an unanswered message", async () => {
+    expect(await chatHandoverBlocksApproval(convCtx({ conv: "c1" }), IDEA, from())).toBe(CHAT_APPROVAL_REFUSAL);
+  });
+  it("looks the earlier sessions up by the same person, project, tool and conversation", async () => {
+    await chatHandoverBlocksApproval(convCtx({ conv: "c1" }), IDEA, from());
+    const f = lastCalls.find((c) => c.table === "terminal_sessions" && c.filters.some(([k, v]) => k === "eq" && (v as unknown[])[0] === "chat_conversation_id"))!.filters;
+    expect(f).toContainEqual(["eq", ["user_id", "u1"]]);
+    expect(f).toContainEqual(["eq", ["idea_id", IDEA]]);
+    expect(f).toContainEqual(["eq", ["agent", "codex"]]);
+    expect(f).toContainEqual(["eq", ["chat_conversation_id", "c1"]]);
+  });
+  it("never matches on a missing or empty conversation id", async () => {
+    for (const conv of [null, "", "   "]) {
+      const c = convCtx({ conv });
+      expect(await chatHandoverBlocksApproval(c, IDEA, from())).toBeNull();
+      expect(lastCalls.some((x) => x.filters.some(([k, v]) => k === "eq" && (v as unknown[])[0] === "chat_conversation_id"))).toBe(false);
+    }
+  });
+  it("still blocks on the session's own row when there is no conversation id", async () => {
+    expect(await chatHandoverBlocksApproval(convCtx({ conv: null, unanswered: [SID] }), IDEA, from())).toBe(CHAT_APPROVAL_REFUSAL);
   });
 });
