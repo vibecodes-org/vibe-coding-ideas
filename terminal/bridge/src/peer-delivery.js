@@ -41,13 +41,13 @@ import { PEER_HOLD_MAX_COUNT, PEER_HOLD_MAX_MS } from "../../shared/peer-message
 // the session is idle (card 1145, decision D4).
 
 /** @typedef {{ stepId: string, kind: "carry-on"|"redo", taskNumber: number }} CarryOnItem */
-/** @typedef {{ phase: "unknown"|"busy"|"asking"|"idle"|"typing", draft: boolean, inbox: Array<{ id: string, text: string, at: number }>, carryOn: CarryOnItem[], carryOnDone: Array<{ stepId: string, how: "delivered"|"cancelled" }> }} PeerState */
+/** @typedef {{ phase: "unknown"|"busy"|"asking"|"idle"|"typing", draft: boolean, keyed: boolean, keySeq: number, chatDraft: boolean, inbox: Array<{ id: string, text: string, at: number }>, carryOn: CarryOnItem[], carryOnDone: Array<{ stepId: string, how: "delivered"|"cancelled" }> }} PeerState */
 
 const CARRY_ON_DONE_MAX = 50;
 
 /** @returns {PeerState} */
 export function createPeerState() {
-  return { phase: "unknown", draft: false, inbox: [], carryOn: [], carryOnDone: [] };
+  return { phase: "unknown", draft: false, keyed: false, keySeq: 0, chatDraft: false, inbox: [], carryOn: [], carryOnDone: [] };
 }
 
 /**
@@ -86,9 +86,40 @@ function prune(state, now) {
  */
 export function onInput(state, bytes) {
   const kind = classifyInput(bytes);
-  if (kind === "draft" && !state.draft) return { ...state, draft: true };
-  if (kind === "clear" && state.draft) return { ...state, draft: false };
-  return state;
+  let s = state;
+  if (kind === "draft" && !s.draft) s = { ...s, draft: true };
+  else if (kind === "clear" && s.draft) s = { ...s, draft: false };
+  // Chat hand-over (card 1158): its own, stricter bookkeeping. The older flags above are untouched.
+  const keys = withoutTerminalReplies(bytes);
+  if (keys.length > 0) {
+    const chatKind = classifyInput(keys);
+    s = { ...s, keySeq: s.keySeq + 1, keyed: s.phase === "asking" ? s.keyed : true };
+    // Keys typed while a question is open answer the question: they are not a half-typed message.
+    if (chatKind === "draft" && s.phase !== "asking" && !s.chatDraft) s = { ...s, chatDraft: true };
+    if (chatKind === "clear" && s.chatDraft) s = { ...s, chatDraft: false };
+  }
+  return s;
+}
+
+/**
+ * Is this a key the person pressed, as opposed to the terminal talking back (colour and cursor
+ * replies, focus and mouse reports)? Any real key, an arrow or a lone Escape included, counts.
+ * @param {string} bytes
+ */
+export function isRealKey(bytes) {
+  return withoutTerminalReplies(bytes).length > 0;
+}
+
+/** The bytes with the terminal's own replies (colour, cursor, focus, mouse) taken out. */
+export function withoutTerminalReplies(bytes) {
+  if (typeof bytes !== "string" || bytes.length === 0) return "";
+  return bytes
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "") // OSC replies
+    .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, "") // DCS and friends
+    .replace(/\x1b\[[IO]/g, "") // focus in/out
+    .replace(/\x1b\[<[0-9;]*[Mm]/g, "") // mouse reports
+    .replace(/\x1b\[\??[0-9;]*[Rc]/g, "") // cursor position and device attribute replies
+    .replace(/\x1b\[\?[0-9;]*\$y/g, ""); // mode reports
 }
 
 /**
@@ -99,6 +130,14 @@ export function onInput(state, bytes) {
  * @returns {{ state: PeerState, block: string[] | null, dropped: string[] }} `block`: the held message texts to hand over, or null
  */
 export function onHook(state, ev, now) {
+  const r = onHookCore(state, ev, now);
+  // A turn starting means the box was submitted; a turn ending clears "a key was pressed since".
+  if (ev.name === "UserPromptSubmit") return { ...r, state: { ...r.state, keyed: false, chatDraft: false } };
+  if (ev.name === "Stop" || ev.name === "StopHeld") return { ...r, state: { ...r.state, keyed: false } };
+  return r;
+}
+
+function onHookCore(state, ev, now) {
   let { state: s, dropped } = prune(state, now);
   switch (ev.name) {
     case "UserPromptSubmit":
@@ -300,3 +339,30 @@ export function takeCarryOn(state) {
   const [item, ...rest] = state.carryOn;
   return { state: { ...state, phase: "typing", carryOn: rest, carryOnDone: remember(state.carryOnDone, item.stepId, "delivered") }, item };
 }
+
+// ── chat hand-over (card 1158, stage 2b) ─────────────────────────────────────
+
+/**
+ * Is it safe to type a team chat message into this session right now? Stricter than the rule for
+ * session-to-session messages, and separate from it. Every one of these must hold:
+ *   - the last turn ended (idle), no question is open, nobody is typing here
+ *   - the person has no half-typed message (keys typed while a question was open don't count)
+ *   - nothing else is waiting to be typed (messages, carry-on requests)
+ *   - the screen has been quiet for 1.5 s
+ *   - if ANY key was pressed since the last turn ended (Escape twice opens Claude's rewind menu,
+ *     Up-arrow recalls an old message) Claude must also show an empty prompt on screen; Codex and
+ *     Antigravity can't be read that way, so they wait for their next turn to end.
+ * @param {PeerState} state
+ * @param {{ agent: string, screen: "prompt"|"choice"|"unknown"|string, quietMs: number }} ctx
+ * @returns {{ ok: true } | { ok: false, why: "busy"|"draft"|"asking"|"changed"|"not_ready" }}
+ */
+export function chatSafe(state, ctx) {
+  if (state.phase === "asking") return { ok: false, why: "asking" };
+  if (state.phase !== "idle") return { ok: false, why: "busy" };
+  if (state.chatDraft) return { ok: false, why: "draft" };
+  if (state.inbox.length > 0 || state.carryOn.length > 0) return { ok: false, why: "busy" };
+  if (ctx.quietMs < CHAT_QUIET_MS) return { ok: false, why: "busy" };
+  if (state.keyed && !(ctx.agent === "claude" && ctx.screen === "prompt")) return { ok: false, why: "changed" };
+  return { ok: true };
+}
+export const CHAT_QUIET_MS = 1_500;

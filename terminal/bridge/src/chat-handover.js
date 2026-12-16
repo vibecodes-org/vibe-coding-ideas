@@ -1,0 +1,123 @@
+// Team chat hand-over (card 1158, stage 2b), the Mac app's side: tell the site this session's state,
+// and when a team chat message is waiting for it, type it at a safe moment, exactly once.
+//
+// Everything that touches the world is passed in, so the tests drive it with fakes. The text of a
+// message, the session token and the session value are never logged: only ids and outcomes.
+//
+// The order, every time something might have changed (the relay's nudge, connecting, each turn end,
+// waking, and every 5 minutes):
+//   1. check in: "ready" or "not_ready", the app's version, the Mac's name, the conversation id
+//   2. if ready and the site says something is waiting: check again, then CLAIM (the database picks
+//      the oldest waiting message and gives it out exactly once)
+//   3. type it (peer.typeChat re-checks after the claim and again before Enter)
+//   4. report what happened: passed, unsure (never sent again), or not_typed (back to waiting)
+
+/**
+ * @param {{
+ *   post: (body: object) => Promise<{ ok: boolean, status: number, json: any }>,
+ *   peer: { chatReady: () => { ok: true } | { ok: false, why: string },
+ *           typeChat: (text: string) => Promise<{ outcome: "typed" } | { outcome: "unsure" } | { outcome: "not_typed", why: string }> },
+ *   appVersion: string,
+ *   machine: () => string | null,
+ *   conversationId: () => string | null,
+ *   resumed: boolean,
+ *   log?: (level: string, msg: string, extra?: object) => void,
+ * }} deps
+ */
+export function createChatHandover(deps) {
+  const log = deps.log ?? (() => {});
+  let running = false;
+  let again = false;
+
+  // A resumed session whose conversation id we don't know can't be matched to its old row: it waits.
+  function readiness() {
+    if (deps.resumed && !deps.conversationId()) return { ok: false, why: "not_ready" };
+    return deps.peer.chatReady();
+  }
+
+  async function checkIn(r) {
+    const res = await deps.post({
+      action: "check",
+      appVersion: deps.appVersion,
+      machine: deps.machine(),
+      conversationId: deps.conversationId(),
+      state: r.ok ? "ready" : "not_ready",
+    });
+    if (!res.ok) {
+      log("warn", "chat check-in failed", { status: res.status });
+      return null;
+    }
+    return { ready: res.json?.ready === true, pending: res.json?.pending === true };
+  }
+
+  async function runOnce() {
+    const r0 = readiness();
+    const c = await checkIn(r0);
+    if (!c || !c.ready || !c.pending) return;
+    // A fresh look right before claiming: the check-in may be a moment old.
+    const r1 = readiness();
+    if (!r1.ok) return;
+    const claim = await deps.post({ action: "claim" });
+    if (!claim.ok) {
+      log("warn", "chat claim failed", { status: claim.status });
+      return;
+    }
+    const h = claim.json?.handover;
+    if (!h || typeof h.id !== "string" || typeof h.claimId !== "string" || typeof h.text !== "string") return;
+    let outcome;
+    try {
+      outcome = await deps.peer.typeChat(h.text);
+    } catch (e) {
+      // We can't tell whether anything was typed: never resend.
+      log("warn", "typing a chat message failed", { err: String(e?.name || "error") });
+      outcome = { outcome: "unsure" };
+    }
+    const result = outcome.outcome === "typed" ? "passed" : outcome.outcome === "unsure" ? "unsure" : "not_typed";
+    const body = { action: "report", handoverId: h.id, claimId: h.claimId, result };
+    if (result === "not_typed") body.reason = outcome.why;
+    // Told twice at most: a report that never arrives leaves the claim to run out as "unsure" on the site.
+    let rep = await deps.post(body);
+    if (!rep.ok && rep.status !== 404) rep = await deps.post(body);
+    log(rep.ok ? "info" : "warn", "chat message handled", { result, status: rep.status });
+  }
+
+  return {
+    /** Something may have changed. Runs one at a time; a call during a run schedules one more. */
+    async poke() {
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      try {
+        do {
+          again = false;
+          try {
+            await runOnce();
+          } catch (e) {
+            log("warn", "chat hand-over check failed", { err: String(e?.name || "error") });
+          }
+        } while (again);
+      } finally {
+        running = false;
+      }
+    },
+    /** The person typed in this session themselves. */
+    async ownerSpoke() {
+      try {
+        const res = await deps.post({ action: "ownerSpoke" });
+        if (!res.ok) log("warn", "owner-spoke report failed", { status: res.status });
+      } catch (e) {
+        log("warn", "owner-spoke report failed", { err: String(e?.name || "error") });
+      }
+    },
+    /** This session can't take chat messages (hooks didn't start, or it's closing). */
+    async notReady() {
+      try {
+        await checkIn({ ok: false, why: "not_ready" });
+      } catch (e) {
+        log("warn", "chat check-in failed", { err: String(e?.name || "error") });
+      }
+    },
+  };
+}

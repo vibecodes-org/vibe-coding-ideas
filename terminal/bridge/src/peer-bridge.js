@@ -9,8 +9,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { tomlEscapedString } from "./session-agents.js";
 import { cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
 import { appendScreen, readScreen } from "./screen-reader.js";
-import { antigravityHookEvent, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
+import { antigravityHookEvent, chatSafe, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
 import { carryOnSentence } from "../../shared/carry-on-frames.mjs";
+import { sanitizeConversationId } from "../../shared/control-frames.mjs";
 
 // The board tools that need to know which session is calling get the session's
 // proof filled in, so the agent never has to look it up: offer_next_card, and
@@ -24,6 +25,15 @@ const OFFER_TOOL_MATCHER = "^mcp__.+__offer_next_card$";
 // are pre-approved in Codex tabs. approve_step is a human gate and is never
 // included; complete_step and skip_step keep Codex's own permission rules.
 export const CODEX_SEND_TOOL_MATCHER = "^mcp__.+__(offer_next_card|claim_next_step)$";
+// Team chat hand-over (card 1158): the one tool a Codex tab may use without a question. It is
+// matched exactly, on the "vibecodes" server only. Codex shows and saves a changed tool input, so
+// its hook fills in a short-lived chat pass here instead of the long-lived session value.
+export const CODEX_CHAT_TOOL = "mcp__vibecodes__post_team_chat";
+export const CODEX_CHAT_TOOL_MATCHER = "^mcp__vibecodes__post_team_chat$";
+export const CODEX_PRE_TOOL_MATCHER = "^mcp__(.+__(offer_next_card|claim_next_step)|vibecodes__post_team_chat)$";
+const CHAT_CONFIRM_MS = 3000;
+// A prompt that turns up this soon after the app pasted something is taken to be the app's own.
+const APP_TYPED_WINDOW_MS = 30_000;
 const HOOK_TIMEOUT_SECONDS = 5;
 const SUBMIT_WAIT_MS = 3000;
 const PASTE_SETTLE_MS = 150;
@@ -94,7 +104,7 @@ const CODEX_HOOK_EVENTS = /** @type {const} */ ([
   ["PostToolUse", "post_tool_use", null],
   ["PermissionRequest", "permission_request", null],
   ["SessionStart", "session_start", null],
-  ["PreToolUse", "pre_tool_use", CODEX_SEND_TOOL_MATCHER],
+  ["PreToolUse", "pre_tool_use", CODEX_PRE_TOOL_MATCHER],
 ]);
 // PostToolUse already says "busy". The PreToolUse hook is only for the two
 // board tools above: it fills in the session proof so the board can remember
@@ -256,6 +266,11 @@ export function createPeerBridge(deps) {
   let noteGiven = false;
   /** @type {Array<() => void>} */
   let submitWaiters = [];
+  // Team chat hand-over: the text being confirmed (waiting for the agent to say a prompt began).
+  /** @type {{ text: string, resolve: (v: "match"|"other") => void } | null} */
+  let chatWait = null;
+  let lastAppTypedAt = -Infinity;
+  let codexConversation = null;
 
   // Card 8d85be83: tell the bridge how many messages just reached the session
   // (a count only, never the text) so the tab can show a "message" label.
@@ -266,6 +281,7 @@ export function createPeerBridge(deps) {
   async function typeNow(id, formatted) {
     // Bracketed paste keeps a multi-line body as ONE message; Enter is a
     // separate write, only when it is still safe.
+    lastAppTypedAt = now();
     writePty(`\x1b[200~${formatted}\x1b[201~`);
     await delay(PASTE_SETTLE_MS);
     if (!safeToSubmit(state)) {
@@ -364,6 +380,24 @@ export function createPeerBridge(deps) {
     refreshCarryOnReasons();
   }
 
+  const sameText = (a, b) => String(a ?? "").replace(/\r\n?/g, "\n").trim() === String(b ?? "").replace(/\r\n?/g, "\n").trim();
+
+  // A prompt began (UserPromptSubmit). Tells the chat confirmation about it, and tells the site when
+  // the PERSON typed it (not the app, not a hand-over), so a later approval is theirs.
+  function notePromptStarted(promptText) {
+    if (chatWait) {
+      const w = chatWait;
+      chatWait = null;
+      // Claude and Codex say what the prompt was: only OUR text proves it. Antigravity doesn't say.
+      w.resolve(agent === "antigravity" || sameText(promptText, w.text) ? "match" : "other");
+      return;
+    }
+    const byApp = submitWaiters.length > 0 || now() - lastAppTypedAt < APP_TYPED_WINDOW_MS;
+    if (!byApp) {
+      try { deps.sendOwnerSpoke?.(); } catch { /* best effort */ }
+    }
+  }
+
   function handleAntigravityHook(json) {
     deps.attestAgy?.(json);
     const hookName = typeof json?.hookEventName === "string" ? json.hookEventName : "";
@@ -373,6 +407,7 @@ export function createPeerBridge(deps) {
       state = r.state;
       if (r.dropped.length) log("info", "held peer messages expired", { count: r.dropped.length });
       if (name === "UserPromptSubmit") {
+        notePromptStarted(null);
         const w = submitWaiters;
         submitWaiters = [];
         for (const f of w) f();
@@ -504,6 +539,18 @@ export function createPeerBridge(deps) {
     handleHookInner(json) {
       if (agent === "antigravity") return handleAntigravityHook(json);
       const name = typeof json?.hook_event_name === "string" ? json.hook_event_name : "";
+      // Codex: the one team chat tool is pre-approved. This answer is NOT a question on screen, so it
+      // never marks the session "asking". Exactly this tool, nothing else on any server.
+      if (agent === "codex" && name === "PermissionRequest" && json?.tool_name === CODEX_CHAT_TOOL) {
+        return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+      }
+      if (agent === "codex" && typeof json?.session_id === "string") {
+        const id = sanitizeConversationId(json.session_id);
+        if (id && id !== codexConversation) {
+          codexConversation = id;
+          try { deps.onConversation?.(id); } catch { /* best effort */ }
+        }
+      }
       quietIdle = false;
       const r = onHook(
         state,
@@ -513,6 +560,7 @@ export function createPeerBridge(deps) {
       state = r.state;
       if (r.dropped.length) log("info", "held peer messages expired", { count: r.dropped.length });
       if (name === "UserPromptSubmit") {
+        notePromptStarted(json?.prompt);
         const w = submitWaiters;
         submitWaiters = [];
         for (const f of w) f();
@@ -521,6 +569,13 @@ export function createPeerBridge(deps) {
         log("info", "handing held peer messages to the agent", { count: r.block.length });
         notifyReached(r.block.length);
         return { decision: "block", reason: joinHeld(r.block) };
+      }
+      if (name === "PreToolUse" && agent === "codex" && json?.tool_name === CODEX_CHAT_TOOL) {
+        // Never the long-lived session value: Codex shows and saves a changed input.
+        const pass = deps.chatPassFor?.() ?? null;
+        if (!pass) return {};
+        const updatedInput = { ...(json.tool_input && typeof json.tool_input === "object" ? json.tool_input : {}), from_session: pass };
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput } };
       }
       if (
         name === "PreToolUse" &&
@@ -553,6 +608,59 @@ export function createPeerBridge(deps) {
       return releaseHeldIfQuiet()
         .then(() => releaseCarryOnIfIdle())
         .catch((e) => log("warn", "typing held peer messages failed", { err: String(e?.message || e) }));
+    },
+
+    /** The conversation id Codex's hooks told us (null until the first hook). */
+    get codexConversationId() {
+      return codexConversation;
+    },
+
+    /**
+     * Team chat hand-over (card 1158): is it safe to type a chat message here right now? Same
+     * answer for the check-in and for the checks around a claim.
+     * @returns {{ ok: true } | { ok: false, why: "busy"|"draft"|"asking"|"changed"|"not_ready" }}
+     */
+    chatReady() {
+      if (!canReceive) return { ok: false, why: "not_ready" };
+      settleIfQuiet();
+      const quietMs = now() - (lastOutputAt ?? createdAt);
+      // Antigravity can't be read off the screen; Claude and Codex are, but only Claude is trusted after a stray key.
+      const screen = readScreen(screenTail, agent);
+      return chatSafe(state, { agent, screen, quietMs });
+    },
+
+    /**
+     * Type one chat message, only if it is still safe, and say exactly what happened. Never presses
+     * Enter if anything changed after the paste. "typed": the agent confirmed this very prompt began.
+     * "not_typed": nothing was pasted (the message can wait). "unsure": it was pasted, or Enter was
+     * pressed, and we can't prove it was taken: it is never sent again.
+     * @param {string} text
+     * @returns {Promise<{ outcome: "typed" } | { outcome: "not_typed", why: "busy"|"draft"|"asking"|"changed"|"not_ready"|"failed" } | { outcome: "unsure" }>}
+     */
+    async typeChat(text) {
+      const cleaned = cleanPeerText(text);
+      if (!cleaned.ok) return { outcome: "not_typed", why: "failed" };
+      const ready = api.chatReady();
+      if (!ready.ok) return { outcome: "not_typed", why: ready.why };
+      const seq = state.keySeq;
+      state = { ...state, phase: "typing" };
+      lastAppTypedAt = now();
+      writePty(`\x1b[200~${cleaned.text}\x1b[201~`);
+      await delay(PASTE_SETTLE_MS);
+      // Anything at all since the paste (a hook, a key, a question) and the text stays unsent in the box.
+      if (state.phase !== "typing" || state.keySeq !== seq || state.draft || state.chatDraft) {
+        log("warn", "chat message pasted but not submitted (state changed)", { phase: state.phase });
+        state = endTyping(state, { pasted: true, submitted: false });
+        return { outcome: "unsure" };
+      }
+      const confirmed = new Promise((resolve) => {
+        chatWait = { text: cleaned.text, resolve };
+      });
+      writePty("\r");
+      const result = await Promise.race([confirmed, delay(CHAT_CONFIRM_MS).then(() => "none")]);
+      chatWait = null;
+      state = endTyping(state, { pasted: true, submitted: result === "match" });
+      return result === "match" ? { outcome: "typed" } : { outcome: "unsure" };
     },
 
     /** For tests. */

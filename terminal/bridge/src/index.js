@@ -89,6 +89,7 @@ import {
   isPeerDegradedFrame,
   isPeerReattachedFrame,
   isQuitHelperFrame,
+  isChatNudgeFrame,
   encodeBridgeCwdFrame,
   encodeBridgeVersionFrame,
   encodeMsgCountFrame,
@@ -100,7 +101,9 @@ import { killTree } from "../../shared/reap-win.mjs";
 import { resolveWindowsPath } from "../../shared/spawn-path.mjs";
 import { toSpawnable } from "../../shared/spawnable.mjs";
 import { FrameEncryptor, FrameDecryptor, PtyCryptoError } from "../../shared/pty-crypto.mjs";
-import { buildSessionEnvValue, isPeerBridgeFrameType } from "../../shared/peer-message.mjs";
+import { buildChatPass, buildSessionEnvValue, isPeerBridgeFrameType } from "../../shared/peer-message.mjs";
+import { createChatHandover } from "./chat-handover.js";
+import { CHAT_QUIET_MS } from "./peer-delivery.js";
 import { agentInstructions, createMailbox, sameMachineMessagesSupported } from "./local-mail.js";
 import {
   antigravityHooksJson,
@@ -1437,6 +1440,9 @@ async function main() {
   // (a `let` further down would throw "before initialization" and lose that output).
   /** @type {ReturnType<typeof createPeerBridge> | null} */
   let peerBridge = null;
+  // Team chat hand-over (card 1158): null until the message helper below is built.
+  /** @type {ReturnType<typeof createChatHandover> | null} */
+  let chatHandover = null;
   function spawnPty(cwd = CWD) {
     if (term || shuttingDown || agentMissing || folderFailure) return;
     if (!cwd) {
@@ -1749,6 +1755,10 @@ async function main() {
       log,
       startsIdle: !PROMPT,
       sendCarryOnStatus,
+      // Codex's team chat post names the session with a short-lived pass, never the session value.
+      chatPassFor: () => (E2EE_KEY ? buildChatPass(E2EE_KEY, SESSION) : null),
+      sendOwnerSpoke: () => { chatHandover?.ownerSpoke(); },
+      onConversation: () => { chatHandover?.poke(); },
       onReached: (n) => {
         messagesReached += n;
         log("info", "session message count sent", { n: messagesReached });
@@ -1767,7 +1777,11 @@ async function main() {
               firstHook = false;
               log("info", "peer message hooks reporting", { event: typeof j?.hook_event_name === "string" ? j.hook_event_name : typeof j?.hookEventName === "string" ? j.hookEventName : null });
             }
-            return peerBridge.handleHook(j);
+            const answer = peerBridge.handleHook(j);
+            // A turn ended: once the screen has been quiet a moment, a waiting chat message may go in.
+            const ev = j?.hook_event_name ?? j?.hookEventName;
+            if (ev === "Stop") setTimeout(() => chatHandover?.poke(), CHAT_QUIET_MS + 200).unref?.();
+            return answer;
           },
           log,
         });
@@ -1805,6 +1819,34 @@ async function main() {
       }
     }
     const receiving = peerBridge;
+    // The hand-over only runs when the hooks started (the agent reports its state) and a session key exists.
+    chatHandover = createChatHandover({
+      post: async (body) => {
+        if (!TOKEN || !SESSION) return { ok: false, status: 0, json: null };
+        try {
+          const res = await fetch(`${APP_URL.replace(/\/$/, "")}/api/terminal/session/chat`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ sid: SESSION, token: TOKEN, ...body }),
+            signal: AbortSignal.timeout(8000),
+          });
+          return { ok: res.ok, status: res.status, json: await res.json().catch(() => null) };
+        } catch (e) {
+          log("warn", "chat hand-over request failed", { err: String(e?.message || e) });
+          return { ok: false, status: 0, json: null };
+        }
+      },
+      peer: receiving
+        ? receiving
+        : { chatReady: () => ({ ok: false, why: "not_ready" }), typeChat: async () => ({ outcome: "not_typed", why: "not_ready" }) },
+      appVersion: HELPER_VERSION || "0.0.0",
+      machine: () => HOST || null,
+      conversationId: () => CONV || discoveredConv || receiving?.codexConversationId || null,
+      resumed: IS_RESUME,
+      log,
+    });
+    if (!receiving || !envValue) chatHandover.notReady();
+    else setTimeout(() => chatHandover?.poke(), 3_000).unref?.();
     sayPeerHello = () => {
       toApp({
         type: "peer-hello",
@@ -1835,7 +1877,19 @@ async function main() {
       }
     });
     sayPeerHello();
-    const peerTick = setInterval(() => peerBridge?.tick(), 5_000);
+    // Every tick also notices a wake from sleep (a long gap) and asks the hand-over to look again;
+    // otherwise it looks every 5 minutes.
+    let lastTickAt = Date.now();
+    let lastChatPokeAt = Date.now();
+    const peerTick = setInterval(() => {
+      peerBridge?.tick();
+      const t = Date.now();
+      if (t - lastTickAt > 30_000 || t - lastChatPokeAt >= 5 * 60_000) {
+        lastChatPokeAt = t;
+        chatHandover?.poke();
+      }
+      lastTickAt = t;
+    }, 5_000);
     peerTick.unref?.();
   }
   if (MODE === "direct" && WANTS_AGENTS && !term) spawnPty();
@@ -2263,6 +2317,7 @@ async function main() {
         }
         if (messagesReached > 0) sendMessagesReached();
         peerBridge?.reannounceCarryOn();
+        chatHandover?.poke();
         // A resume starts here, once the relay has accepted the token (no-op
         // when it's already running, e.g. on a reconnect).
         if (MODE === "resume") spawnPty();
@@ -2292,6 +2347,11 @@ async function main() {
           try { process.send({ type: "quit-helper" }); } catch { /* channel already closing */ }
         }
         log("info", "relay asked the helper to close for an update");
+        return;
+      }
+      // The relay says a team chat message may be waiting. It carries nothing: the app asks the site.
+      if (isChatNudgeFrame(text)) {
+        chatHandover?.poke();
         return;
       }
       if (isPeerDegradedFrame(text)) {

@@ -7,6 +7,7 @@ import {
   CODEX_HOOK_ENV,
   codexHookArgs,
   CODEX_SEND_TOOL_MATCHER,
+  CODEX_PRE_TOOL_MATCHER,
   codexHookHash,
   codexHookCurlConfig,
   codexHookUrl,
@@ -231,7 +232,7 @@ test("Codex launch flags: one hook per event, all pre-approved, no address baked
     assert.ok(state.includes(`"/<session-flags>/config.toml:${label}:0:0"={trusted_hash="${codexHookHash(label, null, CODEX_HOOK_COMMAND)}"}`));
   }
   // Card 5f769707: the PreToolUse hook is only for claim_next_step / offer_next_card, and is pre-approved with its matcher.
-  assert.ok(state.includes(`"/<session-flags>/config.toml:pre_tool_use:0:0"={trusted_hash="${codexHookHash("pre_tool_use", CODEX_SEND_TOOL_MATCHER, CODEX_HOOK_COMMAND)}"}`));
+  assert.ok(state.includes(`"/<session-flags>/config.toml:pre_tool_use:0:0"={trusted_hash="${codexHookHash("pre_tool_use", CODEX_PRE_TOOL_MATCHER, CODEX_HOOK_COMMAND)}"}`));
   assert.match(values.find((v) => v.startsWith("hooks.PreToolUse=")), /matcher=/);
   assert.ok(!args.join(" ").includes("127.0.0.1"));
   assert.ok(CODEX_HOOK_COMMAND.includes(`curl -K "$${CODEX_HOOK_ENV}"`), "the secret address is read from a config file named by the env variable");
