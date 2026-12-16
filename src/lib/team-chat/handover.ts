@@ -8,7 +8,7 @@ import { SESSION_TOOL_NAMES, parseSessionTool, type SessionTool } from "./sessio
 
 type Client = SupabaseClient<Database>;
 
-/** A session's "ready" check-in is trusted for this long. The Mac app repeats it every 5 minutes. */
+/** A check-in older than this means the Mac is asleep or offline (the Mac app repeats it every 5 minutes): the message waits and says so. */
 export const READY_FRESH_MS = 12 * 60 * 1000;
 /** A hand-over waits at most this long, then says "not passed on". */
 export const HANDOVER_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -44,9 +44,11 @@ export function readySessions(rows: SessionRow[], now = Date.now()): ReadySessio
       (r) =>
         r.status === "active" &&
         Date.parse(r.expires_at) > now &&
-        r.chat_state === "ready" &&
+        // Open and able to take a message: ready, or busy right now. A session that cannot take
+        // messages at all (not_ready) is left out. How long ago it last checked in does not decide
+        // this: a Mac that dozed off still has its session, and the message waits for it.
+        (r.chat_state === "ready" || r.chat_state === "busy") &&
         !!r.chat_ready_at &&
-        now - Date.parse(r.chat_ready_at) <= READY_FRESH_MS &&
         helperCanTakeChatHandover(r.chat_app_version) &&
         (r.agent === "claude" || r.agent === "codex" || r.agent === "antigravity"),
     )

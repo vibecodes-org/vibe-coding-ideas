@@ -23,11 +23,16 @@ CREATE INDEX team_chat_messages_reply_to_idx
 -- Owners can update their own session rows, so these are hints for the list, never proof:
 -- every claim is re-checked on the server.
 ALTER TABLE public.terminal_sessions
+  -- The last time the Mac app checked in for this session, whatever state it reported.
   ADD COLUMN chat_ready_at timestamptz,
   ADD COLUMN chat_app_version text,
   ADD COLUMN chat_machine text,
   ADD COLUMN chat_conversation_id text,
-  ADD COLUMN chat_state text CHECK (chat_state IN ('ready', 'not_ready'));
+  -- ready = safe to type right now; busy = open and able to take a message, but not safe at this
+  -- moment (working, half-typed words, a question on screen); not_ready = cannot take messages
+  -- at all (its hooks did not start). The list of sessions counts ready and busy; only a claim
+  -- needs ready.
+  ADD COLUMN chat_state text CHECK (chat_state IN ('ready', 'busy', 'not_ready'));
 
 -- ---------------------------------------------------------------- hand-overs
 CREATE TABLE public.team_chat_handovers (
@@ -185,6 +190,7 @@ $$;
 -- The Mac app reports what it did with a claim.
 --   passed: the text went in and was confirmed. unsure: typed, but not confirmed (never resent).
 --   not_typed: nothing was typed, so it goes back to waiting.
+--   refused: it can never be typed, so it ends as "not passed on" with the reason.
 CREATE OR REPLACE FUNCTION public.finish_team_chat_handover(p_id uuid, p_claim_id uuid, p_result text, p_reason text DEFAULT NULL)
 RETURNS text
 LANGUAGE plpgsql
@@ -194,7 +200,7 @@ AS $$
 DECLARE
   v_h team_chat_handovers%ROWTYPE;
 BEGIN
-  IF p_result NOT IN ('passed', 'unsure', 'not_typed') THEN
+  IF p_result NOT IN ('passed', 'unsure', 'not_typed', 'refused') THEN
     RETURN NULL;
   END IF;
   SELECT * INTO v_h FROM team_chat_handovers WHERE id = p_id AND claim_id = p_claim_id FOR UPDATE;
@@ -208,6 +214,10 @@ BEGIN
     ELSIF p_result = 'unsure' THEN
       UPDATE team_chat_handovers SET state = 'unsure', reason = left(p_reason, 80) WHERE id = p_id;
       RETURN 'unsure';
+    ELSIF p_result = 'refused' THEN
+      -- The text can never be typed (too long for the session), so it ends here with a reason.
+      UPDATE team_chat_handovers SET state = 'refused', reason = left(p_reason, 160) WHERE id = p_id;
+      RETURN 'refused';
     ELSE
       UPDATE team_chat_handovers SET state = 'waiting', claim_id = NULL, claimed_at = NULL, reason = left(p_reason, 80) WHERE id = p_id;
       RETURN 'waiting';
@@ -221,8 +231,10 @@ BEGIN
 END;
 $$;
 
--- The owner picked one session (Telegram). Only from "choosing", once, and only their own,
--- live session of that tool on that project that has checked in.
+-- The owner picked one session (Telegram). Only from "choosing", once, and only their own
+-- session of that tool on that project that has checked in. A session that has closed since the
+-- question was asked is still accepted: the message waits ("closed") for it to be resumed, so
+-- pressing the button never loses the message.
 CREATE OR REPLACE FUNCTION public.choose_team_chat_handover(p_id uuid, p_owner uuid, p_sid text, p_label text DEFAULT NULL)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -240,7 +252,7 @@ BEGIN
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM terminal_sessions s
-     WHERE s.sid = p_sid AND s.user_id = p_owner AND s.status = 'active' AND s.expires_at > now()
+     WHERE s.sid = p_sid AND s.user_id = p_owner
        AND s.agent IN ('claude', 'codex', 'antigravity')
        AND (v_h.any_tool OR s.agent = v_h.tool) AND s.idea_id = v_h.idea_id
        AND s.chat_ready_at IS NOT NULL AND s.chat_app_version IS NOT NULL
@@ -248,7 +260,9 @@ BEGIN
     RETURN false;
   END IF;
   UPDATE team_chat_handovers
-     SET state = 'waiting', target_sid = p_sid, target_label = left(p_label, 80), reason = NULL,
+     SET state = 'waiting', target_sid = p_sid, target_label = left(p_label, 80),
+         reason = (SELECT CASE WHEN s.status <> 'active' OR s.expires_at <= now() THEN 'closed' END
+                     FROM terminal_sessions s WHERE s.sid = p_sid AND s.user_id = p_owner),
          tool = (SELECT s.agent FROM terminal_sessions s WHERE s.sid = p_sid AND s.user_id = p_owner),
          any_tool = false
    WHERE id = p_id;

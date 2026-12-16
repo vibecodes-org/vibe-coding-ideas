@@ -41,14 +41,31 @@ describe("readySessions", () => {
   it.each([
     ["ended", { status: "ended" }],
     ["expired", { expires_at: "2026-12-16T09:00:00Z" }],
-    ["not ready", { chat_state: "not_ready" }],
+    // "Can't take messages at all" (its hooks did not start): never offered.
+    ["can't-take-messages", { chat_state: "not_ready" }],
     ["never checked in", { chat_ready_at: null }],
-    ["stale check-in", { chat_ready_at: new Date(NOW - READY_FRESH_MS - 1000).toISOString() }],
     ["old app", { chat_app_version: "0.4.15" }],
     ["no app version", { chat_app_version: null }],
     ["unknown tool", { agent: "other" }],
   ] as [string, Partial<SessionRow>][])("does not offer a %s session", (_n, o) => {
     expect(readySessions([row(o)], NOW)).toEqual([]);
+  });
+});
+
+// Replaces the old rows "not ready" and "stale check-in" above. The one flag used to mean both "open
+// and new enough" and "safe to type right now", so a session busy at its last check-in, or one whose
+// Mac had dozed off for a while, was treated as not open and a message to it was refused. Now the
+// list means "open and new enough"; whether it is safe now only decides whether the claim waits.
+describe("readySessions: open and able, not just safe this second", () => {
+  it("offers a busy session (it takes the message when it is free)", () => {
+    expect(readySessions([row({ chat_state: "busy" })], NOW).map((s) => s.sid)).toEqual(["s1"]);
+  });
+  it("offers a session whose Mac has been quiet for longer than the check-in window (it waits, then gets it)", () => {
+    expect(readySessions([row({ chat_ready_at: new Date(NOW - READY_FRESH_MS - 1000).toISOString() })], NOW).map((s) => s.sid)).toEqual(["s1"]);
+  });
+  it("two sessions of one tool, one of them busy, still asks which one", () => {
+    const sessions = readySessions([row({ sid: "a" }), row({ sid: "b", chat_state: "busy" })], NOW);
+    expect(planHandover({ tools: ["claude"], sessions })[0].kind).toBe("choose");
   });
 });
 

@@ -3802,7 +3802,7 @@ export type Database = {
         chat_app_version: string | null;
         chat_machine: string | null;
         chat_conversation_id: string | null;
-        chat_state: "ready" | "not_ready" | null;
+        chat_state: "ready" | "busy" | "not_ready" | null;
       };
       Insert: {
         id?: string;
@@ -3826,7 +3826,7 @@ export type Database = {
         chat_app_version?: string | null;
         chat_machine?: string | null;
         chat_conversation_id?: string | null;
-        chat_state?: "ready" | "not_ready" | null;
+        chat_state?: "ready" | "busy" | "not_ready" | null;
       };
       Update: {
         id?: string;
@@ -3850,7 +3850,7 @@ export type Database = {
         chat_app_version?: string | null;
         chat_machine?: string | null;
         chat_conversation_id?: string | null;
-        chat_state?: "ready" | "not_ready" | null;
+        chat_state?: "ready" | "busy" | "not_ready" | null;
       };
       Relationships: [
         {
