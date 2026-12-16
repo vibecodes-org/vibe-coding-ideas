@@ -45,6 +45,12 @@ interface MentionAutocompleteProps {
   onSelectSession?: (session: MentionSession) => void;
 }
 
+/** The small second line of a session row: the Mac (or tab) name taken from "Claude on Studio Mac". */
+export function sessionDetail(label: string, tool: MentionSession["tool"], machine: string | null): string {
+  const name = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" }[tool];
+  return label.startsWith(`${name} on `) ? label.slice(name.length + 4) : (machine ?? "Your open session");
+}
+
 const groupHeading = "px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground";
 
 export function MentionAutocomplete({
@@ -152,9 +158,9 @@ export function MentionAutocomplete({
           <SquareTerminal className="h-3 w-3" />
         </span>
         <div className="flex flex-col leading-tight">
-          <span>{session.label}</span>
+          <span>{{ claude: "Claude", codex: "Codex", antigravity: "Antigravity" }[session.tool]}</span>
           <span className="text-[11px] text-muted-foreground">
-            {session.old ? "The VibeCodes app on that Mac needs updating" : (session.machine ?? "Your open session")}
+            {session.old ? "Needs the new VibeCodes app" : sessionDetail(session.label, session.tool, session.machine)}
           </span>
         </div>
       </button>
@@ -170,7 +176,7 @@ export function MentionAutocomplete({
     ) : null;
 
   return (
-    <div className="absolute bottom-full left-0 z-50 mb-1 w-64 rounded-lg border bg-popover shadow-md">
+    <div className="absolute bottom-full left-0 z-50 mb-1 w-[272px] max-w-full rounded-lg border bg-popover shadow-md">
       <div ref={listRef} className="max-h-48 overflow-y-auto p-1">
         {peopleFirst ? (
           <>

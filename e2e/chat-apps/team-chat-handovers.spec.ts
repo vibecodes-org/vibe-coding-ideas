@@ -118,3 +118,188 @@ test.describe("deleting a message", () => {
     expect(data?.state).toBe("cancelled");
   });
 });
+
+const ZERO = "00000000-0000-0000-0000-000000000000";
+
+test.describe("nobody signed in", () => {
+  function anon(): SupabaseClient {
+    return createClient(URL_, ANON, { auth: { persistSession: false } });
+  }
+  test("cannot read, add, change or delete a hand-over row", async () => {
+    const c = anon();
+    const sel = await c.from("team_chat_handovers").select("id").eq("id", handoverId);
+    expect(sel.error !== null || (sel.data ?? []).length === 0).toBe(true);
+    const ins = await c.from("team_chat_handovers").insert({ message_id: messageId, idea_id: ideaId, owner_id: userA, tool: "codex", state: "waiting", target_sid: "x" });
+    expect(ins.error).not.toBeNull();
+    const upd = await c.from("team_chat_handovers").update({ state: "passed" }).eq("id", handoverId).select();
+    expect(upd.error !== null || (upd.data ?? []).length === 0).toBe(true);
+    const { data } = await supabaseAdmin.from("team_chat_handovers").select("state").eq("id", handoverId).single();
+    expect(data?.state).toBe("waiting");
+  });
+  for (const [fn, args] of FUNCTIONS) {
+    test(`${fn}: cannot call it`, async () => {
+      const r = await anon().rpc(fn as never, args as never);
+      expect(r.error).not.toBeNull();
+    });
+  }
+});
+
+test.describe("a message typed straight into the chat", () => {
+  test("naming a tool creates no hand-over (routing happens on the server, not in the database)", async () => {
+    const a = await signedIn("A");
+    const { data, error } = await a
+      .from("team_chat_messages")
+      .insert({ idea_id: ideaId, author_id: userA, body: "@Claude please look at this", posted_via: "board" })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    const { data: rows } = await supabaseAdmin.from("team_chat_handovers").select("id").eq("message_id", data!.id);
+    expect(rows ?? []).toEqual([]);
+  });
+});
+
+test.describe("replies through a signed-in person's own access", () => {
+  test("a reply cannot point at a message of another project", async () => {
+    const { data: other } = await supabaseAdmin
+      .from("team_chat_messages").insert({ idea_id: otherIdeaId, author_id: userA, body: "other project 2", posted_via: "board" }).select("id").single();
+    const a = await signedIn("A");
+    const { error } = await a
+      .from("team_chat_messages")
+      .insert({ idea_id: ideaId, author_id: userA, body: "bad reply 2", posted_via: "board", reply_to_message_id: other!.id });
+    expect(error).not.toBeNull();
+  });
+  test("a teammate can reply to a message of the same project", async () => {
+    const b = await signedIn("B");
+    const { error } = await b
+      .from("team_chat_messages")
+      .insert({ idea_id: ideaId, author_id: userB, body: "teammate reply", posted_via: "board", reply_to_message_id: messageId });
+    expect(error).toBeNull();
+  });
+});
+
+test.describe("live updates", () => {
+  test("the owner hears about their own hand-over, the teammate hears nothing", async () => {
+    const { data: msg } = await supabaseAdmin
+      .from("team_chat_messages").insert({ idea_id: ideaId, author_id: userA, body: "live probe", posted_via: "board" }).select("id").single();
+    const { data: h } = await supabaseAdmin
+      .from("team_chat_handovers")
+      .insert({ message_id: msg!.id, idea_id: ideaId, owner_id: userA, tool: "codex", state: "waiting", target_sid: "live-sid" })
+      .select("id").single();
+    const heard: Record<"A" | "B", number> = { A: 0, B: 0 };
+    const clients: SupabaseClient[] = [];
+    async function listen(who: "A" | "B") {
+      const c = await signedIn(who);
+      clients.push(c);
+      const { data: sess } = await c.auth.getSession();
+      c.realtime.setAuth(sess.session!.access_token);
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error("realtime did not connect")), 15000);
+        c.channel(`handover-probe-${who}-${h!.id}`)
+          .on("postgres_changes", { event: "UPDATE", schema: "public", table: "team_chat_handovers", filter: `id=eq.${h!.id}` }, () => { heard[who] += 1; })
+          .subscribe((status) => {
+            if (status === "SUBSCRIBED") { clearTimeout(t); resolve(); }
+          });
+      });
+    }
+    try {
+      await listen("A");
+      await listen("B");
+      await supabaseAdmin.from("team_chat_handovers").update({ state: "cancelled" }).eq("id", h!.id);
+      const until = Date.now() + 10000;
+      while (heard.A === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(heard.A).toBeGreaterThan(0);
+      expect(heard.B).toBe(0);
+    } finally {
+      for (const c of clients) await c.removeAllChannels();
+    }
+  });
+});
+
+test.describe("claiming a waiting message", () => {
+  let n = 0;
+  async function setup(opts: { ownerIsMember?: boolean; sessionStatus?: "active" | "ended"; expired?: boolean; deleted?: boolean } = {}) {
+    n += 1;
+    const sid = `claim-sid-${Date.now()}-${n}`;
+    let project = ideaId;
+    if (opts.ownerIsMember === false) {
+      // A project owned by the teammate, where the hand-over's owner (person A) is not a member.
+      project = (await createTestIdea(userB)).id;
+      createdIdeas.push(project);
+    }
+    const { error: sErr } = await supabaseAdmin.from("terminal_sessions").insert({
+      sid, user_id: userA, idea_id: project, agent: "claude", status: opts.sessionStatus ?? "active",
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      chat_state: "ready", chat_app_version: "0.4.16", chat_ready_at: new Date().toISOString(),
+    });
+    expect(sErr).toBeNull();
+    const { data: msg } = await supabaseAdmin
+      .from("team_chat_messages").insert({ idea_id: project, author_id: userA, body: "claim probe", posted_via: "board", deleted_at: opts.deleted ? new Date().toISOString() : null }).select("id").single();
+    const { data: h, error: hErr } = await supabaseAdmin.from("team_chat_handovers").insert({
+      message_id: msg!.id, idea_id: project, owner_id: userA, tool: "claude", state: "waiting", target_sid: sid,
+      expires_at: new Date(Date.now() + (opts.expired ? -60_000 : 3600_000)).toISOString(),
+    }).select("id").single();
+    expect(hErr).toBeNull();
+    return { sid, id: h!.id };
+  }
+  const createdIdeas: string[] = [];
+  test.afterAll(async () => {
+    if (createdIdeas.length) await cleanupIdeas(createdIdeas);
+  });
+
+  test("two claims at the same moment: exactly one wins", async () => {
+    const { sid, id } = await setup();
+    const results = await Promise.all([
+      supabaseAdmin.rpc("claim_team_chat_handover", { p_sid: sid }),
+      supabaseAdmin.rpc("claim_team_chat_handover", { p_sid: sid }),
+    ]);
+    for (const r of results) expect(r.error).toBeNull();
+    const winners = results.filter((r) => ((r.data as unknown[]) ?? []).length > 0);
+    expect(winners.length).toBe(1);
+    const { data } = await supabaseAdmin.from("team_chat_handovers").select("state").eq("id", id).single();
+    expect(data?.state).toBe("handing");
+  });
+
+  test("a message that was deleted cannot be claimed", async () => {
+    const { sid, id } = await setup({ deleted: true });
+    const r = await supabaseAdmin.rpc("claim_team_chat_handover", { p_sid: sid });
+    expect(r.error).toBeNull();
+    expect((r.data as unknown[]) ?? []).toEqual([]);
+    const { data } = await supabaseAdmin.from("team_chat_handovers").select("state").eq("id", id).single();
+    expect(data?.state).not.toBe("handing");
+  });
+
+  test("an expired hand-over cannot be claimed", async () => {
+    const { sid, id } = await setup({ expired: true });
+    const r = await supabaseAdmin.rpc("claim_team_chat_handover", { p_sid: sid });
+    expect((r.data as unknown[]) ?? []).toEqual([]);
+    const { data } = await supabaseAdmin.from("team_chat_handovers").select("state").eq("id", id).single();
+    expect(data?.state).not.toBe("handing");
+  });
+
+  test("a person who has left the project cannot be handed its messages", async () => {
+    const { sid, id } = await setup({ ownerIsMember: false });
+    const r = await supabaseAdmin.rpc("claim_team_chat_handover", { p_sid: sid });
+    expect((r.data as unknown[]) ?? []).toEqual([]);
+    const { data } = await supabaseAdmin.from("team_chat_handovers").select("state").eq("id", id).single();
+    expect(data?.state).toBe("waiting");
+  });
+
+  test("a session that has ended cannot claim", async () => {
+    const { sid, id } = await setup({ sessionStatus: "ended" });
+    const r = await supabaseAdmin.rpc("claim_team_chat_handover", { p_sid: sid });
+    expect((r.data as unknown[]) ?? []).toEqual([]);
+    const { data } = await supabaseAdmin.from("team_chat_handovers").select("state").eq("id", id).single();
+    expect(data?.state).toBe("waiting");
+  });
+
+  test("a claim reported with the wrong claim id changes nothing", async () => {
+    const { sid, id } = await setup();
+    const c = await supabaseAdmin.rpc("claim_team_chat_handover", { p_sid: sid });
+    expect(((c.data as unknown[]) ?? []).length).toBe(1);
+    await supabaseAdmin.rpc("finish_team_chat_handover", { p_id: id, p_claim_id: ZERO, p_result: "passed" });
+    const { data } = await supabaseAdmin.from("team_chat_handovers").select("state").eq("id", id).single();
+    expect(data?.state).toBe("handing");
+  });
+});
+

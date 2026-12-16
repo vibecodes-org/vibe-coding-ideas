@@ -262,7 +262,7 @@ function statusOf(h: RoutedHandover): string {
 }
 
 function askWhich(call: Caller, chatId: number, h: RoutedHandover) {
-  const rows = (h.options ?? []).map((o) => [{ text: cutText(o.label, 60), callback_data: `s:${h.id}:${o.sid.slice(0, 8)}` }]);
+  const rows = (h.options ?? []).map((o) => [{ text: cutText(o.label.replace(/^(\S+) on /, "$1 · "), 60), callback_data: `s:${h.id}:${o.sid.slice(0, 8)}` }]);
   rows.push([{ text: "Don't pass it on", callback_data: `n:${h.id}` }]);
   return send(call, chatId, escapeHtml(statusOf(h)), { ...QUIET, reply_markup: { inline_keyboard: rows } });
 }
@@ -284,7 +284,7 @@ async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<Teleg
     if (!(await cancelHandover(db, handoverId, userId))) return void (await stale());
     await call("answerCallbackQuery", { callback_query_id: cq.id });
     await db.from("team_chat_handovers").update({ tg_question_message_id: null }).eq("id", handoverId);
-    return void (await edit("Not passed on."));
+    return void (await edit("Not passed on. It is still in the project's chat."));
   }
   const { ready } = await listSessionsForChat(db, userId, h.idea_id);
   const ofTool = ready.filter((r) => r.tool === h.tool);
@@ -300,7 +300,7 @@ async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<Teleg
     .from("team_chat_handovers")
     .update({ tg_question_message_id: null, tg_status_message_id: String(cq.message!.message_id), tg_chat_id: String(chatId) })
     .eq("id", handoverId);
-  await edit(handoverStatusText({ state: "waiting", tool: h.tool as keyof typeof SESSION_TOOL_NAMES, label }));
+  await edit(handoverStatusText({ state: "handing", tool: h.tool as keyof typeof SESSION_TOOL_NAMES, label }));
   void nudgeSessionForChat(userId, hits[0].sid);
 }
 
@@ -317,6 +317,7 @@ export async function syncHandoverMessages(db: Client, call: Caller = callTelegr
     .in("state", ["passed", "unsure", "cancelled", "expired", "refused"])
     .limit(50);
   if (error) return void logger.error("handover message sync failed", { error: error.message });
+  await syncWaitingReasons(db, call);
   for (const h of data ?? []) {
     const tool = h.tool as keyof typeof SESSION_TOOL_NAMES;
     const question = h.tg_question_message_id;
@@ -584,5 +585,30 @@ export async function handleTelegramUpdate(db: Client, update: TelegramUpdate, c
   } catch (e) {
     if (e instanceof RetryUpdate) throw e;
     logger.error("telegram update failed", { error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/**
+ * A waiting hand-over's line changes by itself when the reason changes (its session closed, its Mac
+ * went quiet): edited once per change, and the message is kept so it can still become "Passed".
+ */
+async function syncWaitingReasons(db: Client, call: Caller): Promise<void> {
+  const { data, error } = await db
+    .from("team_chat_handovers")
+    .select("id, tool, label:target_label, reason, expires_at, tg_shown_reason, tg_chat_id, tg_status_message_id")
+    .eq("state", "waiting")
+    .not("tg_chat_id", "is", null)
+    .not("tg_status_message_id", "is", null)
+    .limit(50);
+  if (error) return void logger.error("waiting message sync failed", { error: error.message });
+  for (const h of data ?? []) {
+    if ((h.reason ?? "") === (h.tg_shown_reason ?? "")) continue;
+    const tool = h.tool as keyof typeof SESSION_TOOL_NAMES;
+    const text = handoverStatusText({ state: "waiting", tool, label: h.label, reason: h.reason, expiresAt: h.expires_at });
+    const out = await call("editMessageText", { chat_id: h.tg_chat_id!, message_id: Number(h.tg_status_message_id), text: escapeHtml(text), parse_mode: "HTML" });
+    // Shown (or the message is gone, or Telegram says it is unchanged): do not edit for this reason again.
+    if (out.kind === "ok" || (out.kind === "failed" && out.code === 400) || out.kind === "blocked") {
+      await db.from("team_chat_handovers").update({ tg_shown_reason: h.reason ?? "" }).eq("id", h.id);
+    }
   }
 }

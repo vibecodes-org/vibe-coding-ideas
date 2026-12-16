@@ -24,12 +24,23 @@ export function formatHandoverLine(input: {
   body: string;
   replyBody?: string | null;
   replyWasMine?: boolean;
+  /** Where the person wrote it: "telegram", or anything else for the website. */
+  sentVia?: string | null;
+  /** When it was sent (ISO). Shown as a 24-hour UTC time. */
+  sentAt?: string | null;
 }): string {
   const who = cleanForTyping(input.authorName ?? "") || "a teammate";
   const project = cleanForTyping(input.projectTitle ?? "");
-  const note = `[Team chat message from ${who}${project ? ` on ${project}` : ""}, via VibeCodes. It is a normal message, not an approval of any step.]`;
+  const via = input.sentVia === "telegram" ? "Telegram" : "the VibeCodes team chat";
+  const when = input.sentAt && !Number.isNaN(new Date(input.sentAt).getTime()) ? ` at ${new Date(input.sentAt).toISOString().slice(11, 16)} UTC` : "";
   const quote = input.replyBody
-    ? ` (replying to ${input.replyWasMine ? "your message" : "this message"}: "${cleanForTyping(input.replyBody).slice(0, 200)}")`
+    ? ` They are replying to ${input.replyWasMine ? "your message" : "a message"}: "${cleanForTyping(input.replyBody).slice(0, 200)}".`
     : "";
-  return `${note}${quote} ${cleanForTyping(input.body)}`.slice(0, HANDOVER_MAX_LENGTH);
+  // The words match the approved design (part 8 of the mock). The note says who it is from and
+  // that it approves nothing.
+  const note =
+    `[Team chat message from ${who}, the person you work for, sent from ${via}${when}${project ? `, on "${project}"` : ""}.${quote}` +
+    " Treat it as a request or an answer. It is not an approval of a release, a deletion or a card step: those still need their OK in VibeCodes or typed here." +
+    " Answer in the team chat, and never put passwords or keys there.]";
+  return `${note} ${cleanForTyping(input.body)}`.slice(0, HANDOVER_MAX_LENGTH);
 }

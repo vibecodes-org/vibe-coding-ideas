@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
 import { teamChatBodySchema, extractToolMentions } from "@/lib/team-chat/validate";
+import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { listReadySessions, listSessionsForChat, choiceLabels, planHandover, routeChatToSessions, type RoutedHandover } from "@/lib/team-chat/handover";
 import { postTeamChatMessage, fetchChatRoster, type TeamChatMessageRow } from "@/lib/team-chat/post";
@@ -126,7 +127,7 @@ export type SendTeamChatResult = ChatActionResult<
 export async function sendTeamChatMessage(
   ideaId: string,
   body: string,
-  opts: { replyToMessageId?: string | null; chosenSid?: string | null } = {}
+  opts: { replyToMessageId?: string | null; chosenSid?: string | null; passOn?: boolean } = {}
 ): Promise<SendTeamChatResult> {
   const { user, supabase } = await requireAuth();
   if (!uuid.safeParse(ideaId).success) return { ok: false, error: "Could not find this project" };
@@ -140,7 +141,9 @@ export async function sendTeamChatMessage(
     const replyToSession = opts.replyToMessageId ? await isOwnSessionMessage(service, opts.replyToMessageId, user.id) : false;
 
     // Ask before posting when an @name matches several of the person's own sessions.
-    if (tools.length > 0 && !opts.chosenSid && !replyToSession) {
+    // "Don't pass it on" (passOn false) posts to the team only: no question, no hand-over.
+    const passOn = opts.passOn !== false;
+    if (passOn && tools.length > 0 && !opts.chosenSid && !replyToSession) {
       const plans = planHandover({ tools, sessions: await listReadySessions(service, user.id, ideaId) });
       const choices = plans.flatMap((p) => (p.kind === "choose" ? [{ tool: p.tool, options: p.options }] : []));
       if (choices.length > 0) return { ok: true, needsChoice: choices };
@@ -154,7 +157,7 @@ export async function sendTeamChatMessage(
       replyToMessageId: opts.replyToMessageId ?? null,
     });
     // Passing on is best-effort and never undoes the saved message.
-    const handovers = await routeChatToSessions(service, {
+    const handovers = !passOn ? [] : await routeChatToSessions(service, {
       messageId: message.id,
       ideaId,
       ownerId: user.id,
@@ -168,6 +171,44 @@ export async function sendTeamChatMessage(
     return { ok: true, message, notifyFailed, handovers };
   } catch (e) {
     return refusal(e, "Could not send the message");
+  }
+}
+
+/**
+ * What would happen to a reply to one of the caller's OWN session messages, so the box can say so
+ * before sending (only the team sees it / it waits for the session to be resumed). The answer is a
+ * word only: the session id never leaves the server, and a message that is not the caller's own
+ * session's is answered "none" without saying whether it belongs to anyone else.
+ */
+export type ReplyTargetState = "ready" | "closed" | "old" | "gone" | "none";
+
+export async function getReplyTargetState(ideaId: string, messageId: string): Promise<ChatActionResult<{ state: ReplyTargetState }>> {
+  const { user } = await requireAuth();
+  if (!uuid.safeParse(ideaId).success || !uuid.safeParse(messageId).success) return { ok: false, error: "Could not find this message" };
+  try {
+    const service = createServiceRoleClient();
+    const { data: link, error: linkError } = await service
+      .from("team_chat_message_sessions")
+      .select("sid")
+      .eq("message_id", messageId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (linkError) throw new Error(linkError.message);
+    if (!link?.sid) return { ok: true, state: "none" };
+    const { data: sess, error } = await service
+      .from("terminal_sessions")
+      .select("status, expires_at, chat_app_version")
+      .eq("sid", link.sid)
+      .eq("user_id", user.id)
+      .eq("idea_id", ideaId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!sess) return { ok: true, state: "gone" };
+    if (!helperCanTakeChatHandover(sess.chat_app_version)) return { ok: true, state: "old" };
+    if (sess.status !== "active" || Date.parse(sess.expires_at) <= Date.now()) return { ok: true, state: "closed" };
+    return { ok: true, state: "ready" };
+  } catch (e) {
+    return refusal(e, "Could not check that session");
   }
 }
 

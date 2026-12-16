@@ -6,7 +6,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { formatDistanceToNowStrict } from "date-fns";
 import { TelegramPanelLine, telegramCountText, useTelegramPanelInfo } from "./telegram-panel-line";
-import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal, Reply } from "lucide-react";
+import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal, Reply, Check, Clock, TriangleAlert } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
@@ -23,15 +23,29 @@ import {
 } from "@/components/ui/alert-dialog";
 import { MentionAutocomplete, orderMentionEntries, type MentionSession } from "@/components/board/mention-autocomplete";
 import { handoverStatusText } from "@/lib/team-chat/handover-status";
-import { SESSION_TOOL_NAMES } from "@/lib/team-chat/session-label";
+import { SESSION_TOOL_NAMES, firstName } from "@/lib/team-chat/session-label";
+import { sessionDetail } from "@/components/board/mention-autocomplete";
 import { cn, getInitials } from "@/lib/utils";
 import { linkifyChat, mentionCandidates, extractToolMentions, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
-import { searchTeamChat, getTeamChatContext, type SendChoice } from "@/actions/team-chat";
+import { searchTeamChat, getTeamChatContext, getReplyTargetState, type ReplyTargetState, type SendChoice } from "@/actions/team-chat";
 import type { TeamChatMessageRow } from "@/lib/team-chat/post";
 import { buildChatEntries } from "./deleted-runs";
 import type { TeamChatSearchHit } from "@/lib/team-chat/read";
 import type { User } from "@/types";
 import { useTeamChat } from "./team-chat-provider";
+
+/** ok = passed on; wait = still on its way; warn = it did not happen, or is unconfirmed. */
+function statusTone(state: string): "ok" | "wait" | "warn" {
+  if (state === "passed") return "ok";
+  if (state === "waiting" || state === "handing" || state === "choosing") return "wait";
+  return "warn";
+}
+
+/** "Codex · Maya's session" for a session's message, else the author's name. */
+function quoteLabel(m: TeamChatMessageRow, people: Map<string, User>): string {
+  const tool = m.posted_via === "ai_session" ? parseSessionTool(m.session_tool) : null;
+  return tool ? sessionLabel({ tool, ownerName: people.get(m.author_id)?.full_name }) : (people.get(m.author_id)?.full_name ?? "Someone");
+}
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 const COUNTER_FROM = 3500;
@@ -272,13 +286,20 @@ function MessageItem({
             type="button"
             data-testid="reply-quote"
             onClick={() => quoted && document.getElementById(`chat-msg-${quoted.id}`)?.scrollIntoView({ block: "center" })}
-            className="mb-0.5 block max-w-full truncate border-l-2 border-zinc-600 pl-2 text-left text-xs text-zinc-400"
+            className="my-[3px] block w-full max-w-full truncate rounded-[3px] border-l-2 border-[#8e51ff] bg-zinc-800/50 px-2 py-0.5 text-left text-xs text-zinc-400"
           >
-            {quoted
-              ? quoted.deleted_at
-                ? "Replying to a deleted message"
-                : `Replying to ${people.get(quoted.author_id)?.full_name ?? "someone"}: ${quoted.body.slice(0, 100)}`
-              : "Replying to an earlier message"}
+            {quoted ? (
+              quoted.deleted_at ? (
+                "Replying to a deleted message"
+              ) : (
+                <>
+                  <span className="mr-1.5 font-medium text-[#c4b4ff]">{quoteLabel(quoted, people)}</span>
+                  {quoted.body.slice(0, 100)}
+                </>
+              )
+            ) : (
+              "Replying to an earlier message"
+            )}
           </button>
         )}
         {m.deleted_at ? (
@@ -313,23 +334,33 @@ function MessageItem({
             {passed.map((h) => (
               <li
                 key={h.id}
+                data-tone={statusTone(h.state)}
                 className={cn(
-                  "text-[11px]",
-                  h.state === "passed" ? "text-emerald-400" : h.state === "unsure" ? "text-amber-400" : h.state === "waiting" || h.state === "handing" || h.state === "choosing" ? "text-zinc-400" : "text-zinc-500"
+                  "flex items-start gap-[5px] text-[11px] leading-[1.45]",
+                  statusTone(h.state) === "ok" ? "text-[#5ee9b5]" : statusTone(h.state) === "warn" ? "text-[#ffd230]" : "text-zinc-400"
                 )}
               >
-                {handoverStatusText(
-                  {
-                    state: h.state,
-                    tool: h.tool,
-                    label: h.target_label,
-                    reason: h.reason,
-                    passedAt: h.passed_at,
-                    expiresAt: h.expires_at,
-                    editedAfterPassed: !!(m.edited_at && h.passed_at && m.edited_at > h.passed_at),
-                  },
-                  timeLabel
+                {statusTone(h.state) === "ok" ? (
+                  <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                ) : statusTone(h.state) === "warn" ? (
+                  <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                ) : (
+                  <Clock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                 )}
+                <span>
+                  {handoverStatusText(
+                    {
+                      state: h.state,
+                      tool: h.tool,
+                      label: h.target_label,
+                      reason: h.reason,
+                      passedAt: h.passed_at,
+                      expiresAt: h.expires_at,
+                      editedAfterPassed: !!(m.edited_at && h.passed_at && m.edited_at > h.passed_at),
+                    },
+                    timeLabel
+                  )}
+                </span>
               </li>
             ))}
           </ul>
@@ -438,7 +469,7 @@ function MessageList({
 }
 
 function Composer() {
-  const { mentionable, currentUserId, send, sessions, replyTo, setReplyTo, people } = useTeamChat();
+  const { ideaId, mentionable, currentUserId, send, sessions, replyTo, setReplyTo, people } = useTeamChat();
   const [content, setContent] = useState("");
   // Several of your sessions match an @name: the form that asks which one. Escape goes back to words.
   const [choice, setChoice] = useState<SendChoice[] | null>(null);
@@ -518,7 +549,7 @@ function Composer() {
     });
   }
 
-  async function submit(chosenSid?: string | null) {
+  async function submit(chosenSid?: string | null, passOn = true) {
     const text = content.trim();
     if (!text) return;
     setChoice(null);
@@ -527,7 +558,7 @@ function Composer() {
     restored.current = "";
     setPending((n) => n + 1);
     const replyId = replyTo?.id ?? null;
-    const run = chain.current.then(() => send(text, { replyToMessageId: replyId, chosenSid: chosenSid ?? null }));
+    const run = chain.current.then(() => send(text, { replyToMessageId: replyId, chosenSid: chosenSid ?? null, ...(passOn ? {} : { passOn: false }) }));
     chain.current = run.catch(() => false);
     const result = await run.catch(() => false);
     setPending((n) => n - 1);
@@ -589,57 +620,120 @@ function Composer() {
     }
   }
 
-  // The line that says where this goes, so nothing is passed on by surprise.
-  const goesToLine = (() => {
-    const names = extractToolMentions(content, mentionable).map((t) => SESSION_TOOL_NAMES[t]);
-    const replyAuthor = replyTo ? people.get(replyTo.author_id) : undefined;
-    if (replyTo?.posted_via === "ai_session") {
-      const tool = parseSessionTool(replyTo.session_tool);
-      if (replyTo.author_id !== currentUserId) {
-        const first = replyAuthor?.full_name?.split(" ")[0] ?? "that person";
-        return `Only ${first}'s own replies go to ${first}'s sessions. The team will see yours.`;
+  // What the server says would happen to a reply to one of your own sessions' messages, asked
+  // before sending so the box can say so (the browser cannot map a message to a session itself).
+  const replyToOwnSession = !!replyTo && replyTo.posted_via === "ai_session" && replyTo.author_id === currentUserId;
+  const replyToId = replyToOwnSession ? replyTo!.id : null;
+  const [replyCheck, setReplyCheck] = useState<{ id: string; state: ReplyTargetState | "error" } | null>(null);
+  useEffect(() => {
+    if (!replyToId) return;
+    let cancelled = false;
+    getReplyTargetState(ideaId, replyToId)
+      .then((r) => !cancelled && setReplyCheck({ id: replyToId, state: r.ok ? r.state : "error" }))
+      .catch(() => !cancelled && setReplyCheck({ id: replyToId, state: "error" }));
+    return () => {
+      cancelled = true;
+    };
+  }, [replyToId, ideaId]);
+
+  // The bar above the box that says where this goes, so nothing is passed on by surprise.
+  const bar = (() => {
+    if (replyTo) {
+      const author = people.get(replyTo.author_id);
+      if (replyTo.posted_via === "ai_session") {
+        const tool = parseSessionTool(replyTo.session_tool);
+        const toolName = tool ? SESSION_TOOL_NAMES[tool] : "that session";
+        const title = `Replying to ${quoteLabel(replyTo, people)}`;
+        if (replyTo.author_id !== currentUserId) {
+          const first = firstName(author?.full_name) ?? "that person";
+          return { icon: "reply" as const, title, small: `Only ${first}'s own replies go to ${first}'s sessions. The team will see yours.` };
+        }
+        const state = replyCheck?.id === replyTo.id ? replyCheck.state : null;
+        const small =
+          state === null
+            ? "Checking where this goes..."
+            : state === "ready"
+              ? `Goes to that ${toolName} session. The team sees it too.`
+              : state === "closed"
+                ? "That session has closed. It gets this if you resume it within 24 hours. The team sees it now."
+                : state === "old"
+                  ? `Only the team will see this. The VibeCodes app on that Mac needs updating before ${toolName} can get it.`
+                  : state === "gone"
+                    ? `Only the team will see this. ${toolName} can't be reached any more.`
+                    : state === "none"
+                      ? "Only the team will see this."
+                      : "Could not check whether that session is still open. The team will see this.";
+        return { icon: "reply" as const, title, small };
       }
-      const toolName = tool ? SESSION_TOOL_NAMES[tool] : "that session";
-      return sessions.some((x) => x.tool === tool && !x.old)
-        ? `Goes to ${toolName}. The team sees it too.`
-        : sessions.some((x) => x.tool === tool && x.old)
-          ? `Only the team will see this. The VibeCodes app on that Mac needs updating before ${toolName} can get it.`
-          : `That session may have closed. It gets this if you resume it within 24 hours. The team sees it now.`;
+      return { icon: "reply" as const, title: `Replying to ${author?.full_name ?? "someone"}`, small: replyTo.body.slice(0, 80) };
     }
-    if (names.length > 0) return `Goes to ${names.join(" and ")}. The team sees it too.`;
+    const names = extractToolMentions(content, mentionable).map((t) => SESSION_TOOL_NAMES[t]);
+    if (names.length > 0) return { icon: "session" as const, title: `Goes to ${names.join(" and ")}`, small: "The team sees it too." };
     return null;
   })();
 
   return (
     <div className="shrink-0 border-t border-zinc-800 p-3">
-      {choice && (
-        <div role="group" aria-label="Which session" data-testid="session-choice" className="mb-2 space-y-2 rounded-md border border-zinc-700 bg-zinc-900 p-2">
-          {choice.map((c) => (
-            <div key={c.tool}>
-              <p className="mb-1 text-xs text-zinc-300">Which {SESSION_TOOL_NAMES[c.tool]} is this for?</p>
-              <div className="flex flex-wrap gap-1.5">
-                {c.options.map((o) => (
-                  <Button key={o.sid} size="sm" variant="secondary" onClick={() => void submit(o.sid)}>
-                    {o.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          ))}
-          <p className="text-[11px] text-zinc-500">Press Escape to go back to your words. Nothing has been sent.</p>
-        </div>
-      )}
-      {replyTo && (
-        <div className="mb-1.5 flex items-center gap-2 rounded-md bg-zinc-800/60 px-2 py-1 text-xs text-zinc-300" data-testid="replying-to">
-          <span className="min-w-0 flex-1 truncate">
-            Replying to {people.get(replyTo.author_id)?.full_name ?? "someone"}: {replyTo.body.slice(0, 80)}
-          </span>
-          <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="shrink-0 text-zinc-400 hover:text-zinc-100">
-            <X className="h-3 w-3" />
-          </button>
+      {bar && (
+        <div
+          data-testid={replyTo ? "replying-to" : "goes-to"}
+          className="mb-2 flex items-start gap-2 rounded-md border border-l-2 border-zinc-800 border-l-[#8e51ff] bg-[#111113] px-2 py-1.5 text-zinc-400"
+        >
+          {bar.icon === "reply" ? <Reply className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> : <SquareTerminal className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />}
+          <div className="min-w-0 flex-1">
+            <b className="block truncate text-xs font-medium text-zinc-200">{bar.title}</b>
+            <small data-testid="goes-to-line" className="block text-[11px] leading-snug text-zinc-400">
+              {bar.small}
+            </small>
+          </div>
+          {replyTo && (
+            <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="shrink-0 text-zinc-400 hover:text-zinc-100">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       )}
       <div className="relative">
+        {choice && (
+          <div role="group" aria-label="Which session" data-testid="session-choice" className="absolute bottom-full left-0 z-50 mb-1 w-[272px] max-w-full rounded-lg border bg-popover p-1 shadow-md">
+            {choice.map((c) => (
+              <div key={c.tool}>
+                <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Which {SESSION_TOOL_NAMES[c.tool]} is this for?</div>
+                {c.options.map((o) => (
+                  <button
+                    key={o.sid}
+                    type="button"
+                    onClick={() => void submit(o.sid)}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent/50"
+                  >
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-violet-500/15 text-violet-300">
+                      <SquareTerminal className="h-3 w-3" />
+                    </span>
+                    <div className="flex flex-col leading-tight">
+                      <span>{SESSION_TOOL_NAMES[c.tool]}</span>
+                      <span className="text-[11px] text-muted-foreground">{sessionDetail(o.label, c.tool, null)}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ))}
+            <div className="mt-1 border-t border-border pt-1">
+              <button
+                type="button"
+                onClick={() => void submit(null, false)}
+                className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent/50"
+              >
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-700/50 text-zinc-300">
+                  <X className="h-3 w-3" />
+                </span>
+                <div className="flex flex-col leading-tight">
+                  <span>Don&apos;t pass it on</span>
+                  <span className="text-[11px] text-muted-foreground">Just post it in the chat</span>
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
         {mentionQuery !== null && (
           <MentionAutocomplete
             filteredMembers={filtered}
@@ -670,11 +764,6 @@ function Composer() {
           </Button>
         </div>
       </div>
-      {goesToLine && (
-        <p className="mt-1.5 text-[11px] text-sky-300" data-testid="goes-to">
-          {goesToLine}
-        </p>
-      )}
       <div className="mt-1.5 flex justify-between text-[11px] text-zinc-500">
         <span>Enter to send · Shift+Enter for a new line · #42 links a card</span>
         {content.length >= COUNTER_FROM && (
