@@ -18,7 +18,7 @@ function make(agent = "claude", over = {}) {
     replyCommand: "/x/vibecodes-msg",
     writePty: (d) => writes.push(d),
     now: () => t,
-    delay: (ms) => new Promise((r) => setTimeout(r, ms > 200 ? 20 : 1)),
+    delay: (ms) => new Promise((r) => setTimeout(r, ms > 200 ? 400 : 1)),
     sendOwnerSpoke: () => owner.push(1),
     chatPassFor: () => "sid1.chatpass-123-mac",
     ...over,
@@ -39,7 +39,9 @@ function ready(agent = "claude") {
   m.at(2000);
   return m;
 }
-const flush = () => new Promise((r) => setTimeout(r, 10));
+// Well over the 1 ms paste wait and well under the 400 ms confirm wait, so a slow runner's coarse timers
+// can't land on the wrong side of either.
+const flush = () => new Promise((r) => setTimeout(r, 60));
 // For the long-message tests only: wait until the paste and the Enter were both written (up to 5 s),
 // instead of a fixed 10 ms that a slow Windows runner's coarse timers can miss.
 const flushWrites = async (writes, n = 2) => {
