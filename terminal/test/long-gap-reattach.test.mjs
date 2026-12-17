@@ -99,9 +99,7 @@ test("long-hold bridge: a foreign owner is refused on a long-held session", { ti
 test("long-hold bridge: the max-age backstop still ends the session", { timeout: 20000 }, async (t) => {
   const { relay, session, tokens } = await setup(t, { graceMs: 200, idleMs: 300, maxMs: 700 });
   const bridge = await openLeg(relay.url, session, "bridge", tokens.bridge, "&hold=1");
-  await registered(relay, session, "bridge");
   const browser = await openLeg(relay.url, session, "browser", tokens.browser);
-  await registered(relay, session, "browser");
   await waitFor(() => browser.closed && bridge.closed, 4000, "both legs closed by the backstop");
   assert.equal(browser.closed[0], 1000);
   assert.match(browser.closed[1], /max/);
