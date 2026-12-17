@@ -73,6 +73,7 @@ mac:
         - "!**/*.test.js"
         - "!**/*.test.mjs"
         - "!**/package-lock.json"
+        - "!**/@xterm/headless/**/*.map"
         # node-pty ships prebuilts for every platform; the mac helper only needs
         # darwin. Dropping the win32 ones trims ~65 MB of dead weight.
         - "!**/node-pty/prebuilds/win32-*/**"
@@ -121,6 +122,7 @@ win:
         - "!**/*.test.js"
         - "!**/*.test.mjs"
         - "!**/package-lock.json"
+        - "!**/@xterm/headless/**/*.map"
         # The Windows helper only needs the win32 node-pty builds.
         - "!**/node-pty/prebuilds/darwin-*/**"
 

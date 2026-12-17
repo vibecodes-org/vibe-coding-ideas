@@ -41,13 +41,13 @@ import { PEER_HOLD_MAX_COUNT, PEER_HOLD_MAX_MS } from "../../shared/peer-message
 // the session is idle (card 1145, decision D4).
 
 /** @typedef {{ stepId: string, kind: "carry-on"|"redo", taskNumber: number }} CarryOnItem */
-/** @typedef {{ phase: "unknown"|"busy"|"asking"|"idle"|"typing", draft: boolean, inbox: Array<{ id: string, text: string, at: number }>, carryOn: CarryOnItem[], carryOnDone: Array<{ stepId: string, how: "delivered"|"cancelled" }> }} PeerState */
+/** @typedef {{ phase: "unknown"|"busy"|"asking"|"idle"|"typing", draft: boolean, keyed: boolean, keySeq: number, chatDraft: boolean, inbox: Array<{ id: string, text: string, at: number }>, carryOn: CarryOnItem[], carryOnDone: Array<{ stepId: string, how: "delivered"|"cancelled" }> }} PeerState */
 
 const CARRY_ON_DONE_MAX = 50;
 
 /** @returns {PeerState} */
 export function createPeerState() {
-  return { phase: "unknown", draft: false, inbox: [], carryOn: [], carryOnDone: [] };
+  return { phase: "unknown", draft: false, keyed: false, keySeq: 0, chatDraft: false, inbox: [], carryOn: [], carryOnDone: [] };
 }
 
 /**
@@ -86,9 +86,242 @@ function prune(state, now) {
  */
 export function onInput(state, bytes) {
   const kind = classifyInput(bytes);
-  if (kind === "draft" && !state.draft) return { ...state, draft: true };
-  if (kind === "clear" && state.draft) return { ...state, draft: false };
-  return state;
+  let s = state;
+  if (kind === "draft" && !s.draft) s = { ...s, draft: true };
+  else if (kind === "clear" && s.draft) s = { ...s, draft: false };
+  // Chat hand-over (card 1158): its own, stricter bookkeeping. The older flags above are untouched.
+  const keys = withoutTerminalReplies(bytes);
+  if (keys.length > 0) {
+    const chatKind = classifyInput(keys);
+    s = { ...s, keySeq: s.keySeq + 1, keyed: s.phase === "asking" ? s.keyed : true };
+    // Keys typed while a question is open answer the question: they are not a half-typed message.
+    if (chatKind === "draft" && s.phase !== "asking" && !s.chatDraft) s = { ...s, chatDraft: true };
+    if (chatKind === "clear" && s.chatDraft) s = { ...s, chatDraft: false };
+  }
+  return s;
+}
+
+// ── "the person spoke" bookkeeping (card 1158, round 4) ──────────────────────────
+//
+// The rule: the person spoke when the prompt that starts is the line they typed or pasted and
+// sent. The bridge remembers each line the person sent (in memory only, never logged or sent
+// anywhere, at most MAX_SENT_LINES lines of at most LINE_CAP characters) and matches the prompt
+// that starts against them, however long it waited in the queue. Where the line can't be known
+// (the cursor moved, history recall, Tab completion, history search, a line too long to keep) the
+// old five-minute rule is used for that line alone: left open, see the notes.
+
+/** How long an unknowable line (or any line, for a tool that does not say what the prompt was) stays valid. */
+export const PERSON_SPOKE_MAX_MS = 5 * 60_000;
+/** The most sent lines kept waiting for their prompt, and the longest one line kept. */
+export const MAX_SENT_LINES = 20;
+export const LINE_CAP = 20_000;
+/** Two Escapes this close together are "Escape twice", which empties the box. */
+const DOUBLE_ESC_MS = 1_500;
+
+/**
+ * @typedef {{ lines: Array<{ text: string, at: number }>, fuzzyAt: number, line: string, text: boolean, unknown: boolean, inPaste: boolean, escAt: number }} PersonKeys
+ * lines: lines sent (Enter pressed), oldest first, waiting for the prompt that carries them.
+ * fuzzyAt: when a line that can't be known was sent (0 for none).
+ * line / text / unknown: the line being typed now, whether anything is in the box, and whether what is
+ * in the box can no longer be known from the keys.
+ */
+export const noPersonKeys = () => ({ lines: [], fuzzyAt: 0, line: "", text: false, unknown: false, inPaste: false, escAt: 0 });
+
+/**
+ * What the person pressed in THIS session, kept apart from the app's own typing and from anything an
+ * agent starts by itself. Terminal replies and stray keys count for nothing; keys pressed while a
+ * question is on screen answer the question and count for nothing. A paste is words, and a line break
+ * inside it is not Enter (also when the paste arrives in several pieces). Option+Enter, Ctrl+J and a
+ * backslash before Enter make a new line. Backspace, Ctrl-W, Alt+Backspace, Ctrl-C, Ctrl-U and Escape
+ * twice take words out of the line; Enter on a line that is known to be empty sends nothing. Anything
+ * that moves the cursor, recalls history, completes with Tab or searches history makes the line unknown.
+ * @param {PersonKeys} prev @param {string} bytes @param {boolean} asking @param {number} now
+ * @returns {PersonKeys}
+ */
+export function scanPersonKeys(prev, bytes, asking, now) {
+  if (asking) return prev;
+  const keys = withoutTerminalReplies(bytes);
+  if (keys.length === 0) return prev;
+  const c = { ...prev, lines: prev.lines.slice() };
+  const clear = () => { c.line = ""; c.text = false; c.unknown = false; };
+  const add = (str) => {
+    c.line += str;
+    if (c.line.length > LINE_CAP) { c.line = c.line.slice(0, LINE_CAP); c.unknown = true; }
+    c.text = true;
+  };
+  const markUnknown = (force) => {
+    if (force || c.line !== "") { c.unknown = true; if (force) c.text = true; }
+  };
+  const keep = (text) => {
+    c.lines.push({ text, at: now });
+    while (c.lines.length > MAX_SENT_LINES) c.lines.shift();
+  };
+  const afterDelete = () => { if (!c.unknown) c.text = c.line !== ""; };
+  const deleteWord = () => { c.line = c.line.replace(/\s*\S*\s*$/, ""); afterDelete(); };
+  const enter = () => {
+    const sent = c.line.trim();
+    if (sent !== "") {
+      keep(sent);
+      if (c.unknown) c.fuzzyAt = now; // what was really sent may differ from what we saw
+    } else if (c.unknown && c.text) c.fuzzyAt = now;
+    clear();
+  };
+  const PASTE_END = "\x1b[201~";
+  let i = 0;
+  while (i < keys.length) {
+    if (c.inPaste) {
+      const end = keys.indexOf(PASTE_END, i);
+      const body = keys.slice(i, end < 0 ? keys.length : end).replace(/\r\n?/g, "\n");
+      // eslint-disable-next-line no-control-regex
+      if (/[^\x00-\x1f\x7f]/.test(body)) add(body);
+      if (end < 0) break;
+      c.inPaste = false;
+      i = end + PASTE_END.length;
+      continue;
+    }
+    const ch = keys[i];
+    if (ch !== "\x1b") c.escAt = 0;
+    if (ch === "\x1b") {
+      const rest = keys.slice(i + 1);
+      if (rest === "") { // a lone Escape
+        if (c.escAt && now - c.escAt <= DOUBLE_ESC_MS) { clear(); c.escAt = 0; } else c.escAt = now;
+        i += 1;
+        continue;
+      }
+      c.escAt = 0;
+      if (rest.startsWith("[200~")) { c.inPaste = true; i += 6; continue; }
+      if (rest[0] === "[") {
+        // eslint-disable-next-line no-control-regex
+        const m = /^\[([0-9;?<>]*)[ -/]*([@-~])/.exec(rest);
+        if (!m) { i += 2; continue; }
+        const [whole, params, fin] = m;
+        if (fin === "u" && /^13;[25]$/.test(params) && c.text) c.line += "\n"; // Shift/Ctrl+Enter: a new line
+        else if (fin === "A" || fin === "B") markUnknown(true); // history recall
+        else if ("CDHF".includes(fin)) markUnknown(false);
+        else if (fin === "~") markUnknown(/^[56]$/.test(params));
+        i += 1 + whole.length;
+        continue;
+      }
+      if (rest[0] === "O") { // arrows and Home/End as the terminal sends them in application mode
+        if ("AB".includes(rest[1] ?? "")) markUnknown(true);
+        else if ("CDHF".includes(rest[1] ?? "")) markUnknown(false);
+        i += 3;
+        continue;
+      }
+      if (rest[0] === "\x1b") { clear(); i += 2; continue; } // Escape twice
+      if (rest[0] === "\r" || rest[0] === "\n") { if (c.text) c.line += "\n"; i += 2; continue; } // Option+Enter
+      if (rest[0] === "\x7f" || rest[0] === "\b") { deleteWord(); i += 2; continue; } // Option+Backspace
+      markUnknown(false); // any other Alt-key (word moves, deletes)
+      i += 2;
+      continue;
+    }
+    i += 1;
+    if (ch === "\x03" || ch === "\x15") clear();
+    else if (ch === "\r") {
+      if (c.line.endsWith("\\")) c.line = c.line.slice(0, -1) + "\n"; // backslash + Enter: a new line
+      else enter();
+    } else if (ch === "\n") { if (c.text) c.line += "\n"; } // Ctrl+J: a new line
+    else if (ch === "\x7f" || ch === "\b") { c.line = c.line.slice(0, -1); afterDelete(); }
+    else if (ch === "\x17") deleteWord();
+    else if (ch === "\t") {
+      // Tab may complete the line, or queue it (Codex): keep it as a line that may be sent, and stop trusting the rest.
+      if (c.line.trim() !== "") keep(c.line.trim());
+      markUnknown(false);
+    } else if (ch === "\x12") markUnknown(true); // history search
+    else if ("\x01\x02\x04\x05\x06\x0b\x14\x19".includes(ch)) markUnknown(false); // cursor moves and edits
+    else if (ch >= " " && ch !== "\x7f") add(ch);
+  }
+  return c;
+}
+
+// Prompts an agent starts by itself or that arrive from elsewhere. They never mean the person spoke.
+// eslint-disable-next-line no-control-regex
+const NOT_THE_PERSON = /^\s*(?:<task-notification|<system-reminder|<command-name>|\[Chat message from|\[Message from session|\[VibeCodes)/i;
+
+const squash = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+const PLACEHOLDER = /\[(?:Pasted|Image)[^\]]*\]/gi;
+
+/** Does the prompt that started say this typed line (spaces and line breaks aside)? */
+function promptIsLine(prompt, line) {
+  if (/^[/!]/.test(line)) {
+    // A /command or !shell line may start no prompt at all. Only a prompt that begins with it is the person's.
+    return prompt === line || (prompt.startsWith(line) && /\s/.test(prompt[line.length] ?? ""));
+  }
+  if (prompt === line) return true;
+  // A long paste can be shown as a placeholder ([Pasted text #1 +20 lines]) in place of its words.
+  if (PLACEHOLDER.test(prompt)) {
+    PLACEHOLDER.lastIndex = 0;
+    const re = new RegExp("^" + prompt.split(PLACEHOLDER).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "s");
+    return re.test(line);
+  }
+  PLACEHOLDER.lastIndex = 0;
+  return false;
+}
+
+/** The indexes of the remembered lines this prompt is made of: one line, or several that ran together. */
+function matchLines(lines, promptText) {
+  const prompt = squash(promptText);
+  if (prompt === "") return null;
+  const sq = lines.map((l) => squash(l.text));
+  for (let i = 0; i < sq.length; i++) if (promptIsLine(prompt, sq[i])) return [i];
+  for (let i = 0; i < sq.length; i++) {
+    let acc = sq[i];
+    for (let j = i + 1; j < sq.length && acc.length < prompt.length; j++) {
+      acc += " " + sq[j];
+      if (acc === prompt) return Array.from({ length: j - i + 1 }, (_, k) => i + k);
+    }
+  }
+  return null;
+}
+
+/**
+ * A prompt just began. Did the person send it? Decided by matching the prompt against the lines the
+ * person sent, not by time: a match lifts however long it waited. A prompt that matches nothing, when
+ * every sent line was known, is not the person. A line that could not be known counts for five
+ * minutes. Antigravity does not say what the prompt was, so there any recent sent line speaks.
+ * Returns the answer and the keys with the used line taken out. Unsure means no: the block stays.
+ * @param {PersonKeys} keys @param {string | null | undefined} promptText @param {number} now
+ * @returns {{ person: boolean, keys: PersonKeys }}
+ */
+export function consumePersonPrompt(keys, promptText, now) {
+  const no = { person: false, keys };
+  if (typeof promptText === "string") {
+    if (NOT_THE_PERSON.test(promptText)) return no;
+    const hit = matchLines(keys.lines, promptText);
+    if (hit) return { person: true, keys: { ...keys, lines: keys.lines.filter((_, i) => !hit.includes(i)), fuzzyAt: 0 } };
+    if (keys.fuzzyAt && now - keys.fuzzyAt <= PERSON_SPOKE_MAX_MS) return { person: true, keys: { ...keys, fuzzyAt: 0 } };
+    return no;
+  }
+  const idx = keys.lines.findIndex((l) => now - l.at <= PERSON_SPOKE_MAX_MS);
+  if (idx >= 0) return { person: true, keys: { ...keys, lines: keys.lines.filter((_, i) => i !== idx) } };
+  if (keys.fuzzyAt && now - keys.fuzzyAt <= PERSON_SPOKE_MAX_MS) return { person: true, keys: { ...keys, fuzzyAt: 0 } };
+  return no;
+}
+
+/** @param {PersonKeys} keys @param {string | null | undefined} promptText @param {number} now */
+export function personStartedPrompt(keys, promptText, now) {
+  return consumePersonPrompt(keys, promptText, now).person;
+}
+
+/**
+ * Is this a key the person pressed, as opposed to the terminal talking back (colour and cursor
+ * replies, focus and mouse reports)? Any real key, an arrow or a lone Escape included, counts.
+ * @param {string} bytes
+ */
+export function isRealKey(bytes) {
+  return withoutTerminalReplies(bytes).length > 0;
+}
+
+/** The bytes with the terminal's own replies (colour, cursor, focus, mouse) taken out. */
+export function withoutTerminalReplies(bytes) {
+  if (typeof bytes !== "string" || bytes.length === 0) return "";
+  return bytes
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "") // OSC replies
+    .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, "") // DCS and friends
+    .replace(/\x1b\[[IO]/g, "") // focus in/out
+    .replace(/\x1b\[<[0-9;]*[Mm]/g, "") // mouse reports
+    .replace(/\x1b\[\??[0-9;]*[Rc]/g, "") // cursor position and device attribute replies
+    .replace(/\x1b\[\?[0-9;]*\$y/g, ""); // mode reports
 }
 
 /**
@@ -99,6 +332,16 @@ export function onInput(state, bytes) {
  * @returns {{ state: PeerState, block: string[] | null, dropped: string[] }} `block`: the held message texts to hand over, or null
  */
 export function onHook(state, ev, now) {
+  const r = onHookCore(state, ev, now);
+  // A turn starting clears "a key was pressed since". It does NOT clear the half-typed-text block
+  // (chatDraft): a helper's notice or a scheduled prompt starts turns without emptying the box. The
+  // bridge clears chatDraft only when the box is known to be empty (see peer-bridge notePromptStarted).
+  if (ev.name === "UserPromptSubmit") return { ...r, state: { ...r.state, keyed: false } };
+  if (ev.name === "Stop" || ev.name === "StopHeld") return { ...r, state: { ...r.state, keyed: false } };
+  return r;
+}
+
+function onHookCore(state, ev, now) {
   let { state: s, dropped } = prune(state, now);
   switch (ev.name) {
     case "UserPromptSubmit":
@@ -221,8 +464,13 @@ export function safeToSubmit(state) {
  * @param {PeerState} state @param {{ pasted: boolean, submitted: boolean }} r
  */
 export function endTyping(state, r) {
-  if (state.phase !== "typing") return r.pasted && !r.submitted ? { ...state, draft: true } : state;
-  return { ...state, phase: "unknown", draft: state.draft || (r.pasted && !r.submitted) };
+  const leftover = r.pasted && !r.submitted;
+  // Text we pasted and could not confirm is on screen: the chat rule must see it as half-typed words
+  // too (chatDraft), or the next chat message would be pasted on top of it. Only a real prompt start
+  // (UserPromptSubmit), a real clear (Ctrl-C / Ctrl-U) or the session ending takes it away.
+  const marked = leftover ? { chatDraft: true } : {};
+  if (state.phase !== "typing") return leftover ? { ...state, draft: true, ...marked } : state;
+  return { ...state, phase: "unknown", draft: state.draft || leftover, ...marked };
 }
 
 /** The reason text a Stop hook hands to Claude for the held messages. */
@@ -300,3 +548,31 @@ export function takeCarryOn(state) {
   const [item, ...rest] = state.carryOn;
   return { state: { ...state, phase: "typing", carryOn: rest, carryOnDone: remember(state.carryOnDone, item.stepId, "delivered") }, item };
 }
+
+// ── chat hand-over (card 1158, stage 2b) ─────────────────────────────────────
+
+/**
+ * Is it safe to type a team chat message into this session right now? Stricter than the rule for
+ * session-to-session messages, and separate from it. Every one of these must hold:
+ *   - the last turn ended (idle), no question is open, nobody is typing here
+ *   - the person has no half-typed message (keys typed while a question was open don't count)
+ *   - nothing else is waiting to be typed (messages, carry-on requests)
+ *   - the screen has been quiet for 1.5 s
+ *   - an empty box seen on screen settles what the keys only hint at (words typed then deleted, a menu
+ *     opened and closed). When the box can't be read (Antigravity, or a screen we don't know) the keys
+ *     decide: half-typed words block, and any stray key waits for the next turn to end.
+ * @param {PeerState} state
+ * @param {{ boxEmpty: boolean, quietMs: number }} ctx  quietMs: since the last output or key, whichever is later
+ * @returns {{ ok: true } | { ok: false, why: "busy"|"draft"|"asking"|"changed"|"not_ready" }}
+ */
+export function chatSafe(state, ctx) {
+  if (state.phase === "asking") return { ok: false, why: "asking" };
+  if (state.phase !== "idle") return { ok: false, why: "busy" };
+  if (state.inbox.length > 0 || state.carryOn.length > 0) return { ok: false, why: "busy" };
+  if (ctx.quietMs < CHAT_QUIET_MS) return { ok: false, why: state.chatDraft ? "draft" : "busy" };
+  if (ctx.boxEmpty) return { ok: true };
+  if (state.chatDraft) return { ok: false, why: "draft" };
+  if (state.keyed) return { ok: false, why: "changed" };
+  return { ok: true };
+}
+export const CHAT_QUIET_MS = 1_500;

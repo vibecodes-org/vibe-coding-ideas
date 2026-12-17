@@ -12,6 +12,7 @@ test("a Mac build checks both Mac node-pty builds", () => {
   assert.deepEqual(requiredBridgeModules("darwin"), [
     "ws",
     "node-pty",
+    join("@xterm", "headless"),
     join("node-pty", "prebuilds", "darwin-arm64"),
     join("node-pty", "prebuilds", "darwin-x64"),
   ]);
@@ -19,7 +20,7 @@ test("a Mac build checks both Mac node-pty builds", () => {
 
 test("a Windows build checks both Windows node-pty builds", () => {
   assert.equal(buildPlatform(["--win"]), "win32");
-  assert.deepEqual(requiredBridgeModules("win32").slice(2), [
+  assert.deepEqual(requiredBridgeModules("win32").slice(3), [
     join("node-pty", "prebuilds", "win32-arm64"),
     join("node-pty", "prebuilds", "win32-x64"),
   ]);

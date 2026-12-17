@@ -7,10 +7,12 @@
 import http from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { tomlEscapedString } from "./session-agents.js";
-import { cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
+import { cleanChatText, cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
 import { appendScreen, readScreen } from "./screen-reader.js";
-import { antigravityHookEvent, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
+import { createScreenBox } from "./screen-box.js";
+import { antigravityHookEvent, chatSafe, consumePersonPrompt, noPersonKeys, scanPersonKeys, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
 import { carryOnSentence } from "../../shared/carry-on-frames.mjs";
+import { sanitizeConversationId } from "../../shared/control-frames.mjs";
 
 // The board tools that need to know which session is calling get the session's
 // proof filled in, so the agent never has to look it up: offer_next_card, and
@@ -24,6 +26,15 @@ const OFFER_TOOL_MATCHER = "^mcp__.+__offer_next_card$";
 // are pre-approved in Codex tabs. approve_step is a human gate and is never
 // included; complete_step and skip_step keep Codex's own permission rules.
 export const CODEX_SEND_TOOL_MATCHER = "^mcp__.+__(offer_next_card|claim_next_step)$";
+// Team chat hand-over (card 1158): the one tool a Codex tab may use without a question. It is
+// matched exactly, on the "vibecodes" server only. Codex shows and saves a changed tool input, so
+// its hook fills in a short-lived chat pass here instead of the long-lived session value.
+export const CODEX_CHAT_TOOL = "mcp__vibecodes__post_team_chat";
+export const CODEX_CHAT_TOOL_MATCHER = "^mcp__vibecodes__post_team_chat$";
+export const CODEX_PRE_TOOL_MATCHER = "^mcp__(.+__(offer_next_card|claim_next_step)|vibecodes__post_team_chat)$";
+const CHAT_CONFIRM_MS = 3000;
+// How long after an unconfirmed paste its own prompt still counts as late proof.
+const LATE_PROOF_MS = 30 * 60_000;
 const HOOK_TIMEOUT_SECONDS = 5;
 const SUBMIT_WAIT_MS = 3000;
 const PASTE_SETTLE_MS = 150;
@@ -94,7 +105,7 @@ const CODEX_HOOK_EVENTS = /** @type {const} */ ([
   ["PostToolUse", "post_tool_use", null],
   ["PermissionRequest", "permission_request", null],
   ["SessionStart", "session_start", null],
-  ["PreToolUse", "pre_tool_use", CODEX_SEND_TOOL_MATCHER],
+  ["PreToolUse", "pre_tool_use", CODEX_PRE_TOOL_MATCHER],
 ]);
 // PostToolUse already says "busy". The PreToolUse hook is only for the two
 // board tools above: it fills in the session proof so the board can remember
@@ -235,7 +246,7 @@ export function newHookSecret() {
  *   writePty: (data: string) => void, replyCommand: string,
  *   log?: (level: string, msg: string, extra?: object) => void, now?: () => number,
  *   delay?: (ms: number) => Promise<void>, startsIdle?: boolean,
- *   onReached?: (n: number) => void, startNote?: string | null,
+ *   onReached?: (n: number) => void, screenSize?: () => { cols: number, rows: number } | null, startNote?: string | null,
  * }} deps  startsIdle: launched with no prompt, so the agent is idle once it has started.
  *          replyCommand: how this session's agent runs the message command (shown in the header).
  */
@@ -249,13 +260,35 @@ export function createPeerBridge(deps) {
   let state = createPeerState();
   const createdAt = now();
   let lastOutputAt = null;
+  let lastKeyAt = 0;
   let screenTail = "";
+  // Chat hand-over: a true copy of the screen, so an empty typing box is seen, not guessed.
+  const box = createScreenBox({ agent: canReceive ? agent : "" });
+  function matchSize() {
+    const size = deps.screenSize?.();
+    if (size) box.resize(size.cols, size.rows);
+  }
+  const quietMs = () => now() - Math.max(lastOutputAt ?? createdAt, lastKeyAt);
   // True while "idle" was decided from the screen, not from a hook.
   let quietIdle = false;
   // Antigravity: the launch note goes in once per bridge run, on the first SessionStart or PreInvocation.
   let noteGiven = false;
   /** @type {Array<() => void>} */
   let submitWaiters = [];
+  // Team chat hand-over: the text being confirmed (waiting for the agent to say a prompt began).
+  /** @type {{ text: string, resolve: (v: "match"|"other") => void } | null} */
+  let chatWait = null;
+  // What the person typed here and whether they pressed Enter. Separate from the hook bookkeeping,
+  // which forgets keys when a hook fires; cleared only when a prompt they started is reported.
+  let personKeys = noPersonKeys();
+  // A chat message that was typed but not confirmed in time. If the prompt that IS that text turns up
+  // later (the agent was slow), the site is told once, so "unsure" can become "passed".
+  /** @type {{ text: string, cb: () => void, until: number } | null} */
+  let pendingLate = null;
+  // The chat text we pasted and could not prove went in. While it may still sit in the box, only the
+  // person's own prompt, a prompt that carries this text or Ctrl-C / Ctrl-U clear the half-typed block. A helper's notice proves nothing about the box.
+  let leftoverText = null;
+  let codexConversation = null;
 
   // Card 8d85be83: tell the bridge how many messages just reached the session
   // (a count only, never the text) so the tab can show a "message" label.
@@ -364,6 +397,61 @@ export function createPeerBridge(deps) {
     refreshCarryOnReasons();
   }
 
+  const normalizeText = (a) => String(a ?? "").replace(/\r\n?/g, "\n").trim();
+  const sameText = (a, b) => String(a ?? "").replace(/\r\n?/g, "\n").trim() === String(b ?? "").replace(/\r\n?/g, "\n").trim();
+
+  // A prompt began (UserPromptSubmit). Tells the chat confirmation about it, and tells the site when
+  // the PERSON typed it (not the app, not a hand-over), so a later approval is theirs.
+  function notePromptStarted(promptText) {
+    if (!chatWait && pendingLate) {
+      const late = pendingLate;
+      if (now() > late.until) pendingLate = null;
+      else if (typeof promptText === "string" && sameText(promptText, late.text)) {
+        pendingLate = null;
+        // Our own text went in as a prompt: the box is empty, and the keys from before say nothing.
+        personKeys = noPersonKeys();
+        clearLeftover();
+        try { late.cb(); } catch { /* best effort */ }
+        return;
+      }
+    }
+    if (chatWait) {
+      const w = chatWait;
+      chatWait = null;
+      // Keys pressed before our message went in are not speech after it.
+      personKeys = noPersonKeys();
+      // Claude and Codex say what the prompt was: only OUR text proves it. Antigravity doesn't say.
+      w.resolve(agent === "antigravity" || sameText(promptText, w.text) ? "match" : "other");
+      return;
+    }
+    // The app's own prompt (a message it is typing) says nothing about the person.
+    if (submitWaiters.length > 0) return;
+    // Only when the person typed words and pressed Enter in THIS session for this prompt. A helper
+    // finishing, a scheduled turn, another session's message: none of those lift the approval block.
+    const spoke = consumePersonPrompt(personKeys, promptText, now());
+    const person = spoke.person;
+    // A prompt that carries the text we pasted: it went in, so the box is empty. It is not the person speaking.
+    const ours = leftoverText != null && typeof promptText === "string" && normalizeText(promptText).includes(normalizeText(leftoverText));
+    // The box is known to be empty only after the person's own prompt or our own text. A helper's notice
+    // or a scheduled prompt does not say anything about it.
+    if (state.chatDraft && (person || ours)) {
+      state = { ...state, chatDraft: false };
+      leftoverText = null;
+    }
+    if (ours) {
+      personKeys = noPersonKeys();
+      return;
+    }
+    if (!person) return;
+    personKeys = spoke.keys;
+    try { deps.sendOwnerSpoke?.(); } catch { /* best effort */ }
+  }
+
+  function clearLeftover() {
+    leftoverText = null;
+    if (state.chatDraft) state = { ...state, chatDraft: false };
+  }
+
   function handleAntigravityHook(json) {
     deps.attestAgy?.(json);
     const hookName = typeof json?.hookEventName === "string" ? json.hookEventName : "";
@@ -373,6 +461,7 @@ export function createPeerBridge(deps) {
       state = r.state;
       if (r.dropped.length) log("info", "held peer messages expired", { count: r.dropped.length });
       if (name === "UserPromptSubmit") {
+        notePromptStarted(null);
         const w = submitWaiters;
         submitWaiters = [];
         for (const f of w) f();
@@ -443,6 +532,8 @@ export function createPeerBridge(deps) {
     /** The terminal printed something (the text, when known): the screen is not quiet. */
     noteOutput(data) {
       lastOutputAt = now();
+      matchSize();
+      if (typeof data === "string") box.write(data);
       screenTail = appendScreen(screenTail, typeof data === "string" ? data : "");
       // New output voids a screen-based "idle": the next delivery looks again.
       if (quietIdle && state.phase === "idle") state = { ...state, phase: "unknown" };
@@ -451,7 +542,9 @@ export function createPeerBridge(deps) {
 
     /** The person's keystrokes (after decryption). */
     handleInput(bytes) {
+      personKeys = scanPersonKeys(personKeys, bytes, state.phase === "asking", now());
       state = onInput(state, bytes);
+      lastKeyAt = now();
       refreshCarryOnReasons();
     },
 
@@ -504,6 +597,18 @@ export function createPeerBridge(deps) {
     handleHookInner(json) {
       if (agent === "antigravity") return handleAntigravityHook(json);
       const name = typeof json?.hook_event_name === "string" ? json.hook_event_name : "";
+      // Codex: the one team chat tool is pre-approved. This answer is NOT a question on screen, so it
+      // never marks the session "asking". Exactly this tool, nothing else on any server.
+      if (agent === "codex" && name === "PermissionRequest" && json?.tool_name === CODEX_CHAT_TOOL) {
+        return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+      }
+      if (agent === "codex" && typeof json?.session_id === "string") {
+        const id = sanitizeConversationId(json.session_id);
+        if (id && id !== codexConversation) {
+          codexConversation = id;
+          try { deps.onConversation?.(id); } catch { /* best effort */ }
+        }
+      }
       quietIdle = false;
       const r = onHook(
         state,
@@ -513,6 +618,7 @@ export function createPeerBridge(deps) {
       state = r.state;
       if (r.dropped.length) log("info", "held peer messages expired", { count: r.dropped.length });
       if (name === "UserPromptSubmit") {
+        notePromptStarted(json?.prompt);
         const w = submitWaiters;
         submitWaiters = [];
         for (const f of w) f();
@@ -521,6 +627,13 @@ export function createPeerBridge(deps) {
         log("info", "handing held peer messages to the agent", { count: r.block.length });
         notifyReached(r.block.length);
         return { decision: "block", reason: joinHeld(r.block) };
+      }
+      if (name === "PreToolUse" && agent === "codex" && json?.tool_name === CODEX_CHAT_TOOL) {
+        // Never the long-lived session value: Codex shows and saves a changed input.
+        const pass = deps.chatPassFor?.() ?? null;
+        if (!pass) return {};
+        const updatedInput = { ...(json.tool_input && typeof json.tool_input === "object" ? json.tool_input : {}), from_session: pass };
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput } };
       }
       if (
         name === "PreToolUse" &&
@@ -553,6 +666,84 @@ export function createPeerBridge(deps) {
       return releaseHeldIfQuiet()
         .then(() => releaseCarryOnIfIdle())
         .catch((e) => log("warn", "typing held peer messages failed", { err: String(e?.message || e) }));
+    },
+
+    /** The conversation id Codex's hooks told us (null until the first hook). */
+    get codexConversationId() {
+      return codexConversation;
+    },
+
+    /**
+     * Team chat hand-over (card 1158): is it safe to type a chat message here right now? Same
+     * answer for the check-in and for the checks around a claim.
+     * @returns {{ ok: true } | { ok: false, why: "busy"|"draft"|"asking"|"changed"|"not_ready" }}
+     */
+    chatReady() {
+      if (!canReceive) return { ok: false, why: "not_ready" };
+      settleIfQuiet();
+      matchSize();
+      const boxEmpty = box.isEmpty();
+      // The empty box is plainly there and nothing has moved for ten seconds, so nothing is running and
+      // no question is open, whatever the last hook said. Two cases: a new tab nobody has used (no hook
+      // yet), and Escape, which stops a turn or closes a question without any hook.
+      if (state.phase !== "idle" && state.phase !== "typing" && boxEmpty && quietMs() >= QUIET_IDLE_MS && !box.isWorking()) {
+        state = { ...state, phase: "idle" };
+        quietIdle = true;
+        log("info", "empty typing box and a quiet screen: treating the session as idle", {});
+      }
+      const r = chatSafe(state, { boxEmpty, quietMs: quietMs() });
+      // The box was seen empty: whatever the keys suggested is gone.
+      if (r.ok && boxEmpty) {
+        state = { ...state, draft: false, chatDraft: false, keyed: false };
+        leftoverText = null;
+      }
+      return r;
+    },
+
+    /**
+     * Type one chat message, only if it is still safe, and say exactly what happened. Never presses
+     * Enter if anything changed after the paste. "typed": the agent confirmed this very prompt began.
+     * "not_typed": nothing was pasted (the message can wait). "unsure": it was pasted, or Enter was
+     * pressed, and we can't prove it was taken: it is never sent again.
+     * "refused": this text can never be typed (too long, or not text), so it is never retried.
+     * @param {string} text
+     * @param {() => void} [onLate] called once if an unconfirmed message's own prompt turns up later
+     * @returns {Promise<{ outcome: "typed" } | { outcome: "not_typed", why: "busy"|"draft"|"asking"|"changed"|"not_ready"|"failed" } | { outcome: "refused", why: "too_long"|"failed" } | { outcome: "unsure" }>}
+     */
+    async typeChat(text, onLate) {
+      const cleaned = cleanChatText(text);
+      if (!cleaned.ok) return { outcome: "refused", why: cleaned.reason === "too-long" ? "too_long" : "failed" };
+      const ready = api.chatReady();
+      if (!ready.ok) return { outcome: "not_typed", why: ready.why };
+      const seq = state.keySeq;
+      // Keys from before this message went in are not speech after it.
+      personKeys = noPersonKeys();
+      state = { ...state, phase: "typing" };
+      writePty(`\x1b[200~${cleaned.text}\x1b[201~`);
+      await delay(PASTE_SETTLE_MS);
+      // Anything at all since the paste (a hook, a key, a question) and the text stays unsent in the box.
+      if (state.phase !== "typing" || state.keySeq !== seq || state.draft || state.chatDraft) {
+        log("warn", "chat message pasted but not submitted (state changed)", { phase: state.phase });
+        state = endTyping(state, { pasted: true, submitted: false });
+        leftoverText = cleaned.text;
+        personKeys = noPersonKeys();
+        return { outcome: "unsure" };
+      }
+      const confirmed = new Promise((resolve) => {
+        chatWait = { text: cleaned.text, resolve };
+      });
+      writePty("\r");
+      const result = await Promise.race([confirmed, delay(CHAT_CONFIRM_MS).then(() => "none")]);
+      chatWait = null;
+      state = endTyping(state, { pasted: true, submitted: result === "match" });
+      if (result !== "match" && result === "none" && onLate && agent !== "antigravity") {
+        pendingLate = { text: cleaned.text, cb: onLate, until: now() + LATE_PROOF_MS };
+      }
+      if (result !== "match") {
+        leftoverText = cleaned.text;
+        personKeys = noPersonKeys();
+      }
+      return result === "match" ? { outcome: "typed" } : { outcome: "unsure" };
     },
 
     /** For tests. */

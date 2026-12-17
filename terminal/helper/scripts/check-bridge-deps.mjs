@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
  */
 export function requiredBridgeModules(platform) {
   const archs = ["arm64", "x64"];
-  return ["ws", "node-pty", ...archs.map((a) => join("node-pty", "prebuilds", `${platform}-${a}`))];
+  return ["ws", "node-pty", join("@xterm", "headless"), ...archs.map((a) => join("node-pty", "prebuilds", `${platform}-${a}`))];
 }
 
 /** @param {string[]} argv */
