@@ -50,9 +50,19 @@ async function waitFor(pred, ms, label, pollMs = 25) {
   }
 }
 
-/** Open a raw ws leg and collect its TEXT control frames + binary bytes. */
-async function openRawLeg(relayUrl, session, role, token) {
-  const ws = new WebSocket(`${relayUrl}/?session=${session}&role=${role}&token=${encodeURIComponent(token)}`);
+/**
+ * Open a raw ws leg and collect its TEXT control frames + binary bytes.
+ *
+ * Resolves only once the stand-in relay has REGISTERED the leg (its slot in
+ * `relay.sessions` is filled). The client's "open" event fires as soon as the
+ * handshake completes, but the relay checks the token (async) before it files
+ * the leg, so a test that drops the leg right after "open" can drop one the
+ * relay has not seen yet (pass `expectRegistered: false` for a leg the relay
+ * is expected to turn away, such as one that is told the session has ended): no session, no "degraded" frame, and a wait such as
+ * "bridge slot is empty" passes at once because the session isn't there.
+ */
+async function openRawLeg(relay, session, role, token, { expectRegistered = true } = {}) {
+  const ws = new WebSocket(`${relay.url}/?session=${session}&role=${role}&token=${encodeURIComponent(token)}`);
   const leg = { ws, texts: [], binary: "", closed: null };
   ws.on("message", (data, isBinary) => {
     if (isBinary) leg.binary += Buffer.isBuffer(data) ? data.toString("utf8") : String(data);
@@ -63,6 +73,7 @@ async function openRawLeg(relayUrl, session, role, token) {
     once(ws, "open"),
     new Promise((_, rej) => setTimeout(() => rej(new Error(`${role} open timeout`)), 5000)),
   ]);
+  if (expectRegistered) await waitFor(() => relay.sessions.get(session)?.[role] != null, 5000, `relay to register the ${role} leg`);
   return leg;
 }
 
@@ -76,8 +87,8 @@ test("(a) single-leg drop holds the session: survivor gets peer-degraded, is NOT
   t.after(() => relay.close());
   const tokens = await mintSessionTokens({ sub: owner, idea: "idea-RA", sid: session, secret: SECRET });
 
-  const browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
-  const bridge = await openRawLeg(relay.url, session, "bridge", tokens.bridge);
+  const browser = await openRawLeg(relay, session, "browser", tokens.browser);
+  const bridge = await openRawLeg(relay, session, "bridge", tokens.bridge);
   t.after(() => { try { browser.ws.terminate(); } catch { /* */ } });
 
   // Drop the bridge leg.
@@ -99,8 +110,8 @@ test("(b) dropped leg reattaches (same sid+owner) within grace → both get peer
   t.after(() => relay.close());
   const tokens = await mintSessionTokens({ sub: owner, idea: "idea-RA", sid: session, secret: SECRET });
 
-  const browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
-  let bridge = await openRawLeg(relay.url, session, "bridge", tokens.bridge);
+  const browser = await openRawLeg(relay, session, "browser", tokens.browser);
+  let bridge = await openRawLeg(relay, session, "bridge", tokens.bridge);
   t.after(() => { try { browser.ws.terminate(); } catch { /* */ } });
 
   bridge.ws.terminate();
@@ -112,7 +123,7 @@ test("(b) dropped leg reattaches (same sid+owner) within grace → both get peer
   browser.texts = [];
 
   // Reattach the bridge with the SAME sid + owner token.
-  bridge = await openRawLeg(relay.url, session, "bridge", tokens.bridge);
+  bridge = await openRawLeg(relay, session, "bridge", tokens.bridge);
   t.after(() => { try { bridge.ws.terminate(); } catch { /* */ } });
 
   await waitFor(() => hasFrame(browser, isPeerReattachedFrame), 5000, "peer-reattached to browser");
@@ -134,8 +145,8 @@ test("(c) grace expiry with no reattach → survivor closed PEER_GONE 4004 + sta
   t.after(() => relay.close());
   const tokens = await mintSessionTokens({ sub: owner, idea: "idea-RA", sid: session, secret: SECRET });
 
-  const browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
-  const bridge = await openRawLeg(relay.url, session, "bridge", tokens.bridge);
+  const browser = await openRawLeg(relay, session, "browser", tokens.browser);
+  const bridge = await openRawLeg(relay, session, "bridge", tokens.bridge);
 
   bridge.ws.terminate(); // no reattach — let the tiny grace window elapse
 
@@ -158,8 +169,8 @@ test("(c2) grace expiry with the bridge alone surviving → session stays alive,
   t.after(() => relay.close());
   const tokens = await mintSessionTokens({ sub: owner, idea: "idea-RA", sid: session, secret: SECRET });
 
-  const browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
-  const bridge = await openRawLeg(relay.url, session, "bridge", tokens.bridge);
+  const browser = await openRawLeg(relay, session, "browser", tokens.browser);
+  const bridge = await openRawLeg(relay, session, "bridge", tokens.bridge);
   t.after(() => { try { bridge.ws.terminate(); } catch { /* */ } });
 
   browser.ws.terminate(); // browser gone (tab backgrounded/closed) — bridge stays live
@@ -173,7 +184,7 @@ test("(c2) grace expiry with the bridge alone surviving → session stays alive,
   assert.ok(relay.sessions.has(session), "session state is retained — not torn down");
 
   // A reconnecting browser (same sid + owner) can still attach and resume.
-  const reattachedBrowser = await openRawLeg(relay.url, session, "browser", tokens.browser);
+  const reattachedBrowser = await openRawLeg(relay, session, "browser", tokens.browser);
   t.after(() => { try { reattachedBrowser.ws.terminate(); } catch { /* */ } });
   await waitFor(() => hasFrame(reattachedBrowser, isPeerReattachedFrame), 5000, "peer-reattached to the new browser leg");
   await waitFor(() => hasFrame(bridge, isPeerReattachedFrame), 5000, "peer-reattached to the surviving bridge");
@@ -192,8 +203,8 @@ test("(d) both legs drop then one returns within grace → session held, waits; 
   t.after(() => relay.close());
   const tokens = await mintSessionTokens({ sub: owner, idea: "idea-RA", sid: session, secret: SECRET });
 
-  let browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
-  let bridge = await openRawLeg(relay.url, session, "bridge", tokens.bridge);
+  let browser = await openRawLeg(relay, session, "browser", tokens.browser);
+  let bridge = await openRawLeg(relay, session, "bridge", tokens.bridge);
 
   // Sleep drops BOTH legs (1006).
   browser.ws.terminate();
@@ -202,14 +213,14 @@ test("(d) both legs drop then one returns within grace → session held, waits; 
   assert.ok(relay.sessions.has(session), "session held after BOTH legs dropped");
 
   // One leg returns → still held, NOT whole, no reattached broadcast yet.
-  browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
+  browser = await openRawLeg(relay, session, "browser", tokens.browser);
   t.after(() => { try { browser.ws.terminate(); } catch { /* */ } });
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(browser.ws.readyState, WebSocket.OPEN, "returning leg stays open, waiting for its peer");
   assert.equal(hasFrame(browser, isPeerReattachedFrame), false, "no reattach until the pair is whole");
 
   // Second leg returns → whole again → peer-reattached to both.
-  bridge = await openRawLeg(relay.url, session, "bridge", tokens.bridge);
+  bridge = await openRawLeg(relay, session, "bridge", tokens.bridge);
   t.after(() => { try { bridge.ws.terminate(); } catch { /* */ } });
   await waitFor(() => hasFrame(browser, isPeerReattachedFrame) && hasFrame(bridge, isPeerReattachedFrame), 5000, "reattached once whole");
   console.log("[ra/d] PASS — held through both-legs-drop, resumed once the pair was whole");
@@ -225,8 +236,8 @@ test("(e) reattach with a different owner sub is rejected OWNER_MISMATCH; the he
   const a = await mintSessionTokens({ sub: ownerA, idea: "idea-RA", sid: session, secret: SECRET });
   const b = await mintSessionTokens({ sub: ownerB, idea: "idea-RA", sid: session, secret: SECRET });
 
-  const browser = await openRawLeg(relay.url, session, "browser", a.browser);
-  const bridge = await openRawLeg(relay.url, session, "bridge", a.bridge);
+  const browser = await openRawLeg(relay, session, "browser", a.browser);
+  const bridge = await openRawLeg(relay, session, "bridge", a.bridge);
   t.after(() => { try { browser.ws.terminate(); } catch { /* */ } });
 
   bridge.ws.terminate();
@@ -279,7 +290,7 @@ test("(f1) transient relay drop with claude alive → bridge RECONNECTS to the s
   const tokens = await mintSessionTokens({ sub: owner, idea: "idea-RA", sid: session, secret: SECRET });
 
   // Browser leg attaches first (relay has no buffering).
-  const browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
+  const browser = await openRawLeg(relay, session, "browser", tokens.browser);
   t.after(() => { try { browser.ws.terminate(); } catch { /* */ } });
 
   // Real bridge running the echoing sentinel (stands in for a live `claude`).
@@ -316,7 +327,7 @@ test("(f2) reconnect budget exhausted (relay stays down) → bridge reaps its ch
   const relay = await startStandinRelay({ port: 0, secret: SECRET, graceMs: 30_000 });
   const tokens = await mintSessionTokens({ sub: owner, idea: "idea-RA", sid: session, secret: SECRET });
 
-  const browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
+  const browser = await openRawLeg(relay, session, "browser", tokens.browser);
   t.after(() => { try { browser.ws.terminate(); } catch { /* */ } });
 
   const mark = newMark();
@@ -348,7 +359,7 @@ test("(f3) card f4be2981: with the default (no budget) a long outage never reaps
   const owner = `user-${Math.random().toString(36).slice(2, 8)}`;
   const relay = await startStandinRelay({ port: 0, secret: SECRET, graceMs: 30_000 });
   const tokens = await mintSessionTokens({ sub: owner, idea: "idea-RA", sid: session, secret: SECRET });
-  const browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
+  const browser = await openRawLeg(relay, session, "browser", tokens.browser);
   t.after(() => { try { browser.ws.terminate(); } catch { /* */ } });
 
   const mark = newMark();
@@ -417,7 +428,7 @@ test("(f4) card f4be2981: agent exits while the link is down, the relay returns 
   assert.equal(closed[0][0], session);
 
   // A browser attaching now gets the ended reason from the tombstone, not an empty session.
-  const browser = await openRawLeg(relayB.url, session, "browser", tokens.browser);
+  const browser = await openRawLeg(relayB, session, "browser", tokens.browser, { expectRegistered: false });
   await waitFor(() => browser.closed, 3000, "browser closed with the ended reason");
   assert.equal(browser.closed[0], 1000);
   assert.match(browser.closed[1], /pty-exit/);

@@ -40,6 +40,10 @@ async function openLeg(relayUrl, session, role, token, extra = "") {
   return leg;
 }
 
+/** Wait until the stand-in relay has FILED the leg (it checks the token first, so "open" on the client is earlier). */
+const registered = (relay, session, role) =>
+  waitFor(() => relay.sessions.get(session)?.[role] != null, 5000, `relay to register the ${role} leg`);
+
 const has = (leg, pred) => leg.texts.some(pred);
 
 async function setup(t, opts) {
@@ -54,7 +58,9 @@ async function setup(t, opts) {
 test("long-hold bridge: both legs gone past grace AND token TTL, then reattach with the original tokens", { timeout: 20000 }, async (t) => {
   const { relay, session, tokens } = await setup(t, { graceMs: 300, idleMs: 400, maxMs: 60000 });
   const bridge = await openLeg(relay.url, session, "bridge", tokens.bridge, "&hold=1");
+  await registered(relay, session, "bridge");
   const browser = await openLeg(relay.url, session, "browser", tokens.browser);
+  await registered(relay, session, "browser");
   bridge.ws.terminate();
   browser.ws.terminate();
   // Far longer than the grace (300ms), the idle cap (400ms) and the token TTL (1s).
@@ -69,7 +75,9 @@ test("long-hold bridge: both legs gone past grace AND token TTL, then reattach w
 test("long-hold bridge: the surviving browser sees peer-degraded and is NOT closed while the Mac is away", { timeout: 20000 }, async (t) => {
   const { relay, session, tokens } = await setup(t, { graceMs: 200, idleMs: 300, maxMs: 60000 });
   const bridge = await openLeg(relay.url, session, "bridge", tokens.bridge, "&hold=1");
+  await registered(relay, session, "bridge");
   const browser = await openLeg(relay.url, session, "browser", tokens.browser);
+  await registered(relay, session, "browser");
   bridge.ws.terminate();
   await waitFor(() => has(browser, isPeerDegradedFrame), 3000, "peer-degraded");
   await sleep(1200);
@@ -79,6 +87,7 @@ test("long-hold bridge: the surviving browser sees peer-degraded and is NOT clos
 test("long-hold bridge: a foreign owner is refused on a long-held session", { timeout: 20000 }, async (t) => {
   const { relay, session, tokens } = await setup(t, { graceMs: 200, idleMs: 300, maxMs: 60000 });
   const bridge = await openLeg(relay.url, session, "bridge", tokens.bridge, "&hold=1");
+  await registered(relay, session, "bridge");
   bridge.ws.terminate();
   await sleep(1500);
   const foreign = await mintSessionTokens({ sub: "someone-else", idea: "idea-LG", sid: session, secret: SECRET, ttlSeconds: 1 });
@@ -90,7 +99,9 @@ test("long-hold bridge: a foreign owner is refused on a long-held session", { ti
 test("long-hold bridge: the max-age backstop still ends the session", { timeout: 20000 }, async (t) => {
   const { relay, session, tokens } = await setup(t, { graceMs: 200, idleMs: 300, maxMs: 700 });
   const bridge = await openLeg(relay.url, session, "bridge", tokens.bridge, "&hold=1");
+  await registered(relay, session, "bridge");
   const browser = await openLeg(relay.url, session, "browser", tokens.browser);
+  await registered(relay, session, "browser");
   await waitFor(() => browser.closed && bridge.closed, 4000, "both legs closed by the backstop");
   assert.equal(browser.closed[0], 1000);
   assert.match(browser.closed[1], /max/);
@@ -99,7 +110,9 @@ test("long-hold bridge: the max-age backstop still ends the session", { timeout:
 test("old bridge (no hold): still torn down after the grace window", { timeout: 20000 }, async (t) => {
   const { relay, session, tokens } = await setup(t, { graceMs: 250, idleMs: 60000, maxMs: 60000 });
   const bridge = await openLeg(relay.url, session, "bridge", tokens.bridge);
+  await registered(relay, session, "bridge");
   const browser = await openLeg(relay.url, session, "browser", tokens.browser);
+  await registered(relay, session, "browser");
   bridge.ws.terminate();
   await waitFor(() => browser.closed, 15000, "browser closed after the grace window");
   assert.equal(browser.closed[0], 4004);
