@@ -40,6 +40,11 @@ function ready(agent = "claude") {
   return m;
 }
 const flush = () => new Promise((r) => setTimeout(r, 10));
+// For the long-message tests only: wait until the paste and the Enter were both written (up to 5 s),
+// instead of a fixed 10 ms that a slow Windows runner's coarse timers can miss.
+const flushWrites = async (writes, n = 2) => {
+  for (let i = 0; i < 500 && writes.length < n; i++) await new Promise((r) => setTimeout(r, 10));
+};
 
 test("claude: ready is idle, quiet, no draft; busy, asking and a draft are not", () => {
   const { bridge, at } = ready();
@@ -72,7 +77,7 @@ test("a full 4,000-character chat message, as the server writes it, is typed who
     const text = `${note} ${body}`;
     const { bridge, writes } = ready();
     const p = bridge.typeChat(text);
-    await flush();
+    await flushWrites(writes);
     assert.equal(writes[0], `\x1b[200~${text}\x1b[201~`, "nothing was cut");
     hook(bridge, "UserPromptSubmit", { prompt: text });
     assert.deepEqual(await p, { outcome: "typed" });
@@ -267,7 +272,7 @@ test("another session's message does not lift the block", () => {
 
 test("stray keys, terminal replies, arrows and a lone Escape are not speaking", () => {
   const { bridge, owner } = ready();
-  for (const k of ["\x1b[A", "\x1b", "\x1b[I", "\x1b]11;rgb:0000/0000/0000\x07", "\x1b[12;40R", "\r"]) bridge.handleInput(k);
+  for (const k of ["\x1b", "\x1b[I", "\x1b]11;rgb:0000/0000/0000\x07", "\x1b[12;40R", "\r"]) bridge.handleInput(k);
   hook(bridge, "UserPromptSubmit", { prompt: "scheduled" });
   assert.equal(owner.length, 0);
 });
@@ -411,18 +416,11 @@ for (const agent of ["claude", "codex"]) {
       m.bridge.handleInput(line); // starts no prompt
       helperTurn(m.bridge);
       m.at(10);
-      if (agent === "claude") {
-        m.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n"); // the box is visibly empty
-        m.at(2000);
-        await handOver(m);
-        m.at(60_000);
-        hook(m.bridge, "UserPromptSubmit", { prompt: "check the deploy again" });
-        assert.equal(m.owner.length, 0);
-      } else {
-        // Codex cannot be read off the screen: the typed words keep blocking, so no hand-over happens at all.
-        m.at(2000);
-        assert.deepEqual(await m.bridge.typeChat(TEXT), { outcome: "not_typed", why: "draft" });
-      }
+      // The screen never clears the block (Claude draws only what changed), so for both tools the typed
+      // words keep blocking, and no hand-over happens, until the person's next prompt, Ctrl-C or Ctrl-U.
+      m.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n"); // the box looks empty
+      m.at(2000);
+      assert.deepEqual(await m.bridge.typeChat(TEXT), { outcome: "not_typed", why: "draft" });
     });
 
     test(`${agent}: ${JSON.stringify(line)} typed AFTER the hand-over, then a scheduled prompt inside five minutes: nobody spoke`, async () => {
@@ -544,36 +542,163 @@ for (const agent of ["claude", "codex"]) {
   });
 }
 
-test("claude: an empty box visibly on screen after the person's last key was echoed clears the half-typed block", () => {
-  const m = ready("claude");
-  m.bridge.handleInput("abc\x7f\x7f\x7f");
-  assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
-  m.at(10);
-  m.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n"); // the box redrawn, empty
-  m.at(2000);
-  assert.deepEqual(m.bridge.chatReady(), { ok: true });
+// ── Round 4 rework (card 1158) ───────────────────────────────────────────────────────────────────
+// Fault 1: the screen never clears the half-typed block. Claude sends only what changed (a cursor move
+// and the new characters), so an old empty box stays in the last lines of output while text is in it.
+test("claude: Claude's change-only output for a pasted link or one character does not clear the block", () => {
+  for (const [keys, change] of [
+    ["\x1b[200~https://example.com/a/b\x1b[201~", "\x1b[3;3Hhttps://example.com/a/b"],
+    ["a", "\x1b[3;3Ha"],
+  ]) {
+    const m = ready("claude");
+    m.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n"); // the empty box, drawn before
+    m.at(10);
+    m.bridge.handleInput(keys);
+    m.at(10);
+    m.bridge.noteOutput(change); // only the changed characters: the old empty box is still on screen
+    m.at(2000);
+    assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
+  }
 });
 
-test("claude: words still in the box, or a screen older than the last key, do not clear the block", () => {
-  const a = ready("claude");
-  a.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n"); // empty box BEFORE the key
-  a.at(10);
-  a.bridge.handleInput("abc"); // no echo seen yet
-  a.at(2000);
-  assert.deepEqual(a.bridge.chatReady(), { ok: false, why: "draft" });
-  const b = ready("claude");
-  b.bridge.handleInput("abc");
-  b.at(10);
-  b.bridge.noteOutput("\x1b[2J> abc\n  ? for shortcuts\n");
-  b.at(2000);
-  assert.deepEqual(b.bridge.chatReady(), { ok: false, why: "draft" });
+test("claude and codex: an empty-looking box never clears the half-typed block, even after keys were echoed", () => {
+  for (const agent of ["claude", "codex"]) {
+    const m = ready(agent);
+    m.bridge.handleInput("abc\x7f\x7f\x7f");
+    m.at(10);
+    m.bridge.noteOutput(agent === "claude" ? "\x1b[2J> \n  ? for shortcuts\n" : "\x1b[2J› \n  100% context left\n");
+    m.at(2000);
+    assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
+  }
 });
 
-test("codex: an empty-looking box never clears the half-typed block (it cannot be read reliably)", () => {
-  const m = ready("codex");
-  m.bridge.handleInput("abc");
-  m.at(10);
-  m.bridge.noteOutput("\x1b[2J› \n  100% context left\n");
-  m.at(2000);
-  assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
-});
+// Faults 3 and 4: the prompt that starts is matched against the line the person sent.
+for (const agent of ["claude", "codex"]) {
+  const later = async (m, keys, prompt, ms = 60_000) => {
+    await handOver(m);
+    for (const k of keys) m.bridge.handleInput(k);
+    m.at(ms);
+    hook(m.bridge, "UserPromptSubmit", { prompt });
+    return m;
+  };
+
+  // Fault 3: erased text and an Enter on an empty line send nothing.
+  for (const [label, keys] of [
+    ["Backspace", ["abc\x7f\x7f\x7f", "\r"]],
+    ["Ctrl-W", ["hello\x17", "\r"]],
+    ["Option+Backspace", ["hello\x1b\x7f", "\r"]],
+    ["Escape twice (two keys)", ["hello", "\x1b", "\x1b", "\r"]],
+    ["Escape twice (one chunk)", ["hello", "\x1b\x1b", "\r"]],
+    ["Enter on nothing", ["\r", "\r"]],
+  ]) {
+    test(`${agent}: ${label} erases what was typed, so Enter sends nothing and a scheduled prompt does not lift the block`, async () => {
+      const m = await later(ready(agent), keys, "check the deploy again");
+      assert.equal(m.owner.length, 0);
+    });
+  }
+  test(`${agent}: two Escapes far apart are not "Escape twice"`, async () => {
+    const m = ready(agent);
+    await handOver(m);
+    m.bridge.handleInput("hello");
+    m.bridge.handleInput("\x1b");
+    m.at(5000);
+    m.bridge.handleInput("\x1b");
+    m.bridge.handleInput("\r");
+    hook(m.bridge, "UserPromptSubmit", { prompt: "hello" });
+    assert.equal(m.owner.length, 1);
+  });
+  test(`${agent}: part of a line erased still sends the rest`, async () => {
+    const m = await later(ready(agent), ["hello world\x17", "\r"], "hello");
+    assert.equal(m.owner.length, 1);
+  });
+  test(`${agent}: a menu number plus Enter is not speaking unless a prompt of that very number starts`, async () => {
+    const m = await later(ready(agent), ["1\r"], "check the deploy again");
+    assert.equal(m.owner.length, 0);
+  });
+  test(`${agent}: a prompt that is not the line the person sent does not lift the block (inside five minutes)`, async () => {
+    const m = await later(ready(agent), ["go on\r"], "check the deploy again", 1000);
+    assert.equal(m.owner.length, 0);
+  });
+
+  // Fault 4: a match lifts both blocks however long it waited.
+  test(`${agent}: a prompt queued while busy for ten minutes still lifts both blocks`, async () => {
+    const m = ready(agent);
+    hook(m.bridge, "UserPromptSubmit", { prompt: "do the long thing" });
+    m.bridge.handleInput("and then this one\r");
+    assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "busy" });
+    m.at(10 * 60_000);
+    hook(m.bridge, "Stop");
+    hook(m.bridge, "UserPromptSubmit", { prompt: "and then this one" });
+    assert.equal(m.owner.length, 1, "approval block lifted");
+    hook(m.bridge, "Stop");
+    m.at(2000);
+    assert.deepEqual(m.bridge.chatReady(), { ok: true }, "half-typed block lifted");
+  });
+  test(`${agent}: after a long wait, a prompt that does not match lifts neither block`, async () => {
+    const m = ready(agent);
+    hook(m.bridge, "UserPromptSubmit", { prompt: "do the long thing" });
+    m.bridge.handleInput("and then this one\r");
+    m.at(10 * 60_000);
+    hook(m.bridge, "Stop");
+    hook(m.bridge, "UserPromptSubmit", { prompt: "check the deploy again" });
+    assert.equal(m.owner.length, 0);
+    hook(m.bridge, "Stop");
+    m.at(2000);
+    assert.deepEqual(m.bridge.chatReady(), { ok: false, why: "draft" });
+  });
+  test(`${agent}: several queued prompts, run one after another or together, each lift the block`, async () => {
+    const a = ready(agent);
+    await handOver(a);
+    a.bridge.handleInput("one\r");
+    a.bridge.handleInput("two\r");
+    a.at(20 * 60_000);
+    hook(a.bridge, "UserPromptSubmit", { prompt: "one" });
+    assert.equal(a.owner.length, 1);
+    hook(a.bridge, "Stop");
+    hook(a.bridge, "UserPromptSubmit", { prompt: "two" });
+    assert.equal(a.owner.length, 2);
+    const b = ready(agent);
+    await handOver(b);
+    b.bridge.handleInput("one\r");
+    b.bridge.handleInput("two\r");
+    hook(b.bridge, "UserPromptSubmit", { prompt: "one\ntwo" });
+    assert.equal(b.owner.length, 1);
+  });
+  test(`${agent}: trailing spaces and line breaks, and a pasted text shown as a placeholder, still match`, async () => {
+    const a = await later(ready(agent), ["go on  \r"], "go on\n", 1000);
+    assert.equal(a.owner.length, 1);
+    const b = await later(ready(agent), ["\x1b[200~first line\nsecond line\x1b[201~", "\r"], "[Pasted text #1 +1 lines]", 1000);
+    assert.equal(b.owner.length, 1);
+    const c = await later(ready(agent), ["\x1b[200~first line\nsecond line\x1b[201~", "\r"], "first line\nsecond line", 1000);
+    assert.equal(c.owner.length, 1);
+  });
+  test(`${agent}: a paste that arrives in pieces is one paste, its line breaks are not Enter`, async () => {
+    const m = ready(agent);
+    await handOver(m);
+    m.bridge.handleInput("\x1b[200~first line\n");
+    m.bridge.handleInput("second line\x1b[201~");
+    hook(m.bridge, "UserPromptSubmit", { prompt: "scheduled" });
+    assert.equal(m.owner.length, 0);
+    m.bridge.handleInput("\r");
+    hook(m.bridge, "UserPromptSubmit", { prompt: "first line\nsecond line" });
+    assert.equal(m.owner.length, 1);
+  });
+  test(`${agent}: Tab after words (a queue key) keeps the line, so the prompt that starts is the person's`, async () => {
+    const m = await later(ready(agent), ["go on\t"], "go on", 20 * 60_000);
+    assert.equal(m.owner.length, 1);
+  });
+
+  // What stays open: a line that can't be known counts for five minutes, any prompt.
+  for (const [label, keys] of [
+    ["the cursor moved and the line was edited", ["abc", "\x1b[D", "x", "\r"]],
+    ["history recall (up arrow)", ["\x1b[A", "\r"]],
+    ["history search", ["\x12", "dep", "\r"]],
+  ]) {
+    test(`${agent}: ${label}: the line can't be known, so any prompt within five minutes counts, and none after`, async () => {
+      const a = await later(ready(agent), keys, "an older prompt", 60_000);
+      assert.equal(a.owner.length, 1);
+      const b = await later(ready(agent), keys, "an older prompt", 6 * 60_000);
+      assert.equal(b.owner.length, 0);
+    });
+  }
+}

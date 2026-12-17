@@ -101,80 +101,206 @@ export function onInput(state, bytes) {
   return s;
 }
 
-// ── "the person spoke" bookkeeping (card 1158, rework) ───────────────────────────
+// ── "the person spoke" bookkeeping (card 1158, round 4) ──────────────────────────
+//
+// The rule: the person spoke when the prompt that starts is the line they typed or pasted and
+// sent. The bridge remembers each line the person sent (in memory only, never logged or sent
+// anywhere, at most MAX_SENT_LINES lines of at most LINE_CAP characters) and matches the prompt
+// that starts against them, however long it waited in the queue. Where the line can't be known
+// (the cursor moved, history recall, Tab completion, history search, a line too long to keep) the
+// old five-minute rule is used for that line alone: left open, see the notes.
 
-/** How long typed words plus Enter stay valid while waiting for the prompt to start (a prompt queued while busy). */
+/** How long an unknowable line (or any line, for a tool that does not say what the prompt was) stays valid. */
 export const PERSON_SPOKE_MAX_MS = 5 * 60_000;
-
-/** @typedef {{ text: boolean, enter: boolean, at: number, line: string, cmd: string | null }} PersonKeys */
-export const noPersonKeys = () => ({ text: false, enter: false, at: 0, line: "", cmd: null });
+/** The most sent lines kept waiting for their prompt, and the longest one line kept. */
+export const MAX_SENT_LINES = 20;
+export const LINE_CAP = 20_000;
+/** Two Escapes this close together are "Escape twice", which empties the box. */
+const DOUBLE_ESC_MS = 1_500;
 
 /**
- * What the person pressed in THIS session: did they type (or paste) words, and then press Enter?
- * Kept apart from the app's own typing and from anything an agent starts by itself. Terminal replies
- * and stray keys (arrows, a lone Escape, Alt-keys) count for nothing; Ctrl-C / Ctrl-U empty the box;
- * keys pressed while a question is on screen answer the question and count for nothing. A paste counts
- * as words, and an Enter inside the paste is part of the paste, not a press of Enter. Option+Enter
- * (Escape then Enter), Ctrl+J and a backslash before Enter make a new line: they send nothing. A line
- * that starts with / or ! may start no prompt at all (/model, !ls), so it counts only when the prompt
- * that begins starts with the same line (`cmd`).
+ * @typedef {{ lines: Array<{ text: string, at: number }>, fuzzyAt: number, line: string, text: boolean, unknown: boolean, inPaste: boolean, escAt: number }} PersonKeys
+ * lines: lines sent (Enter pressed), oldest first, waiting for the prompt that carries them.
+ * fuzzyAt: when a line that can't be known was sent (0 for none).
+ * line / text / unknown: the line being typed now, whether anything is in the box, and whether what is
+ * in the box can no longer be known from the keys.
+ */
+export const noPersonKeys = () => ({ lines: [], fuzzyAt: 0, line: "", text: false, unknown: false, inPaste: false, escAt: 0 });
+
+/**
+ * What the person pressed in THIS session, kept apart from the app's own typing and from anything an
+ * agent starts by itself. Terminal replies and stray keys count for nothing; keys pressed while a
+ * question is on screen answer the question and count for nothing. A paste is words, and a line break
+ * inside it is not Enter (also when the paste arrives in several pieces). Option+Enter, Ctrl+J and a
+ * backslash before Enter make a new line. Backspace, Ctrl-W, Alt+Backspace, Ctrl-C, Ctrl-U and Escape
+ * twice take words out of the line; Enter on a line that is known to be empty sends nothing. Anything
+ * that moves the cursor, recalls history, completes with Tab or searches history makes the line unknown.
  * @param {PersonKeys} prev @param {string} bytes @param {boolean} asking @param {number} now
  * @returns {PersonKeys}
  */
 export function scanPersonKeys(prev, bytes, asking, now) {
   if (asking) return prev;
-  let keys = withoutTerminalReplies(bytes);
+  const keys = withoutTerminalReplies(bytes);
   if (keys.length === 0) return prev;
-  let cur = prev;
-  // Bracketed pastes first: their content is words, their line breaks are not Enter.
-  keys = keys.replace(/\x1b\[200~([\s\S]*?)(?:\x1b\[201~|$)/g, (_m, body) => {
-    // eslint-disable-next-line no-control-regex
-    if (/[^\x00-\x1f\x7f]/.test(body)) cur = { ...cur, text: true, enter: false, at: now, line: (cur.line + body).slice(-2000) };
-    return "";
-  });
-  keys = keys
-    // eslint-disable-next-line no-control-regex
-    .replace(/\x1b\[[0-9;?<>]*[ -/]*[@-~]/g, "") // arrows, function keys
-    // eslint-disable-next-line no-control-regex
-    .replace(/\x1bO./g, "")
-    // eslint-disable-next-line no-control-regex
-    .replace(/\x1b[\s\S]/g, ""); // Alt-keys (Option+Enter included) and a lone Escape
-  for (const ch of keys) {
-    if (ch === "\x03" || ch === "\x15") cur = noPersonKeys();
-    else if (ch === "\r") {
-      if (cur.line.endsWith("\\")) cur = { ...cur, line: cur.line.slice(0, -1) + "\n", at: now }; // backslash + Enter: a new line
-      else if (cur.text) {
-        const line = cur.line.trim();
-        cur = { text: true, enter: true, at: now, line: "", cmd: line === "" ? cur.cmd : /^[/!]/.test(line) ? line : null };
-      }
-    } else if (ch === "\n") {
-      if (cur.text) cur = { ...cur, enter: false, line: cur.line + "\n", at: now }; // Ctrl+J: a new line
-    } else if (ch === "\x7f") {
-      cur = { ...cur, line: cur.line.slice(0, -1) };
-    } else if (ch >= " ") {
-      cur = { ...cur, text: true, enter: false, at: now, line: (cur.line + ch).slice(-2000) };
+  const c = { ...prev, lines: prev.lines.slice() };
+  const clear = () => { c.line = ""; c.text = false; c.unknown = false; };
+  const add = (str) => {
+    c.line += str;
+    if (c.line.length > LINE_CAP) { c.line = c.line.slice(0, LINE_CAP); c.unknown = true; }
+    c.text = true;
+  };
+  const markUnknown = (force) => {
+    if (force || c.line !== "") { c.unknown = true; if (force) c.text = true; }
+  };
+  const keep = (text) => {
+    c.lines.push({ text, at: now });
+    while (c.lines.length > MAX_SENT_LINES) c.lines.shift();
+  };
+  const afterDelete = () => { if (!c.unknown) c.text = c.line !== ""; };
+  const deleteWord = () => { c.line = c.line.replace(/\s*\S*\s*$/, ""); afterDelete(); };
+  const enter = () => {
+    const sent = c.line.trim();
+    if (sent !== "") {
+      keep(sent);
+      if (c.unknown) c.fuzzyAt = now; // what was really sent may differ from what we saw
+    } else if (c.unknown && c.text) c.fuzzyAt = now;
+    clear();
+  };
+  const PASTE_END = "\x1b[201~";
+  let i = 0;
+  while (i < keys.length) {
+    if (c.inPaste) {
+      const end = keys.indexOf(PASTE_END, i);
+      const body = keys.slice(i, end < 0 ? keys.length : end).replace(/\r\n?/g, "\n");
+      // eslint-disable-next-line no-control-regex
+      if (/[^\x00-\x1f\x7f]/.test(body)) add(body);
+      if (end < 0) break;
+      c.inPaste = false;
+      i = end + PASTE_END.length;
+      continue;
     }
+    const ch = keys[i];
+    if (ch !== "\x1b") c.escAt = 0;
+    if (ch === "\x1b") {
+      const rest = keys.slice(i + 1);
+      if (rest === "") { // a lone Escape
+        if (c.escAt && now - c.escAt <= DOUBLE_ESC_MS) { clear(); c.escAt = 0; } else c.escAt = now;
+        i += 1;
+        continue;
+      }
+      c.escAt = 0;
+      if (rest.startsWith("[200~")) { c.inPaste = true; i += 6; continue; }
+      if (rest[0] === "[") {
+        // eslint-disable-next-line no-control-regex
+        const m = /^\[([0-9;?<>]*)[ -/]*([@-~])/.exec(rest);
+        if (!m) { i += 2; continue; }
+        const [whole, params, fin] = m;
+        if (fin === "u" && /^13;[25]$/.test(params) && c.text) c.line += "\n"; // Shift/Ctrl+Enter: a new line
+        else if (fin === "A" || fin === "B") markUnknown(true); // history recall
+        else if ("CDHF".includes(fin)) markUnknown(false);
+        else if (fin === "~") markUnknown(/^[56]$/.test(params));
+        i += 1 + whole.length;
+        continue;
+      }
+      if (rest[0] === "O") { // arrows and Home/End as the terminal sends them in application mode
+        if ("AB".includes(rest[1] ?? "")) markUnknown(true);
+        else if ("CDHF".includes(rest[1] ?? "")) markUnknown(false);
+        i += 3;
+        continue;
+      }
+      if (rest[0] === "\x1b") { clear(); i += 2; continue; } // Escape twice
+      if (rest[0] === "\r" || rest[0] === "\n") { if (c.text) c.line += "\n"; i += 2; continue; } // Option+Enter
+      if (rest[0] === "\x7f" || rest[0] === "\b") { deleteWord(); i += 2; continue; } // Option+Backspace
+      markUnknown(false); // any other Alt-key (word moves, deletes)
+      i += 2;
+      continue;
+    }
+    i += 1;
+    if (ch === "\x03" || ch === "\x15") clear();
+    else if (ch === "\r") {
+      if (c.line.endsWith("\\")) c.line = c.line.slice(0, -1) + "\n"; // backslash + Enter: a new line
+      else enter();
+    } else if (ch === "\n") { if (c.text) c.line += "\n"; } // Ctrl+J: a new line
+    else if (ch === "\x7f" || ch === "\b") { c.line = c.line.slice(0, -1); afterDelete(); }
+    else if (ch === "\x17") deleteWord();
+    else if (ch === "\t") {
+      // Tab may complete the line, or queue it (Codex): keep it as a line that may be sent, and stop trusting the rest.
+      if (c.line.trim() !== "") keep(c.line.trim());
+      markUnknown(false);
+    } else if (ch === "\x12") markUnknown(true); // history search
+    else if ("\x01\x02\x04\x05\x06\x0b\x14\x19".includes(ch)) markUnknown(false); // cursor moves and edits
+    else if (ch >= " " && ch !== "\x7f") add(ch);
   }
-  return cur;
+  return c;
 }
 
 // Prompts an agent starts by itself or that arrive from elsewhere. They never mean the person spoke.
 // eslint-disable-next-line no-control-regex
 const NOT_THE_PERSON = /^\s*(?:<task-notification|<system-reminder|<command-name>|\[Chat message from|\[Message from session|\[VibeCodes)/i;
 
+const squash = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+const PLACEHOLDER = /\[(?:Pasted|Image)[^\]]*\]/gi;
+
+/** Does the prompt that started say this typed line (spaces and line breaks aside)? */
+function promptIsLine(prompt, line) {
+  if (/^[/!]/.test(line)) {
+    // A /command or !shell line may start no prompt at all. Only a prompt that begins with it is the person's.
+    return prompt === line || (prompt.startsWith(line) && /\s/.test(prompt[line.length] ?? ""));
+  }
+  if (prompt === line) return true;
+  // A long paste can be shown as a placeholder ([Pasted text #1 +20 lines]) in place of its words.
+  if (PLACEHOLDER.test(prompt)) {
+    PLACEHOLDER.lastIndex = 0;
+    const re = new RegExp("^" + prompt.split(PLACEHOLDER).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "s");
+    return re.test(line);
+  }
+  PLACEHOLDER.lastIndex = 0;
+  return false;
+}
+
+/** The indexes of the remembered lines this prompt is made of: one line, or several that ran together. */
+function matchLines(lines, promptText) {
+  const prompt = squash(promptText);
+  if (prompt === "") return null;
+  const sq = lines.map((l) => squash(l.text));
+  for (let i = 0; i < sq.length; i++) if (promptIsLine(prompt, sq[i])) return [i];
+  for (let i = 0; i < sq.length; i++) {
+    let acc = sq[i];
+    for (let j = i + 1; j < sq.length && acc.length < prompt.length; j++) {
+      acc += " " + sq[j];
+      if (acc === prompt) return Array.from({ length: j - i + 1 }, (_, k) => i + k);
+    }
+  }
+  return null;
+}
+
 /**
- * A prompt just began. Did the person start it (typed words, then Enter, in this session, recently)?
- * Unsure means no: the approval block stays on. Antigravity does not say what the prompt was, so only
- * its keys can speak.
+ * A prompt just began. Did the person send it? Decided by matching the prompt against the lines the
+ * person sent, not by time: a match lifts however long it waited. A prompt that matches nothing, when
+ * every sent line was known, is not the person. A line that could not be known counts for five
+ * minutes. Antigravity does not say what the prompt was, so there any recent sent line speaks.
+ * Returns the answer and the keys with the used line taken out. Unsure means no: the block stays.
  * @param {PersonKeys} keys @param {string | null | undefined} promptText @param {number} now
+ * @returns {{ person: boolean, keys: PersonKeys }}
  */
+export function consumePersonPrompt(keys, promptText, now) {
+  const no = { person: false, keys };
+  if (typeof promptText === "string") {
+    if (NOT_THE_PERSON.test(promptText)) return no;
+    const hit = matchLines(keys.lines, promptText);
+    if (hit) return { person: true, keys: { ...keys, lines: keys.lines.filter((_, i) => !hit.includes(i)), fuzzyAt: 0 } };
+    if (keys.fuzzyAt && now - keys.fuzzyAt <= PERSON_SPOKE_MAX_MS) return { person: true, keys: { ...keys, fuzzyAt: 0 } };
+    return no;
+  }
+  const idx = keys.lines.findIndex((l) => now - l.at <= PERSON_SPOKE_MAX_MS);
+  if (idx >= 0) return { person: true, keys: { ...keys, lines: keys.lines.filter((_, i) => i !== idx) } };
+  if (keys.fuzzyAt && now - keys.fuzzyAt <= PERSON_SPOKE_MAX_MS) return { person: true, keys: { ...keys, fuzzyAt: 0 } };
+  return no;
+}
+
+/** @param {PersonKeys} keys @param {string | null | undefined} promptText @param {number} now */
 export function personStartedPrompt(keys, promptText, now) {
-  if (!keys.text || !keys.enter) return false;
-  if (now - keys.at > PERSON_SPOKE_MAX_MS) return false;
-  if (typeof promptText === "string" && NOT_THE_PERSON.test(promptText)) return false;
-  // A /command or !shell line may start no prompt at all. Only a prompt that begins with it is the person's.
-  if (keys.cmd && !(typeof promptText === "string" && promptText.trimStart().startsWith(keys.cmd))) return false;
-  return true;
+  return consumePersonPrompt(keys, promptText, now).person;
 }
 
 /**
