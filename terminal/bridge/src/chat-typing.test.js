@@ -199,14 +199,18 @@ test("nothing is pasted when it is not safe: back to waiting, with the reason", 
   assert.deepEqual(writes, []);
 });
 
-test("a stray key since the last turn: codex waits, claude needs an empty prompt on screen", async () => {
+test("a stray key since the last turn: it waits until the empty box is seen on screen", async () => {
   const codex = ready("codex");
   codex.bridge.handleInput("\x1b\x1b");
+  codex.at(2000);
   assert.deepEqual(await codex.bridge.typeChat(TEXT), { outcome: "not_typed", why: "changed" });
   const claude = ready("claude");
   claude.bridge.handleInput("\x1b[A");
+  claude.at(2000);
   assert.deepEqual(await claude.bridge.typeChat(TEXT), { outcome: "not_typed", why: "changed" });
-  claude.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n");
+  const line = "─".repeat(40);
+  claude.bridge.noteOutput(`\x1b[2J\x1b[5;1H${line}\x1b[6;1H❯ \x1b[7;1H${line}\x1b[6;3H`);
+  await new Promise((r) => setTimeout(r, 20));
   claude.at(2000);
   assert.deepEqual(claude.bridge.chatReady(), { ok: true });
 });
@@ -416,9 +420,8 @@ for (const agent of ["claude", "codex"]) {
       m.bridge.handleInput(line); // starts no prompt
       helperTurn(m.bridge);
       m.at(10);
-      // The screen never clears the block (Claude draws only what changed), so for both tools the typed
-      // words keep blocking, and no hand-over happens, until the person's next prompt, Ctrl-C or Ctrl-U.
-      m.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n"); // the box looks empty
+      // The box can't be read here, so the typed words keep blocking until the person's next prompt.
+      m.bridge.noteOutput("\x1b[2J> \n  ? for shortcuts\n");
       m.at(2000);
       assert.deepEqual(await m.bridge.typeChat(TEXT), { outcome: "not_typed", why: "draft" });
     });

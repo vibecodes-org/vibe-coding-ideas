@@ -9,6 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { tomlEscapedString } from "./session-agents.js";
 import { cleanChatText, cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
 import { appendScreen, readScreen } from "./screen-reader.js";
+import { createScreenBox } from "./screen-box.js";
 import { antigravityHookEvent, chatSafe, consumePersonPrompt, noPersonKeys, scanPersonKeys, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
 import { carryOnSentence } from "../../shared/carry-on-frames.mjs";
 import { sanitizeConversationId } from "../../shared/control-frames.mjs";
@@ -245,7 +246,7 @@ export function newHookSecret() {
  *   writePty: (data: string) => void, replyCommand: string,
  *   log?: (level: string, msg: string, extra?: object) => void, now?: () => number,
  *   delay?: (ms: number) => Promise<void>, startsIdle?: boolean,
- *   onReached?: (n: number) => void, startNote?: string | null,
+ *   onReached?: (n: number) => void, screenSize?: () => { cols: number, rows: number } | null, startNote?: string | null,
  * }} deps  startsIdle: launched with no prompt, so the agent is idle once it has started.
  *          replyCommand: how this session's agent runs the message command (shown in the header).
  */
@@ -259,7 +260,15 @@ export function createPeerBridge(deps) {
   let state = createPeerState();
   const createdAt = now();
   let lastOutputAt = null;
+  let lastKeyAt = 0;
   let screenTail = "";
+  // Chat hand-over: a true copy of the screen, so an empty typing box is seen, not guessed.
+  const box = createScreenBox({ agent: canReceive ? agent : "" });
+  function matchSize() {
+    const size = deps.screenSize?.();
+    if (size) box.resize(size.cols, size.rows);
+  }
+  const quietMs = () => now() - Math.max(lastOutputAt ?? createdAt, lastKeyAt);
   // True while "idle" was decided from the screen, not from a hook.
   let quietIdle = false;
   // Antigravity: the launch note goes in once per bridge run, on the first SessionStart or PreInvocation.
@@ -523,6 +532,8 @@ export function createPeerBridge(deps) {
     /** The terminal printed something (the text, when known): the screen is not quiet. */
     noteOutput(data) {
       lastOutputAt = now();
+      matchSize();
+      if (typeof data === "string") box.write(data);
       screenTail = appendScreen(screenTail, typeof data === "string" ? data : "");
       // New output voids a screen-based "idle": the next delivery looks again.
       if (quietIdle && state.phase === "idle") state = { ...state, phase: "unknown" };
@@ -533,6 +544,7 @@ export function createPeerBridge(deps) {
     handleInput(bytes) {
       personKeys = scanPersonKeys(personKeys, bytes, state.phase === "asking", now());
       state = onInput(state, bytes);
+      lastKeyAt = now();
       refreshCarryOnReasons();
     },
 
@@ -669,13 +681,23 @@ export function createPeerBridge(deps) {
     chatReady() {
       if (!canReceive) return { ok: false, why: "not_ready" };
       settleIfQuiet();
-      const quietMs = now() - (lastOutputAt ?? createdAt);
-      // Antigravity can't be read off the screen; Claude and Codex are, but only Claude is trusted after a stray key.
-      const screen = readScreen(screenTail, agent);
-      // The screen never clears the half-typed block: Claude draws only what changed, so an old empty
-      // box can still be on screen with text in it. Only the person's own prompt, our own text turning
-      // up as a prompt, Ctrl-C and Ctrl-U do.
-      return chatSafe(state, { agent, screen, quietMs });
+      matchSize();
+      const boxEmpty = box.isEmpty();
+      // The empty box is plainly there and nothing has moved for ten seconds, so nothing is running and
+      // no question is open, whatever the last hook said. Two cases: a new tab nobody has used (no hook
+      // yet), and Escape, which stops a turn or closes a question without any hook.
+      if (state.phase !== "idle" && state.phase !== "typing" && boxEmpty && quietMs() >= QUIET_IDLE_MS && !box.isWorking()) {
+        state = { ...state, phase: "idle" };
+        quietIdle = true;
+        log("info", "empty typing box and a quiet screen: treating the session as idle", {});
+      }
+      const r = chatSafe(state, { boxEmpty, quietMs: quietMs() });
+      // The box was seen empty: whatever the keys suggested is gone.
+      if (r.ok && boxEmpty) {
+        state = { ...state, draft: false, chatDraft: false, keyed: false };
+        leftoverText = null;
+      }
+      return r;
     },
 
     /**

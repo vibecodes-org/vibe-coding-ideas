@@ -29,6 +29,8 @@ export function createChatHandover(deps) {
   const log = deps.log ?? (() => {});
   let running = false;
   let again = false;
+  // A message is waiting on the site and this session wasn't free for it: tick() looks again.
+  let waiting = false;
 
   // A resumed session whose conversation id we don't know can't be matched to its old row: it waits.
   function readiness() {
@@ -56,10 +58,13 @@ export function createChatHandover(deps) {
   async function runOnce() {
     const r0 = readiness();
     const c = await checkIn(r0);
-    if (!c || !c.ready || !c.pending) return;
+    if (!c) return;
+    waiting = c.pending;
+    if (!c.ready || !c.pending) return;
     // A fresh look right before claiming: the check-in may be a moment old.
     const r1 = readiness();
     if (!r1.ok) return;
+    waiting = false;
     const claim = await deps.post({ action: "claim" });
     if (!claim.ok) {
       log("warn", "chat claim failed", { status: claim.status });
@@ -83,6 +88,7 @@ export function createChatHandover(deps) {
     }
     const result = outcome.outcome === "typed" ? "passed" : outcome.outcome === "unsure" ? "unsure" : outcome.outcome === "refused" ? "refused" : "not_typed";
     const body = { action: "report", handoverId: h.id, claimId: h.claimId, result };
+    if (result === "not_typed") waiting = true;
     if (result === "not_typed" || result === "refused") body.reason = outcome.why;
     // Told twice at most: a report that never arrives leaves the claim to run out as "unsure" on the site.
     let rep = await deps.post(body);
@@ -90,7 +96,7 @@ export function createChatHandover(deps) {
     log(rep.ok ? "info" : "warn", "chat message handled", { result, status: rep.status });
   }
 
-  return {
+  const api = {
     /** Something may have changed. Runs one at a time; a call during a run schedules one more. */
     async poke() {
       if (running) {
@@ -111,6 +117,10 @@ export function createChatHandover(deps) {
         running = false;
       }
     },
+    /** Every few seconds. Asks the site nothing unless a message is waiting and this session just became free. */
+    tick() {
+      if (waiting && !running && readiness().ok) return api.poke();
+    },
     /** The person typed in this session themselves. */
     async ownerSpoke() {
       try {
@@ -129,4 +139,5 @@ export function createChatHandover(deps) {
       }
     },
   };
+  return api;
 }

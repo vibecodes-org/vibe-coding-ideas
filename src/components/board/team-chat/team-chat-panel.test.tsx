@@ -640,6 +640,16 @@ describe("replying and passing messages to your sessions", () => {
     expect((send.mock.calls as unknown[][])[0]?.[1] ?? {}).not.toHaveProperty("passOn");
   });
 
+  it("puts the cursor in the box when a reply is started", () => {
+    const { rerender } = render(<TeamChatPanel />);
+    const box = screen.getByRole("textbox", { name: "Message the team" });
+    expect(document.activeElement).not.toBe(box);
+    const m = row("a", { author_id: "p" });
+    setCtx({ messages: [m], replyTo: m });
+    rerender(<TeamChatPanel ideaTitle="again" />);
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message the team" }));
+  });
+
   describe("the line above the box when replying to your own session's message", () => {
     const mine = () => row("s", { author_id: "me", posted_via: "ai_session", session_tool: "codex" });
     const lineFor = async (state: unknown) => {

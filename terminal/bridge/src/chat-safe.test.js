@@ -7,11 +7,11 @@ import { chatSafe, createPeerState, isRealKey, onHook, onInput, onMessage } from
 const T = 1000;
 const QUIET = 2000;
 const idle = () => onHook(createPeerState(), { name: "Stop" }, T).state;
-const ok = (state, over = {}) => chatSafe(state, { agent: "claude", screen: "prompt", quietMs: QUIET, ...over });
+const ok = (state, over = {}) => chatSafe(state, { boxEmpty: false, quietMs: QUIET, ...over });
 
 for (const agent of ["claude", "codex", "antigravity"]) {
   test(`${agent}: ready only when idle, no draft, no question, nothing waiting, quiet`, () => {
-    const c = { agent, screen: agent === "antigravity" ? "unknown" : "prompt", quietMs: QUIET };
+    const c = { boxEmpty: false, quietMs: QUIET };
     assert.deepEqual(chatSafe(idle(), c), { ok: true });
     assert.equal(chatSafe(createPeerState(), c).ok, false, "nothing heard yet");
     const busy = onHook(idle(), { name: "UserPromptSubmit" }, T).state;
@@ -31,22 +31,18 @@ test("unsafe case 1: Escape twice (opens Claude's rewind menu) and Up-arrow. The
     const s = onInput(idle(), keys);
     // the rule for session-to-session messages is unchanged and still types
     assert.equal(onMessage(s, { id: "a", text: "x" }, T).decision, "type-now", `old rule, ${JSON.stringify(keys)}`);
-    // the chat rule does not
-    assert.equal(ok(s, { screen: "unknown" }).ok, false, "claude needs an empty prompt on screen");
-    assert.equal(ok(s, { screen: "choice" }).ok, false);
-    assert.equal(ok(s, { agent: "codex" }).ok, false, "codex waits for its next turn to end");
-    assert.equal(ok(s, { agent: "antigravity", screen: "unknown" }).ok, false);
-    // claude may rely on an empty box on screen
-    assert.equal(ok(s, { screen: "prompt" }).ok, true);
+    // the chat rule does not, unless the empty box is seen on screen
+    assert.equal(ok(s).ok, false);
+    assert.equal(ok(s, { boxEmpty: true }).ok, true);
   }
 });
 
 test("a turn ending clears 'a key was pressed since', so the next turn end is safe again", () => {
   const s = onInput(idle(), "\x1b\x1b");
-  assert.equal(ok(s, { agent: "codex" }).ok, false);
+  assert.equal(ok(s).ok, false);
   const next = onHook(onHook(s, { name: "UserPromptSubmit" }, T).state, { name: "Stop" }, T).state;
-  assert.equal(ok(next, { agent: "codex" }).ok, true);
-  assert.equal(ok(onHook(s, { name: "StopHeld" }, T).state, { agent: "antigravity", screen: "unknown" }).ok, true);
+  assert.equal(ok(next).ok, true);
+  assert.equal(ok(onHook(s, { name: "StopHeld" }, T).state).ok, true);
 });
 
 test("unsafe case 2: a question answered with '1' leaves the old half-typed flag on; chat is not stuck", () => {
@@ -56,7 +52,7 @@ test("unsafe case 2: a question answered with '1' leaves the old half-typed flag
   assert.equal(s.keyed, false, "a key typed while a question is open is not a stray key");
   s = onHook(onHook(s, { name: "PostToolUse" }, T).state, { name: "Stop" }, T).state;
   assert.equal(onMessage(s, { id: "a", text: "x" }, T).decision, "hold", "old rule: held until the next prompt");
-  assert.equal(ok(s, { agent: "codex" }).ok, true);
+  assert.equal(ok(s).ok, true);
 });
 
 test("text typed while a turn is running stays a real half-typed message through the turn end", () => {
@@ -64,7 +60,9 @@ test("text typed while a turn is running stays a real half-typed message through
   s = onInput(s, "half a thought");
   s = onHook(s, { name: "Stop" }, T).state;
   assert.deepEqual(ok(s), { ok: false, why: "draft" });
-  assert.equal(ok(onInput(s, "\x15")).ok, true, "Ctrl-U clears the box");
+  assert.equal(ok(onInput(s, "\x15")).ok, false, "Ctrl-U may clear only one line of a long message: the box decides");
+  assert.equal(ok(onInput(s, "\x15"), { boxEmpty: true }).ok, true);
+  assert.equal(ok(s, { boxEmpty: true }).ok, true, "words deleted one by one");
 });
 
 test("the terminal talking back is not a key: colour, cursor and mode replies, focus and mouse reports", () => {
@@ -73,7 +71,7 @@ test("the terminal talking back is not a key: colour, cursor and mode replies, f
     const s = onInput(idle(), reply);
     assert.equal(s.keyed, false);
     assert.equal(s.chatDraft, false, "and never half-typed text");
-    assert.equal(ok(s, { agent: "codex" }).ok, true);
+    assert.equal(ok(s).ok, true);
   }
   for (const key of ["\x1b", "\x1b[A", "a", "\r", "\x7f", "\x1b[200~x\x1b[201~"]) assert.equal(isRealKey(key), true, JSON.stringify(key));
 });

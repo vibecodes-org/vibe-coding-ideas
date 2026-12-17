@@ -1751,6 +1751,7 @@ async function main() {
       explicitCmd: Boolean(explicitCmd),
       envValue,
       writePty: (d) => { if (term) term.write(d); },
+      screenSize: () => (term ? { cols: term.cols, rows: term.rows } : null),
       replyCommand: mailbox ? mailbox.scriptPath : "vibecodes-msg",
       log,
       startsIdle: !PROMPT,
@@ -1883,6 +1884,7 @@ async function main() {
     let lastChatPokeAt = Date.now();
     const peerTick = setInterval(() => {
       peerBridge?.tick();
+      chatHandover?.tick();
       const t = Date.now();
       if (t - lastTickAt > 30_000 || t - lastChatPokeAt >= 5 * 60_000) {
         lastChatPokeAt = t;

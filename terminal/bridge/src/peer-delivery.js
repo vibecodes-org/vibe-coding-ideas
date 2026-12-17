@@ -558,20 +558,21 @@ export function takeCarryOn(state) {
  *   - the person has no half-typed message (keys typed while a question was open don't count)
  *   - nothing else is waiting to be typed (messages, carry-on requests)
  *   - the screen has been quiet for 1.5 s
- *   - if ANY key was pressed since the last turn ended (Escape twice opens Claude's rewind menu,
- *     Up-arrow recalls an old message) Claude must also show an empty prompt on screen; Codex and
- *     Antigravity can't be read that way, so they wait for their next turn to end.
+ *   - an empty box seen on screen settles what the keys only hint at (words typed then deleted, a menu
+ *     opened and closed). When the box can't be read (Antigravity, or a screen we don't know) the keys
+ *     decide: half-typed words block, and any stray key waits for the next turn to end.
  * @param {PeerState} state
- * @param {{ agent: string, screen: "prompt"|"choice"|"unknown"|string, quietMs: number }} ctx
+ * @param {{ boxEmpty: boolean, quietMs: number }} ctx  quietMs: since the last output or key, whichever is later
  * @returns {{ ok: true } | { ok: false, why: "busy"|"draft"|"asking"|"changed"|"not_ready" }}
  */
 export function chatSafe(state, ctx) {
   if (state.phase === "asking") return { ok: false, why: "asking" };
   if (state.phase !== "idle") return { ok: false, why: "busy" };
-  if (state.chatDraft) return { ok: false, why: "draft" };
   if (state.inbox.length > 0 || state.carryOn.length > 0) return { ok: false, why: "busy" };
-  if (ctx.quietMs < CHAT_QUIET_MS) return { ok: false, why: "busy" };
-  if (state.keyed && !(ctx.agent === "claude" && ctx.screen === "prompt")) return { ok: false, why: "changed" };
+  if (ctx.quietMs < CHAT_QUIET_MS) return { ok: false, why: state.chatDraft ? "draft" : "busy" };
+  if (ctx.boxEmpty) return { ok: true };
+  if (state.chatDraft) return { ok: false, why: "draft" };
+  if (state.keyed) return { ok: false, why: "changed" };
   return { ok: true };
 }
 export const CHAT_QUIET_MS = 1_500;

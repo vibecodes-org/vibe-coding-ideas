@@ -1,0 +1,9 @@
+{
+  "title": "Reply in the chat puts you straight into the box",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "Pressing Reply on a chat message now puts the cursor in the message box, so you can start typing at once."
+    }
+  ]
+}

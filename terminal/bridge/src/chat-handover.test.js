@@ -156,3 +156,28 @@ test("the message text and the token never reach the log", async () => {
   assert.ok(lines.length > 0);
   assert.ok(!lines.join("").includes("SECRET"), "an error message can carry the text, so only its kind is logged");
 });
+
+test("a message that arrived while the session was busy is picked up by the tick as soon as it is free, with no asking in between", async () => {
+  const ready = { ok: false, why: "busy" };
+  const { c, calls, typedTexts } = make({ ready });
+  await c.poke();
+  for (let i = 0; i < 5; i++) await c.tick();
+  assert.deepEqual(actions(calls), ["check"], "nothing is asked while busy");
+  ready.ok = true;
+  await c.tick();
+  assert.deepEqual(actions(calls), ["check", "check", "claim", "report:passed"]);
+  assert.equal(typedTexts.length, 1);
+  await c.tick();
+  assert.equal(calls.length, 4, "passed on: the tick goes quiet");
+});
+
+test("nothing waiting: the tick never calls the site; not typed: it tries again", async () => {
+  const none = make({ pending: false });
+  await none.c.poke();
+  await none.c.tick();
+  assert.deepEqual(actions(none.calls), ["check"]);
+  const back = make({ typed: { outcome: "not_typed", why: "busy" } });
+  await back.c.poke();
+  await back.c.tick();
+  assert.equal(back.calls.filter((x) => x.action === "claim").length, 2);
+});

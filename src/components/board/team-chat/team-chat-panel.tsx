@@ -534,6 +534,12 @@ function Composer() {
     }
   }, [draftRequest]);
 
+  // Pressing Reply puts the cursor in the box, so the answer can be typed straight away.
+  const replyingToId = replyTo?.id ?? null;
+  useEffect(() => {
+    if (replyingToId) ref.current?.focus();
+  }, [replyingToId]);
+
   const filtered = useMemo(() => {
     if (mentionQuery === null) return [];
     return mentionCandidates(mentionable, mentionQuery, currentUserId);
