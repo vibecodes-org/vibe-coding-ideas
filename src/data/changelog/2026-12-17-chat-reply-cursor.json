@@ -1,6 +1,10 @@
 {
-  "title": "Reply in the chat puts you straight into the box",
+  "title": "Chat messages now reach your open AI sessions",
   "items": [
+    {
+      "type": "feature",
+      "description": "Update the VibeCodes app on your computer to version 0.4.16 and messages to your AI sessions, including ones sent from Telegram, are passed to the open session you choose. A message waits until that session is free."
+    },
     {
       "type": "improvement",
       "description": "Pressing Reply on a chat message now puts the cursor in the message box, so you can start typing at once."

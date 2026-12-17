@@ -212,8 +212,10 @@
  *  itself before launch. The site's Antigravity start-up text assumes both.
  *  0.4.8 (card #1114, 6 Dec 2026): Antigravity's private session folder moves
  *  out of the protected .git folder, so it no longer asks "Allow access to
- *  this file?" before reading its start instructions. */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.15";
+ *  this file?" before reading its start instructions.
+ *  0.4.16 (card #1158, 17 Dec 2026): chat messages reach the chosen open
+ *  session, and Codex posts in the chat under its own name. */
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.16";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the
