@@ -47,6 +47,7 @@ export const postTeamChatSchema = z.object({
     .describe(
       "Your own session value: the VIBECODES_SESSION environment variable (run `printenv VIBECODES_SESSION`; pass it, never print it into the chat). " +
         "With it your post shows as \"Claude · Nick's session\" (your tool and your owner). Without it, or if it can't be confirmed, the post still goes up as \"AI session\". " +
+        "In a Codex tab on a recent Mac app the app fills this in for you with a short-lived value; leave it out there. " +
         "Outside VibeCodes' browser terminal, leave it out."
     ),
 });
@@ -93,6 +94,7 @@ export async function getTeamChat(ctx: McpContext, params: z.infer<typeof getTea
     limit: params.limit,
   });
   const names = await chatNames(ctx, rows.map((m) => m.author_id));
+  const byId = new Map(rows.map((m) => [m.id, m]));
   return {
     total: rows.length,
     note: CHAT_READ_NOTE,
@@ -104,8 +106,20 @@ export async function getTeamChat(ctx: McpContext, params: z.infer<typeof getTea
       edited: !!m.edited_at,
       deleted: !!m.deleted_at,
       text: m.deleted_at ? null : m.body,
+      ...(m.reply_to_message_id ? { reply_to: quoteOf(m.reply_to_message_id, byId, names) } : {}),
     })),
   };
+}
+
+/** What a reply answers: the id, and the words when that message is in this page and not deleted. */
+function quoteOf(
+  id: string,
+  byId: Map<string, { author_id: string; body: string; deleted_at: string | null }>,
+  names: Map<string, string>,
+): { id: string; author?: string; text?: string } {
+  const q = byId.get(id);
+  if (!q || q.deleted_at) return { id };
+  return { id, author: names.get(q.author_id) ?? "Unknown", text: q.body.slice(0, 200) };
 }
 
 function authorLabel(fullName: string | undefined, postedVia: string, tool: SessionTool | null): string {
@@ -130,7 +144,7 @@ export async function postTeamChat(ctx: McpContext, params: z.infer<typeof postT
   let sessionNote: string | undefined;
   if (params.from_session) {
     try {
-      const caller = await verifyCallingSession(ctx, params.from_session);
+      const caller = await verifyCallingSession(ctx, params.from_session, { allowChatPass: true });
       const tool = caller.ok ? parseSessionTool(caller.sender.agent) : null;
       if (!caller.ok) {
         sessionNote = "Posted as \"AI session\", because we couldn't confirm which session you are (the from_session value is wrong, or your session has ended). Don't post it again. Next time, re-run `printenv VIBECODES_SESSION` and pass the value as from_session.";

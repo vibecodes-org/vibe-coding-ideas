@@ -29,7 +29,7 @@ export function TelegramOnboardingLine() {
         <p className="text-[13px] text-muted-foreground">
           {status.connected
             ? `Connected as ${status.username ? `@${status.username.replace(/^@/, "")}` : (status.displayName ?? "your Telegram account")}`
-            : "Get your team chat messages on Telegram and reply from there."}
+            : "Get your chat messages on Telegram and reply from there."}
         </p>
         <Button type="button" variant="outline" size="sm" className="shrink-0 gap-2" onClick={() => setOpen(true)}>
           {!status.connected && <TelegramPlane className="h-4 w-4" />}

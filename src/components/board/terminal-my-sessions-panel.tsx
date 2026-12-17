@@ -549,7 +549,7 @@ export function TerminalMySessionsPanel({
                 <div className="min-w-0 flex-1">
                   <div className="text-[12.5px] font-bold text-rose-400">End all {running.length} sessions?</div>
                   <div className="text-[11px] text-zinc-500">
-                    Claude stops on your machine in every one. Unpushed worktree changes stay on disk.
+                    The AI tools stop on your machine in every one. Unpushed worktree changes stay on disk.
                   </div>
                 </div>
                 <Button variant="ghost" size="xs" onClick={() => setConfirmingEndAll(false)} disabled={endingAll}>

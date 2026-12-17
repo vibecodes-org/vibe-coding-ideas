@@ -82,12 +82,12 @@ describe("welcomeMiddle", () => {
   const on = (title: string) => ({ title, on: true });
   const off = (title: string) => ({ title, on: false });
   it("covers every case", () => {
-    expect(welcomeMiddle([on("A <x>"), off("B")])).toBe("Team chat messages from <b>A &lt;x&gt;</b> will arrive here. Your other projects are switched off. To switch one on, open Settings on VibeCodes.");
-    expect(welcomeMiddle([on("A")])).toBe("Team chat messages from <b>A</b> will arrive here.");
+    expect(welcomeMiddle([on("A <x>"), off("B")])).toBe("Chat messages from <b>A &lt;x&gt;</b> will arrive here. Your other projects are switched off. To switch one on, open Settings on VibeCodes.");
+    expect(welcomeMiddle([on("A")])).toBe("Chat messages from <b>A</b> will arrive here.");
     expect(welcomeMiddle([on("A"), on("B"), on("C"), off("D")])).toContain("from the 3 projects you've switched on will arrive here. To change them");
     expect(welcomeMiddle([off("A")])).toContain("Nothing will arrive here yet, because all your projects are switched off.");
     expect(welcomeMiddle([])).toContain("because you're not on any projects");
-    expect(welcomeMiddle(null)).toBe("Team chat messages from the projects you've switched on will arrive here.");
+    expect(welcomeMiddle(null)).toBe("Chat messages from the projects you've switched on will arrive here.");
   });
 });
 
@@ -117,7 +117,7 @@ describe("handleTelegramUpdate", () => {
     const bad = setup({ rpc: { outcome: "connected", owner_id: "u1" }, failRead: "chat_app_mutes" });
     await handleTelegramUpdate(bad.fake.client, msg({ text: `/start ${generateConnectCode()}` }), bad.call as never);
     expect(sent(bad.call)[0].text).toContain("connected as <b>Ann</b>");
-    expect(sent(bad.call)[0].text).toContain("Team chat messages from the projects you've switched on will arrive here.");
+    expect(sent(bad.call)[0].text).toContain("Chat messages from the projects you've switched on will arrive here.");
   });
   it.each([
     ["invalid", MSG.badCode],
@@ -427,3 +427,26 @@ describe("a database fault is never taken for 'no'", () => {
   });
 });
 
+
+describe("help text and sessions", () => {
+  it("mentions passing to sessions only for someone with an open session on a recent Mac app", async () => {
+    const ask = async (rows: { chat_app_version: string | null }[] | null, linked = true) => {
+      const { fake, call } = setup({ linked });
+      const orig = fake.client.from.bind(fake.client);
+      (fake.client as unknown as { from: unknown }).from = (t: string) => {
+        if (t !== "terminal_sessions") return orig(t as never);
+        const c: Record<string, unknown> = {};
+        for (const k of ["select", "eq", "gt", "limit"]) c[k] = () => c;
+        c.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(r);
+        return c;
+      };
+      await handleTelegramUpdate(fake.client, msg({ text: "/help" }), call as never);
+      return sent(call)[0].text;
+    };
+    expect(await ask([{ chat_app_version: "0.4.16" }])).toContain("@Claude");
+    expect(await ask([{ chat_app_version: "0.4.15" }, { chat_app_version: null }])).not.toContain("@Claude");
+    expect(await ask([])).not.toContain("session");
+    expect(await ask(null)).not.toContain("session");
+    expect(await ask([{ chat_app_version: "0.4.16" }], false)).not.toContain("session");
+  });
+});

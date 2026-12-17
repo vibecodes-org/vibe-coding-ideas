@@ -353,10 +353,10 @@ export default function PrivacyPolicyPage() {
                       Telegram
                     </td>
                     <td className="py-3 pr-4">
-                      Optional: team chat messages sent to your private chat with our bot
+                      Optional: chat messages sent to your private chat with our bot
                     </td>
                     <td className="py-3">
-                      Your Telegram id, name and username, plus the team chat
+                      Your Telegram id, name and username, plus the chat
                       messages of the projects you choose (only if you connect
                       Telegram)
                     </td>

@@ -5,6 +5,7 @@ import type { ChatAppDelivery } from "@/types";
 import type { ChatApp } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { callTelegram, type TelegramOutcome } from "./telegram/api";
+import { syncHandoverMessages } from "./inbound";
 import { formatCopy } from "./telegram/format";
 import { parseSessionTool } from "@/lib/team-chat/session-label";
 
@@ -196,6 +197,11 @@ export async function processDeliveries(db: Client, call: Caller = callTelegram,
     );
     // The same person's next message is held back about a second, so wait a moment and drain the rest.
     await new Promise((r) => setTimeout(r, pauseMs));
+  }
+  try {
+    await syncHandoverMessages(db, call);
+  } catch (e) {
+    logger.error("handover message sync crashed", { error: e instanceof Error ? e.message : String(e) });
   }
   return done;
 }

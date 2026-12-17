@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   teamChatBodySchema,
   extractMentions,
+  extractToolMentions,
   mentionCandidates,
   linkifyChat,
   splitSnippet,
@@ -80,5 +81,25 @@ describe("mentionCandidates", () => {
   it("filters by what was typed, case-insensitively, keeping people first", () => {
     expect(mentionCandidates(roster, "A", "me").map((m) => m.id)).toEqual(["p", "s", "a", "b"]);
     expect(mentionCandidates(roster, "pl", "me").map((m) => m.id)).toEqual(["a"]);
+  });
+});
+
+describe("extractToolMentions", () => {
+  const roster = [
+    { id: "p1", full_name: "Ann Lee", is_bot: false },
+    { id: "b1", full_name: "Codex", is_bot: true },
+  ];
+  it("finds the three tool names, any case, once each", () => {
+    expect(extractToolMentions("hey @claude and @ANTIGRAVITY, also @Claude", [])).toEqual(["claude", "antigravity"]);
+  });
+  it("finds nothing for a name a teammate holds", () => {
+    expect(extractToolMentions("@Codex please look", roster)).toEqual([]);
+    expect(extractToolMentions("@Claude Smith hi", [{ id: "p2", full_name: "Claude Smith", is_bot: false }])).toEqual([]);
+  });
+  it("still finds the other tools when one name is held", () => {
+    expect(extractToolMentions("@Codex and @Claude", roster)).toEqual(["claude"]);
+  });
+  it("ignores email addresses and longer words", () => {
+    expect(extractToolMentions("me@claude.com and @claudette", [])).toEqual([]);
   });
 });

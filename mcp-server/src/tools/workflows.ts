@@ -41,7 +41,7 @@ import { noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } from "../lib/no-wo
 import { workflowFinishedReply } from "./next-card";
 import { recordCardSession } from "./session-offers";
 import { APPROVAL_SHOWN_SENTENCE, closeApprovalNotice, raiseApprovalNotice } from "./session-approvals";
-import { finishingSessionParam } from "./session-identity";
+import { finishingSessionParam, chatHandoverBlocksApproval } from "./session-identity";
 import {
   buildApprovalNotes,
   type ApprovalNote,
@@ -2925,12 +2925,18 @@ export async function skipStep(
 ) {
   const { data: step, error: fetchError } = await ctx.supabase
     .from("task_workflow_steps")
-    .select("id, idea_id, run_id, status")
+    .select("id, idea_id, run_id, status, human_check_required")
     .eq("id", params.step_id)
     .single();
 
   if (fetchError || !step) throw new Error(`Step not found: ${params.step_id}`);
   if (step.status !== "pending") throw new Error(`Can only skip pending steps (current: ${step.status})`);
+  // Card 1158: skipping a step that needs the person's OK is a way round that OK, so a chat
+  // message handed to a session must not be able to do it any more than approve it.
+  if (step.human_check_required) {
+    const chatRefusal = await chatHandoverBlocksApproval(ctx, step.idea_id, params.from_session);
+    if (chatRefusal) throw new Error(chatRefusal);
+  }
 
   const { data: updated, error: updateError } = await ctx.supabase
     .from("task_workflow_steps")
@@ -2996,6 +3002,22 @@ export async function updateStep(
 
   if (Object.keys(patch).length === 0) {
     throw new Error("No fields to update — provide at least one field to change");
+  }
+
+  // Card 1158: switching a person's OK off is the same way round it as skipping or approving.
+  if (params.human_check_required === false) {
+    const { data: current, error: currentError } = await ctx.supabase
+      .from("task_workflow_steps")
+      .select("idea_id, human_check_required")
+      .eq("id", params.step_id)
+      .maybeSingle();
+    // Fail closed: a step we can't read must not have its OK switched off on the strength of nothing.
+    if (currentError) throw new Error(`Couldn't read the step to check it needs approval: ${currentError.message}`);
+    const row = current as { idea_id: string; human_check_required: boolean } | null;
+    if (row?.human_check_required) {
+      const chatRefusal = await chatHandoverBlocksApproval(ctx, row.idea_id, undefined);
+      if (chatRefusal) throw new Error(chatRefusal);
+    }
   }
 
   // An effort needs a tier: Auto promises no model, so it has no level to adjust.
@@ -3100,6 +3122,10 @@ export async function approveStep(
   if (step.status !== "awaiting_approval") {
     throw new Error(`Step is not awaiting approval (current status: ${step.status})`);
   }
+
+  // Card 1158: a chat message handed to a session is never an approval.
+  const chatRefusal = await chatHandoverBlocksApproval(ctx, step.idea_id, params.from_session);
+  if (chatRefusal) throw new Error(chatRefusal);
 
   // Card 688: approved from the session, so close the approval bar first
   // (the trigger only touches waiting ones: it never flashes "Approved").

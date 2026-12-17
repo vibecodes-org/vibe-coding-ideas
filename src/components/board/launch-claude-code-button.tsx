@@ -105,6 +105,11 @@ interface BaseProps {
 
 interface BoardLaunchProps extends BaseProps {
   variant: "board";
+  /**
+   * "chat-guide": the empty chat's one plain button ("Launch <agent>"), with the same launch
+   * rules as the toolbar's primary button and nothing of its menu. Absent: the toolbar split button.
+   */
+  appearance?: "chat-guide";
 }
 
 interface TaskLaunchProps extends BaseProps {
@@ -999,6 +1004,24 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
   // ── Board toolbar: labelled split-button ──────────────────────────────────
   // Desktop-only — hidden below md (matches the existing action cluster recipe).
   if (!isDesktop) return null;
+
+  // The empty chat's offer to start a session: the same launch as the toolbar's primary button
+  // (same target, folder, agent and phone rules: nothing on a phone), as one plain button.
+  if (props.variant === "board" && props.appearance === "chat-guide") {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={handlePrimaryLaunch}
+          title={launchTarget === "browser" ? BOARD_PRIMARY_TITLE_BROWSER : BOARD_PRIMARY_TITLE_WINDOW}
+          className="min-h-10 rounded-md border border-zinc-700 px-3 text-xs font-medium text-zinc-100 hover:bg-zinc-800 sm:min-h-8"
+        >
+          Launch {AGENT_LABEL[rememberedAgent]}
+        </button>
+        {dialog}
+      </>
+    );
+  }
 
   return (
     <>

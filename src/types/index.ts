@@ -187,3 +187,6 @@ export type ChatAppDelivery = Database["public"]["Tables"]["chat_app_deliveries"
 export type ChatAppInbound = Database["public"]["Tables"]["chat_app_inbound"]["Row"];
 export type ChatAppSetup = Database["public"]["Tables"]["chat_app_setups"]["Row"];
 export type TeamChatMessageSession = Database["public"]["Tables"]["team_chat_message_sessions"]["Row"];
+export type TeamChatHandover = Database["public"]["Tables"]["team_chat_handovers"]["Row"];
+export type HandoverTool = TeamChatHandover["tool"];
+export type HandoverState = TeamChatHandover["state"];

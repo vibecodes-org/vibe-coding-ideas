@@ -12,11 +12,23 @@ import {
   editTeamChatMessage,
   deleteTeamChatMessage,
   touchTeamChat,
+  listMyChatSessions,
+  getMyChatAppGuess,
+  type SendChoice,
   type TeamChatSummary,
 } from "@/actions/team-chat";
 import type { TeamChatMessageRow } from "@/lib/team-chat/post";
 import { MAX_HELD_IDS, tsKey, type ReadClaim } from "@/lib/team-chat/read-state";
-import type { User } from "@/types";
+import type { User, TeamChatHandover } from "@/types";
+
+export interface ChatSession {
+  sid: string;
+  tool: "claude" | "codex" | "antigravity";
+  label: string;
+  machine: string | null;
+  /** The Mac app on that session is too old to take a message. */
+  old: boolean;
+}
 
 export type ChatLoadState = "idle" | "loading" | "ready" | "error";
 
@@ -48,7 +60,8 @@ interface TeamChatContextValue {
   setFocusMessageId: (id: string | null) => void;
   reload: () => void;
   loadOlder: () => Promise<void>;
-  send: (body: string) => Promise<boolean>;
+  /** true = sent, false = failed (already toasted), or the sessions to choose between. */
+  send: (body: string, opts?: { replyToMessageId?: string | null; chosenSids?: string[]; passOn?: boolean }) => Promise<boolean | { needsChoice: SendChoice[] }>;
   edit: (id: string, body: string) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
   upsertMessages: (rows: TeamChatMessageRow[]) => void;
@@ -57,6 +70,30 @@ interface TeamChatContextValue {
    * clears only then (acceptance check A6.1), and again whenever they scroll back down.
    */
   reportAtNewest: (atNewest: boolean) => void;
+  /** Your own hand-overs, newest state per message (only yours: the row rule hides the rest). */
+  handovers: Map<string, TeamChatHandover[]>;
+  /** Your open sessions on this project (empty for people who have none). */
+  sessions: ChatSession[];
+  /**
+   * True when one of your open sessions can really take a message from here (its Mac app is new
+   * enough). Everything that promises messaging a session is gated on this. With no session open
+   * there is no app version to check, so it is false.
+   */
+  canMessageSessions: boolean;
+  /**
+   * True when the chat may TALK about messaging sessions: a session of yours can take a message
+   * now, or none is open and your most recently used Mac app was new enough (a guess from the
+   * server; see getMyChatAppGuess). The pointer, the hover text, the message-box wording and the
+   * empty-chat guide all follow this one value, so they do not flicker as sessions open and close.
+   * With a session open, that session's own app version decides (canMessageSessions).
+   */
+  sessionsOffered: boolean;
+  /** A request to put words in the message box ("Write to @Claude"). It sends nothing. */
+  draftRequest: { text: string; n: number } | null;
+  requestDraft: (text: string) => void;
+  /** The message being replied to, if any. */
+  replyTo: TeamChatMessageRow | null;
+  setReplyTo: (m: TeamChatMessageRow | null) => void;
 }
 
 const Ctx = createContext<TeamChatContextValue | null>(null);
@@ -110,6 +147,16 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   const [summaryFailed, setSummaryFailed] = useState(false);
   const [newFromId, setNewFromId] = useState<string | null>(null);
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
+  const [handoverRows, setHandoverRows] = useState<TeamChatHandover[]>([]);
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  // The list of open sessions has been read at least once (an empty list is only "none open" then).
+  const [sessionsKnown, setSessionsKnown] = useState(false);
+  // The last good answer about the Mac app from the person's newest session. Kept when a later
+  // read fails, so the wording does not flip back and forth on a bad connection.
+  const [appGuess, setAppGuess] = useState(false);
+  const [replyTo, setReplyTo] = useState<TeamChatMessageRow | null>(null);
+  const [draftRequest, setDraftRequest] = useState<{ text: string; n: number } | null>(null);
+  const requestDraft = useCallback((text: string) => setDraftRequest((d) => ({ text, n: (d?.n ?? 0) + 1 })), []);
   const openRef = useRef(false);
   const lastReadRef = useRef<string | null>(null);
   const atNewestRef = useRef(false);
@@ -377,6 +424,66 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     }
   }, [open, loadState, messages, currentUserId]);
 
+  // Hand-over status lines (your own rows only) and the sessions you could pass a message to.
+  useEffect(() => {
+    const supabase = createClient();
+    let cancelled = false;
+    const load = async () => {
+      const { data, error } = await supabase
+        .from("team_chat_handovers")
+        .select("*")
+        .eq("idea_id", ideaId)
+        .eq("owner_id", currentUserId)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (cancelled) return;
+      if (error) toast.error("Could not load the status of messages passed to your sessions");
+      else setHandoverRows((data ?? []) as TeamChatHandover[]);
+    };
+    const loadSessions = async () => {
+      try {
+        const r = await listMyChatSessions(ideaId);
+        if (!cancelled && r.ok) {
+          setSessions(r.sessions);
+          setSessionsKnown(true);
+        }
+      } catch {
+        // A hint only: the composer still works without it.
+      }
+      try {
+        const g = await getMyChatAppGuess();
+        if (!cancelled && g.ok) setAppGuess(g.recentEnough);
+      } catch {
+        // A failed guess leaves the wording as it was (today's, until a read succeeds).
+      }
+    };
+    void load();
+    void loadSessions();
+    const timer = setInterval(() => void loadSessions(), 60_000);
+    const channel = supabase
+      .channel(`team-chat-handovers:${ideaId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "team_chat_handovers", filter: `owner_id=eq.${currentUserId}` },
+        (payload) => {
+          const row = payload.new as Partial<TeamChatHandover> | undefined;
+          if (!row?.id || row.idea_id !== ideaId) return;
+          setHandoverRows((prev) => [row as TeamChatHandover, ...prev.filter((h) => h.id !== row.id)]);
+        }
+      )
+      .subscribe();
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [ideaId, currentUserId]);
+  const handovers = useMemo(() => {
+    const map = new Map<string, TeamChatHandover[]>();
+    for (const h of handoverRows) map.set(h.message_id, [...(map.get(h.message_id) ?? []), h]);
+    return map;
+  }, [handoverRows]);
+
   // Live updates.
   useEffect(() => {
     const supabase = createClient();
@@ -504,13 +611,14 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   }, [ideaId, loadingMore, hold]);
 
   const send = useCallback(
-    async (body: string) => {
+    async (body: string, opts?: { replyToMessageId?: string | null; chosenSids?: string[]; passOn?: boolean }) => {
       try {
-        const res = await sendTeamChatMessage(ideaId, body);
+        const res = await sendTeamChatMessage(ideaId, body, opts);
         if (!res.ok) {
           toast.error(res.error);
           return false;
         }
+        if (res.needsChoice) return { needsChoice: res.needsChoice };
         const { message, notifyFailed } = res;
         hold([message]);
         if (notifyFailed) {
@@ -570,6 +678,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     void loadLatest();
   }, [loadLatest]);
 
+  const canMessageSessions = sessions.some((x) => !x.old);
   const value: TeamChatContextValue = {
     ideaId,
     currentUserId,
@@ -596,6 +705,14 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     remove,
     upsertMessages,
     reportAtNewest,
+    handovers,
+    sessions,
+    canMessageSessions,
+    sessionsOffered: canMessageSessions || (sessionsKnown && sessions.length === 0 && appGuess),
+    draftRequest,
+    requestDraft,
+    replyTo,
+    setReplyTo,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

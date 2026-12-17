@@ -12,7 +12,7 @@ const base = {
   appUrl: "https://vibecodes.co.uk",
 };
 
-describe("team chat mention link", () => {
+describe("chat mention link", () => {
   it("opens the board with the chat open at the message", () => {
     expect(buildNotificationUrl({ ...base, teamChatMessageId: "m1" })).toBe(
       "https://vibecodes.co.uk/ideas/idea-1/board?chat=open&message=m1"
@@ -24,7 +24,7 @@ describe("team chat mention link", () => {
   });
 });
 
-describe("team chat mention email", () => {
+describe("chat mention email", () => {
   it("quotes the chat message and links to the chat", () => {
     const source = selectSnippetSource({
       type: "team_chat_mention",
@@ -48,9 +48,9 @@ describe("team chat mention email", () => {
       ctaUrl: "https://vibecodes.co.uk/ideas/idea-1/board?chat=open&message=m1",
       snippetSource: source.source,
     });
-    expect(email!.subject).toBe('Sam mentioned you in team chat on "Northwind app"');
+    expect(email!.subject).toBe('Sam mentioned you in chat on "Northwind app"');
     expect(email!.html).toContain("can you look at #42?");
-    expect(email!.html).toContain("Open Team Chat");
+    expect(email!.html).toContain("Open Chat");
   });
 
   it("quotes nothing when the message was deleted", () => {

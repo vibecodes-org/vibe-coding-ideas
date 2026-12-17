@@ -1,0 +1,29 @@
+{
+  "title": "Reply in the chat, and talk to your own AI sessions from it",
+  "items": [
+    {
+      "type": "feature",
+      "description": "You can now reply to a message in the chat with the Reply button, and your reply shows a short quote of the message above it. Type @Claude, @Codex or @Antigravity to pass your message to one of your own open sessions as well as posting it for the team. If several sessions match, you choose one, or choose not to pass it on. A line above the box says before you send whether a session will get it, and a line under your message says what happened. This needs the latest VibeCodes Mac app, which is coming separately, and works from Telegram too."
+    },
+    {
+      "type": "improvement",
+      "description": "The warnings before ending sessions now say the AI tools stop on your machine, instead of naming only Claude."
+    },
+    {
+      "type": "improvement",
+      "description": "The Chat button now shows a number for messages you sent yourself from Telegram, until you open the chat on the website. Messages you type on the website still do not count, and your own Telegram messages are still never sent back to your Telegram."
+    },
+    {
+      "type": "improvement",
+      "description": "The button is now called Chat, on every tab and on phones, where it has its own line under the tabs. It is clear when nothing is waiting and solid blue with a number when messages are. People with a recent Mac app see a one-time tip about messaging their AI sessions, and an empty chat explains what you can do, with a Write to @Claude button that fills in the box but sends nothing."
+    },
+    {
+      "type": "improvement",
+      "description": "On a project where you are the only person, a plain Telegram message now goes to your open AI session too, with no @name needed (needs the latest Mac app). If several sessions are open the bot asks which one. If none is open, the message stays in the chat and Telegram says so. With teammates, you still name the tool."
+    },
+    {
+      "type": "improvement",
+      "description": "With no AI session open, the chat now still mentions your sessions if the last one you ran used a recent Mac app. The empty chat says you have none open and has a Launch button (the same one as on the board) to start one."
+    }
+  ]
+}

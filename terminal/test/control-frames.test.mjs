@@ -389,3 +389,14 @@ test("msg-count frame round-trips a whole number and rejects anything else", () 
 test("msg-count frame never contains the substring the relay drops", () => {
   assert.equal(encodeMsgCountFrame(5).includes("peer-message"), false);
 });
+
+// Chat hand-over nudge: carries nothing, and is not mistaken for any other frame.
+import { encodeChatNudgeFrame, isChatNudgeFrame } from "../shared/control-frames.mjs";
+test("the chat nudge frame carries no content and only matches itself", () => {
+  const f = encodeChatNudgeFrame();
+  assert.deepEqual(JSON.parse(f), { t: "chat-nudge" });
+  assert.equal(isChatNudgeFrame(f), true);
+  assert.equal(isChatNudgeFrame(encodeAttachedFrame()), false);
+  assert.equal(isChatNudgeFrame("chat-nudge"), false);
+  assert.equal(isAttachedFrame(f), false);
+});

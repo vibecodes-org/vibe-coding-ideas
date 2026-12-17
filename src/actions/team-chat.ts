@@ -2,8 +2,11 @@
 
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
-import { teamChatBodySchema } from "@/lib/team-chat/validate";
-import { postTeamChatMessage, type TeamChatMessageRow } from "@/lib/team-chat/post";
+import { teamChatBodySchema, extractToolMentions } from "@/lib/team-chat/validate";
+import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
+import { listReadySessions, listSessionsForChat, choiceLabels, planHandover, routeChatToSessions, type RoutedHandover } from "@/lib/team-chat/handover";
+import { postTeamChatMessage, fetchChatRoster, type TeamChatMessageRow } from "@/lib/team-chat/post";
 import { recordChatPresence, MAX_HELD_IDS, type ReadClaim, type ReadResult } from "@/lib/team-chat/read-state";
 import {
   listTeamChat,
@@ -49,8 +52,9 @@ export async function getTeamChatSummary(ideaId: string): Promise<TeamChatSummar
         .select("id", { count: "exact", head: true })
         .eq("idea_id", ideaId)
         .is("deleted_at", null)
-        // My own typing is read; my own AI session's posts are not.
-        .or(`author_id.neq.${user.id},posted_via.eq.ai_session`)
+        // What I typed on the website is read; my own AI session's posts and what I sent from
+        // Telegram are not (same rule as countsAsUnread in src/lib/team-chat/unread.ts).
+        .or(`author_id.neq.${user.id},posted_via.in.(ai_session,telegram)`)
         .gt("created_at", lastReadAt)
     : Promise.resolve({ count: 0, error: null });
 
@@ -110,25 +114,118 @@ function refusal(e: unknown, fallback: string): { ok: false; error: string } {
   return { ok: false, error: e instanceof Error && e.message ? e.message : fallback };
 }
 
+export interface SendChoice {
+  tool: "claude" | "codex" | "antigravity";
+  options: { sid: string; label: string }[];
+}
+
+export type SendTeamChatResult = ChatActionResult<
+  | { message: TeamChatMessageRow; notifyFailed: boolean; handovers: RoutedHandover[]; needsChoice?: undefined }
+  // Several of your sessions match an @name: nothing was posted yet; pick one and send again.
+  | { needsChoice: SendChoice[]; message?: undefined }
+>;
+
 export async function sendTeamChatMessage(
   ideaId: string,
-  body: string
-): Promise<ChatActionResult<{ message: TeamChatMessageRow; notifyFailed: boolean }>> {
+  body: string,
+  opts: { replyToMessageId?: string | null; chosenSid?: string | null; chosenSids?: string[]; passOn?: boolean } = {}
+): Promise<SendTeamChatResult> {
   const { user, supabase } = await requireAuth();
   if (!uuid.safeParse(ideaId).success) return { ok: false, error: "Could not find this project" };
+  if (opts.replyToMessageId && !uuid.safeParse(opts.replyToMessageId).success) return { ok: false, error: "Could not find the message you are replying to" };
   const check = teamChatBodySchema.safeParse(body);
   if (!check.success) return { ok: false, error: check.error.issues[0]?.message ?? "Write a message first" };
   try {
+    const roster = await fetchChatRoster(supabase, ideaId);
+    const tools = extractToolMentions(check.data, roster);
+    const service = createServiceRoleClient();
+    const replyToSession = opts.replyToMessageId ? await isOwnSessionMessage(service, opts.replyToMessageId, user.id) : false;
+
+    // Ask before posting when an @name matches several of the person's own sessions.
+    // "Don't pass it on" (passOn false) posts to the team only: no question, no hand-over.
+    const passOn = opts.passOn !== false;
+    const picks = [...(opts.chosenSids ?? []), ...(opts.chosenSid ? [opts.chosenSid] : [])];
+    if (passOn && tools.length > 0 && !replyToSession) {
+      const open = await listReadySessions(service, user.id, ideaId);
+      // Ask only about tools that have several sessions and no pick yet: one question per tool.
+      const unanswered = tools.filter((t) => !open.some((s) => s.tool === t && picks.includes(s.sid)));
+      const plans = planHandover({ tools: unanswered, sessions: open });
+      const choices = plans.flatMap((p) => (p.kind === "choose" ? [{ tool: p.tool, options: p.options }] : []));
+      if (choices.length > 0) return { ok: true, needsChoice: choices };
+    }
+
     const { message, notifyFailed } = await postTeamChatMessage(supabase, {
       ideaId,
       authorId: user.id,
       body,
       postedVia: "board",
+      replyToMessageId: opts.replyToMessageId ?? null,
     });
-    return { ok: true, message, notifyFailed };
+    // Passing on is best-effort and never undoes the saved message.
+    const handovers = !passOn ? [] : await routeChatToSessions(service, {
+      messageId: message.id,
+      ideaId,
+      ownerId: user.id,
+      authorId: message.author_id,
+      postedVia: message.posted_via,
+      body: message.body,
+      tools,
+      chosenSids: picks,
+      replyToMessageId: message.reply_to_message_id,
+    });
+    return { ok: true, message, notifyFailed, handovers };
   } catch (e) {
     return refusal(e, "Could not send the message");
   }
+}
+
+/**
+ * What would happen to a reply to one of the caller's OWN session messages, so the box can say so
+ * before sending (only the team sees it / it waits for the session to be resumed). The answer is a
+ * word only: the session id never leaves the server, and a message that is not the caller's own
+ * session's is answered "none" without saying whether it belongs to anyone else.
+ */
+export type ReplyTargetState = "ready" | "closed" | "old" | "gone" | "none";
+
+export async function getReplyTargetState(ideaId: string, messageId: string): Promise<ChatActionResult<{ state: ReplyTargetState }>> {
+  const { user } = await requireAuth();
+  if (!uuid.safeParse(ideaId).success || !uuid.safeParse(messageId).success) return { ok: false, error: "Could not find this message" };
+  try {
+    const service = createServiceRoleClient();
+    const { data: link, error: linkError } = await service
+      .from("team_chat_message_sessions")
+      .select("sid")
+      .eq("message_id", messageId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (linkError) throw new Error(linkError.message);
+    if (!link?.sid) return { ok: true, state: "none" };
+    const { data: sess, error } = await service
+      .from("terminal_sessions")
+      .select("status, expires_at, chat_app_version")
+      .eq("sid", link.sid)
+      .eq("user_id", user.id)
+      .eq("idea_id", ideaId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!sess) return { ok: true, state: "gone" };
+    if (!helperCanTakeChatHandover(sess.chat_app_version)) return { ok: true, state: "old" };
+    if (sess.status !== "active" || Date.parse(sess.expires_at) <= Date.now()) return { ok: true, state: "closed" };
+    return { ok: true, state: "ready" };
+  } catch (e) {
+    return refusal(e, "Could not check that session");
+  }
+}
+
+/** Is this message one that one of the caller's own AI sessions wrote? Private table, server only. */
+async function isOwnSessionMessage(service: ReturnType<typeof createServiceRoleClient>, messageId: string, userId: string): Promise<boolean> {
+  const { data } = await service
+    .from("team_chat_message_sessions")
+    .select("sid")
+    .eq("message_id", messageId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  return !!data;
 }
 
 export async function editTeamChatMessage(messageId: string, body: string): Promise<ChatActionResult> {
@@ -192,4 +289,60 @@ export async function touchTeamChat(ideaId: string, claim?: ReadClaim | null): P
   const parsed = claim ? readClaimSchema.parse(claim) : null;
   const { user, supabase } = await requireAuth();
   return recordChatPresence(supabase, { ideaId, userId: user.id, claim: parsed });
+}
+
+/**
+ * With NO session open there is no app version to check, so the chat guesses from the person's
+ * most recent session that recorded one, on any of their projects. Only the answer yes/no leaves
+ * the server: not the version, not a session id. It reads the signed-in person's own rows only,
+ * newest first, one row. Ended sessions keep the version (nothing clears it when a session ends),
+ * which is the point: the app they used last is the best evidence of the app on their Mac now.
+ *
+ * It is a guess. If the Mac the chat is later used from is older, the existing "app too old"
+ * message on the message itself covers it. A failed read answers an error, which the page treats
+ * the same as "no" (today's wording).
+ */
+export async function getMyChatAppGuess(): Promise<{ ok: true; recentEnough: boolean } | { ok: false; error: string }> {
+  const { user } = await requireAuth();
+  try {
+    const service = createServiceRoleClient();
+    const { data, error } = await service
+      .from("terminal_sessions")
+      .select("chat_app_version")
+      .eq("user_id", user.id)
+      .not("chat_app_version", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return { ok: true, recentEnough: helperCanTakeChatHandover(data?.chat_app_version) };
+  } catch (e) {
+    return refusal(e, "Could not check your Mac app version");
+  }
+}
+
+/** The sessions the signed-in person has ready to take a chat message here (a hint for the composer). */
+export async function listMyChatSessions(
+  ideaId: string
+): Promise<{ ok: true; sessions: { sid: string; tool: "claude" | "codex" | "antigravity"; label: string; machine: string | null; old: boolean }[] } | { ok: false; error: string }> {
+  const { user } = await requireAuth();
+  if (!uuid.safeParse(ideaId).success) return { ok: false, error: "Could not find this project" };
+  try {
+    const service = createServiceRoleClient();
+    const { ready, outdated } = await listSessionsForChat(service, user.id, ideaId);
+    const labels = choiceLabels(ready);
+    const sessions: { sid: string; tool: "claude" | "codex" | "antigravity"; label: string; machine: string | null; old: boolean }[] = ready.map((r, i) => ({
+      sid: r.sid,
+      tool: r.tool,
+      label: labels[i].label,
+      machine: r.machine,
+      old: false,
+    }));
+    for (const tool of outdated) {
+      if (!ready.some((r) => r.tool === tool)) sessions.push({ sid: `old-${tool}`, tool, label: tool, machine: null, old: true });
+    }
+    return { ok: true, sessions };
+  } catch (e) {
+    return refusal(e, "Could not check your open sessions");
+  }
 }

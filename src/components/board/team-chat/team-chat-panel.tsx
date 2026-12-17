@@ -3,10 +3,11 @@
 import { sessionLabel, parseSessionTool } from "@/lib/team-chat/session-label";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { formatDistanceToNowStrict } from "date-fns";
 import { TelegramPanelLine, telegramCountText, useTelegramPanelInfo } from "./telegram-panel-line";
-import { Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal } from "lucide-react";
+import { Users, Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal, Reply, Check, Clock, TriangleAlert } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
@@ -21,15 +22,45 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { MentionAutocomplete } from "@/components/board/mention-autocomplete";
+import { MentionAutocomplete, orderMentionEntries, type MentionSession } from "@/components/board/mention-autocomplete";
+import { handoverStatusText } from "@/lib/team-chat/handover-status";
+import { SESSION_TOOL_NAMES, firstName } from "@/lib/team-chat/session-label";
+import { sessionDetail } from "@/components/board/mention-autocomplete";
 import { cn, getInitials } from "@/lib/utils";
-import { linkifyChat, mentionCandidates, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
-import { searchTeamChat, getTeamChatContext } from "@/actions/team-chat";
+import { linkifyChat, mentionCandidates, extractToolMentions, splitSnippet, TEAM_CHAT_MAX_LENGTH } from "@/lib/team-chat/validate";
+import { searchTeamChat, getTeamChatContext, getReplyTargetState, type ReplyTargetState, type SendChoice } from "@/actions/team-chat";
 import type { TeamChatMessageRow } from "@/lib/team-chat/post";
 import { buildChatEntries } from "./deleted-runs";
 import type { TeamChatSearchHit } from "@/lib/team-chat/read";
 import type { User } from "@/types";
 import { useTeamChat } from "./team-chat-provider";
+import { useViewerTerminalAgent } from "@/hooks/use-viewer-terminal-agent";
+import type { RecordedProjectPath } from "@/lib/launch-claude-code";
+
+// The same launch button the board toolbar uses (same rules), loaded the same way.
+const LaunchClaudeCodeButton = dynamic(
+  () => import("@/components/board/launch-claude-code-button").then((m) => m.LaunchClaudeCodeButton),
+  { ssr: false }
+);
+
+/** What the empty chat needs to offer the board's launch button. Absent on a read-only board. */
+export interface ChatLaunchInfo {
+  ideaGithubUrl: string | null;
+  recordedProjectPaths: RecordedProjectPath[];
+}
+
+/** ok = passed on; wait = still on its way; warn = it did not happen, or is unconfirmed. */
+function statusTone(state: string): "ok" | "wait" | "warn" {
+  if (state === "passed") return "ok";
+  if (state === "waiting" || state === "handing" || state === "choosing") return "wait";
+  return "warn";
+}
+
+/** "Codex · Maya's session" for a session's message, else the author's name. */
+function quoteLabel(m: TeamChatMessageRow, people: Map<string, User>): string {
+  const tool = m.posted_via === "ai_session" ? parseSessionTool(m.session_tool) : null;
+  return tool ? sessionLabel({ tool, ownerName: people.get(m.author_id)?.full_name }) : (people.get(m.author_id)?.full_name ?? "Someone");
+}
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 const COUNTER_FROM = 3500;
@@ -143,7 +174,7 @@ function MessageItem({
   highlighted: boolean;
   readOnly?: boolean;
 }) {
-  const { people, currentUserId, isOwner, edit, remove } = useTeamChat();
+  const { people, currentUserId, isOwner, edit, remove, handovers, messages, setReplyTo } = useTeamChat();
   const author = people.get(m.author_id);
   const isMine = m.author_id === currentUserId;
   const isBot = !!author?.is_bot;
@@ -156,6 +187,10 @@ function MessageItem({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const mentionsMe = m.mentions.includes(currentUserId);
+  const canReply = !readOnly && !m.deleted_at;
+  const quoted = m.reply_to_message_id ? messages.find((x) => x.id === m.reply_to_message_id) : undefined;
+  const passed = isMine ? (handovers.get(m.id) ?? []) : [];
+  const alreadyGiven = passed.some((h) => h.state === "passed" || h.state === "unsure");
 
   const grouped =
     !!prev &&
@@ -175,6 +210,15 @@ function MessageItem({
 
   const actions = (
     <>
+      {canReply && (
+        <button
+          type="button"
+          onClick={() => setReplyTo(m)}
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800"
+        >
+          <Reply className="h-3 w-3" /> Reply
+        </button>
+      )}
       {canEdit && (
         <button
           type="button"
@@ -226,8 +270,9 @@ function MessageItem({
               "flex flex-wrap items-baseline gap-1.5",
               // Mouse: leave room at the right end of this line for the Edit/Delete bar, so the bar
               // sits on this line and never over the name, time or the line above.
-              canEdit && "[@media(hover:hover)]:pr-36",
-              !canEdit && canDelete && "[@media(hover:hover)]:pr-20"
+              canEdit && "[@media(hover:hover)]:pr-48",
+              !canEdit && canDelete && "[@media(hover:hover)]:pr-32",
+              !canEdit && !canDelete && canReply && "[@media(hover:hover)]:pr-16"
             )}
           >
             <span className="text-sm font-semibold text-zinc-100">
@@ -250,6 +295,27 @@ function MessageItem({
             )}
             <span className="text-[11px] text-zinc-500">{timeLabel(m.created_at)}</span>
           </div>
+        )}
+        {m.reply_to_message_id && !m.deleted_at && (
+          <button
+            type="button"
+            data-testid="reply-quote"
+            onClick={() => quoted && document.getElementById(`chat-msg-${quoted.id}`)?.scrollIntoView({ block: "center" })}
+            className="my-[3px] block w-full max-w-full truncate rounded-[3px] border-l-2 border-[#8e51ff] bg-zinc-800/50 px-2 py-0.5 text-left text-xs text-zinc-400"
+          >
+            {quoted ? (
+              quoted.deleted_at ? (
+                "Replying to a deleted message"
+              ) : (
+                <>
+                  <span className="mr-1.5 font-medium text-[#c4b4ff]">{quoteLabel(quoted, people)}</span>
+                  {quoted.body.slice(0, 100)}
+                </>
+              )
+            ) : (
+              "Replying to an earlier message"
+            )}
+          </button>
         )}
         {m.deleted_at ? (
           <p className="text-sm italic text-zinc-500">Message deleted</p>
@@ -278,14 +344,51 @@ function MessageItem({
             {m.edited_at && <span className="text-[11px] text-zinc-500"> (edited)</span>}
           </div>
         )}
-        {(canEdit || canDelete) && !editing && (
+        {passed.length > 0 && !m.deleted_at && (
+          <ul className="mt-0.5 space-y-0.5" data-testid="handover-status">
+            {passed.map((h) => (
+              <li
+                key={h.id}
+                data-tone={statusTone(h.state)}
+                className={cn(
+                  "flex items-start gap-[5px] text-[11px] leading-[1.45]",
+                  statusTone(h.state) === "ok" ? "text-[#5ee9b5]" : statusTone(h.state) === "warn" ? "text-[#ffd230]" : "text-zinc-400"
+                )}
+              >
+                {statusTone(h.state) === "ok" ? (
+                  <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                ) : statusTone(h.state) === "warn" ? (
+                  <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                ) : (
+                  <Clock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                )}
+                <span>
+                  {handoverStatusText(
+                    {
+                      state: h.state,
+                      tool: h.tool,
+                      anyTool: h.any_tool,
+                      label: h.target_label,
+                      reason: h.reason,
+                      passedAt: h.passed_at,
+                      expiresAt: h.expires_at,
+                      editedAfterPassed: !!(m.edited_at && h.passed_at && m.edited_at > h.passed_at),
+                    },
+                    timeLabel
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {(canEdit || canDelete || canReply) && !editing && (
           // Touch: no hover, so the controls take their own row under the text and never cover it.
           <div className="mt-1 hidden gap-1 text-xs [@media(hover:none)]:flex" data-testid="message-actions-touch">
             {actions}
           </div>
         )}
       </div>
-      {(canEdit || canDelete) && !editing && (
+      {(canEdit || canDelete || canReply) && !editing && (
         // Mouse: with a name line the bar sits on that line, at its right end (the line keeps room for
         // it), so it covers no words. On a grouped message there is no name line, so the bar sits
         // just above the top edge, over the gap; it can then cover the right end of the line above
@@ -311,6 +414,12 @@ function MessageItem({
             <AlertDialogTitle>Delete this message?</AlertDialogTitle>
             <AlertDialogDescription>
               Everyone on the team will see &quot;Message deleted&quot; in its place. This cannot be undone.
+              {alreadyGiven && (
+                <>
+                  {" "}
+                  {[...new Set(passed.filter((h) => h.state === "passed" || h.state === "unsure").map((h) => SESSION_TOOL_NAMES[h.tool]))].join(" and ")} has already been given this message. Deleting it doesn&apos;t take it back.
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -375,9 +484,24 @@ function MessageList({
   );
 }
 
+const TOOL_ORDER = ["claude", "codex", "antigravity"] as const;
+
+/** The tools you have a usable session open in, in a steady order. */
+function openTools(sessions: { tool: (typeof TOOL_ORDER)[number]; old: boolean }[]): (typeof TOOL_ORDER)[number][] {
+  return TOOL_ORDER.filter((t) => sessions.some((x) => x.tool === t && !x.old));
+}
+
 function Composer() {
-  const { mentionable, currentUserId, send } = useTeamChat();
+  const { ideaId, mentionable, currentUserId, send, sessions, replyTo, setReplyTo, people, canMessageSessions, sessionsOffered, draftRequest } = useTeamChat();
+  // With no session open the name is the tool a launch from here would start.
+  const launchTool = useViewerTerminalAgent() ?? "claude";
   const [content, setContent] = useState("");
+  // Several of your sessions match an @name: the form that asks which one. Escape goes back to words.
+  const [choice, setChoice] = useState<SendChoice[] | null>(null);
+  // A session picked from the @ list, per tool.
+  const picked = useRef<Record<string, string>>({});
+  // The session chosen in the "which one?" form, per tool. The form stays up until every tool it asks about has one.
+  const [answered, setAnswered] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(0);
   const sending = pending > 0;
   // Sends go out one after another, in the order typed, so a message typed while an earlier one is
@@ -394,10 +518,52 @@ function Composer() {
   const [mentionIndex, setMentionIndex] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
 
+  // "Write to @Claude" in the empty chat: put the name in the box and focus it. Nothing is sent.
+  const lastDraft = useRef(0);
+  useEffect(() => {
+    if (!draftRequest || draftRequest.n === lastDraft.current) return;
+    lastDraft.current = draftRequest.n;
+    const cur = contentRef.current;
+    const next = cur.startsWith(draftRequest.text) ? cur : draftRequest.text + cur;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- answering a request from the empty chat
+    update(next);
+    const ta = ref.current;
+    if (ta) {
+      ta.focus();
+      ta.setSelectionRange(draftRequest.text.length, draftRequest.text.length);
+    }
+  }, [draftRequest]);
+
   const filtered = useMemo(() => {
     if (mentionQuery === null) return [];
     return mentionCandidates(mentionable, mentionQuery, currentUserId);
   }, [mentionable, mentionQuery, currentUserId]);
+
+  const sessionOptions: MentionSession[] = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return sessions.filter((x) => x.label.toLowerCase().startsWith(q) || SESSION_TOOL_NAMES[x.tool].toLowerCase().startsWith(q));
+  }, [sessions, mentionQuery]);
+  const entries = useMemo(() => orderMentionEntries(filtered, sessionOptions), [filtered, sessionOptions]);
+
+  function selectSession(x: MentionSession) {
+    if (x.old) return;
+    picked.current[x.tool] = x.sid;
+    const ta = ref.current;
+    if (!ta) return;
+    const pos = ta.selectionStart;
+    const before = content.slice(0, pos);
+    const at = before.lastIndexOf("@");
+    if (at === -1) return;
+    const name = SESSION_TOOL_NAMES[x.tool];
+    update(before.slice(0, at) + `@${name} ` + content.slice(pos));
+    setMentionQuery(null);
+    requestAnimationFrame(() => {
+      ta.focus();
+      const p = at + name.length + 2;
+      ta.setSelectionRange(p, p);
+    });
+  }
 
   function detectMention(value: string, pos: number) {
     const match = value.slice(0, pos).match(/(?:^|[\s])@(\S*)$/);
@@ -426,17 +592,35 @@ function Composer() {
     });
   }
 
-  async function submit() {
+  function answerChoice(tool: string, sid: string) {
+    const next = { ...answered, [tool]: sid };
+    if (choice && choice.every((c) => next[c.tool])) void submit(next);
+    else setAnswered(next);
+  }
+
+  async function submit(answers: Record<string, string> = {}, passOn = true) {
     const text = content.trim();
     if (!text) return;
+    setChoice(null);
+    setAnswered({});
+    // One session per tool: those picked from the @ list, then those chosen in the form.
+    const chosenSids = Object.values({ ...picked.current, ...answers });
     // Empty the box now, so words typed while this one is sending are never wiped when it finishes.
     update("");
     restored.current = "";
     setPending((n) => n + 1);
-    const run = chain.current.then(() => send(text));
+    const replyId = replyTo?.id ?? null;
+    const run = chain.current.then(() => send(text, { replyToMessageId: replyId, chosenSids, ...(passOn ? {} : { passOn: false }) }));
     chain.current = run.catch(() => false);
-    const ok = await run.catch(() => false);
+    const result = await run.catch(() => false);
     setPending((n) => n - 1);
+    // Asked which session: nothing was sent. The words come back and the form shows.
+    const ok = result === true;
+    if (typeof result === "object") setChoice(result.needsChoice);
+    else if (ok) {
+      setReplyTo(null);
+      picked.current = {};
+    }
     // A failed send puts the words back (in front of anything typed since), so nothing is lost.
     // Two sends that both fail come back in the order typed: after the words already put back.
     if (!ok) {
@@ -451,20 +635,29 @@ function Composer() {
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (mentionQuery !== null && filtered.length > 0) {
+    if (choice && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setChoice(null);
+      setAnswered({});
+      return;
+    }
+    if (mentionQuery !== null && entries.length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setMentionIndex((i) => (i < filtered.length - 1 ? i + 1 : 0));
+        setMentionIndex((i) => (i < entries.length - 1 ? i + 1 : 0));
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
-        setMentionIndex((i) => (i > 0 ? i - 1 : filtered.length - 1));
+        setMentionIndex((i) => (i > 0 ? i - 1 : entries.length - 1));
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
-        selectMention(filtered[mentionIndex]);
+        const entry = entries[Math.min(mentionIndex, entries.length - 1)];
+        if (entry.kind === "user") selectMention(entry.user);
+        else selectSession(entry.session);
         return;
       }
       if (e.key === "Escape") {
@@ -480,11 +673,135 @@ function Composer() {
     }
   }
 
+  // What the server says would happen to a reply to one of your own sessions' messages, asked
+  // before sending so the box can say so (the browser cannot map a message to a session itself).
+  const replyToOwnSession = !!replyTo && replyTo.posted_via === "ai_session" && replyTo.author_id === currentUserId;
+  const replyToId = replyToOwnSession ? replyTo!.id : null;
+  const [replyCheck, setReplyCheck] = useState<{ id: string; state: ReplyTargetState | "error" } | null>(null);
+  useEffect(() => {
+    if (!replyToId) return;
+    let cancelled = false;
+    getReplyTargetState(ideaId, replyToId)
+      .then((r) => !cancelled && setReplyCheck({ id: replyToId, state: r.ok ? r.state : "error" }))
+      .catch(() => !cancelled && setReplyCheck({ id: replyToId, state: "error" }));
+    return () => {
+      cancelled = true;
+    };
+  }, [replyToId, ideaId]);
+
+  // The bar above the box that says where this goes, so nothing is passed on by surprise.
+  const bar = (() => {
+    if (replyTo) {
+      const author = people.get(replyTo.author_id);
+      if (replyTo.posted_via === "ai_session") {
+        const tool = parseSessionTool(replyTo.session_tool);
+        const toolName = tool ? SESSION_TOOL_NAMES[tool] : "that session";
+        const title = `Replying to ${quoteLabel(replyTo, people)}`;
+        if (replyTo.author_id !== currentUserId) {
+          const first = firstName(author?.full_name) ?? "that person";
+          return { icon: "reply" as const, title, small: `Only ${first}'s own replies go to ${first}'s sessions. The team will see yours.` };
+        }
+        const state = replyCheck?.id === replyTo.id ? replyCheck.state : null;
+        const small =
+          state === null
+            ? "Checking where this goes..."
+            : state === "ready"
+              ? `Goes to that ${toolName} session. The team sees it too.`
+              : state === "closed"
+                ? "That session has closed. It gets this if you resume it within 24 hours. The team sees it now."
+                : state === "old"
+                  ? `Only the team will see this. The VibeCodes app on that Mac needs updating before ${toolName} can get it.`
+                  : state === "gone"
+                    ? `Only the team will see this. ${toolName} can't be reached any more.`
+                    : state === "none"
+                      ? "Only the team will see this."
+                      : "Could not check whether that session is still open. The team will see this.";
+        return { icon: "reply" as const, title, small };
+      }
+      return { icon: "reply" as const, title: `Replying to ${author?.full_name ?? "someone"}`, small: replyTo.body.slice(0, 80) };
+    }
+    // Promise delivery only to a tool that has a session to deliver to, and say nothing about
+    // sessions to a person who cannot use them (no session ever, or only an old Mac app).
+    const names = sessionsOffered
+      ? extractToolMentions(content, mentionable)
+          .filter((t) => sessions.some((x) => x.tool === t && !x.old))
+          .map((t) => SESSION_TOOL_NAMES[t])
+      : [];
+    if (names.length > 0) return { icon: "session" as const, title: `Goes to ${names.join(" and ")}`, small: "The team sees it too." };
+    return null;
+  })();
+
   return (
     <div className="shrink-0 border-t border-zinc-800 p-3">
+      {bar && (
+        <div
+          data-testid={replyTo ? "replying-to" : "goes-to"}
+          className="mb-2 flex items-start gap-2 rounded-md border border-l-2 border-zinc-800 border-l-[#8e51ff] bg-[#111113] px-2 py-1.5 text-zinc-400"
+        >
+          {bar.icon === "reply" ? <Reply className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> : <SquareTerminal className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />}
+          <div className="min-w-0 flex-1">
+            <b className="block truncate text-xs font-medium text-zinc-200">{bar.title}</b>
+            <small data-testid="goes-to-line" className="block text-[11px] leading-snug text-zinc-400">
+              {bar.small}
+            </small>
+          </div>
+          {replyTo && (
+            <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="shrink-0 text-zinc-400 hover:text-zinc-100">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
       <div className="relative">
+        {choice && (
+          <div role="group" aria-label="Which session" data-testid="session-choice" className="absolute bottom-full left-0 z-50 mb-1 w-[272px] max-w-full rounded-lg border bg-popover p-1 shadow-md">
+            {choice.filter((c) => !answered[c.tool]).map((c) => (
+              <div key={c.tool}>
+                <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Which {SESSION_TOOL_NAMES[c.tool]} is this for?</div>
+                {c.options.map((o) => (
+                  <button
+                    key={o.sid}
+                    type="button"
+                    onClick={() => answerChoice(c.tool, o.sid)}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent/50"
+                  >
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-violet-500/15 text-violet-300">
+                      <SquareTerminal className="h-3 w-3" />
+                    </span>
+                    <div className="flex flex-col leading-tight">
+                      <span>{SESSION_TOOL_NAMES[c.tool]}</span>
+                      <span className="text-[11px] text-muted-foreground">{sessionDetail(o.label, c.tool, null)}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ))}
+            <div className="mt-1 border-t border-border pt-1">
+              <button
+                type="button"
+                onClick={() => void submit({}, false)}
+                className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors hover:bg-accent/50"
+              >
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-700/50 text-zinc-300">
+                  <X className="h-3 w-3" />
+                </span>
+                <div className="flex flex-col leading-tight">
+                  <span>Don&apos;t pass it on</span>
+                  <span className="text-[11px] text-muted-foreground">Just post it in the chat</span>
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
         {mentionQuery !== null && (
-          <MentionAutocomplete filteredMembers={filtered} selectedIndex={mentionIndex} onSelect={selectMention} peopleFirst />
+          <MentionAutocomplete
+            filteredMembers={filtered}
+            selectedIndex={mentionIndex}
+            onSelect={selectMention}
+            peopleFirst
+            sessions={sessionOptions}
+            onSelectSession={selectSession}
+          />
         )}
         <div className="flex items-end gap-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2">
           <textarea
@@ -492,7 +809,11 @@ function Composer() {
             value={content}
             maxLength={TEAM_CHAT_MAX_LENGTH}
             rows={2}
-            placeholder="Message the team..."
+            placeholder={
+              sessionsOffered
+                ? `Message your team or @${SESSION_TOOL_NAMES[canMessageSessions ? openTools(sessions)[0] : launchTool]}...`
+                : "Message your team..."
+            }
             aria-label="Message the team"
             onChange={(e) => {
               update(e.target.value);
@@ -665,11 +986,88 @@ export function SearchPane({ onClose }: { onClose: () => void }) {
 
 export const CHAT_PANEL_WIDTH_PX = 380;
 
-export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
+/** The empty chat when you have a session open that can take a message (the approved design). */
+function EmptyChatGuide({
+  onlyMe,
+  tools,
+  sessionCount,
+  onWrite,
+  launch,
+}: {
+  onlyMe: boolean;
+  tools: (typeof TOOL_ORDER)[number][];
+  sessionCount: number;
+  onWrite: (text: string) => void;
+  /**
+   * Only when no session is open: offers to start one. `tool` is the tool the launch will start;
+   * `button` is the board's own launch button (absent where this person cannot launch from here).
+   */
+  launch?: { tool: (typeof TOOL_ORDER)[number]; button: React.ReactNode };
+}) {
+  const names = tools.map((t) => `@${SESSION_TOOL_NAMES[t]}`);
+  const nameList = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0];
+  const where =
+    tools.length > 1
+      ? "It goes to the matching session you have open on this project."
+      : sessionCount > 1
+        ? `It goes to one of your open ${SESSION_TOOL_NAMES[tools[0]]} sessions, and you choose which before it is sent.`
+        : "It goes to the session you have open on this project.";
+  return (
+    <div className="px-4 py-3" data-testid="chat-empty-guide">
+      <h3 className="mb-3.5 text-sm font-semibold text-zinc-100">What you can do here</h3>
+      <ul className="m-0 list-none space-y-[18px] p-0">
+        <li className="flex gap-3">
+          <SquareTerminal className="mt-0.5 h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
+          <div>
+            <b className="text-[13px] font-semibold text-zinc-100">Ask your AI session</b>
+            {launch ? (
+              <p className="mb-2 mt-0.5 text-[13px] text-zinc-400">
+                You don&apos;t have one open on this project. Start one, then type{" "}
+                <code className="rounded bg-zinc-800 px-1 text-zinc-200">@{SESSION_TOOL_NAMES[launch.tool]}</code> here to message it.
+              </p>
+            ) : (
+              <p className="mb-2 mt-0.5 text-[13px] text-zinc-400">
+                Type <code className="rounded bg-zinc-800 px-1 text-zinc-200">{nameList}</code> and your question. {where}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {launch?.button}
+              {tools.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => onWrite(`@${SESSION_TOOL_NAMES[t]} `)}
+                  className="min-h-10 rounded-md border border-zinc-700 px-3 text-xs font-medium text-zinc-100 hover:bg-zinc-800 sm:min-h-8"
+                >
+                  Write to @{SESSION_TOOL_NAMES[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </li>
+        <li className="flex gap-3">
+          <Users className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" aria-hidden="true" />
+          <div>
+            <b className="text-[13px] font-semibold text-zinc-100">Talk to your team</b>
+            <p className="mt-0.5 text-[13px] text-zinc-400">
+              {onlyMe
+                ? "You're the only person on this team so far. Invite people from the project page."
+                : "No messages yet. Say hello, or @mention an agent to ask it something. Agents can read and post here too."}
+            </p>
+          </div>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+export function TeamChatPanel({ ideaTitle, launchInfo }: { ideaTitle?: string; launchInfo?: ChatLaunchInfo }) {
   const {
     currentUserId, open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
     newFromId, focusMessageId, setFocusMessageId, mentionable, reportAtNewest, ideaId,
+    canMessageSessions, sessionsOffered, sessions, requestDraft,
   } = useTeamChat();
+  const launchTool = useViewerTerminalAgent() ?? "claude";
   const telegram = useTelegramPanelInfo(ideaId, open);
   const me = currentUserId;
   const [searching, setSearching] = useState(false);
@@ -686,7 +1084,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
   // From 768px up the panel sits beside the board, not over it (from 1024px it runs the full
   // window height and the terminal dock stops at its left edge; below that it sits above the dock): the board page reserves this
   // much room on its right (see the board page's root) so columns, the Launch button and the
-  // Team chat button stay in view. Below 768px the panel fills the screen and the board page
+  // Chat button stay in view. Below 768px the panel fills the screen and the board page
   // ignores the variable.
   useEffect(() => {
     if (!open) return;
@@ -782,7 +1180,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
 
   return (
     <aside
-      aria-label="Team chat"
+      aria-label="Chat"
       className="fixed inset-x-0 top-0 bottom-0 md:bottom-[var(--vc-term-dock-inset,0px)] lg:bottom-0 z-[60] flex flex-col border-zinc-800 bg-zinc-950 shadow-2xl md:z-40 md:inset-x-auto md:right-0 md:top-16 md:w-[380px] md:border-l"
     >
       <header className="shrink-0 border-b border-zinc-800 px-3 py-2">
@@ -797,7 +1195,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
           </button>
           <MessageSquare className="hidden h-4 w-4 text-zinc-300 md:block" />
           <h2 className="min-w-0 truncate text-sm font-semibold text-zinc-100">
-            Team chat
+            Chat
             {ideaTitle && (
               <span className="font-normal text-zinc-400 md:hidden">
                 {" "}
@@ -818,7 +1216,7 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              aria-label="Close team chat"
+              aria-label="Close chat"
               className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800"
             >
               <X className="h-4 w-4" />
@@ -899,16 +1297,42 @@ export function TeamChatPanel({ ideaTitle }: { ideaTitle?: string }) {
                 <button type="button" className="underline" onClick={reload}>Try again</button>
               </div>
             ) : messages.length === 0 ? (
-              <div className="px-6 py-8 text-center text-sm text-zinc-400">
-                <p className="font-medium text-zinc-200">
-                  {onlyMe ? "You're the only person on this team so far." : "No messages yet."}
-                </p>
-                <p className="mt-1">
-                  {onlyMe
-                    ? "Invite people from the project page. Meanwhile, @mention an agent to ask it something: agents can read and post here too."
-                    : "Say hello, or @mention an agent to ask it something. Agents can read and post here too."}
-                </p>
-              </div>
+              sessionsOffered ? (
+                <EmptyChatGuide
+                  onlyMe={onlyMe}
+                  tools={openTools(sessions)}
+                  sessionCount={sessions.filter((x) => !x.old).length}
+                  onWrite={requestDraft}
+                  launch={
+                    canMessageSessions
+                      ? undefined
+                      : {
+                          tool: launchTool,
+                          button: launchInfo && (
+                            <LaunchClaudeCodeButton
+                              variant="board"
+                              appearance="chat-guide"
+                              ideaId={ideaId}
+                              ideaTitle={ideaTitle ?? ""}
+                              ideaGithubUrl={launchInfo.ideaGithubUrl}
+                              recordedProjectPaths={launchInfo.recordedProjectPaths}
+                            />
+                          ),
+                        }
+                  }
+                />
+              ) : (
+                <div className="px-6 py-8 text-center text-sm text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    {onlyMe ? "You're the only person on this team so far." : "No messages yet."}
+                  </p>
+                  <p className="mt-1">
+                    {onlyMe
+                      ? "Invite people from the project page. Meanwhile, @mention an agent to ask it something: agents can read and post here too."
+                      : "Say hello, or @mention an agent to ask it something. Agents can read and post here too."}
+                  </p>
+                </div>
+              )
             ) : (
               <>
                 {hasMore && (

@@ -1521,6 +1521,7 @@ export type Database = {
           created_at: string;
           search: unknown;
           session_tool: "claude" | "codex" | "antigravity" | null;
+          reply_to_message_id: string | null;
         };
         Insert: {
           id?: string;
@@ -1534,6 +1535,7 @@ export type Database = {
           deleted_by?: string | null;
           created_at?: string;
           session_tool?: "claude" | "codex" | "antigravity" | null;
+          reply_to_message_id?: string | null;
         };
         Update: {
           id?: string;
@@ -1547,8 +1549,16 @@ export type Database = {
           deleted_by?: string | null;
           created_at?: string;
           session_tool?: "claude" | "codex" | "antigravity" | null;
+          reply_to_message_id?: string | null;
         };
         Relationships: [
+          {
+            foreignKeyName: "team_chat_messages_reply_fk";
+            columns: ["reply_to_message_id"];
+            isOneToOne: false;
+            referencedRelation: "team_chat_messages";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "team_chat_messages_idea_id_fkey";
             columns: ["idea_id"];
@@ -1717,6 +1727,97 @@ export type Database = {
           {
             foreignKeyName: "chat_app_setups_user_id_fkey";
             columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      team_chat_handovers: {
+        Row: {
+          id: string;
+          message_id: string;
+          idea_id: string;
+          owner_id: string;
+          tool: "claude" | "codex" | "antigravity";
+          target_sid: string | null;
+          state: "choosing" | "waiting" | "handing" | "passed" | "unsure" | "cancelled" | "expired" | "refused";
+          reason: string | null;
+          claim_id: string | null;
+          claimed_at: string | null;
+          passed_at: string | null;
+          owner_spoke_at: string | null;
+          target_label: string | null;
+          tg_chat_id: string | null;
+          tg_question_message_id: string | null;
+          tg_status_message_id: string | null;
+          tg_shown_reason: string | null;
+          any_tool: boolean;
+          created_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          id?: string;
+          message_id: string;
+          idea_id: string;
+          owner_id: string;
+          tool: "claude" | "codex" | "antigravity";
+          target_sid?: string | null;
+          state?: "choosing" | "waiting" | "handing" | "passed" | "unsure" | "cancelled" | "expired" | "refused";
+          reason?: string | null;
+          claim_id?: string | null;
+          claimed_at?: string | null;
+          passed_at?: string | null;
+          owner_spoke_at?: string | null;
+          target_label?: string | null;
+          tg_chat_id?: string | null;
+          tg_question_message_id?: string | null;
+          tg_status_message_id?: string | null;
+          tg_shown_reason?: string | null;
+          any_tool?: boolean;
+          created_at?: string;
+          expires_at?: string;
+        };
+        Update: {
+          id?: string;
+          message_id?: string;
+          idea_id?: string;
+          owner_id?: string;
+          tool?: "claude" | "codex" | "antigravity";
+          target_sid?: string | null;
+          state?: "choosing" | "waiting" | "handing" | "passed" | "unsure" | "cancelled" | "expired" | "refused";
+          reason?: string | null;
+          claim_id?: string | null;
+          claimed_at?: string | null;
+          passed_at?: string | null;
+          owner_spoke_at?: string | null;
+          target_label?: string | null;
+          tg_chat_id?: string | null;
+          tg_question_message_id?: string | null;
+          tg_status_message_id?: string | null;
+          tg_shown_reason?: string | null;
+          any_tool?: boolean;
+          created_at?: string;
+          expires_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "team_chat_handovers_message_id_fkey";
+            columns: ["message_id"];
+            isOneToOne: false;
+            referencedRelation: "team_chat_messages";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "team_chat_handovers_idea_id_fkey";
+            columns: ["idea_id"];
+            isOneToOne: false;
+            referencedRelation: "ideas";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "team_chat_handovers_owner_id_fkey";
+            columns: ["owner_id"];
             isOneToOne: false;
             referencedRelation: "users";
             referencedColumns: ["id"];
@@ -3697,6 +3798,11 @@ export type Database = {
         // How the agent ended (migration 00209, card 4cd8270f): "signal 9" /
         // "code 1" from the relay's bridge_ended callback; null otherwise.
         end_detail: string | null;
+        chat_ready_at: string | null;
+        chat_app_version: string | null;
+        chat_machine: string | null;
+        chat_conversation_id: string | null;
+        chat_state: "ready" | "busy" | "not_ready" | null;
       };
       Insert: {
         id?: string;
@@ -3716,6 +3822,11 @@ export type Database = {
         e2ee_session_key?: string | null;
         agent?: "claude" | "codex" | "antigravity";
         end_detail?: string | null;
+        chat_ready_at?: string | null;
+        chat_app_version?: string | null;
+        chat_machine?: string | null;
+        chat_conversation_id?: string | null;
+        chat_state?: "ready" | "busy" | "not_ready" | null;
       };
       Update: {
         id?: string;
@@ -3735,6 +3846,11 @@ export type Database = {
         e2ee_session_key?: string | null;
         agent?: "claude" | "codex" | "antigravity";
         end_detail?: string | null;
+        chat_ready_at?: string | null;
+        chat_app_version?: string | null;
+        chat_machine?: string | null;
+        chat_conversation_id?: string | null;
+        chat_state?: "ready" | "busy" | "not_ready" | null;
       };
       Relationships: [
         {
@@ -4095,6 +4211,29 @@ export type Database = {
       consume_chat_app_code: {
         Args: { p_app: string; p_code_hash: string; p_external_id: string; p_username: string | null; p_display_name: string | null };
         Returns: { outcome: string; owner_id: string | null }[];
+      };
+      claim_team_chat_handover: {
+        Args: { p_sid: string };
+        Returns: {
+          handover_id: string;
+          claim_id: string;
+          tool: string;
+          body: string;
+          author_name: string | null;
+          posted_via: string;
+          sent_at: string;
+          project_title: string | null;
+          reply_body: string | null;
+          reply_was_mine: boolean | null;
+        }[];
+      };
+      finish_team_chat_handover: {
+        Args: { p_id: string; p_claim_id: string; p_result: string; p_reason?: string };
+        Returns: string | null;
+      };
+      choose_team_chat_handover: {
+        Args: { p_id: string; p_owner: string; p_sid: string; p_label?: string };
+        Returns: boolean;
       };
       team_chat_context: {
         Args: { p_idea_id: string; p_message_id: string };

@@ -59,6 +59,10 @@ async function openRawLeg(relayUrl, session, role, token) {
   return leg;
 }
 
+/** Wait until the stand-in relay has FILED the leg (it checks the token first, so "open" on the client is earlier). */
+const registered = (relay, session, role) =>
+  waitFor(() => relay.sessions.get(session)?.[role] != null, 5000, `relay to register the ${role} leg`);
+
 const hasFrame = (leg, pred) => leg.texts.some(pred);
 
 /** Mint a token pair with a tiny TTL, then wait until it is PROVABLY expired. */
@@ -85,6 +89,8 @@ test("(1) aged session: BOTH legs drop past the TTL, reattach with the SAME expi
   // Establish while the tokens are still live (TTL bounds establishment).
   let browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
   let bridge = await openRawLeg(relay.url, session, "bridge", tokens.bridge);
+  await registered(relay, session, "browser");
+  await registered(relay, session, "bridge");
 
   // Age the session past the token TTL, then drop BOTH legs (sleep-style 1006).
   await ageOut();
@@ -143,6 +149,7 @@ test("(3) foreign-owner EXPIRED token against a held session → 4006; survivor 
   const browser = await openRawLeg(relay.url, session, "browser", a.browser);
   t.after(() => { try { browser.ws.terminate(); } catch { /* */ } });
   const bridge = await openRawLeg(relay.url, session, "bridge", a.bridge);
+  await registered(relay, session, "bridge");
   bridge.ws.terminate();
   await waitFor(() => relay.sessions.get(session)?.bridge == null, 5000, "bridge slot freed (held)");
 
@@ -169,6 +176,8 @@ test("(4) reattach after grace expiry (session reaped, owner released) → 4006"
 
   const browser = await openRawLeg(relay.url, session, "browser", tokens.browser);
   const bridge = await openRawLeg(relay.url, session, "bridge", tokens.bridge);
+  await registered(relay, session, "browser");
+  await registered(relay, session, "bridge");
 
   // Drop both and let the tiny grace window elapse → old teardown, owner released.
   browser.ws.terminate();

@@ -57,7 +57,7 @@ const messageMap = {
   discussion: "started a discussion on",
   discussion_reply: "replied to a discussion on",
   discussion_mention: "mentioned you in a discussion on",
-  team_chat_mention: "mentioned you in team chat on",
+  team_chat_mention: "mentioned you in chat on",
   step_compliance: "completed a step that didn't follow its assigned agent on",
 };
 
@@ -65,7 +65,7 @@ const agentMessageMap: Record<string, string> = {
   task_mention: "mentioned your agent in a task on",
   comment_mention: "mentioned your agent in a comment on",
   discussion_mention: "mentioned your agent in a discussion on",
-  team_chat_mention: "mentioned your agent in team chat on",
+  team_chat_mention: "mentioned your agent in chat on",
   discussion_reply: "replied to your agent in a discussion on",
 };
 

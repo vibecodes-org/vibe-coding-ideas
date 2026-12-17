@@ -15,6 +15,8 @@ const actions = vi.hoisted(() => ({
   deleteTeamChatMessage: vi.fn(),
   searchTeamChat: vi.fn(),
   getTeamChatContext: vi.fn(),
+  listMyChatSessions: vi.fn().mockResolvedValue({ ok: true, sessions: [] }),
+  getMyChatAppGuess: vi.fn().mockResolvedValue({ ok: true, recentEnough: false }),
 }));
 vi.mock("@/actions/team-chat", () => actions);
 
@@ -24,17 +26,27 @@ const realtime = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => {
-    const channel = {
-      on: (_e: string, _f: unknown, cb: (payload: unknown) => void) => {
-        realtime.onChange = cb;
-        return channel;
-      },
-      subscribe: (cb: (status: string) => void) => {
-        realtime.onStatus = cb;
-        return channel;
-      },
+    // Only the messages channel drives these tests; the hand-over status channel is a quiet stub.
+    const make = (live: boolean) => {
+      const channel = {
+        on: (_e: string, _f: unknown, cb: (payload: unknown) => void) => {
+          if (live) realtime.onChange = cb;
+          return channel;
+        },
+        subscribe: (cb?: (status: string) => void) => {
+          if (live && cb) realtime.onStatus = cb;
+          return channel;
+        },
+      };
+      return channel;
     };
-    return { channel: () => channel, removeChannel: vi.fn() };
+    const rows = {
+      select: () => rows,
+      eq: () => rows,
+      order: () => rows,
+      limit: () => Promise.resolve({ data: [], error: null }),
+    };
+    return { channel: (name: string) => make(name.startsWith("team-chat:")), removeChannel: vi.fn(), from: () => rows };
   },
 }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
@@ -245,6 +257,17 @@ describe("the list and unread through loads and reconnects (provider and panel t
     expect(text("unread")).toBe("0");
     await incoming({ ...row(31, "me"), posted_via: "ai_session" } as never);
     expect(text("unread")).toBe("1");
+  });
+  it("my own Telegram message counts as unread while closed, and opening the chat clears it", async () => {
+    mount({ open: false, unread: 0 });
+    await flush();
+    await incoming({ ...row(30, "me"), posted_via: "telegram" } as never);
+    expect(text("unread")).toBe("1");
+    await incoming({ ...row(31, "me"), posted_via: "board" } as never);
+    expect(text("unread")).toBe("1");
+    fireEvent.click(screen.getByText("open"));
+    await flush();
+    expect(text("unread")).toBe("0");
   });
   it("b. a failed refetch does not stop unread clearing at the newest message", async () => {
     mount({ open: false, unread: 0 });
@@ -817,5 +840,102 @@ describe("a missed message, with a server that applies the real rule", () => {
     await beating;
     await flush();
     expect(text("unread")).toBe("0");
+  });
+});
+
+
+describe("talking about sessions when none is open (the app-version guess)", () => {
+  function OfferProbe() {
+    const c = useTeamChat();
+    return (
+      <div>
+        <span data-testid="offered">{String(c.sessionsOffered)}</span>
+        <span data-testid="can">{String(c.canMessageSessions)}</span>
+      </div>
+    );
+  }
+  const mountOffer = () =>
+    render(
+      <TeamChatProvider ideaId="idea" currentUserId="me" isOwner mentionable={[me, priya]} cards={[]}>
+        <OfferProbe />
+      </TeamChatProvider>
+    );
+  const open = (tool = "claude") => ({ sid: "s1", tool, label: tool, machine: "Mac", old: false });
+  const oldOne = () => ({ sid: "old-claude", tool: "claude", label: "claude", machine: null, old: true });
+
+  beforeEach(() => {
+    actions.getTeamChatSummary.mockResolvedValue({ lastReadAt: null, unreadCount: 0, here: [], away: [], agentCount: 0 });
+    actions.listMyChatSessions.mockResolvedValue({ ok: true, sessions: [] });
+    actions.getMyChatAppGuess.mockResolvedValue({ ok: true, recentEnough: false });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is offered when none is open and the newest app was recent enough", async () => {
+    actions.getMyChatAppGuess.mockResolvedValue({ ok: true, recentEnough: true });
+    mountOffer();
+    await flush();
+    await flush();
+    expect(text("offered")).toBe("true");
+    expect(text("can")).toBe("false");
+  });
+
+  it("is not offered when the newest app was too old", async () => {
+    mountOffer();
+    await flush();
+    await flush();
+    expect(text("offered")).toBe("false");
+  });
+
+  it.each([
+    ["answers an error", () => actions.getMyChatAppGuess.mockResolvedValue({ ok: false, error: "x" })],
+    ["throws", () => actions.getMyChatAppGuess.mockRejectedValue(new Error("offline"))],
+  ])("keeps today's wording when the read %s", async (_n, arrange) => {
+    arrange();
+    mountOffer();
+    await flush();
+    await flush();
+    expect(text("offered")).toBe("false");
+  });
+
+  it("does not offer when the list of open sessions could not be read, even with a good guess", async () => {
+    actions.getMyChatAppGuess.mockResolvedValue({ ok: true, recentEnough: true });
+    actions.listMyChatSessions.mockResolvedValue({ ok: false, error: "x" });
+    mountOffer();
+    await flush();
+    await flush();
+    expect(text("offered")).toBe("false");
+  });
+
+  it("lets an open session's own app decide: only an old one open is not offered, whatever the guess", async () => {
+    actions.getMyChatAppGuess.mockResolvedValue({ ok: true, recentEnough: true });
+    actions.listMyChatSessions.mockResolvedValue({ ok: true, sessions: [oldOne()] });
+    mountOffer();
+    await flush();
+    await flush();
+    expect(text("offered")).toBe("false");
+  });
+
+  it("an open session that can take a message is offered whatever the guess says", async () => {
+    actions.listMyChatSessions.mockResolvedValue({ ok: true, sessions: [open()] });
+    mountOffer();
+    await flush();
+    await flush();
+    expect(text("offered")).toBe("true");
+    expect(text("can")).toBe("true");
+  });
+
+  it("does not flicker when a session closes, nor when a later read fails", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    actions.getMyChatAppGuess.mockResolvedValue({ ok: true, recentEnough: true });
+    actions.listMyChatSessions.mockResolvedValue({ ok: true, sessions: [open()] });
+    mountOffer();
+    await flush();
+    await flush();
+    expect(text("offered")).toBe("true");
+    actions.listMyChatSessions.mockResolvedValue({ ok: true, sessions: [] });
+    actions.getMyChatAppGuess.mockResolvedValue({ ok: false, error: "x" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(text("can")).toBe("false");
+    expect(text("offered")).toBe("true");
   });
 });

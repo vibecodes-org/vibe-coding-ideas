@@ -2,7 +2,7 @@ import { test, expect } from "../fixtures/auth";
 import { EXPECT_TIMEOUT } from "../fixtures/constants";
 import { createTestIdea, createTestBoardWithTasks, cleanupIdeas, getTestUserId, scopedTitle } from "../fixtures/test-data";
 
-// Taller team chat (A1, A2, A4, A6, A7): measured on the real elements at several widths.
+// Taller chat (A1, A2, A4, A6, A7): measured on the real elements at several widths.
 // With no session open the terminal shows as its folded bar, so both edges can be measured here.
 // An open terminal needs a live helper session, so that part is checked live.
 
@@ -33,11 +33,11 @@ for (const [w, h, layout] of CASES) {
     await page.setViewportSize({ width: w, height: h });
     await page.goto(`/ideas/${ideaId}/board`);
     await page.waitForLoadState("domcontentloaded");
-    const button = page.getByRole("button", { name: /^Team chat/ });
+    const button = page.getByRole("button", { name: /^Chat/ });
     await expect(button).toBeVisible({ timeout: EXPECT_TIMEOUT });
     const dock = page.locator("div.fixed.bottom-0.z-40").filter({ has: page.getByRole("button", { name: /^My terminal sessions/ }) });
     await expect(dock).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    const aside = page.getByRole("complementary", { name: "Team chat" });
+    const aside = page.getByRole("complementary", { name: "Chat" });
 
     const edges = async () => {
       const d = (await dock.boundingBox())!;

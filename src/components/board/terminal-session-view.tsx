@@ -1175,7 +1175,7 @@ export function TerminalSessionView({
           <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-[11px] text-amber-300">
             <Info className="h-3 w-3 shrink-0" />
             <span className="flex-1">
-              History from before you reconnected isn&apos;t shown here — it&apos;s still in Claude&apos;s context.
+              History from before you reconnected isn&apos;t shown here — it&apos;s still in {AGENT_LABEL[entry.agent === "codex" || entry.agent === "antigravity" ? entry.agent : "claude"]}&apos;s context.
             </span>
             <button
               type="button"
