@@ -177,12 +177,55 @@ export async function chatHandoverBlocksApproval(
   const sids = new Set((data ?? []).map((r) => r.target_sid as string));
   if (sids.size === 0) return null;
   if (callerSid) return CHAT_APPROVAL_REFUSAL;
-  // Unknown caller: any of the person's sessions that is still open and holds one blocks it.
-  // A session that has ended cannot be the one asking, so it must not block for good.
+  // Unknown caller: it blocks when a session that is still open holds one, or when an open session
+  // is the same conversation as a holder (a resumed session has a new session id, so the session
+  // that holds the message has ended). A holder that ended with no resumed partner blocks nothing.
   try {
     const open = await activeRows(ctx, owner);
-    return open.some((r) => sids.has(r.sid) && Date.parse(r.expires_at) > Date.now()) ? CHAT_APPROVAL_REFUSAL : null;
+    const openSids = new Set(open.filter((r) => Date.parse(r.expires_at) > Date.now()).map((r) => r.sid));
+    for (const sid of sids) if (openSids.has(sid)) return CHAT_APPROVAL_REFUSAL;
+    return (await openPartnerOfHolder(ctx, owner, ideaId, Array.from(sids), openSids)) ? CHAT_APPROVAL_REFUSAL : null;
   } catch {
     return cantTell;
   }
+}
+
+/**
+ * True when a session that is open now is the same conversation (same person, project, tool and
+ * non-empty conversation id) as one of the holders. Throws when it can't be read, so the caller refuses.
+ */
+async function openPartnerOfHolder(ctx: McpContext, owner: string, ideaId: string, holders: string[], openSids: Set<string>): Promise<boolean> {
+  if (openSids.size === 0) return false;
+  const { data: held, error } = await ctx.supabase
+    .from("terminal_sessions")
+    .select("sid, agent, chat_conversation_id")
+    .eq("user_id", owner)
+    .eq("idea_id", ideaId)
+    .in("sid", holders)
+    .range(0, 999);
+  if (error) throw new Error(error.message);
+  const keyOf = (r: { agent: string; chat_conversation_id: string | null }) =>
+    typeof r.chat_conversation_id === "string" && r.chat_conversation_id.trim() !== "" ? `${r.agent}\u0000${r.chat_conversation_id.trim()}` : null;
+  const wanted = new Set<string>();
+  const convs = new Set<string>();
+  for (const r of (held ?? []) as { agent: string; chat_conversation_id: string | null }[]) {
+    const k = keyOf(r);
+    if (k) {
+      wanted.add(k);
+      convs.add((r.chat_conversation_id as string).trim());
+    }
+  }
+  if (wanted.size === 0) return false;
+  const { data: same, error: sameError } = await ctx.supabase
+    .from("terminal_sessions")
+    .select("sid, agent, chat_conversation_id")
+    .eq("user_id", owner)
+    .eq("idea_id", ideaId)
+    .in("chat_conversation_id", Array.from(convs))
+    .range(0, 999);
+  if (sameError) throw new Error(sameError.message);
+  return ((same ?? []) as { sid: string; agent: string; chat_conversation_id: string | null }[]).some((r) => {
+    const k = keyOf(r);
+    return !!k && wanted.has(k) && openSids.has(r.sid);
+  });
 }

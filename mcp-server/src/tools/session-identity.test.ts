@@ -160,3 +160,52 @@ describe("approve_step guard follows a resumed conversation", () => {
     expect(await chatHandoverBlocksApproval(convCtx({ conv: null, unanswered: [SID] }), IDEA, from())).toBe(CHAT_APPROVAL_REFUSAL);
   });
 });
+
+// Round 3: a caller that can't be identified (update_step never passes it; approve_step and skip_step
+// may leave it out) after a resume. The old session that holds the message has ended; the resumed one is open.
+describe("an unknown caller after a resume", () => {
+  const ENDED = "sid-ended-holder";
+  function resumedCtx(o: { holderConv: string | null; openConv: string | null; openAgent?: string; open?: boolean; readFails?: "holder" | "partner" } = { holderConv: "c1", openConv: "c1" }): McpContext {
+    const open = o.open === false ? [] : [row(SID)];
+    const fake = fakeSupabase({
+      tables: {
+        terminal_sessions: (call) => {
+          const inCol = call.filters.find(([k]) => k === "in")?.[1] as unknown[] | undefined;
+          if (inCol && inCol[0] === "sid") return o.readFails === "holder" ? { data: null, error: { message: "boom" } } : { data: [{ sid: ENDED, agent: "codex", chat_conversation_id: o.holderConv }] };
+          if (inCol && inCol[0] === "chat_conversation_id") {
+            return o.readFails === "partner" ? { data: null, error: { message: "boom" } } : { data: [{ sid: ENDED, agent: "codex", chat_conversation_id: o.holderConv }, { sid: SID, agent: o.openAgent ?? "codex", chat_conversation_id: o.openConv }] };
+          }
+          return { data: open };
+        },
+        team_chat_handovers: () => ({ data: [{ target_sid: ENDED }] }),
+      },
+    });
+    lastCalls = fake.calls;
+    return { supabase: fake.client as never, serverSupabase: fake.client as never, userId: "u1" };
+  }
+  it("is refused when an open session is the same conversation as the holder (fails before the fix)", async () => {
+    expect(await chatHandoverBlocksApproval(resumedCtx(), IDEA, undefined)).toBe(CHAT_APPROVAL_REFUSAL);
+  });
+  it("is refused for an unproven session value too", async () => {
+    expect(await chatHandoverBlocksApproval(resumedCtx(), IDEA, "sid-one.wrongproof")).toBe(CHAT_APPROVAL_REFUSAL);
+  });
+  it("is not refused when the open session has a different conversation, a different tool, or no conversation id", async () => {
+    expect(await chatHandoverBlocksApproval(resumedCtx({ holderConv: "c1", openConv: "c2" }), IDEA, undefined)).toBeNull();
+    expect(await chatHandoverBlocksApproval(resumedCtx({ holderConv: "c1", openConv: "c1", openAgent: "claude" }), IDEA, undefined)).toBeNull();
+    expect(await chatHandoverBlocksApproval(resumedCtx({ holderConv: null, openConv: null }), IDEA, undefined)).toBeNull();
+    expect(await chatHandoverBlocksApproval(resumedCtx({ holderConv: "  ", openConv: "  " }), IDEA, undefined)).toBeNull();
+  });
+  it("a long-closed holder with no open session at all does not block", async () => {
+    expect(await chatHandoverBlocksApproval(resumedCtx({ holderConv: "c1", openConv: "c1", open: false }), IDEA, undefined)).toBeNull();
+  });
+  it("refuses when either lookup fails", async () => {
+    expect(await chatHandoverBlocksApproval(resumedCtx({ holderConv: "c1", openConv: "c1", readFails: "holder" }), IDEA, undefined)).toMatch(/Can't check/);
+    expect(await chatHandoverBlocksApproval(resumedCtx({ holderConv: "c1", openConv: "c1", readFails: "partner" }), IDEA, undefined)).toMatch(/Can't check/);
+  });
+  it("looks the partners up by the same person and project", async () => {
+    await chatHandoverBlocksApproval(resumedCtx(), IDEA, undefined);
+    const f = lastCalls.filter((c) => c.table === "terminal_sessions" && c.filters.some(([k]) => k === "in")).flatMap((c) => c.filters);
+    expect(f).toContainEqual(["eq", ["user_id", "u1"]]);
+    expect(f).toContainEqual(["eq", ["idea_id", IDEA]]);
+  });
+});
