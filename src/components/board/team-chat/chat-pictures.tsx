@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, Download, X, ImageOff } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -167,8 +168,10 @@ function PictureViewer({
     a.click();
     a.remove();
   }
-  return (
-    <div role="dialog" aria-modal="true" aria-label={p.name} className="fixed inset-0 z-[100] flex flex-col bg-black/85" onClick={onClose}>
+  // Drawn straight on the page (not inside the chat panel): the panel sits under the site's top and
+  // bottom bars, which would otherwise cover the viewer's own buttons.
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={p.name} className="fixed inset-0 z-[100] flex flex-col bg-black/85" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <div className="flex items-center gap-2 px-3 py-2.5 text-[13px] text-white" onClick={(e) => e.stopPropagation()}>
         <div className="min-w-0 flex-1">
           <b className="block truncate font-semibold">{p.name}</b>
@@ -204,6 +207,7 @@ function PictureViewer({
         )}
       </div>
       {pictures.length > 1 && <div className="pb-3.5 text-center text-xs text-zinc-400">{i + 1} of {pictures.length}</div>}
-    </div>
+    </div>,
+    document.body,
   );
 }
