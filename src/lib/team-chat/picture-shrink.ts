@@ -1,4 +1,7 @@
-import sharp from "sharp";
+// sharp is loaded on first use, never at import: this module is part of the whole remote MCP route,
+// and a sharp that fails to load must not take every tool down.
+import { logger } from "@/lib/logger";
+import type sharpType from "sharp";
 
 /** The longest side a session is given. Larger pictures cost the model more and add nothing. */
 export const MODEL_PICTURE_MAX_EDGE = 1568;
@@ -17,6 +20,13 @@ export interface ShrunkPicture {
  * readable picture.
  */
 export async function shrinkForModel(input: Buffer): Promise<ShrunkPicture> {
+  let sharp: typeof sharpType;
+  try {
+    sharp = (await import("sharp")).default;
+  } catch (e) {
+    logger.error("sharp could not be loaded", { error: e instanceof Error ? e.message : String(e) });
+    throw new Error("Pictures can't be opened just now. Try again later.");
+  }
   const base = () =>
     sharp(input, { animated: false, failOn: "error" })
       .rotate()
