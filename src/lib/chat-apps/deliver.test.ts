@@ -10,7 +10,7 @@ const delivery = (over: Partial<ChatAppDelivery> = {}): ChatAppDelivery => ({
   created_at: "", sent_at: null, ...over,
 });
 
-function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string; postedVia?: string; sessionTool?: string; msgAt?: string }) {
+function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string; postedVia?: string; sessionTool?: string; msgAt?: string; sid?: string | null; handovers?: { message_id: string }[]; asked?: boolean; failHandover?: boolean }) {
   let claimed = false;
   const fake = fakeSupabase({
     rpc: () => {
@@ -19,7 +19,9 @@ function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolea
       return { data: [opts.d ?? delivery()] };
     },
     tables: {
-      team_chat_messages: () => ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: "hello", posted_via: opts.postedVia ?? "board", session_tool: opts.sessionTool ?? null, deleted_at: opts.deleted ? "x" : null, created_at: opts.msgAt ?? "2026-12-14T10:00:00Z" } }),
+      team_chat_message_sessions: () => ({ data: opts.sid ? { sid: opts.sid } : null }),
+      team_chat_handovers: () => (opts.failHandover ? { data: null, error: { message: "db down" } } : { data: opts.handovers ?? [] }),
+      team_chat_messages: (c: FakeCall) => c.columns === "id" ? { data: opts.asked ? [{ id: "t1" }] : [] } : ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: "hello", posted_via: opts.postedVia ?? "board", session_tool: opts.sessionTool ?? null, deleted_at: opts.deleted ? "x" : null, created_at: opts.msgAt ?? "2026-12-14T10:00:00Z" } }),
       chat_app_links: (c: FakeCall) => ({ data: c.op === "select" ? { external_id: "555", blocked_at: opts.blockedLink ? "x" : null } : null }),
       chat_app_mutes: () => ({ data: opts.muted ? { idea_id: "i1" } : null }),
       team_chat_reads: () => ({ data: opts.read ? { last_read_at: opts.read } : null }),
@@ -72,6 +74,36 @@ describe("processDeliveries", () => {
     const call2 = await run(g, { kind: "ok", result: {} });
     expect(call2).not.toHaveBeenCalled();
     expect(last(g)).toMatchObject({ state: "skipped", reason: "already read" });
+  });
+  describe("an answer to the person's own Telegram message", () => {
+    const answer = { read: "2026-12-14T10:00:01Z", postedVia: "ai_session", sessionTool: "claude", sid: "s1", handovers: [{ message_id: "t1" }], asked: true };
+    it("is sent even when the site already showed it", async () => {
+      const f = setup(answer);
+      const call = await run(f, { kind: "ok", result: { message_id: 9 } });
+      expect(call).toHaveBeenCalledWith("sendMessage", expect.anything());
+      expect(last(f)).toMatchObject({ state: "sent" });
+      const h = f.calls.find((c) => c.table === "team_chat_handovers");
+      expect(h?.filters).toEqual(expect.arrayContaining([["eq", ["target_sid", "s1"]], ["eq", ["owner_id", "u1"]], ["eq", ["state", "passed"]]]));
+      const t = f.calls.find((c) => c.table === "team_chat_messages" && c.columns === "id");
+      expect(t?.filters).toEqual(expect.arrayContaining([["eq", ["author_id", "u1"]], ["eq", ["posted_via", "telegram"]]]));
+    });
+    it.each([
+      ["no session behind the post", { sid: null }],
+      ["no message passed to that session lately", { handovers: [] }],
+      ["the passed message was not theirs from Telegram", { asked: false }],
+      ["the post is not from an AI session", { postedVia: "board" }],
+    ])("is still skipped as read when %s", async (_n, o) => {
+      const f = setup({ ...answer, ...o });
+      const call = await run(f, { kind: "ok", result: {} });
+      expect(call).not.toHaveBeenCalled();
+      expect(last(f)).toMatchObject({ state: "skipped", reason: "already read" });
+    });
+    it("a failed read means try again soon, not skip", async () => {
+      const f = setup({ ...answer, failHandover: true });
+      const call = await run(f, { kind: "ok", result: {} });
+      expect(call).not.toHaveBeenCalled();
+      expect(last(f)).toMatchObject({ state: "pending" });
+    });
   });
   it("waits on a rate limit, retries a server fault, never resends an unknown result", async () => {
     let f = setup({});

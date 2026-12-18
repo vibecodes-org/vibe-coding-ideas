@@ -1,0 +1,9 @@
+{
+  "title": "Answers to your Telegram messages come back to Telegram",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When one of your AI sessions answers a message you sent from Telegram, the answer now always comes back to Telegram, even if the project's chat is open on the website. Before, it was held back as already read."
+    }
+  ]
+}
