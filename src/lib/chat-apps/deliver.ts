@@ -102,6 +102,45 @@ function readFailed(db: Client, d: ChatAppDelivery, what: string) {
   return finish(db, d, { state: "pending", dueInSec: backoffSeconds(d.attempts), reason: "database problem, retrying" });
 }
 
+/** How long after a Telegram message is passed to a session its posts still count as the answer. */
+export const TELEGRAM_ANSWER_WINDOW_MS = 30 * 60 * 1000;
+
+/**
+ * true when this AI session post comes from a session that, in the last
+ * half hour, was passed a message this person sent from Telegram. null when a
+ * read failed (try again, never skip for good).
+ */
+async function answersTheirTelegram(
+  db: Client,
+  msg: { id: string; created_at: string },
+  userId: string,
+): Promise<boolean | null> {
+  const { data: sess, error: e1 } = await db.from("team_chat_message_sessions").select("sid").eq("message_id", msg.id).maybeSingle();
+  if (e1) return null;
+  if (!sess?.sid) return false;
+  const postedAt = new Date(msg.created_at).getTime();
+  const { data: handovers, error: e2 } = await db
+    .from("team_chat_handovers")
+    .select("message_id")
+    .eq("target_sid", sess.sid)
+    .eq("owner_id", userId)
+    .eq("state", "passed")
+    .gte("passed_at", new Date(postedAt - TELEGRAM_ANSWER_WINDOW_MS).toISOString())
+    .lte("passed_at", msg.created_at);
+  if (e2) return null;
+  const ids = (handovers ?? []).map((h) => h.message_id);
+  if (ids.length === 0) return false;
+  const { data: asked, error: e3 } = await db
+    .from("team_chat_messages")
+    .select("id")
+    .in("id", ids)
+    .eq("author_id", userId)
+    .eq("posted_via", "telegram")
+    .limit(1);
+  if (e3) return null;
+  return (asked ?? []).length > 0;
+}
+
 async function handlePost(db: Client, d: ChatAppDelivery, call: Caller) {
   const [{ data: msg, error: msgErr }, { data: link, error: linkErr }] = await Promise.all([
     db.from("team_chat_messages").select("id, idea_id, author_id, body, posted_via, session_tool, deleted_at, created_at").eq("id", d.message_id).maybeSingle(),
@@ -121,7 +160,11 @@ async function handlePost(db: Client, d: ChatAppDelivery, call: Caller) {
   if (!onTeam) return finish(db, d, { state: "skipped", reason: "left the team" });
   if (mute) return finish(db, d, { state: "skipped", reason: "project switched off" });
   if (read && isAtOrAfter(read.last_read_at, msg.created_at)) {
-    return finish(db, d, { state: "skipped", reason: "already read" });
+    // Nick, 18 Dec: a person who asked from Telegram gets the answer there,
+    // even if the site is open somewhere and already showed it.
+    const answers = msg.posted_via === "ai_session" ? await answersTheirTelegram(db, msg, d.user_id) : false;
+    if (answers === null) return readFailed(db, d, "telegram handover");
+    if (!answers) return finish(db, d, { state: "skipped", reason: "already read" });
   }
   const kind = msg.posted_via === "ai_session" ? "ai_session" : author?.is_bot || msg.posted_via === "agent" ? "agent" : "person";
   const text = formatCopy({
