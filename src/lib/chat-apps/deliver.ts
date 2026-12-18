@@ -8,6 +8,7 @@ import { callTelegram, type TelegramOutcome } from "./telegram/api";
 import { syncHandoverMessages } from "./inbound";
 import { formatCopy } from "./telegram/format";
 import { parseSessionTool } from "@/lib/team-chat/session-label";
+import { answersTheirTelegram } from "./telegram-answer";
 
 type Client = SupabaseClient<Database>;
 type Caller = typeof callTelegram;
@@ -100,45 +101,6 @@ async function isOnTeam(db: Client, ideaId: string, userId: string): Promise<boo
 function readFailed(db: Client, d: ChatAppDelivery, what: string) {
   logger.warn("chat app delivery read failed", { id: d.id, what });
   return finish(db, d, { state: "pending", dueInSec: backoffSeconds(d.attempts), reason: "database problem, retrying" });
-}
-
-/** How long after a Telegram message is passed to a session its posts still count as the answer. */
-export const TELEGRAM_ANSWER_WINDOW_MS = 30 * 60 * 1000;
-
-/**
- * true when this AI session post comes from a session that, in the last
- * half hour, was passed a message this person sent from Telegram. null when a
- * read failed (try again, never skip for good).
- */
-async function answersTheirTelegram(
-  db: Client,
-  msg: { id: string; created_at: string },
-  userId: string,
-): Promise<boolean | null> {
-  const { data: sess, error: e1 } = await db.from("team_chat_message_sessions").select("sid").eq("message_id", msg.id).maybeSingle();
-  if (e1) return null;
-  if (!sess?.sid) return false;
-  const postedAt = new Date(msg.created_at).getTime();
-  const { data: handovers, error: e2 } = await db
-    .from("team_chat_handovers")
-    .select("message_id")
-    .eq("target_sid", sess.sid)
-    .eq("owner_id", userId)
-    .eq("state", "passed")
-    .gte("passed_at", new Date(postedAt - TELEGRAM_ANSWER_WINDOW_MS).toISOString())
-    .lte("passed_at", msg.created_at);
-  if (e2) return null;
-  const ids = (handovers ?? []).map((h) => h.message_id);
-  if (ids.length === 0) return false;
-  const { data: asked, error: e3 } = await db
-    .from("team_chat_messages")
-    .select("id")
-    .in("id", ids)
-    .eq("author_id", userId)
-    .eq("posted_via", "telegram")
-    .limit(1);
-  if (e3) return null;
-  return (asked ?? []).length > 0;
 }
 
 async function handlePost(db: Client, d: ChatAppDelivery, call: Caller) {

@@ -1,0 +1,9 @@
+{
+  "title": "Answers to your Telegram messages arrive within seconds",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "When one of your AI sessions answers a message you sent from Telegram, the answer now reaches Telegram within a few seconds instead of up to a minute later."
+    }
+  ]
+}

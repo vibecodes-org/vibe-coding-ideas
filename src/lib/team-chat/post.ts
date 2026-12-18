@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
+import { hurryTelegramAnswer } from "@/lib/chat-apps/telegram-answer";
 import type { SessionTool } from "./session-label";
 import { teamChatBodySchema, extractMentions, type ChatRosterMember } from "./validate";
 
@@ -191,6 +192,8 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
       .insert({ message_id: message.id, sid: input.session.sid, user_id: input.session.userId });
     if (sessError) {
       logger.error("Failed to record the posting session", { error: sessError.message, messageId: message.id });
+    } else if (message.posted_via === "ai_session") {
+      await hurryTelegramAnswer(input.serverClient, message, callerId);
     }
   }
 
