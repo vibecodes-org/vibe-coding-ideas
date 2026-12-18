@@ -1,0 +1,9 @@
+{
+  "title": "No more false update reminders",
+  "items": [
+    {
+      "type": "fix",
+      "description": "A computer that already had the latest VibeCodes app could still show \"a newer version is available\" for a moment, from an old record saved under a network name the computer no longer uses. It now uses the newest record."
+    }
+  ]
+}

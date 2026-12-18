@@ -145,6 +145,36 @@ test("status per machine: connected only for the Mac asked about; last-known fie
   assert.equal(unknown.version, null);
 });
 
+test("nothing live: the most recently written record wins over an old name's stale one", async () => {
+  const { relay, state } = makeRelay();
+  // The MacBook once connected under a network name it no longer uses...
+  const old = await attachHelper(relay, { machineLabel: "Nicks-MacBook-Pro.local", machineAliases: "Mac.home.local", helperVersion: "0.4.15" });
+  await relay.webSocketClose(old, 1000, "", true);
+  gone(state, old);
+  await new Promise((r) => setTimeout(r, 5));
+  // ...then updated and connected without it.
+  const now = await attachHelper(relay, { machineLabel: "Nicks-MacBook-Pro.local", helperVersion: "0.4.16" });
+  await relay.webSocketClose(now, 1000, "", true);
+  gone(state, now);
+  // The page lists the old name first.
+  const s = await status(relay, "Mac.home.local,Nicks-MacBook-Pro.local");
+  assert.equal(s.connected, false);
+  assert.equal(s.version, "0.4.16");
+});
+
+test("records saved before the time stamp: the newer app version wins", async () => {
+  const { relay, state, storage } = makeRelay();
+  const leg = await attachHelper(relay, { machineLabel: "Nicks-MacBook-Pro.local", machineAliases: "Mac.home.local,Other.local" });
+  await relay.webSocketClose(leg, 1000, "", true);
+  gone(state, leg);
+  for (const [name, v] of [["Mac.home.local", "0.4.15"], ["Nicks-MacBook-Pro.local", "0.4.16"], ["Other.local", "0.4.9"]]) {
+    await storage.put(`helper:${name.toLowerCase()}:version`, v);
+    await storage.delete(`helper:${name.toLowerCase()}:seenAt`);
+  }
+  const s = await status(relay, "Mac.home.local,Nicks-MacBook-Pro.local,Other.local");
+  assert.equal(s.version, "0.4.16");
+});
+
 test("status with no machines param is today's account-wide answer", async () => {
   const { relay } = makeRelay();
   await attachHelper(relay, { machineLabel: "A.local", helperVersion: "0.3.24" });

@@ -126,6 +126,18 @@ function attachmentOf(ws) {
 }
 
 /** Per-machine storage key for one helper field (card 6b2cb8ac). */
+/** true when version a (like "0.4.16") is newer than b; a missing version is never newer. */
+function newerVersion(a, b) {
+  if (typeof a !== "string") return false;
+  if (typeof b !== "string") return true;
+  const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = b.split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
+  }
+  return false;
+}
+
 function machineKey(name, field) {
   return `helper:${name}:${field}`;
 }
@@ -617,13 +629,23 @@ export class TerminalRelay {
         claudeInstalled: att.claudeInstalled ?? null,
       });
     }
-    // Nothing live: the last thing this Mac reported, under whichever of its
-    // names has a record.
+    // Nothing live: the last thing this Mac reported. A Mac's network name
+    // can change, so an old name may still hold an old record (18 Dec: the
+    // MacBook showed "update available" from a 0.4.15 record under a name it
+    // no longer uses). Take the record written most recently.
+    const fields = ["version", "machineLabel", "alwaysOn", "uncleanAt", "codexInstalled", "claudeInstalled", "seenAt"];
+    let best = null;
     for (const name of machines) {
-      const fields = ["version", "machineLabel", "alwaysOn", "uncleanAt", "codexInstalled", "claudeInstalled"];
       const values = await Promise.all(fields.map((f) => this.state.storage.get(machineKey(name, f))));
-      if (values.every((v) => v === undefined)) continue;
-      const [version, machineLabel, alwaysOn, uncleanAt, codexInstalled, claudeInstalled] = values;
+      if (values.slice(0, 6).every((v) => v === undefined)) continue;
+      const seenAt = typeof values[6] === "number" ? values[6] : 0;
+      // Records from before the stamp tie at 0: the newer app version wins those.
+      if (!best || seenAt > best.seenAt || (seenAt === best.seenAt && newerVersion(values[0], best.values[0]))) {
+        best = { values, seenAt };
+      }
+    }
+    if (best) {
+      const [version, machineLabel, alwaysOn, uncleanAt, codexInstalled, claudeInstalled] = best.values;
       return computeHelperStatus({
         connected: false,
         version: version ?? null,
@@ -820,6 +842,7 @@ export class TerminalRelay {
       this.putMachineField(names, "codexInstalled", codexInstalled),
       this.putMachineField(names, "claudeInstalled", claudeInstalled),
       this.putMachineField(names, "uncleanAt", null),
+      this.putMachineField(names, "seenAt", Date.now()),
     ]);
     await Promise.all([
       version ? this.state.storage.put("helperVersion", version) : Promise.resolve(),
