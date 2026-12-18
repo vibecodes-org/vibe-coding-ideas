@@ -4208,6 +4208,10 @@ export type Database = {
         Args: { p_limit: number; p_app?: string };
         Returns: Database["public"]["Tables"]["chat_app_deliveries"]["Row"][];
       };
+      ping_chat_app_delivery: {
+        Args: Record<string, never>;
+        Returns: undefined;
+      };
       consume_chat_app_code: {
         Args: { p_app: string; p_code_hash: string; p_external_id: string; p_username: string | null; p_display_name: string | null };
         Returns: { outcome: string; owner_id: string | null }[];

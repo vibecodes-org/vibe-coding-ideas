@@ -1,0 +1,72 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database";
+import { logger } from "@/lib/logger";
+
+type Client = SupabaseClient<Database>;
+
+/** How long after a Telegram message is passed to a session its posts still count as the answer. */
+export const TELEGRAM_ANSWER_WINDOW_MS = 30 * 60 * 1000;
+
+/**
+ * true when this AI session post comes from a session that, in the last
+ * half hour, was passed a message this person sent from Telegram. null when a
+ * read failed (try again, never skip for good).
+ */
+export async function answersTheirTelegram(
+  db: Client,
+  msg: { id: string; created_at: string },
+  userId: string,
+): Promise<boolean | null> {
+  const { data: sess, error: e1 } = await db.from("team_chat_message_sessions").select("sid").eq("message_id", msg.id).maybeSingle();
+  if (e1) return null;
+  if (!sess?.sid) return false;
+  const postedAt = new Date(msg.created_at).getTime();
+  const { data: handovers, error: e2 } = await db
+    .from("team_chat_handovers")
+    .select("message_id")
+    .eq("target_sid", sess.sid)
+    .eq("owner_id", userId)
+    .eq("state", "passed")
+    .gte("passed_at", new Date(postedAt - TELEGRAM_ANSWER_WINDOW_MS).toISOString())
+    .lte("passed_at", msg.created_at);
+  if (e2) return null;
+  const ids = (handovers ?? []).map((h) => h.message_id);
+  if (ids.length === 0) return false;
+  const { data: asked, error: e3 } = await db
+    .from("team_chat_messages")
+    .select("id")
+    .in("id", ids)
+    .eq("author_id", userId)
+    .eq("posted_via", "telegram")
+    .limit(1);
+  if (e3) return null;
+  return (asked ?? []).length > 0;
+}
+
+/**
+ * Nick, 18 Dec: an answer to someone's own Telegram message goes out within seconds. Copies are
+ * normally held about 15 seconds when the person is on the website, then picked up by the
+ * once-a-minute round; this makes the answer's copy due now and wakes the sender. Called once the
+ * post's session link is saved. Never throws: at worst the copy goes out on the usual round.
+ */
+export async function hurryTelegramAnswer(db: Client, msg: { id: string; created_at: string }, userId: string): Promise<boolean> {
+  try {
+    if ((await answersTheirTelegram(db, msg, userId)) !== true) return false;
+    const { data, error } = await db
+      .from("chat_app_deliveries")
+      .update({ due_at: new Date().toISOString() })
+      .eq("message_id", msg.id)
+      .eq("user_id", userId)
+      .eq("kind", "post")
+      .eq("state", "pending")
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) return false;
+    const { error: pingError } = await db.rpc("ping_chat_app_delivery");
+    if (pingError) throw new Error(pingError.message);
+    return true;
+  } catch (e) {
+    logger.warn("Could not hurry a Telegram answer", { messageId: msg.id, error: e instanceof Error ? e.message : String(e) });
+    return false;
+  }
+}
