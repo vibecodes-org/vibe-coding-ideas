@@ -162,6 +162,15 @@ test("nothing live: the most recently written record wins over an old name's sta
   assert.equal(s.version, "0.4.16");
 });
 
+test("records saved before the time stamp: the newer app version wins", async () => {
+  const { relay, storage } = makeRelay();
+  for (const [name, v] of [["Mac.home.local", "0.4.15"], ["Nicks-MacBook-Pro.local", "0.4.16"], ["Other.local", "0.4.9"]]) {
+    await storage.put(`helper:${name}:version`, v);
+  }
+  const s = await status(relay, "Mac.home.local,Nicks-MacBook-Pro.local,Other.local");
+  assert.equal(s.version, "0.4.16");
+});
+
 test("status with no machines param is today's account-wide answer", async () => {
   const { relay } = makeRelay();
   await attachHelper(relay, { machineLabel: "A.local", helperVersion: "0.3.24" });
