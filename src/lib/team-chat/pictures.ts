@@ -67,9 +67,9 @@ export interface CandidateFile {
 export function checkPictureFiles<T extends CandidateFile>(
   files: T[],
   alreadyCount: number
-): { accepted: Array<T & { type: PictureType }>; errors: string[] } {
+): { accepted: Array<{ file: T; type: PictureType }>; errors: string[] } {
   const errors: string[] = [];
-  const ok: Array<T & { type: PictureType }> = [];
+  const ok: Array<{ file: T; type: PictureType }> = [];
   for (const file of files) {
     let type = file.type;
     if (!type) type = MIME_BY_EXT[file.name.split(".").pop()?.toLowerCase() ?? ""] ?? "";
@@ -81,7 +81,8 @@ export function checkPictureFiles<T extends CandidateFile>(
       errors.push(`"${file.name}" is ${mb(file.size)}. Pictures can be up to 50 MB.`);
       continue;
     }
-    ok.push(Object.assign(file, { type }) as T & { type: PictureType });
+    // A real File's type cannot be set, so the type found is carried beside it.
+    ok.push({ file, type });
   }
   const room = Math.max(0, MAX_PICTURES - alreadyCount);
   const accepted = ok.slice(0, room);

@@ -73,17 +73,17 @@ export function useChatPictureUploads(ideaId: string, userId: string) {
     (list: File[]) => {
       const { accepted, errors } = checkPictureFiles(list, itemsRef.current.length);
       setProblems(errors);
-      const made: PendingPicture[] = accepted.map((f) => {
+      const made: PendingPicture[] = accepted.map(({ file: f, type }) => {
         const id = crypto.randomUUID();
         files.current.set(id, f);
         return {
           id,
           name: f.name || "picture",
           size: f.size,
-          mime: f.type,
+          mime: type,
           previewUrl: URL.createObjectURL(f),
           status: "uploading",
-          path: `${ideaId}/${userId}/${crypto.randomUUID()}.${extFor(f.type)}`,
+          path: `${ideaId}/${userId}/${crypto.randomUUID()}.${extFor(type)}`,
         };
       });
       if (made.length === 0) return;

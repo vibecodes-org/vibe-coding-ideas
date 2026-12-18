@@ -27,14 +27,14 @@ describe("checkPictureFiles", () => {
 
   it("refuses pictures over 50 MB with the approved wording", () => {
     const r = checkPictureFiles([f("drone-still.png", "image/png", 63 * 1024 * 1024), f("ok.png", "image/png", MAX_PICTURE_BYTES)], 0);
-    expect(r.accepted.map((x) => x.name)).toEqual(["ok.png"]);
+    expect(r.accepted.map((x) => x.file.name)).toEqual(["ok.png"]);
     expect(r.errors).toEqual(['"drone-still.png" is 63 MB. Pictures can be up to 50 MB.']);
   });
 
   it("keeps the first ones and says how many were left out when there are too many", () => {
     const files = Array.from({ length: 5 }, (_, i) => f(`p${i}.png`, "image/png"));
     const r = checkPictureFiles(files, 8);
-    expect(r.accepted.map((x) => x.name)).toEqual(["p0.png", "p1.png"]);
+    expect(r.accepted.map((x) => x.file.name)).toEqual(["p0.png", "p1.png"]);
     expect(r.errors).toEqual(["You can send up to 10 pictures in one message, so the last 3 were not added."]);
   });
 
@@ -47,6 +47,12 @@ describe("checkPictureFiles", () => {
     const r = checkPictureFiles([f("shot.PNG", "")], 0);
     expect(r.accepted).toHaveLength(1);
     expect(r.accepted[0].type).toBe("image/png");
+  });
+
+  it("works on real File objects, whose type cannot be changed", () => {
+    const real = new File([new Uint8Array(4)], "shot.png", { type: "image/png" });
+    const r = checkPictureFiles([real], 0);
+    expect(r.accepted).toEqual([{ file: real, type: "image/png" }]);
   });
 });
 
