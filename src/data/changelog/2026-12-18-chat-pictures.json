@@ -1,0 +1,7 @@
+{
+  "title": "Send pictures in your project's chat",
+  "items": [
+    { "type": "feature", "description": "You can now add pictures to a chat message: tap the new picture button, paste a screenshot, or drag pictures onto the chat. Up to 10 at a time, PNG, JPEG, GIF or WebP. Tap one in the chat to see it full size." },
+    { "type": "feature", "description": "Pictures reach Telegram too, and a photo you send to the VibeCodes bot goes into the project's chat. Deleting a message with pictures removes them from the chat and, within Telegram's 48-hour limit, from Telegram as well." }
+  ]
+}

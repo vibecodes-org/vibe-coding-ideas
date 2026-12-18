@@ -1522,6 +1522,7 @@ export type Database = {
           search: unknown;
           session_tool: "claude" | "codex" | "antigravity" | null;
           reply_to_message_id: string | null;
+          pictures: Json;
         };
         Insert: {
           id?: string;
@@ -1536,6 +1537,7 @@ export type Database = {
           created_at?: string;
           session_tool?: "claude" | "codex" | "antigravity" | null;
           reply_to_message_id?: string | null;
+          pictures?: Json;
         };
         Update: {
           id?: string;
@@ -1550,6 +1552,7 @@ export type Database = {
           created_at?: string;
           session_tool?: "claude" | "codex" | "antigravity" | null;
           reply_to_message_id?: string | null;
+          pictures?: Json;
         };
         Relationships: [
           {
@@ -1910,6 +1913,7 @@ export type Database = {
           attempts: number;
           external_chat_id: string | null;
           external_message_id: string | null;
+          external_message_ids: string[] | null;
           reason: string | null;
           created_at: string;
           sent_at: string | null;
@@ -1927,6 +1931,7 @@ export type Database = {
           attempts?: number;
           external_chat_id?: string | null;
           external_message_id?: string | null;
+          external_message_ids?: string[] | null;
           reason?: string | null;
           created_at?: string;
           sent_at?: string | null;
@@ -1944,6 +1949,7 @@ export type Database = {
           attempts?: number;
           external_chat_id?: string | null;
           external_message_id?: string | null;
+          external_message_ids?: string[] | null;
           reason?: string | null;
           created_at?: string;
           sent_at?: string | null;
@@ -1982,6 +1988,8 @@ export type Database = {
           body: string | null;
           idea_id: string | null;
           prompt_message_id: string | null;
+          pictures: Json;
+          media_group_id: string | null;
           state: ChatAppInboundState;
           created_at: string;
           expires_at: string;
@@ -1995,6 +2003,8 @@ export type Database = {
           body?: string | null;
           idea_id?: string | null;
           prompt_message_id?: string | null;
+          pictures?: Json;
+          media_group_id?: string | null;
           state?: ChatAppInboundState;
           created_at?: string;
           expires_at?: string;
@@ -2008,6 +2018,8 @@ export type Database = {
           body?: string | null;
           idea_id?: string | null;
           prompt_message_id?: string | null;
+          pictures?: Json;
+          media_group_id?: string | null;
           state?: ChatAppInboundState;
           created_at?: string;
           expires_at?: string;

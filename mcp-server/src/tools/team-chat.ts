@@ -7,6 +7,7 @@ import {
   searchTeamChat,
   assertChatTeamMember,
 } from "../../../src/lib/team-chat/read";
+import { parsePictures, pictureNamesLine } from "../../../src/lib/team-chat/pictures";
 import { TEAM_CHAT_MAX_LENGTH } from "../../../src/lib/team-chat/validate";
 import { sessionLabel, firstName, parseSessionTool, type SessionTool } from "../../../src/lib/team-chat/session-label";
 import { logger } from "../../../src/lib/logger";
@@ -105,10 +106,17 @@ export async function getTeamChat(ctx: McpContext, params: z.infer<typeof getTea
       created_at: m.created_at,
       edited: !!m.edited_at,
       deleted: !!m.deleted_at,
-      text: m.deleted_at ? null : m.body,
+      text: m.deleted_at ? null : withPictureNames(m.body, m.pictures),
       ...(m.reply_to_message_id ? { reply_to: quoteOf(m.reply_to_message_id, byId, names) } : {}),
     })),
   };
+}
+
+/** The words, then the names of any pictures: the tools cannot open pictures yet, but they can say one is there. */
+function withPictureNames(body: string, pictures: unknown): string {
+  const list = parsePictures(pictures);
+  if (list.length === 0) return body;
+  return body ? `${body}\n${pictureNamesLine(list)}` : pictureNamesLine(list);
 }
 
 /** What a reply answers: the id, and the words when that message is in this page and not deleted. */

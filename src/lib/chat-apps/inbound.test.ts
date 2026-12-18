@@ -6,6 +6,9 @@ import { generateConnectCode, hashConnectCode } from "./codes";
 const post = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/team-chat/post", () => ({ postTeamChatMessage: post }));
 
+const savePics = vi.hoisted(() => vi.fn());
+vi.mock("./telegram/inbound-pictures", async (orig) => ({ ...(await orig<typeof import("./telegram/inbound-pictures")>()), saveTelegramPictures: savePics }));
+
 const P1 = "11111111-1111-1111-1111-111111111111";
 const P2 = "22222222-2222-2222-2222-222222222222";
 const INBOUND = "99999999-9999-9999-9999-999999999999";
@@ -76,7 +79,10 @@ const cb = (data: string, id = 5) => ({ update_id: id, callback_query: { id: "cb
 const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${String(i + 1).padStart(8, "0")}-1111-1111-1111-111111111111`, title: `Project ${String(i + 1).padStart(2, "0")}` }));
 const sent = (c: ReturnType<typeof vi.fn>) => c.mock.calls.filter((x) => x[0] === "sendMessage").map((x) => x[1] as { text: string; reply_markup?: unknown });
 
-beforeEach(() => post.mockReset().mockResolvedValue({}));
+beforeEach(() => {
+  post.mockReset().mockResolvedValue({});
+  savePics.mockReset().mockResolvedValue([{ path: "i/u/a.jpg", name: "photo.jpg", mime: "image/jpeg", size: 5 }]);
+});
 
 describe("welcomeMiddle", () => {
   const on = (title: string) => ({ title, on: true });
@@ -88,6 +94,51 @@ describe("welcomeMiddle", () => {
     expect(welcomeMiddle([off("A")])).toContain("Nothing will arrive here yet, because all your projects are switched off.");
     expect(welcomeMiddle([])).toContain("because you're not on any projects");
     expect(welcomeMiddle(null)).toBe("Chat messages from the projects you've switched on will arrive here.");
+  });
+});
+
+describe("pictures sent to the bot", () => {
+  const photo = [{ file_id: "small", file_size: 100 }, { file_id: "big", file_size: 5000 }];
+  it("posts a photo with its caption to the one project and says so", async () => {
+    const { fake, call } = setup();
+    await handleTelegramUpdate(fake.client, msg({ text: undefined, photo, caption: "the roof" }), call as never);
+    expect(savePics).toHaveBeenCalledWith(expect.anything(), expect.anything(), P1, "u1", [{ file_id: "big", name: "photo.jpg", mime: "image/jpeg", size: 5000 }]);
+    expect(post.mock.calls[0][1]).toMatchObject({ ideaId: P1, body: "the roof", postedVia: "telegram", pictures: [expect.objectContaining({ path: "i/u/a.jpg" })] });
+    expect(sent(call).map((s) => s.text)).toContain("Posted to <b>One</b>, with 1 picture.");
+  });
+  it("posts a picture with no words", async () => {
+    const { fake, call } = setup();
+    await handleTelegramUpdate(fake.client, msg({ text: undefined, photo }), call as never);
+    expect(post.mock.calls[0][1]).toMatchObject({ body: "" });
+  });
+  it("accepts a picture sent as a file, and refuses other kinds of file", async () => {
+    const a = setup();
+    await handleTelegramUpdate(a.fake.client, msg({ text: undefined, document: { file_id: "d", file_name: "x.png", mime_type: "image/png", file_size: 10 } }), a.call as never);
+    expect(post).toHaveBeenCalledTimes(1);
+    const b = setup();
+    await handleTelegramUpdate(b.fake.client, msg({ text: undefined, document: { file_id: "d", file_name: "x.pdf", mime_type: "application/pdf", file_size: 10 } }), b.call as never);
+    expect(sent(b.call).map((s) => s.text)).toEqual([MSG.textOnly]);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+  it("tells the person when a picture is over 20 MB", async () => {
+    const { fake, call } = setup();
+    await handleTelegramUpdate(fake.client, msg({ text: undefined, document: { file_id: "d", mime_type: "image/png", file_size: 21 * 1024 * 1024 } }), call as never);
+    expect(sent(call).map((s) => s.text)).toEqual([MSG.tooBig]);
+    expect(post).not.toHaveBeenCalled();
+  });
+  it("asks which project, keeping the picture for the answer", async () => {
+    const { fake, call } = setup({ projects: [{ id: P1, title: "One" }, { id: P2, title: "Two" }] });
+    await handleTelegramUpdate(fake.client, msg({ text: undefined, photo }), call as never);
+    expect(sent(call)[0].text).toBe("Which project is this for?");
+    expect(fake.calls.some((c) => c.table === "chat_app_inbound" && c.op === "insert" && JSON.stringify(c.payload).includes('"file_id":"big"'))).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+  });
+  it("does not post and says it failed when the picture cannot be fetched", async () => {
+    savePics.mockRejectedValue(new Error("Telegram would not give the file"));
+    const { fake, call } = setup();
+    await handleTelegramUpdate(fake.client, msg({ text: undefined, photo }), call as never);
+    expect(post).not.toHaveBeenCalled();
+    expect(sent(call).map((s) => s.text)).toEqual([MSG.failed]);
   });
 });
 

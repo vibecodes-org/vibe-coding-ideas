@@ -9,6 +9,8 @@ import { SESSION_TOOL_NAMES } from "@/lib/team-chat/session-label";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
 import { nudgeSessionForChat } from "@/lib/terminal/chat-nudge";
 import { callTelegram } from "./telegram/api";
+import { findPicture, parseRefs, saveTelegramPictures, type TgPictureFields, type TgPictureRef } from "./telegram/inbound-pictures";
+import { formatPictureCount, MAX_PICTURES } from "@/lib/team-chat/pictures";
 import { escapeHtml, cutText } from "./telegram/format";
 import { siteUrl } from "./telegram/config";
 import { disconnectApp } from "./disconnect";
@@ -30,7 +32,7 @@ export interface TelegramUpdate {
   };
 }
 interface TgUser { id: number; is_bot?: boolean; username?: string; first_name?: string; last_name?: string }
-interface TgMessage {
+interface TgMessage extends TgPictureFields {
   message_id: number;
   from?: TgUser;
   chat: { id: number; type: string };
@@ -54,7 +56,9 @@ const RATE_LIMIT_PER_MINUTE = 20;
 
 export const MSG = {
   notConnected: "Open Chat or Settings on VibeCodes to connect.",
-  textOnly: "Only text can go to the chat for now, so this was not posted.",
+  textOnly: "Only text and pictures can go to the chat for now, so this was not posted.",
+  tooBig:
+    "This picture is over 20 MB, the most Telegram lets the bot fetch, so it was not posted. Send it as a photo rather than a file and Telegram will shrink it.",
   notOnTeam: "You're no longer on that project's team, so this was not posted.",
   edited: "Changes made here don't reach the chat. Edit it on VibeCodes.",
   stopped:
@@ -233,9 +237,16 @@ async function postTo(
   messageId: string,
   replyToMessageId: string | null = null,
   isReply = false,
+  refs: TgPictureRef[] = [],
 ) {
   try {
-    await postTeamChatMessage(db, { ideaId, authorId: userId, body, postedVia: "telegram", id: messageId, ...(replyToMessageId ? { replyToMessageId } : {}) });
+    const pictures = refs.length ? await saveTelegramPictures(db, call, ideaId, userId, refs.slice(0, MAX_PICTURES)) : [];
+    try {
+      await postTeamChatMessage(db, { ideaId, authorId: userId, body, postedVia: "telegram", id: messageId, ...(pictures.length ? { pictures } : {}), ...(replyToMessageId ? { replyToMessageId } : {}) });
+    } catch (e) {
+      if (pictures.length) await db.storage.from("team-chat-pictures").remove(pictures.map((p) => p.path));
+      throw e;
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg.includes("Only the project team")) await send(call, chatId, MSG.notOnTeam);
@@ -409,15 +420,67 @@ async function overLimit(db: Client, call: Caller, chatId: number, userId: strin
   return true;
 }
 
-async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: TgMessage, userId: string) {
-  const body = (m.text ?? "").trim();
+const postedLine = (title: string, pictureCount: number) =>
+  `Posted to <b>${escapeHtml(title)}</b>${pictureCount ? `, with ${formatPictureCount(pictureCount)}` : ""}.`;
+
+/**
+ * A later picture of an album (Telegram sends each as its own update) joins the album's first one:
+ * added to the waiting question, or posted to the same project when that already happened.
+ * Returns true when it was handled here.
+ */
+async function joinAlbum(db: Client, call: Caller, update: TelegramUpdate, m: TgMessage, userId: string, ref: TgPictureRef): Promise<boolean> {
+  if (!m.media_group_id) return false;
+  const since = new Date(Date.now() - 60_000).toISOString();
+  const { data: first, error } = await db
+    .from("chat_app_inbound")
+    .select("id, state, idea_id, pictures")
+    .eq("app", "telegram")
+    .eq("user_id", userId)
+    .eq("media_group_id", m.media_group_id)
+    .gte("created_at", since)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new RetryUpdate("reading the album");
+  if (!first) return false;
+  if (first.state === "awaiting_project") {
+    const have = parseRefs(first.pictures);
+    if (have.length < MAX_PICTURES && !have.some((r) => r.file_id === ref.file_id)) {
+      const { error: upErr } = await db.from("chat_app_inbound").update({ pictures: [...have, ref] as never }).eq("id", first.id).eq("state", "awaiting_project");
+      if (upErr) throw new RetryUpdate("adding to the album");
+    }
+    return true;
+  }
+  if (first.state === "posted" && first.idea_id) {
+    const { error: insErr } = await db
+      .from("chat_app_inbound")
+      .insert({ app: "telegram", update_id: update.update_id, user_id: userId, state: "posted", idea_id: first.idea_id, media_group_id: m.media_group_id });
+    if (insErr) {
+      if (isDup(insErr)) return true;
+      throw new RetryUpdate("saving the album picture");
+    }
+    await postTo(db, call, m.chat.id, userId, first.idea_id, "", crypto.randomUUID(), null, true, [ref]);
+    return true;
+  }
+  return false;
+}
+
+async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: TgMessage, userId: string, ref: TgPictureRef | null = null) {
+  const body = (m.text ?? m.caption ?? "").trim();
   if (body.length > TEAM_CHAT_MAX_LENGTH) return void (await send(call, m.chat.id, MSG.tooLong));
+  if (ref && (await joinAlbum(db, call, update, m, userId, ref))) return;
 
   // Same update again: do nothing twice, unless the first try stored it and never finished.
   let row: { id: string; chat_message_id: string } | null = null;
   const { data: inserted, error: insErr } = await db
     .from("chat_app_inbound")
-    .insert({ app: "telegram", update_id: update.update_id, user_id: userId, body })
+    .insert({
+      app: "telegram",
+      update_id: update.update_id,
+      user_id: userId,
+      body,
+      ...(ref ? { pictures: [ref] as never, ...(m.media_group_id ? { media_group_id: m.media_group_id } : {}) } : {}),
+    })
     .select("id, chat_message_id")
     .maybeSingle();
   if (insErr) {
@@ -452,7 +515,8 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
       .eq("app", "telegram")
       .eq("user_id", userId)
       .eq("external_chat_id", String(m.chat.id))
-      .eq("external_message_id", String(m.reply_to_message.message_id))
+      .or(`external_message_id.eq.${m.reply_to_message.message_id},external_message_ids.cs.{${m.reply_to_message.message_id}}`)
+      .limit(1)
       .maybeSingle();
     if (orig) {
       if (!projects.some((p) => p.id === orig.idea_id)) {
@@ -473,12 +537,12 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
   }
 
   if (ideaId) {
-    const ok = await postTo(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id, replyToMessageId, !!m.reply_to_message);
-    await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: ideaId, body: null }).eq("id", row.id);
+    const ok = await postTo(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id, replyToMessageId, !!m.reply_to_message, ref ? [ref] : []);
+    await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: ideaId, body: null, ...(ok ? {} : { pictures: [] as never }) }).eq("id", row.id);
     // With one project switched on there is no question to answer, so say where it went.
     if (ok && !m.reply_to_message) {
       const title = projects.find((p) => p.id === ideaId)?.title ?? "";
-      await send(call, m.chat.id, `Posted to <b>${escapeHtml(title)}</b>.`);
+      await send(call, m.chat.id, postedLine(title, ref ? 1 : 0));
     }
     return;
   }
@@ -544,7 +608,7 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
     .eq("user_id", link.user_id)
     .eq("state", "awaiting_project")
     .gt("expires_at", new Date().toISOString())
-    .select("id, body, chat_message_id, prompt_message_id")
+    .select("id, body, chat_message_id, prompt_message_id, pictures")
     .maybeSingle();
   if (!taken) {
     await answer("That one has already been handled or has run out.");
@@ -558,15 +622,16 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
     return void (await editPrompt("Not sent."));
   }
   const project = projects.find((p) => p.id.startsWith(prefix ?? "\0"));
-  if (!project || !taken.body) {
+  const refs = parseRefs(taken.pictures);
+  if (!project || (!taken.body && refs.length === 0)) {
     await db.from("chat_app_inbound").update({ state: "refused", body: null }).eq("id", inboundId);
     await answer();
     return void (await editPrompt(MSG.notOnTeam));
   }
-  const ok = await postTo(db, call, chatId, link.user_id, project.id, taken.body, taken.chat_message_id);
+  const ok = await postTo(db, call, chatId, link.user_id, project.id, taken.body ?? "", taken.chat_message_id, null, false, refs);
   await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: project.id, body: null }).eq("id", inboundId);
   await answer();
-  if (ok) await editPrompt(`Posted to <b>${escapeHtml(project.title)}</b>.`);
+  if (ok) await editPrompt(postedLine(project.title, refs.length));
 }
 
 /** Says once per message that edits here do not reach the chat. */
@@ -617,6 +682,9 @@ export async function handleTelegramUpdate(db: Client, update: TelegramUpdate, c
     const link = await findLink(db, m.from.id);
     if (!link) return void (await send(call, m.chat.id, MSG.notConnected));
     await clearBlocked(db, link);
+    const found = findPicture(m);
+    if (found.kind === "too_big") return void (await send(call, m.chat.id, MSG.tooBig));
+    if (found.kind === "picture") return await handleText(db, call, update, m, link.user_id, found.ref);
     if (text === undefined || text.trim() === "") return void (await send(call, m.chat.id, MSG.textOnly));
     await handleText(db, call, update, m, link.user_id);
   } catch (e) {

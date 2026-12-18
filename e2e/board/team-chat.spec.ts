@@ -654,4 +654,35 @@ test.describe("Chat", () => {
     // Local scope only: a global sign-out would end the browser sessions other tests use for this user.
     await clientB.auth.signOut({ scope: "local" });
   });
+  test("two pictures can be added, sent, opened full size and removed by deleting the message", async ({ userAPage: a }) => {
+    // A real 1x1 PNG.
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    await openChat(a, memberIdeaId);
+    await a.getByTestId("chat-picture-input").setInputFiles([
+      { name: "one.png", mimeType: "image/png", buffer: png },
+      { name: "two.png", mimeType: "image/png", buffer: png },
+    ]);
+    await expect(a.getByTestId("pending-pictures").locator("img")).toHaveCount(2, { timeout: EXPECT_TIMEOUT });
+    const text = `with pictures ${Date.now()}`;
+    await a.getByLabel("Message the team").fill(text);
+    await a.getByRole("button", { name: "Send message" }).click();
+    await expect(row(a, text)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(row(a, text).getByTestId("chat-pictures").locator("img")).toHaveCount(2, { timeout: EXPECT_TIMEOUT });
+
+    await row(a, text).getByTestId("chat-pictures").getByRole("button").first().click();
+    await expect(a.getByRole("dialog", { name: "one.png" })).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(a.getByText("1 of 2")).toBeVisible();
+    await a.keyboard.press("Escape");
+    await expect(a.getByRole("dialog", { name: "one.png" })).toHaveCount(0);
+
+    // Deleting the message empties its pictures in the database.
+    await (await actionButton(a, text, "Delete")).click();
+    await a.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await expect
+      .poll(async () => {
+        const { data } = await supabaseAdmin.from("team_chat_messages").select("pictures").eq("idea_id", memberIdeaId).eq("author_id", userAId).not("deleted_at", "is", null).order("created_at", { ascending: false }).limit(1);
+        return JSON.stringify(data?.[0]?.pictures ?? "none");
+      }, { timeout: EXPECT_TIMEOUT })
+      .toBe("[]");
+  });
 });

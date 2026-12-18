@@ -113,6 +113,16 @@ describe("get_team_chat", () => {
   });
 });
 
+describe("get_team_chat pictures", () => {
+  it("adds the picture names after the words, and shows a picture-only message", async () => {
+    const pics = [{ path: "i/u/a.png", name: "roof-back.jpg", mime: "image/jpeg", size: 5 }, { path: "i/u/b.png", name: "menu.png", mime: "image/png", size: 5 }];
+    const base = { idea_id: IDEA, author_id: BOT, posted_via: "agent", created_at: "2026-01-01T00:00:00Z", edited_at: null, deleted_at: null, mentions: [] };
+    const { ctx } = setup({ rows: [{ ...base, id: "a", body: "look", pictures: pics }, { ...base, id: "b", body: "", pictures: [pics[0]] }, { ...base, id: "c", body: "plain", pictures: [] }] });
+    const r = await getTeamChat(ctx(HUMAN), { idea_id: IDEA, limit: 20 });
+    expect(r.messages.map((m) => m.text).sort()).toEqual(["[1 picture: roof-back.jpg]", "look\n[2 pictures: roof-back.jpg, menu.png]", "plain"]);
+  });
+});
+
 describe("get_team_chat author names", () => {
   it("names the authors of the returned rows, not just of the latest messages", async () => {
     // An old message by the agent.

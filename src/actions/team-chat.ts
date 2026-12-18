@@ -1,8 +1,11 @@
 "use server";
 
 import { z } from "zod";
+import { logger } from "@/lib/logger";
 import { requireAuth } from "@/lib/auth";
-import { teamChatBodySchema, extractToolMentions } from "@/lib/team-chat/validate";
+import { teamChatBodySchema, checkBodyWithPictures, extractToolMentions } from "@/lib/team-chat/validate";
+import { verifyChatPictures, removeChatPictureFiles, type PictureRef } from "@/lib/team-chat/pictures-server";
+import { parsePictures, MAX_PICTURES } from "@/lib/team-chat/pictures";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { listReadySessions, listSessionsForChat, choiceLabels, planHandover, routeChatToSessions, type RoutedHandover } from "@/lib/team-chat/handover";
@@ -128,17 +131,21 @@ export type SendTeamChatResult = ChatActionResult<
 export async function sendTeamChatMessage(
   ideaId: string,
   body: string,
-  opts: { replyToMessageId?: string | null; chosenSid?: string | null; chosenSids?: string[]; passOn?: boolean } = {}
+  opts: { replyToMessageId?: string | null; chosenSid?: string | null; chosenSids?: string[]; passOn?: boolean; pictures?: PictureRef[] } = {}
 ): Promise<SendTeamChatResult> {
   const { user, supabase } = await requireAuth();
   if (!uuid.safeParse(ideaId).success) return { ok: false, error: "Could not find this project" };
   if (opts.replyToMessageId && !uuid.safeParse(opts.replyToMessageId).success) return { ok: false, error: "Could not find the message you are replying to" };
-  const check = teamChatBodySchema.safeParse(body);
-  if (!check.success) return { ok: false, error: check.error.issues[0]?.message ?? "Write a message first" };
+  const refs = Array.isArray(opts.pictures) ? opts.pictures : [];
+  if (refs.length > MAX_PICTURES) return { ok: false, error: `You can send up to ${MAX_PICTURES} pictures in one message` };
+  const check = checkBodyWithPictures(body, refs.length);
+  if (!check.ok) return { ok: false, error: check.error };
   try {
     const roster = await fetchChatRoster(supabase, ideaId);
-    const tools = extractToolMentions(check.data, roster);
+    const tools = extractToolMentions(check.body, roster);
     const service = createServiceRoleClient();
+    // The files must exist in this person's own folder for this project; size and kind come from storage.
+    const pictures = refs.length > 0 ? await verifyChatPictures(service, ideaId, user.id, refs) : [];
     const replyToSession = opts.replyToMessageId ? await isOwnSessionMessage(service, opts.replyToMessageId, user.id) : false;
 
     // Ask before posting when an @name matches several of the person's own sessions.
@@ -158,6 +165,7 @@ export async function sendTeamChatMessage(
       ideaId,
       authorId: user.id,
       body,
+      pictures,
       postedVia: "board",
       replyToMessageId: opts.replyToMessageId ?? null,
     });
@@ -231,10 +239,12 @@ async function isOwnSessionMessage(service: ReturnType<typeof createServiceRoleC
 export async function editTeamChatMessage(messageId: string, body: string): Promise<ChatActionResult> {
   const { supabase } = await requireAuth();
   if (!uuid.safeParse(messageId).success) return { ok: false, error: "Could not find this message" };
+  // Empty words are allowed only on a message with pictures: the database decides which kind this is.
+  const empty = body.trim() === "";
   const check = teamChatBodySchema.safeParse(body);
-  if (!check.success) return { ok: false, error: check.error.issues[0]?.message ?? "Write a message first" };
-  const { error } = await supabase.rpc("edit_team_chat_message", { p_id: messageId, p_body: check.data });
-  if (error) return { ok: false, error: error.message || "Could not edit the message" };
+  if (!check.success && !empty) return { ok: false, error: check.error.issues[0]?.message ?? "Write a message first" };
+  const { error } = await supabase.rpc("edit_team_chat_message", { p_id: messageId, p_body: check.success ? check.data : "" });
+  if (error) return { ok: false, error: empty ? "Write a message first" : error.message || "Could not edit the message" };
   return { ok: true };
 }
 
@@ -243,6 +253,18 @@ export async function deleteTeamChatMessage(messageId: string): Promise<ChatActi
   if (!uuid.safeParse(messageId).success) return { ok: false, error: "Could not find this message" };
   const { error } = await supabase.rpc("delete_team_chat_message", { p_id: messageId });
   if (error) return { ok: false, error: error.message || "Could not delete the message" };
+  // The message is gone; now remove its picture files (a failed clean-up is logged, never shown as a failed delete).
+  try {
+    const service = createServiceRoleClient();
+    const { data: gone } = await service.from("team_chat_messages").select("pictures").eq("id", messageId).maybeSingle();
+    const paths = parsePictures(gone?.pictures).map((p) => p.path);
+    if (paths.length > 0) {
+      await removeChatPictureFiles(service, paths);
+      await service.from("team_chat_messages").update({ pictures: [] }).eq("id", messageId);
+    }
+  } catch (e) {
+    logger.error("could not clear a deleted message's pictures", { error: e instanceof Error ? e.message : String(e) });
+  }
   return { ok: true };
 }
 

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/types/database";
+import type { Database, Json } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { hurryTelegramAnswer } from "@/lib/chat-apps/telegram-answer";
 import type { SessionTool } from "./session-label";
-import { teamChatBodySchema, extractMentions, type ChatRosterMember } from "./validate";
+import { checkBodyWithPictures, extractMentions, type ChatRosterMember } from "./validate";
+import { MAX_PICTURES, type ChatPicture } from "./pictures";
 
 type Client = SupabaseClient<Database>;
 
@@ -28,10 +29,12 @@ export interface TeamChatMessageRow {
   created_at: string;
   session_tool: SessionTool | null;
   reply_to_message_id: string | null;
+  /** Checked pictures (see pictures.ts parsePictures); absent on rows read without the column. */
+  pictures?: Json;
 }
 
 export const TEAM_CHAT_COLUMNS =
-  "id, idea_id, author_id, body, posted_via, mentions, edited_at, deleted_at, created_at, session_tool, reply_to_message_id";
+  "id, idea_id, author_id, body, posted_via, mentions, edited_at, deleted_at, created_at, session_tool, reply_to_message_id, pictures";
 
 const ROSTER_COLUMNS = "id, full_name, is_bot, notification_preferences";
 
@@ -70,6 +73,11 @@ export interface PostTeamChatInput {
   /** Who is making the call. Must be on the team. Defaults to authorId. */
   callerId?: string;
   body: string;
+  /**
+   * Pictures already checked by the server (verifyChatPictures): path inside the author's folder,
+   * with the size and kind read from storage. Never pass what a browser sent.
+   */
+  pictures?: ChatPicture[];
   postedVia: TeamChatPostedVia;
   /**
    * Optional message id, chosen by the caller before posting. A repeat with the same id is a
@@ -100,9 +108,11 @@ export interface PostTeamChatResult {
 }
 
 export async function postTeamChatMessage(client: Client, input: PostTeamChatInput): Promise<PostTeamChatResult> {
-  const parsed = teamChatBodySchema.safeParse(input.body);
-  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
-  const body = parsed.data;
+  const pictures = input.pictures ?? [];
+  if (pictures.length > MAX_PICTURES) throw new Error(`You can send up to ${MAX_PICTURES} pictures in one message`);
+  const parsed = checkBodyWithPictures(input.body, pictures.length);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const body = parsed.body;
 
   const callerId = input.callerId ?? input.authorId;
   if (!(await isChatTeamMember(client, input.ideaId, callerId))) {
@@ -132,6 +142,7 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
     body,
     posted_via: input.postedVia,
     mentions: mentioned,
+    ...(pictures.length > 0 ? { pictures: pictures as unknown as Json } : {}),
     ...(input.replyToMessageId ? { reply_to_message_id: input.replyToMessageId } : {}),
   };
   // The server-only insert skips row rules, so do here everything the browser rule checks:

@@ -20,6 +20,27 @@ describe("callTelegram", () => {
       expect((await callTelegram("x", {}, reply(502, {}))).kind).toBe("retry");
       expect((await callTelegram("x", {}, reply(400, { ok: false, error_code: 400, description: "bad" }))).kind).toBe("failed");
     });
+    it("sends bytes as multipart: text values plain, lists as JSON, files by field name", async () => {
+      vi.stubEnv("TELEGRAM_BOT_TOKEN", "1:fake");
+      let seen: RequestInit | undefined;
+      const f = (async (_u: string, init: RequestInit) => {
+        seen = init;
+        return new Response(JSON.stringify({ ok: true, result: [{ message_id: 1 }] }), { status: 200 });
+      }) as unknown as typeof fetch;
+      const out = await callTelegram(
+        "sendMediaGroup",
+        { chat_id: "555", media: [{ type: "photo", media: "attach://file0" }] },
+        f,
+        { file0: { blob: new Blob(["x"], { type: "image/png" }), filename: "a.png" } }
+      );
+      expect(out.kind).toBe("ok");
+      const form = seen?.body as FormData;
+      expect(form).toBeInstanceOf(FormData);
+      expect(form.get("chat_id")).toBe("555");
+      expect(form.get("media")).toBe('[{"type":"photo","media":"attach://file0"}]');
+      expect((form.get("file0") as File).name).toBe("a.png");
+      expect(seen?.headers).toBeUndefined();
+    });
     it("matches a block on the code, not the words", async () => {
       vi.stubEnv("TELEGRAM_BOT_TOKEN", "1:fake");
       expect((await callTelegram("x", {}, reply(403, { ok: false, error_code: 403, description: "something else entirely" }))).kind).toBe("blocked");
