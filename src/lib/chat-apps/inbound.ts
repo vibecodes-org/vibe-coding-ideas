@@ -238,6 +238,7 @@ async function postTo(
   replyToMessageId: string | null = null,
   isReply = false,
   refs: TgPictureRef[] = [],
+  handOver = true,
 ) {
   try {
     const pictures = refs.length ? await saveTelegramPictures(db, call, ideaId, userId, refs.slice(0, MAX_PICTURES)) : [];
@@ -257,12 +258,39 @@ async function postTo(
     return false;
   }
   // Passing on is best-effort and never undoes the saved message.
+  if (!handOver) return true;
   try {
     await passOn(db, call, chatId, userId, ideaId, body, messageId, replyToMessageId, isReply);
   } catch (e) {
     logger.error("telegram pass-on failed", { error: e instanceof Error ? e.message : "unknown" });
   }
   return true;
+}
+
+/**
+ * Posts what came in. Pictures become one chat message each (an album is several messages), the
+ * words on the first; only the first is handed to the sender's sessions. Returns how many were posted.
+ */
+async function postEach(
+  db: Client,
+  call: Caller,
+  chatId: number,
+  userId: string,
+  ideaId: string,
+  body: string,
+  firstId: string,
+  replyToMessageId: string | null,
+  isReply: boolean,
+  refs: TgPictureRef[],
+): Promise<number> {
+  if (refs.length === 0) return (await postTo(db, call, chatId, userId, ideaId, body, firstId, replyToMessageId, isReply)) ? 1 : 0;
+  let done = 0;
+  for (const [i, ref] of refs.slice(0, MAX_PICTURES).entries()) {
+    const first = i === 0;
+    const ok = await postTo(db, call, chatId, userId, ideaId, first ? body : "", first ? firstId : crypto.randomUUID(), first ? replyToMessageId : null, first ? isReply : false, [ref], first);
+    if (ok) done++;
+  }
+  return done;
 }
 
 const QUIET = { disable_notification: true };
@@ -399,7 +427,7 @@ function projectKeyboard(inboundId: string, projects: { id: string; title: strin
 }
 
 /**
- * At most 20 incoming posts a minute per person (button presses count). The 21st gets one polite
+ * At most 20 incoming posts a minute per person (button presses count; an album counts once). The 21st gets one polite
  * reply and is not posted; anything after that is quietly dropped. Returns true when refused.
  */
 async function overLimit(db: Client, call: Caller, chatId: number, userId: string, inboundId: string | null, press?: () => Promise<unknown>) {
@@ -410,6 +438,8 @@ async function overLimit(db: Client, call: Caller, chatId: number, userId: strin
     .eq("app", "telegram")
     .eq("user_id", userId)
     .gte("created_at", since)
+    // An album counts as one post: only its leader is counted, not each later picture.
+    .or("media_group_id.is.null,album_leader.eq.true")
     .limit(RATE_LIMIT_PER_MINUTE + 2);
   if (error) throw new RetryUpdate("counting recent messages");
   const n = data?.length ?? 0;
@@ -424,51 +454,53 @@ const postedLine = (title: string, pictureCount: number) =>
   `Posted to <b>${escapeHtml(title)}</b>${pictureCount ? `, with ${formatPictureCount(pictureCount)}` : ""}.`;
 
 /**
- * A later picture of an album (Telegram sends each as its own update) joins the album's first one:
- * added to the waiting question, or posted to the same project when that already happened.
- * Returns true when it was handled here.
+ * A later picture of an album (Telegram sends each as its own update, sometimes at the same moment).
+ * The album's leader row is the one that was inserted first; this adds the picture to it in one
+ * database step while it is still collecting, or posts it to the same project when the leader has
+ * already been posted. Nothing here reads a list and writes it back.
  */
-async function joinAlbum(db: Client, call: Caller, update: TelegramUpdate, m: TgMessage, userId: string, ref: TgPictureRef): Promise<boolean> {
-  if (!m.media_group_id) return false;
-  const since = new Date(Date.now() - 60_000).toISOString();
-  const { data: first, error } = await db
+async function followAlbum(db: Client, call: Caller, update: TelegramUpdate, m: TgMessage, userId: string, ref: TgPictureRef) {
+  const groupId = m.media_group_id!;
+  const { error: insErr } = await db
     .from("chat_app_inbound")
-    .select("id, state, idea_id, pictures")
+    .insert({ app: "telegram", update_id: update.update_id, user_id: userId, media_group_id: groupId, state: "received" });
+  if (insErr) {
+    if (!isDup(insErr)) throw new RetryUpdate("saving the album picture");
+    // The same update again: only carry on if the first try never finished.
+    const { data: prev, error: prevErr } = await db.from("chat_app_inbound").select("state, user_id").eq("app", "telegram").eq("update_id", update.update_id).maybeSingle();
+    if (prevErr) throw new RetryUpdate("reading the earlier try");
+    if (!prev || prev.state !== "received" || prev.user_id !== userId) return;
+  }
+  const finish = async (state: "posted" | "refused") => {
+    const { error } = await db.from("chat_app_inbound").update({ state }).eq("app", "telegram").eq("update_id", update.update_id);
+    if (error) logger.warn("chat_app_inbound album row not closed", { error: error.message });
+  };
+  const { data: leader, error: lErr } = await db
+    .from("chat_app_inbound")
+    .select("id, state, idea_id")
     .eq("app", "telegram")
     .eq("user_id", userId)
-    .eq("media_group_id", m.media_group_id)
-    .gte("created_at", since)
-    .order("created_at", { ascending: true })
-    .limit(1)
+    .eq("media_group_id", groupId)
+    .eq("album_leader", true)
     .maybeSingle();
-  if (error) throw new RetryUpdate("reading the album");
-  if (!first) return false;
-  if (first.state === "awaiting_project") {
-    const have = parseRefs(first.pictures);
-    if (have.length < MAX_PICTURES && !have.some((r) => r.file_id === ref.file_id)) {
-      const { error: upErr } = await db.from("chat_app_inbound").update({ pictures: [...have, ref] as never }).eq("id", first.id).eq("state", "awaiting_project");
-      if (upErr) throw new RetryUpdate("adding to the album");
-    }
-    return true;
+  if (lErr || !leader) throw new RetryUpdate("finding the album");
+  const { data: result, error: rpcErr } = await db.rpc("append_inbound_album_picture", { p_leader: leader.id, p_ref: ref as never, p_max: MAX_PICTURES });
+  if (rpcErr) throw new RetryUpdate("adding to the album");
+  if (result === "appended") return void (await finish("posted"));
+  if (result === "full") return void (await finish("refused"));
+  // The leader is no longer collecting: post this picture to wherever it went, as its own message.
+  const { data: now, error: nErr } = await db.from("chat_app_inbound").select("state, idea_id").eq("id", leader.id).maybeSingle();
+  if (nErr) throw new RetryUpdate("reading the album");
+  if (now?.state === "posted" && now.idea_id) {
+    const ok = await postTo(db, call, m.chat.id, userId, now.idea_id, "", crypto.randomUUID(), null, false, [ref], false);
+    return void (await finish(ok ? "posted" : "refused"));
   }
-  if (first.state === "posted" && first.idea_id) {
-    const { error: insErr } = await db
-      .from("chat_app_inbound")
-      .insert({ app: "telegram", update_id: update.update_id, user_id: userId, state: "posted", idea_id: first.idea_id, media_group_id: m.media_group_id });
-    if (insErr) {
-      if (isDup(insErr)) return true;
-      throw new RetryUpdate("saving the album picture");
-    }
-    await postTo(db, call, m.chat.id, userId, first.idea_id, "", crypto.randomUUID(), null, true, [ref]);
-    return true;
-  }
-  return false;
+  await finish("refused");
 }
 
 async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: TgMessage, userId: string, ref: TgPictureRef | null = null) {
   const body = (m.text ?? m.caption ?? "").trim();
   if (body.length > TEAM_CHAT_MAX_LENGTH) return void (await send(call, m.chat.id, MSG.tooLong));
-  if (ref && (await joinAlbum(db, call, update, m, userId, ref))) return;
 
   // Same update again: do nothing twice, unless the first try stored it and never finished.
   let row: { id: string; chat_message_id: string } | null = null;
@@ -479,23 +511,27 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
       update_id: update.update_id,
       user_id: userId,
       body,
-      ...(ref ? { pictures: [ref] as never, ...(m.media_group_id ? { media_group_id: m.media_group_id } : {}) } : {}),
+      ...(ref ? { pictures: [ref] as never, ...(m.media_group_id ? { media_group_id: m.media_group_id, album_leader: true } : {}) } : {}),
     })
     .select("id, chat_message_id")
     .maybeSingle();
   if (insErr) {
+    // Another picture of this album became its leader first: this one is a follower.
+    if (ref && m.media_group_id && isDup(insErr) && insErr.message.includes("album_leader")) return await followAlbum(db, call, update, m, userId, ref);
     if (!isDup(insErr)) {
       logger.error("chat_app_inbound insert failed", { error: insErr.message });
       throw new RetryUpdate("saving the message");
     }
     const { data: prev, error: prevErr } = await db
       .from("chat_app_inbound")
-      .select("id, chat_message_id, state, user_id")
+      .select("id, chat_message_id, state, user_id, album_leader, media_group_id")
       .eq("app", "telegram")
       .eq("update_id", update.update_id)
       .maybeSingle();
     if (prevErr) throw new RetryUpdate("reading the earlier try");
     if (!prev || prev.state !== "received" || prev.user_id !== userId) return;
+    // An earlier try of a follower picture: carry on as a follower.
+    if (ref && prev.media_group_id && !prev.album_leader) return await followAlbum(db, call, update, m, userId, ref);
     row = prev;
   } else {
     row = inserted;
@@ -537,12 +573,23 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
   }
 
   if (ideaId) {
-    const ok = await postTo(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id, replyToMessageId, !!m.reply_to_message, ref ? [ref] : []);
-    await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: ideaId, body: null, ...(ok ? {} : { pictures: [] as never }) }).eq("id", row.id);
+    // Take it in one step (an album's later pictures may be arriving): whatever was added up to now is posted.
+    const { data: claimed, error: claimErr } = await db
+      .from("chat_app_inbound")
+      .update({ state: "posted", idea_id: ideaId })
+      .eq("id", row.id)
+      .eq("state", "received")
+      .select("pictures")
+      .maybeSingle();
+    if (claimErr) throw new RetryUpdate("taking the message");
+    if (!claimed) return;
+    const refs = parseRefs(claimed.pictures);
+    const done = await postEach(db, call, m.chat.id, userId, ideaId, body, row.chat_message_id, replyToMessageId, !!m.reply_to_message, refs);
+    await db.from("chat_app_inbound").update({ state: done > 0 ? "posted" : "refused", body: null, ...(done > 0 ? {} : { pictures: [] as never }) }).eq("id", row.id);
     // With one project switched on there is no question to answer, so say where it went.
-    if (ok && !m.reply_to_message) {
+    if (done > 0 && !m.reply_to_message) {
       const title = projects.find((p) => p.id === ideaId)?.title ?? "";
-      await send(call, m.chat.id, postedLine(title, ref ? 1 : 0));
+      await send(call, m.chat.id, postedLine(title, refs.length));
     }
     return;
   }
@@ -552,7 +599,8 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
   await db
     .from("chat_app_inbound")
     .update({ state: "awaiting_project", prompt_message_id: prompt != null ? String(prompt) : null })
-    .eq("id", row.id);
+    .eq("id", row.id)
+    .eq("state", "received");
 }
 
 async function handleCallback(db: Client, call: Caller, cq: NonNullable<TelegramUpdate["callback_query"]>, updateId: number) {
@@ -601,9 +649,11 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
     }));
   }
   // Take the waiting message in one step: whoever flips the state first wins, a second press does nothing.
+  // Taking it as posted (with its project) at once also tells an album's late pictures where to go.
+  const chosen = kind === "p" ? projects.find((p) => p.id.startsWith(prefix ?? "\0")) : undefined;
   const { data: taken } = await db
     .from("chat_app_inbound")
-    .update({ state: kind === "x" ? "cancelled" : "received" })
+    .update(kind === "x" ? { state: "cancelled" } : chosen ? { state: "posted", idea_id: chosen.id } : { state: "refused" })
     .eq("id", inboundId)
     .eq("user_id", link.user_id)
     .eq("state", "awaiting_project")
@@ -621,17 +671,18 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
     await answer();
     return void (await editPrompt("Not sent."));
   }
-  const project = projects.find((p) => p.id.startsWith(prefix ?? "\0"));
+  const project = chosen;
   const refs = parseRefs(taken.pictures);
   if (!project || (!taken.body && refs.length === 0)) {
     await db.from("chat_app_inbound").update({ state: "refused", body: null }).eq("id", inboundId);
     await answer();
     return void (await editPrompt(MSG.notOnTeam));
   }
-  const ok = await postTo(db, call, chatId, link.user_id, project.id, taken.body ?? "", taken.chat_message_id, null, false, refs);
-  await db.from("chat_app_inbound").update({ state: ok ? "posted" : "refused", idea_id: project.id, body: null }).eq("id", inboundId);
+  // One chat message for each picture, the words on the first.
+  const done = await postEach(db, call, chatId, link.user_id, project.id, taken.body ?? "", taken.chat_message_id, null, false, refs);
+  await db.from("chat_app_inbound").update({ state: done > 0 ? "posted" : "refused", idea_id: project.id, body: null }).eq("id", inboundId);
   await answer();
-  if (ok) await editPrompt(postedLine(project.title, refs.length));
+  if (done > 0) await editPrompt(postedLine(project.title, refs.length));
 }
 
 /** Says once per message that edits here do not reach the chat. */

@@ -46,13 +46,19 @@ export async function fetchChatRoster(client: Client, ideaId: string): Promise<C
     client.from("idea_agents").select("bot_id").eq("idea_id", ideaId),
   ]);
   const err = idea.error ?? collabs.error ?? agents.error;
-  if (err) throw new Error(`Could not read the project team: ${err.message}`);
+  if (err) {
+    logger.error("Could not read the project team", { error: err.message });
+    throw new Error("Could not send the message. Try again.");
+  }
   if (!idea.data) throw new Error("Project not found");
   const ids = new Set<string>([idea.data.author_id]);
   for (const c of collabs.data ?? []) ids.add(c.user_id);
   for (const a of agents.data ?? []) ids.add(a.bot_id);
   const { data: users, error } = await client.from("users").select(ROSTER_COLUMNS).in("id", [...ids]);
-  if (error) throw new Error(`Could not read the project team: ${error.message}`);
+  if (error) {
+    logger.error("Could not read the project team", { error: error.message });
+    throw new Error("Could not send the message. Try again.");
+  }
   return (users ?? []) as ChatRosterMember[];
 }
 
@@ -129,7 +135,10 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
       .eq("author_id", input.authorId)
       .in("posted_via", ["ai_session", "agent"])
       .gte("created_at", since);
-    if (error) throw new Error(`Could not check the AI post limit: ${error.message}`);
+    if (error) {
+      logger.error("Could not check the AI post limit", { error: error.message });
+      throw new Error("Could not send the message. Try again.");
+    }
     if ((count ?? 0) >= AI_POST_LIMIT) throw new Error(AI_RATE_LIMIT_MESSAGE);
   }
 
@@ -193,7 +202,10 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
     // Our own first attempt saved but its reply was lost: carry on as a normal success.
     if (existing) message = existing as TeamChatMessageRow;
   }
-  if (!message) throw new Error(`Could not send the message: ${error?.message ?? "no row returned"}`);
+  if (!message) {
+    logger.error("Could not send the message", { error: error?.message ?? "no row returned" });
+    throw new Error("Could not send the message. Try again.");
+  }
 
   // Which session wrote it, kept server-side only (live updates publish the messages table).
   // Losing this record costs only a later reply-to-session feature, so the post stays.

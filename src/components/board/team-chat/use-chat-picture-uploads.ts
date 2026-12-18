@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/client";
 import { PICTURE_BUCKET, checkPictureFiles, extFor, formatSize, type PictureType } from "@/lib/team-chat/pictures";
 import type { PictureRef } from "@/lib/team-chat/pictures-server";
+
+/** What the person sees when a picture does not go up. The raw reason is logged, never shown. */
+export const uploadFailureText = (name: string) => `Could not upload "${name}".`;
 
 export interface PendingPicture {
   id: string;
@@ -51,11 +54,8 @@ export function useChatPictureUploads(ideaId: string, userId: string) {
         if (error) throw error;
         patch(p.id, { status: "done", error: undefined });
       } catch (e) {
-        const why = e instanceof Error && e.message ? e.message : "the upload failed";
-        if (itemsRef.current.some((x) => x.id === p.id)) patch(p.id, { status: "error", error: why });
-        toast.error(`"${p.name}" did not upload (${why}).`, {
-          action: { label: "Try again", onClick: () => retry(p.id) },
-        });
+        logger.warn("Chat picture upload failed", { error: e instanceof Error ? e.message : String(e) });
+        if (itemsRef.current.some((x) => x.id === p.id)) patch(p.id, { status: "error", error: uploadFailureText(p.name) });
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- retry is defined below and only reads refs
@@ -121,6 +121,8 @@ export function useChatPictureUploads(ideaId: string, userId: string) {
   /** A failed send puts its pictures back in the tray, still uploaded. */
   const putBack = useCallback((taken: PendingPicture[]) => set([...taken, ...itemsRef.current]), [set]);
 
+  /** Pictures that did not go up, each shown as a problem line with Try again. */
+  const failures = items.filter((p) => p.status === "error").map((p) => ({ id: p.id, text: uploadFailureText(p.name) }));
   const uploading = items.some((p) => p.status === "uploading");
   const failed = items.some((p) => p.status === "error");
   const ready = items.filter((p) => p.status === "done").length;
@@ -134,5 +136,5 @@ export function useChatPictureUploads(ideaId: string, userId: string) {
     };
   }, []);
 
-  return { items, problems, add, remove, retry, take, putBack, uploading, failed, ready, formatSize };
+  return { items, problems, failures, add, remove, retry, take, putBack, uploading, failed, ready, formatSize };
 }

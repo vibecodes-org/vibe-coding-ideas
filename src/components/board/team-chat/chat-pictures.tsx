@@ -1,13 +1,32 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, Download, X, ImageOff } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PICTURE_BUCKET, formatSize, type ChatPicture } from "@/lib/team-chat/pictures";
 import { cn } from "@/lib/utils";
+import { logger } from "@/lib/logger";
 
 const URL_SECONDS = 3600;
 const cache = new Map<string, { url: string; until: number }>();
+
+/** Seconds a download link stays good. */
+export const DOWNLOAD_SECONDS = 300;
+
+/**
+ * A separate link that makes the browser save the file under its own name. The plain picture link
+ * cannot do this: browsers ignore the `download` attribute on a link to another site, so it would
+ * just open the picture. Returns null when the link cannot be made.
+ */
+export async function downloadLinkFor(path: string, name: string): Promise<string | null> {
+  const { data, error } = await createClient().storage.from(PICTURE_BUCKET).createSignedUrl(path, DOWNLOAD_SECONDS, { download: name });
+  if (error || !data?.signedUrl) {
+    logger.warn("Could not make a picture download link", { error: error?.message });
+    return null;
+  }
+  return data.signedUrl;
+}
 
 /** Short-lived links for private pictures, remembered per picture until just before they run out. */
 export function usePictureUrls(pictures: ChatPicture[]) {
@@ -129,6 +148,25 @@ function PictureViewer({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose, step]);
   const url = urls[p.path];
+  const [saving, setSaving] = useState(false);
+  async function download() {
+    if (saving) return;
+    setSaving(true);
+    const link = await downloadLinkFor(p.path, p.name);
+    setSaving(false);
+    if (!link) {
+      toast.error(`Could not download "${p.name}". Try again.`);
+      return;
+    }
+    // A link with a saving header: it downloads without leaving the page.
+    const a = document.createElement("a");
+    a.href = link;
+    a.rel = "noopener";
+    a.download = p.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
   return (
     <div role="dialog" aria-modal="true" aria-label={p.name} className="fixed inset-0 z-[100] flex flex-col bg-black/85" onClick={onClose}>
       <div className="flex items-center gap-2 px-3 py-2.5 text-[13px] text-white" onClick={(e) => e.stopPropagation()}>
@@ -139,9 +177,9 @@ function PictureViewer({
           </small>
         </div>
         {url && (
-          <a href={url} download={p.name} aria-label="Download" title="Download" className="flex h-9 w-9 items-center justify-center rounded-lg text-white hover:bg-white/10">
+          <button type="button" onClick={() => void download()} disabled={saving} aria-label="Download" title="Download" className="flex h-9 w-9 items-center justify-center rounded-lg text-white hover:bg-white/10 disabled:opacity-60">
             <Download className="h-4 w-4" />
-          </a>
+          </button>
         )}
         <button type="button" onClick={onClose} aria-label="Close" title="Close" className="flex h-9 w-9 items-center justify-center rounded-lg text-white hover:bg-white/10">
           <X className="h-5 w-5" />

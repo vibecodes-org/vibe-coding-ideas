@@ -917,6 +917,15 @@ function Composer() {
               <span>{t}</span>
             </p>
           ))}
+          {pics.failures.map((f) => (
+            <p key={f.id} role="alert" className="flex items-start gap-1.5 text-xs leading-snug text-red-300">
+              <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>{f.text}</span>
+              <button type="button" onClick={() => pics.retry(f.id)} className="ml-1 font-medium underline underline-offset-2 hover:text-red-200">
+                Try again
+              </button>
+            </p>
+          ))}
           </div>
           <Button size="icon" onClick={() => void submit()} disabled={(!content.trim() && pics.ready === 0) || pics.uploading || pics.failed} aria-label="Send message" className="h-8 w-8 shrink-0">
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

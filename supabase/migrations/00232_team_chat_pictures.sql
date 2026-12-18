@@ -66,11 +66,54 @@ CREATE TRIGGER team_chat_messages_check_pictures
 ALTER TABLE public.chat_app_deliveries ADD COLUMN external_message_ids text[];
 
 -- A picture waiting for a "which project?" answer, and the album it belongs to.
+-- One row per album is its leader (the first update to arrive); the unique index makes sure two
+-- updates arriving at the same moment cannot both become the leader. The others add their picture
+-- to the leader in one database step (append_inbound_album_picture).
 ALTER TABLE public.chat_app_inbound
   ADD COLUMN pictures jsonb NOT NULL DEFAULT '[]'::jsonb,
-  ADD COLUMN media_group_id text;
+  ADD COLUMN media_group_id text,
+  ADD COLUMN album_leader boolean NOT NULL DEFAULT false;
+CREATE UNIQUE INDEX chat_app_inbound_album_leader_idx
+  ON public.chat_app_inbound (user_id, media_group_id) WHERE album_leader;
 CREATE INDEX chat_app_inbound_group_idx
   ON public.chat_app_inbound (user_id, media_group_id) WHERE media_group_id IS NOT NULL;
+
+-- Adds one picture to an album's leader while the leader is still collecting (received or waiting
+-- for a project). Returns 'appended' (also when it was already there), 'full' (10 already) or
+-- 'closed' (the leader has been posted, refused or cancelled, so the caller posts it itself).
+CREATE OR REPLACE FUNCTION public.append_inbound_album_picture(p_leader uuid, p_ref jsonb, p_max integer)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_state text;
+  v_count integer;
+BEGIN
+  UPDATE chat_app_inbound
+     SET pictures = pictures || jsonb_build_array(p_ref)
+   WHERE id = p_leader
+     AND state IN ('received', 'awaiting_project')
+     AND jsonb_array_length(pictures) < p_max
+     AND NOT pictures @> jsonb_build_array(jsonb_build_object('file_id', p_ref->>'file_id'));
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count > 0 THEN
+    RETURN 'appended';
+  END IF;
+  SELECT state INTO v_state FROM chat_app_inbound WHERE id = p_leader;
+  IF v_state IN ('received', 'awaiting_project') THEN
+    IF EXISTS (SELECT 1 FROM chat_app_inbound
+                WHERE id = p_leader AND pictures @> jsonb_build_array(jsonb_build_object('file_id', p_ref->>'file_id'))) THEN
+      RETURN 'appended';
+    END IF;
+    RETURN 'full';
+  END IF;
+  RETURN 'closed';
+END;
+$$;
+REVOKE ALL ON FUNCTION public.append_inbound_album_picture(uuid, jsonb, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.append_inbound_album_picture(uuid, jsonb, integer) TO service_role;
 
 -- ---------------------------------------------------------------- bucket
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

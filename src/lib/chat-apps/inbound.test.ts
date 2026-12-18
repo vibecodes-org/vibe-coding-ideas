@@ -33,6 +33,7 @@ interface Opts {
 }
 function setup(o: Opts = {}) {
   const projects = o.projects ?? [{ id: P1, title: "One" }];
+  let lastPictures: unknown[] = [];
   const fake = fakeSupabase({
     rpc: () => ({ data: o.rpc ? [o.rpc] : [], error: null } as FakeResult),
     tables: {
@@ -44,6 +45,7 @@ function setup(o: Opts = {}) {
             : { data: c.op === "select" && o.linked !== false ? { user_id: "u1", external_id: "7", blocked_at: o.linkBlocked ? "2026-12-14T00:00:00Z" : null } : null },
       chat_app_inbound: (c: FakeCall) => {
         if (c.op === "insert") {
+          lastPictures = ((c.payload as { pictures?: unknown[] }).pictures ?? []) as unknown[];
           return o.dupe ? { data: null, error: { message: "dup", code: "23505" } as never } : { data: { id: INBOUND, chat_message_id: "cm1" } };
         }
         if (c.op === "select") {
@@ -51,6 +53,10 @@ function setup(o: Opts = {}) {
           return { data: o.existing ?? null };
         }
         if (c.op === "delete" && o.failDelete === "chat_app_inbound") return { error: { message: "no" } };
+        // Taking a message that just arrived: what comes back is the pictures it was stored with.
+        if (c.op === "update" && c.filters.some((f) => f[0] === "eq" && Array.isArray(f[1]) && f[1][0] === "state" && f[1][1] === "received")) {
+          return { data: { pictures: lastPictures } };
+        }
         return c.op === "update" && o.awaiting ? { data: o.awaiting } : { data: null };
       },
       ideas: () => ({ data: projects }),

@@ -1990,6 +1990,7 @@ export type Database = {
           prompt_message_id: string | null;
           pictures: Json;
           media_group_id: string | null;
+          album_leader: boolean;
           state: ChatAppInboundState;
           created_at: string;
           expires_at: string;
@@ -2005,6 +2006,7 @@ export type Database = {
           prompt_message_id?: string | null;
           pictures?: Json;
           media_group_id?: string | null;
+          album_leader?: boolean;
           state?: ChatAppInboundState;
           created_at?: string;
           expires_at?: string;
@@ -2020,6 +2022,7 @@ export type Database = {
           prompt_message_id?: string | null;
           pictures?: Json;
           media_group_id?: string | null;
+          album_leader?: boolean;
           state?: ChatAppInboundState;
           created_at?: string;
           expires_at?: string;
@@ -4195,6 +4198,10 @@ export type Database = {
       };
     };
     Functions: {
+      append_inbound_album_picture: {
+        Args: { p_leader: string; p_ref: Json; p_max: number };
+        Returns: string;
+      };
       edit_team_chat_message: {
         Args: { p_id: string; p_body: string };
         Returns: undefined;
