@@ -53,6 +53,8 @@ const EXPECTED_TOOL_NAMES = [
   "get_agent_mentions",
   "get_team_chat",
   "post_team_chat",
+  "view_chat_picture",
+  "request_chat_picture_upload",
   "update_profile",
   "list_agents",
   "get_agent_prompt",
@@ -104,13 +106,13 @@ function createMockServer() {
 }
 
 describe("registerTools", () => {
-  it("registers exactly 93 tools", () => {
+  it("registers exactly 95 tools", () => {
     const server = createMockServer();
     const getContext = vi.fn();
 
     registerTools(server, getContext);
 
-    expect(server.registerTool).toHaveBeenCalledTimes(93);
+    expect(server.registerTool).toHaveBeenCalledTimes(95);
   });
 
   it("declares a result size limit on sync_board_agents so its file isn't saved to disk", () => {

@@ -16,6 +16,8 @@ export interface HandoverStatusInput {
   expiresAt?: string | null;
   /** Set when the message was edited after it was passed on. */
   editedAfterPassed?: boolean;
+  /** How many pictures the passed message had: "Passed to Claude, with 1 picture, at 11:02". */
+  pictureCount?: number;
 }
 
 const utcClock = (iso: string) => new Date(iso).toISOString().slice(11, 16);
@@ -33,8 +35,10 @@ export function handoverStatusText(h: HandoverStatusInput, fmt: (iso: string) =>
     case "handing":
       return `Passing this on to ${target}...`;
     case "passed": {
-      const at = h.passedAt ? ` at ${fmt(h.passedAt)}` : "";
-      return `Passed to ${target}${at}${h.editedAfterPassed ? ", before you edited it" : ""}`;
+      const n = Math.max(0, Math.floor(h.pictureCount ?? 0));
+      const pics = n > 0 ? `, with ${n === 1 ? "1 picture" : `${n} pictures`}` : "";
+      const at = h.passedAt ? `${pics ? "," : ""} at ${fmt(h.passedAt)}` : "";
+      return `Passed to ${target}${pics}${at}${h.editedAfterPassed ? ", before you edited it" : ""}`;
     }
     case "unsure":
       return `Typed into ${tool}, but it didn't confirm it. Check there before you send it again`;

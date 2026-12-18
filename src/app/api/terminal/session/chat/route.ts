@@ -129,10 +129,12 @@ export async function POST(req: Request) {
       }
       const row = data?.[0];
       if (!row) return NextResponse.json({ ok: true, handover: null });
-      // How many pictures came with the message (the session cannot open them yet).
+      // How many pictures came with the message (the session opens them with view_chat_picture).
       let pictureCount = 0;
+      let messageId: string | null = null;
       const { data: hv } = await service.from("team_chat_handovers").select("message_id").eq("id", row.handover_id).maybeSingle();
       if (hv?.message_id) {
+        messageId = hv.message_id;
         const { data: pm } = await service.from("team_chat_messages").select("pictures").eq("id", hv.message_id).maybeSingle();
         pictureCount = parsePictures(pm?.pictures).length;
       }
@@ -151,6 +153,7 @@ export async function POST(req: Request) {
             sentVia: row.posted_via,
             sentAt: row.sent_at,
             pictureCount,
+            messageId,
           }),
         },
       });

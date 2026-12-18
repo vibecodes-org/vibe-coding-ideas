@@ -36,8 +36,9 @@ export function formatHandoverLine(input: {
   sentVia?: string | null;
   /** When it was sent (ISO). Shown as a 24-hour UTC time. */
   sentAt?: string | null;
-  /** How many pictures came with the message. This app version cannot open them yet (stage 1). */
+  /** How many pictures came with the message, and its id so the session can open them with view_chat_picture. */
   pictureCount?: number;
+  messageId?: string | null;
 }): string {
   const who = cleanForTyping(input.authorName ?? "").slice(0, HANDOVER_NAME_MAX) || "a teammate";
   const project = cleanForTyping(input.projectTitle ?? "").slice(0, HANDOVER_PROJECT_MAX);
@@ -54,7 +55,11 @@ export function formatHandoverLine(input: {
     " Answer in the chat, and never put passwords or keys there.]";
   const words = cleanForTyping(input.body);
   const n = Math.max(0, Math.floor(input.pictureCount ?? 0));
-  // Stage 1: the session gets the words and is told there were pictures it cannot open yet.
-  const pics = n > 0 ? `(${n} ${n === 1 ? "picture" : "pictures"} in the chat; this app version can't open ${n === 1 ? "it" : "them"} yet)` : "";
+  // Stage 2: the session is told how to look at the pictures (the view_chat_picture tool).
+  const id = input.messageId ? cleanForTyping(input.messageId).slice(0, 64) : "";
+  const pics =
+    n > 0
+      ? `(${n} ${n === 1 ? "picture" : "pictures"}: call view_chat_picture ${id ? `with message_id ${id}` : "with this message's id"} to see ${n === 1 ? "it" : "them"})`
+      : "";
   return [note, words, pics].filter(Boolean).join(" ");
 }

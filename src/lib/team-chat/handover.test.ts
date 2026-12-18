@@ -120,6 +120,10 @@ describe("handoverStatusText: cancelled", () => {
 describe("handoverStatusText", () => {
   it("says what happened in plain words", () => {
     expect(handoverStatusText({ state: "passed", tool: "claude", label: "Claude on Studio", passedAt: "2026-12-16T14:06:00Z" })).toBe("Passed to Claude on Studio at 14:06");
+    const t = { state: "passed" as const, tool: "claude" as const, passedAt: "2026-12-16T11:02:00Z" };
+    expect(handoverStatusText({ ...t, pictureCount: 0 })).toBe("Passed to Claude at 11:02");
+    expect(handoverStatusText({ ...t, pictureCount: 1 })).toBe("Passed to Claude, with 1 picture, at 11:02");
+    expect(handoverStatusText({ ...t, pictureCount: 2 })).toBe("Passed to Claude, with 2 pictures, at 11:02");
     expect(handoverStatusText({ state: "waiting", tool: "codex" })).toBe("Codex is busy. It gets this when it finishes");
     expect(handoverStatusText({ state: "refused", tool: "codex", reason: "Codex isn't open on this project" })).toBe("Not passed on: Codex isn't open on this project");
     expect(handoverStatusText({ state: "expired", tool: "claude" })).toMatch(/^Not passed on: you didn.t choose/);
