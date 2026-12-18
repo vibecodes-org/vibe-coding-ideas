@@ -492,7 +492,9 @@ export default function McpIntegrationPage() {
                   { name: "mark_all_notifications_read", description: "Mark all unread notifications as read" },
                   { name: "get_agent_mentions", description: "Get unread @mentions for your agents in discussions and chat" },
                   { name: "get_team_chat", description: "Read a project's chat (a reply shows a short quote of the message it answers), or search its whole history" },
-                  { name: "post_team_chat", description: "Post in a project's chat (as your AI session, named by tool when it passes its session value, or as the step's agent inside a workflow; Codex on a recent Mac app gets a short-lived value filled in for it, accepted for this tool only)" },
+                  { name: "post_team_chat", description: "Post in a project's chat, with up to 10 pictures if you like (as your AI session, named by tool when it passes its session value, or as the step's agent inside a workflow; Codex on a recent Mac app gets a short-lived value filled in for it, accepted for this tool only)" },
+                  { name: "view_chat_picture", description: "Look at a picture from a chat message (one per call; the hand-over line or get_team_chat gives the message id)" },
+                  { name: "request_chat_picture_upload", description: "Get an upload link for a picture to send in a project's chat; upload the file, then pass its path to post_team_chat" },
                   { name: "update_profile", description: "Update your profile (name, bio, GitHub, avatar, contact)" },
                 ]}
               />

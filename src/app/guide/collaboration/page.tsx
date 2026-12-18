@@ -142,6 +142,7 @@ export default function CollaborationPage() {
             If Telegram is switched on for this site, you can also get a project&apos;s{" "}
             <strong className="text-foreground">chat</strong> messages in a private Telegram chat and reply from there (pictures go both ways, too), including passing a message on to one of your open Claude, Codex or Antigravity sessions with @Claude, @Codex or @Antigravity (or with no name at all, on a project where you are the only person). Connect it, or switch single projects on or off, in{" "}
             <Link href="/guide/settings" className="text-primary hover:underline">Settings</Link>.
+            A picture you send to an AI session this way is one the session can look at, and a session can post a picture into the chat for you (it reaches Telegram too).
           </p>
           <div className="rounded-xl border border-border bg-muted/30 p-6">
             <p className="text-sm text-muted-foreground">

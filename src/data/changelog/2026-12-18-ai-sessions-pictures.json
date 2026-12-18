@@ -1,0 +1,13 @@
+{
+  "title": "AI sessions can look at pictures and send you pictures",
+  "items": [
+    {
+      "type": "feature",
+      "description": "When you send a Claude, Codex or Antigravity session a team chat message with a picture in it (from the website or Telegram), the session can now open and look at the picture."
+    },
+    {
+      "type": "feature",
+      "description": "An AI session can now post a picture into a project's team chat, for example a screenshot or a mock-up. It shows in the chat under the session's name and is copied to your Telegram like any other message."
+    }
+  ]
+}

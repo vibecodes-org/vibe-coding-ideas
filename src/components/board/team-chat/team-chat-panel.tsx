@@ -377,6 +377,7 @@ function MessageItem({
                       passedAt: h.passed_at,
                       expiresAt: h.expires_at,
                       editedAfterPassed: !!(m.edited_at && h.passed_at && m.edited_at > h.passed_at),
+                      pictureCount: parsePictures(m.pictures).length,
                     },
                     timeLabel
                   )}
