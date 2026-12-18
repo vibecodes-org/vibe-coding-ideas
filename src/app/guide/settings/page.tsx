@@ -38,7 +38,7 @@ const rows = [
   },
   {
     name: "Telegram",
-    text: "If Telegram is switched on for this site, connect it to get your project chats in a private Telegram chat and reply from there. The first time, only the project you connect from is switched on (from Settings, all start off and you choose), and new projects start switched off. You can change the switches, or disconnect, at any time; your switches are kept for next time.",
+    text: "If Telegram is switched on for this site, connect it to get your project chats in a private Telegram chat and reply from there, with pictures going both ways. The first time, only the project you connect from is switched on (from Settings, all start off and you choose), and new projects start switched off. You can change the switches, or disconnect, at any time; your switches are kept for next time.",
   },
   {
     name: "Manage agents",

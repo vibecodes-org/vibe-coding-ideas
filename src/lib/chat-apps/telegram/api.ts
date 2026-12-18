@@ -9,23 +9,40 @@ export type TelegramOutcome =
   | { kind: "failed"; code: number; description: string };
 
 const REQUEST_TIMEOUT_MS = 10_000;
+/** Sending picture bytes takes longer than a text message. */
+const UPLOAD_TIMEOUT_MS = 30_000;
+
+/** Bytes to send along with a call; the payload refers to each one as "attach://<field>". */
+export type TelegramFiles = Record<string, { blob: Blob; filename: string }>;
 
 /** Calls one Telegram method. Never throws. The bot key is read here and never logged. */
 export async function callTelegram(
   method: string,
   payload: Record<string, unknown>,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  files?: TelegramFiles
 ): Promise<TelegramOutcome> {
   const token = getTelegramBotToken();
   if (!token) return { kind: "failed", code: 0, description: "not configured" };
   let res: Response;
   try {
-    res = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    const uploading = files && Object.keys(files).length > 0;
+    let init: RequestInit;
+    if (uploading) {
+      // Multipart: plain values as text, lists and objects as JSON, and each file by its field name.
+      const form = new FormData();
+      for (const [k, v] of Object.entries(payload)) form.append(k, typeof v === "string" ? v : JSON.stringify(v));
+      for (const [field, f] of Object.entries(files)) form.append(field, f.blob, f.filename);
+      init = { method: "POST", body: form, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) };
+    } else {
+      init = {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      };
+    }
+    res = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, init);
   } catch (e) {
     const name = (e as { name?: string })?.name;
     // A timeout may have happened after Telegram accepted the message: do not resend.

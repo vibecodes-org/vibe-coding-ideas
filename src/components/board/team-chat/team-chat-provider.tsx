@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import type { PictureRef } from "@/lib/team-chat/pictures-server";
 import {
   getTeamChatSummary,
   loadTeamChat,
@@ -61,7 +62,7 @@ interface TeamChatContextValue {
   reload: () => void;
   loadOlder: () => Promise<void>;
   /** true = sent, false = failed (already toasted), or the sessions to choose between. */
-  send: (body: string, opts?: { replyToMessageId?: string | null; chosenSids?: string[]; passOn?: boolean }) => Promise<boolean | { needsChoice: SendChoice[] }>;
+  send: (body: string, opts?: { replyToMessageId?: string | null; chosenSids?: string[]; passOn?: boolean; pictures?: PictureRef[] }) => Promise<boolean | { needsChoice: SendChoice[] }>;
   edit: (id: string, body: string) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
   upsertMessages: (rows: TeamChatMessageRow[]) => void;
@@ -611,7 +612,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   }, [ideaId, loadingMore, hold]);
 
   const send = useCallback(
-    async (body: string, opts?: { replyToMessageId?: string | null; chosenSids?: string[]; passOn?: boolean }) => {
+    async (body: string, opts?: { replyToMessageId?: string | null; chosenSids?: string[]; passOn?: boolean; pictures?: PictureRef[] }) => {
       try {
         const res = await sendTeamChatMessage(ideaId, body, opts);
         if (!res.ok) {

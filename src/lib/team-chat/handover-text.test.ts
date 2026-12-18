@@ -37,4 +37,14 @@ describe("handover line", () => {
   it("collapses runs of spaces", () => {
     expect(cleanForTyping("a   b\n\nc")).toBe("a b / / c");
   });
+  it("tells the session about pictures it cannot open yet", () => {
+    const one = formatHandoverLine({ authorName: "Nick", projectTitle: "P", body: "look at this", pictureCount: 1 });
+    expect(one.endsWith("look at this (1 picture in the chat; this app version can't open it yet)")).toBe(true);
+    const two = formatHandoverLine({ authorName: "Nick", projectTitle: "P", body: "", pictureCount: 2 });
+    expect(two.endsWith("(2 pictures in the chat; this app version can't open them yet)")).toBe(true);
+    expect(two.includes("\n")).toBe(false);
+  });
+  it("adds nothing when there are no pictures", () => {
+    expect(formatHandoverLine({ authorName: "Nick", projectTitle: "P", body: "hi" }).endsWith(" hi")).toBe(true);
+  });
 });

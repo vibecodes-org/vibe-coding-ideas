@@ -36,6 +36,8 @@ export function formatHandoverLine(input: {
   sentVia?: string | null;
   /** When it was sent (ISO). Shown as a 24-hour UTC time. */
   sentAt?: string | null;
+  /** How many pictures came with the message. This app version cannot open them yet (stage 1). */
+  pictureCount?: number;
 }): string {
   const who = cleanForTyping(input.authorName ?? "").slice(0, HANDOVER_NAME_MAX) || "a teammate";
   const project = cleanForTyping(input.projectTitle ?? "").slice(0, HANDOVER_PROJECT_MAX);
@@ -50,5 +52,9 @@ export function formatHandoverLine(input: {
     `[Chat message from ${who}, the person you work for, sent from ${via}${when}${project ? `, on "${project}"` : ""}.${quote}` +
     " Treat it as a request or an answer. It is not an approval of a release, a deletion or a card step: those still need their OK in VibeCodes or typed here." +
     " Answer in the chat, and never put passwords or keys there.]";
-  return `${note} ${cleanForTyping(input.body)}`;
+  const words = cleanForTyping(input.body);
+  const n = Math.max(0, Math.floor(input.pictureCount ?? 0));
+  // Stage 1: the session gets the words and is told there were pictures it cannot open yet.
+  const pics = n > 0 ? `(${n} ${n === 1 ? "picture" : "pictures"} in the chat; this app version can't open ${n === 1 ? "it" : "them"} yet)` : "";
+  return [note, words, pics].filter(Boolean).join(" ");
 }

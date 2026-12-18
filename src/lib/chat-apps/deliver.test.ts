@@ -6,11 +6,11 @@ import type { TelegramOutcome } from "./telegram/api";
 
 const delivery = (over: Partial<ChatAppDelivery> = {}): ChatAppDelivery => ({
   id: "d1", app: "telegram", user_id: "u1", idea_id: "i1", message_id: "m1", kind: "post", state: "sending",
-  due_at: "", lease_until: null, attempts: 1, external_chat_id: null, external_message_id: null, reason: null,
+  due_at: "", lease_until: null, attempts: 1, external_chat_id: null, external_message_id: null, external_message_ids: null, reason: null,
   created_at: "", sent_at: null, ...over,
 });
 
-function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string; postedVia?: string; sessionTool?: string; msgAt?: string; sid?: string | null; handovers?: { message_id: string }[]; asked?: boolean; failHandover?: boolean }) {
+function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string; postedVia?: string; sessionTool?: string; msgAt?: string; sid?: string | null; handovers?: { message_id: string }[]; asked?: boolean; failHandover?: boolean; pictures?: unknown; body?: string }) {
   let claimed = false;
   const fake = fakeSupabase({
     rpc: () => {
@@ -21,7 +21,7 @@ function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolea
     tables: {
       team_chat_message_sessions: () => ({ data: opts.sid ? { sid: opts.sid } : null }),
       team_chat_handovers: () => (opts.failHandover ? { data: null, error: { message: "db down" } } : { data: opts.handovers ?? [] }),
-      team_chat_messages: (c: FakeCall) => c.columns === "id" ? { data: opts.asked ? [{ id: "t1" }] : [] } : ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: "hello", posted_via: opts.postedVia ?? "board", session_tool: opts.sessionTool ?? null, deleted_at: opts.deleted ? "x" : null, created_at: opts.msgAt ?? "2026-12-14T10:00:00Z" } }),
+      team_chat_messages: (c: FakeCall) => c.columns === "id" ? { data: opts.asked ? [{ id: "t1" }] : [] } : ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: opts.body ?? "hello", pictures: opts.pictures ?? [], posted_via: opts.postedVia ?? "board", session_tool: opts.sessionTool ?? null, deleted_at: opts.deleted ? "x" : null, created_at: opts.msgAt ?? "2026-12-14T10:00:00Z" } }),
       chat_app_links: (c: FakeCall) => ({ data: c.op === "select" ? { external_id: "555", blocked_at: opts.blockedLink ? "x" : null } : null }),
       chat_app_mutes: () => ({ data: opts.muted ? { idea_id: "i1" } : null }),
       team_chat_reads: () => ({ data: opts.read ? { last_read_at: opts.read } : null }),
@@ -158,6 +158,70 @@ describe("processDeliveries", () => {
     expect(await run(young, { kind: "ok", result: true })).toHaveBeenCalledWith("deleteMessage", { chat_id: "555", message_id: 77 });
     const old = setup({ d: delivery({ kind: "remove" }), origSent: { external_chat_id: "555", external_message_id: "77", sent_at: new Date(Date.now() - 49 * 3600e3).toISOString() } });
     expect(await run(old, { kind: "ok", result: true })).toHaveBeenCalledWith("editMessageText", expect.objectContaining({ text: "Message deleted" }));
+  });
+  describe("a message with pictures", () => {
+    const MB = 1024 * 1024;
+    const P = (name: string, size = MB) => ({ path: `i1/a1/${name}`, name, mime: "image/png", size });
+    const withStorage = (f: ReturnType<typeof setup>, opts: { missing?: boolean } = {}) => {
+      const createSignedUrls = vi.fn(async (paths: string[]) => ({
+        data: opts.missing ? [] : paths.map((path) => ({ path, signedUrl: `https://files/${path}` })),
+        error: null,
+      }));
+      const client = Object.assign(Object.create(f.client), { storage: { from: () => ({ createSignedUrls }) } });
+      return { client, createSignedUrls };
+    };
+    const runPics = async (f: ReturnType<typeof setup>, outs: TelegramOutcome[], opts: { missing?: boolean } = {}) => {
+      const { client } = withStorage(f, opts);
+      let i = 0;
+      const call = vi.fn(async (..._a: unknown[]) => outs[Math.min(i++, outs.length - 1)]);
+      await processDeliveries(client, call as never, 0);
+      return call;
+    };
+    it("sends one small picture as a photo and records its id", async () => {
+      const f = setup({ pictures: [P("a.png")] });
+      const call = await runPics(f, [{ kind: "ok", result: { message_id: 80 } }]);
+      expect(call).toHaveBeenCalledWith("sendPhoto", expect.objectContaining({ chat_id: "555", photo: "https://files/i1/a1/a.png", parse_mode: "HTML" }), undefined, undefined);
+      expect(last(f)).toMatchObject({ state: "sent", external_chat_id: "555", external_message_id: "80", external_message_ids: ["80"] });
+    });
+    it("sends an album and saves every message id, the first in the old column", async () => {
+      const f = setup({ pictures: [P("a.png"), P("b.png")], body: "" });
+      const call = await runPics(f, [{ kind: "ok", result: [{ message_id: 90 }, { message_id: 91 }] }]);
+      expect(call).toHaveBeenCalledWith("sendMediaGroup", expect.anything(), undefined, undefined);
+      expect(last(f)).toMatchObject({ state: "sent", external_message_id: "90", external_message_ids: ["90", "91"] });
+    });
+    it("sends long words first, then the pictures, and saves both ids", async () => {
+      const f = setup({ pictures: [P("a.png")], body: "word ".repeat(300) });
+      const call = await runPics(f, [{ kind: "ok", result: { message_id: 10 } }, { kind: "ok", result: { message_id: 11 } }]);
+      expect(call.mock.calls.map((c) => c[0])).toEqual(["sendMessage", "sendPhoto"]);
+      expect(last(f)).toMatchObject({ state: "sent", external_message_ids: ["10", "11"] });
+    });
+    it("never resends what already went out: a later failure keeps the ids and stops", async () => {
+      const f = setup({ pictures: [P("a.png")], body: "word ".repeat(300) });
+      await runPics(f, [{ kind: "ok", result: { message_id: 10 } }, { kind: "retry" }]);
+      expect(last(f)).toMatchObject({ state: "failed", reason: "partly sent", external_message_ids: ["10"] });
+    });
+    it("an early failure follows the usual retry rule", async () => {
+      const f = setup({ pictures: [P("a.png")] });
+      await runPics(f, [{ kind: "retry" }]);
+      expect(last(f)).toMatchObject({ state: "pending", reason: "retrying" });
+    });
+    it("fails (and says why) when a picture file is gone", async () => {
+      const f = setup({ pictures: [P("a.png")] });
+      const call = await runPics(f, [{ kind: "ok", result: {} }], { missing: true });
+      expect(call).not.toHaveBeenCalled();
+      expect(last(f)).toMatchObject({ state: "failed", reason: "picture file missing" });
+    });
+    it("removes every Telegram message of an album, or edits the first after 48 hours", async () => {
+      const young = setup({ d: delivery({ kind: "remove" }), origSent: { external_chat_id: "555", external_message_id: "90", external_message_ids: ["90", "91"], sent_at: new Date().toISOString() } });
+      expect(await run(young, { kind: "ok", result: true })).toHaveBeenCalledWith("deleteMessages", { chat_id: "555", message_ids: [90, 91] });
+      const old = setup({ d: delivery({ kind: "remove" }), origSent: { external_chat_id: "555", external_message_id: "90", external_message_ids: ["90", "91"], sent_at: new Date(Date.now() - 49 * 3600e3).toISOString() } });
+      const call = vi.fn<(...a: unknown[]) => Promise<unknown>>()
+        .mockResolvedValueOnce({ kind: "failed", code: 400, description: "Bad Request: there is no text in the message to edit" })
+        .mockResolvedValueOnce({ kind: "ok", result: true });
+      await processDeliveries(old.client, call as never, 0);
+      expect(call).toHaveBeenNthCalledWith(2, "editMessageCaption", { chat_id: "555", message_id: 90, caption: "Message deleted" });
+      expect(last(old)).toMatchObject({ state: "sent" });
+    });
   });
   it("backs off 5s, 30s, 2m, 10m, then hourly", () => {
     expect([1, 2, 3, 4, 5, 9].map(backoffSeconds)).toEqual([5, 30, 120, 600, 3600, 3600]);

@@ -7,7 +7,7 @@ import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { formatDistanceToNowStrict } from "date-fns";
 import { TelegramPanelLine, telegramCountText, useTelegramPanelInfo } from "./telegram-panel-line";
-import { Users, Lock, Search, Send, X, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal, Reply, Check, Clock, TriangleAlert } from "lucide-react";
+import { Users, Lock, Search, Send, X, ImagePlus, ArrowLeft, Loader2, MessageSquare, Pencil, Trash2, SquareTerminal, Reply, Check, Clock, TriangleAlert } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
@@ -31,6 +31,9 @@ import { linkifyChat, mentionCandidates, extractToolMentions, splitSnippet, TEAM
 import { searchTeamChat, getTeamChatContext, getReplyTargetState, type ReplyTargetState, type SendChoice } from "@/actions/team-chat";
 import type { TeamChatMessageRow } from "@/lib/team-chat/post";
 import { buildChatEntries } from "./deleted-runs";
+import { ChatPictures } from "./chat-pictures";
+import { useChatPictureUploads } from "./use-chat-picture-uploads";
+import { PICTURE_ACCEPT, parsePictures, formatSize } from "@/lib/team-chat/pictures";
 import type { TeamChatSearchHit } from "@/lib/team-chat/read";
 import type { User } from "@/types";
 import { useTeamChat } from "./team-chat-provider";
@@ -330,7 +333,7 @@ function MessageItem({
               className="w-full resize-none rounded-md border border-zinc-700 bg-zinc-900 p-2 text-sm text-zinc-100 focus:outline-none focus:ring-1 focus:ring-ring"
             />
             <div className="flex gap-2">
-              <Button size="sm" onClick={save} disabled={saving || !draft.trim()}>
+              <Button size="sm" onClick={save} disabled={saving || (!draft.trim() && parsePictures(m.pictures).length === 0)}>
                 {saving ? "Saving..." : "Save"}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setDraft(m.body); }}>
@@ -340,8 +343,9 @@ function MessageItem({
           </div>
         ) : (
           <div>
-            <MessageText body={m.body} />
+            {m.body && <MessageText body={m.body} />}
             {m.edited_at && <span className="text-[11px] text-zinc-500"> (edited)</span>}
+            <ChatPictures pictures={parsePictures(m.pictures)} who={author?.full_name ?? "Someone"} when={timeLabel(m.created_at)} />
           </div>
         )}
         {passed.length > 0 && !m.deleted_at && (
@@ -504,6 +508,14 @@ function Composer() {
   const [answered, setAnswered] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(0);
   const sending = pending > 0;
+  const pics = useChatPictureUploads(ideaId, currentUserId);
+  const fileInput = useRef<HTMLInputElement>(null);
+  // The panel tells the box when pictures are dropped anywhere on the chat.
+  useEffect(() => {
+    const onDrop = (e: Event) => pics.add((e as CustomEvent<File[]>).detail);
+    window.addEventListener("vc-chat-drop", onDrop);
+    return () => window.removeEventListener("vc-chat-drop", onDrop);
+  }, [pics.add]); // eslint-disable-line react-hooks/exhaustive-deps -- add is stable
   // Sends go out one after another, in the order typed, so a message typed while an earlier one is
   // still sending is neither lost nor sent out of order.
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -606,7 +618,10 @@ function Composer() {
 
   async function submit(answers: Record<string, string> = {}, passOn = true) {
     const text = content.trim();
-    if (!text) return;
+    if (!text && pics.ready === 0) return;
+    // Nothing is posted until every picture is up.
+    if (pics.uploading) return;
+    const { refs, taken } = pics.take();
     setChoice(null);
     setAnswered({});
     // One session per tool: those picked from the @ list, then those chosen in the form.
@@ -616,20 +631,24 @@ function Composer() {
     restored.current = "";
     setPending((n) => n + 1);
     const replyId = replyTo?.id ?? null;
-    const run = chain.current.then(() => send(text, { replyToMessageId: replyId, chosenSids, ...(passOn ? {} : { passOn: false }) }));
+    const run = chain.current.then(() => send(text, { replyToMessageId: replyId, chosenSids, ...(refs.length ? { pictures: refs } : {}), ...(passOn ? {} : { passOn: false }) }));
     chain.current = run.catch(() => false);
     const result = await run.catch(() => false);
     setPending((n) => n - 1);
     // Asked which session: nothing was sent. The words come back and the form shows.
     const ok = result === true;
-    if (typeof result === "object") setChoice(result.needsChoice);
+    if (typeof result === "object") {
+      setChoice(result.needsChoice);
+      pics.putBack(taken);
+    }
     else if (ok) {
       setReplyTo(null);
       picked.current = {};
     }
     // A failed send puts the words back (in front of anything typed since), so nothing is lost.
     // Two sends that both fail come back in the order typed: after the words already put back.
-    if (!ok) {
+    if (!ok && typeof result !== "object") pics.putBack(taken);
+    if (!ok && text) {
       const cur = contentRef.current;
       const prefix = restored.current && cur.startsWith(restored.current) ? restored.current : "";
       const block = prefix ? `${prefix}\n${text}` : text;
@@ -810,6 +829,62 @@ function Composer() {
           />
         )}
         <div className="flex items-end gap-2 rounded-lg border border-zinc-700 bg-zinc-900 p-2">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            onClick={() => fileInput.current?.click()}
+            aria-label="Add pictures"
+            title="Add pictures"
+            className="h-8 w-8 shrink-0 text-zinc-300"
+          >
+            <ImagePlus className="h-4 w-4" />
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept={PICTURE_ACCEPT}
+            multiple
+            hidden
+            data-testid="chat-picture-input"
+            onChange={(e) => {
+              pics.add(Array.from(e.target.files ?? []));
+              e.target.value = "";
+            }}
+          />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          {pics.items.length > 0 && (
+            <div className="flex flex-wrap gap-1.5" data-testid="pending-pictures">
+              {pics.items.map((p) => (
+                <div
+                  key={p.id}
+                  title={`${p.name} · ${formatSize(p.size)}${p.error ? ` · ${p.error}` : ""}`}
+                  className={cn("relative h-14 w-14 shrink-0 overflow-hidden rounded-md border bg-[#111113]", p.status === "error" ? "border-red-400/60" : "border-zinc-700")}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- local preview of the chosen file */}
+                  <img src={p.previewUrl} alt={p.name} className="h-full w-full object-cover" />
+                  {p.status === "uploading" && (
+                    <span className="absolute inset-0 flex items-center justify-center bg-zinc-950/60 text-zinc-100" role="status" aria-label={`Uploading ${p.name}`}>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                    </span>
+                  )}
+                  {p.status === "error" && (
+                    <button type="button" onClick={() => pics.retry(p.id)} aria-label={`Try ${p.name} again`} className="absolute inset-0 flex items-center justify-center bg-zinc-950/60 text-[10px] text-red-200">
+                      Try again
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => pics.remove(p.id)}
+                    aria-label={`Remove ${p.name}`}
+                    className="absolute right-0.5 top-0.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-zinc-950/85 text-zinc-200"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <textarea
             ref={ref}
             value={content}
@@ -826,15 +901,39 @@ function Composer() {
               detectMention(e.target.value, e.target.selectionStart);
             }}
             onKeyDown={onKeyDown}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files);
+              if (files.length === 0) return;
+              // A paste that carries pictures adds them; any text in the same paste is left alone.
+              if (!e.clipboardData.getData("text")) e.preventDefault();
+              pics.add(files);
+            }}
+            title="Type #42 to link a card"
             className="max-h-32 min-h-[2.5rem] flex-1 resize-none bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
-          <Button size="icon" onClick={() => void submit()} disabled={!content.trim()} aria-label="Send message" className="h-8 w-8 shrink-0">
+          {pics.problems.map((t) => (
+            <p key={t} role="alert" className="flex items-start gap-1.5 text-xs leading-snug text-red-300">
+              <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>{t}</span>
+            </p>
+          ))}
+          {pics.failures.map((f) => (
+            <p key={f.id} role="alert" className="flex items-start gap-1.5 text-xs leading-snug text-red-300">
+              <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>{f.text}</span>
+              <button type="button" onClick={() => pics.retry(f.id)} className="ml-1 font-medium underline underline-offset-2 hover:text-red-200">
+                Try again
+              </button>
+            </p>
+          ))}
+          </div>
+          <Button size="icon" onClick={() => void submit()} disabled={(!content.trim() && pics.ready === 0) || pics.uploading || pics.failed} aria-label="Send message" className="h-8 w-8 shrink-0">
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </Button>
         </div>
       </div>
       <div className="mt-1.5 flex justify-between text-[11px] text-zinc-500">
-        <span>Enter to send · Shift+Enter for a new line · #42 links a card</span>
+        <span>Enter to send · Shift+Enter for a new line · paste or drop pictures</span>
         {content.length >= COUNTER_FROM && (
           <span className={content.length >= TEAM_CHAT_MAX_LENGTH ? "text-red-400" : undefined}>
             {content.length}/{TEAM_CHAT_MAX_LENGTH}
@@ -1068,6 +1167,8 @@ function EmptyChatGuide({
 }
 
 export function TeamChatPanel({ ideaTitle, launchInfo }: { ideaTitle?: string; launchInfo?: ChatLaunchInfo }) {
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const {
     currentUserId, open, setOpen, messages, loadState, hasMore, loadingMore, loadOlder, reload, summary, summaryFailed,
     newFromId, focusMessageId, setFocusMessageId, mentionable, reportAtNewest, ideaId,
@@ -1187,6 +1288,25 @@ export function TeamChatPanel({ ideaTitle, launchInfo }: { ideaTitle?: string; l
   return (
     <aside
       aria-label="Chat"
+      onDragEnter={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+        dragDepth.current += 1;
+        setDragging(true);
+      }}
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer.types).includes("Files")) e.preventDefault();
+      }}
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        window.dispatchEvent(new CustomEvent("vc-chat-drop", { detail: Array.from(e.dataTransfer.files) }));
+      }}
       className="fixed inset-x-0 top-0 bottom-0 md:bottom-[var(--vc-term-dock-inset,0px)] lg:bottom-0 z-[60] flex flex-col border-zinc-800 bg-zinc-950 shadow-2xl md:z-40 md:inset-x-auto md:right-0 md:top-16 md:w-[380px] md:border-l"
     >
       <header className="shrink-0 border-b border-zinc-800 px-3 py-2">
@@ -1354,6 +1474,16 @@ export function TeamChatPanel({ ideaTitle, launchInfo }: { ideaTitle?: string; l
           </div>
           <Composer />
         </>
+      )}
+      {dragging && (
+        <div
+          data-testid="chat-drop-overlay"
+          className="pointer-events-none absolute inset-2 z-[3] flex flex-col items-center justify-center gap-2 rounded-[10px] border-2 border-dashed border-[#8e51ff] bg-zinc-950/90 p-5 text-center text-zinc-100"
+        >
+          <ImagePlus className="h-5 w-5" />
+          <b className="font-semibold">Drop pictures to add them</b>
+          <small className="text-xs text-zinc-400">Up to 10 at a time · PNG, JPEG, GIF or WebP</small>
+        </div>
       )}
     </aside>
   );

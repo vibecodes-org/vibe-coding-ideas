@@ -21,6 +21,7 @@ import { logger } from "@/lib/logger";
 import { authorizeBridgeSession } from "@/lib/terminal/bridge-session-auth";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
 import { formatHandoverLine } from "@/lib/team-chat/handover-text";
+import { parsePictures } from "@/lib/team-chat/pictures";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -128,6 +129,13 @@ export async function POST(req: Request) {
       }
       const row = data?.[0];
       if (!row) return NextResponse.json({ ok: true, handover: null });
+      // How many pictures came with the message (the session cannot open them yet).
+      let pictureCount = 0;
+      const { data: hv } = await service.from("team_chat_handovers").select("message_id").eq("id", row.handover_id).maybeSingle();
+      if (hv?.message_id) {
+        const { data: pm } = await service.from("team_chat_messages").select("pictures").eq("id", hv.message_id).maybeSingle();
+        pictureCount = parsePictures(pm?.pictures).length;
+      }
       return NextResponse.json({
         ok: true,
         handover: {
@@ -142,6 +150,7 @@ export async function POST(req: Request) {
             replyWasMine: row.reply_was_mine ?? false,
             sentVia: row.posted_via,
             sentAt: row.sent_at,
+            pictureCount,
           }),
         },
       });

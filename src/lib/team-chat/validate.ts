@@ -13,6 +13,16 @@ export const teamChatBodySchema = z
       .max(TEAM_CHAT_MAX_LENGTH, `Messages can be at most ${TEAM_CHAT_MAX_LENGTH} characters`)
   );
 
+/**
+ * A message body when pictures may be the whole message: empty words are fine when at least one
+ * picture comes with them. Returns the trimmed body, or an error message to show.
+ */
+export function checkBodyWithPictures(body: string, pictureCount: number): { ok: true; body: string } | { ok: false; error: string } {
+  if (pictureCount > 0 && body.trim() === "") return { ok: true, body: "" };
+  const parsed = teamChatBodySchema.safeParse(body);
+  return parsed.success ? { ok: true, body: parsed.data } : { ok: false, error: parsed.error.issues[0]?.message ?? "Write a message first" };
+}
+
 export interface ChatRosterMember {
   id: string;
   full_name: string | null;
