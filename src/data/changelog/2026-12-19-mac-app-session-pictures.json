@@ -1,0 +1,13 @@
+{
+  "title": "Sessions in the Mac app can send pictures to your team chat",
+  "items": [
+    {
+      "type": "feature",
+      "description": "Claude, Codex and Antigravity sessions running in the VibeCodes Mac app can now send a picture, such as a screenshot or a mock-up, straight into their project's team chat with an optional caption. It shows under the session's name and is copied to your Telegram like any other message."
+    },
+    {
+      "type": "improvement",
+      "description": "Codex sessions in the Mac app can now open pictures you send them in team chat without stopping to ask first."
+    }
+  ]
+}
