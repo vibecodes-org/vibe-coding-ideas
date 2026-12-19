@@ -762,6 +762,9 @@ export default function LaunchingClaudeCodePage() {
               VibeCodes helper app passes the message across on your Mac: it
               stays on your Mac and is not sent through VibeCodes&apos;
               servers. On a Windows PC this is coming next.
+              The same helper lets a session send a picture into the project&apos;s
+              team chat (it reaches Telegram too) with one short command naming the
+              picture file, without stopping to ask for permission.
             </p>
             <p className="mt-3 text-sm text-muted-foreground">
               A message from another session can ask for things, but it{" "}

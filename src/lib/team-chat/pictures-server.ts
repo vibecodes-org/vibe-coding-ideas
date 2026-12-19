@@ -8,6 +8,7 @@ import {
   isPictureType,
   pictureFolder,
   cleanPictureName,
+  sniffImageType,
   type ChatPicture,
 } from "./pictures";
 
@@ -61,4 +62,26 @@ export async function removeChatPictureFiles(service: Client, paths: string[]): 
   } catch (e) {
     logger.error("could not remove chat pictures", { error: e instanceof Error ? e.message : String(e) });
   }
+}
+
+/**
+ * verifyChatPictures plus a look at each file's first bytes: the kind they show must match the kind
+ * storage recorded. On any failure the uploaded files are removed and a message fit to show is
+ * thrown. Shared by the AI chat tool and the Mac app's picture command.
+ */
+export async function verifyAndSniffChatPictures(service: Client, ideaId: string, authorId: string, refs: PictureRef[]): Promise<ChatPicture[]> {
+  const verified = await verifyChatPictures(service, ideaId, authorId, refs);
+  for (const p of verified) {
+    const { data: file, error: dlError } = await service.storage.from(PICTURE_BUCKET).download(p.path);
+    if (dlError || !file) {
+      await removeChatPictureFiles(service, verified.map((v) => v.path));
+      throw new Error("A picture did not finish uploading, so nothing was posted. Upload it again.");
+    }
+    const head = new Uint8Array(await file.arrayBuffer()).subarray(0, 16);
+    if (sniffImageType(head) !== p.mime) {
+      await removeChatPictureFiles(service, verified.map((v) => v.path));
+      throw new Error("One of the files is not the kind of picture it said it was, so nothing was posted and the file was removed.");
+    }
+  }
+  return verified;
 }

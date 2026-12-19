@@ -17,9 +17,8 @@ import {
   MAX_PICTURE_BYTES,
   extFor,
   pictureFolder,
-  sniffImageType,
 } from "../../../src/lib/team-chat/pictures";
-import { verifyChatPictures, removeChatPictureFiles } from "../../../src/lib/team-chat/pictures-server";
+import { verifyAndSniffChatPictures } from "../../../src/lib/team-chat/pictures-server";
 import { shrinkForModel } from "../../../src/lib/team-chat/picture-shrink";
 import { TEAM_CHAT_MAX_LENGTH } from "../../../src/lib/team-chat/validate";
 import { sessionLabel, firstName, parseSessionTool, type SessionTool } from "../../../src/lib/team-chat/session-label";
@@ -215,25 +214,12 @@ export async function postTeamChat(ctx: McpContext, params: z.infer<typeof postT
   if (refs.length > 0) {
     if (!ctx.serverSupabase) throw new Error("Pictures can't be sent from here");
     if (!(await isChatTeamMember(ctx.supabase, params.idea_id, ctx.userId))) throw new Error("Only the project team can use this chat");
-    const verified = await verifyChatPictures(
+    pictures = await verifyAndSniffChatPictures(
       ctx.serverSupabase,
       params.idea_id,
       authorId,
       refs.map((r) => ({ path: r.path, name: r.name ?? "picture" })),
     );
-    for (const p of verified) {
-      const { data: file, error: dlError } = await ctx.serverSupabase.storage.from(PICTURE_BUCKET).download(p.path);
-      if (dlError || !file) {
-        await removeChatPictureFiles(ctx.serverSupabase, verified.map((v) => v.path));
-        throw new Error("A picture did not finish uploading, so nothing was posted. Upload it again.");
-      }
-      const head = new Uint8Array(await file.arrayBuffer()).subarray(0, 16);
-      if (sniffImageType(head) !== p.mime) {
-        await removeChatPictureFiles(ctx.serverSupabase, verified.map((v) => v.path));
-        throw new Error("One of the files is not the kind of picture it said it was, so nothing was posted and the file was removed.");
-      }
-    }
-    pictures = verified;
   }
   const result = await postTeamChatMessage(ctx.supabase, {
     ideaId: params.idea_id,

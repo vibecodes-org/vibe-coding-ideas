@@ -214,8 +214,11 @@
  *  out of the protected .git folder, so it no longer asks "Allow access to
  *  this file?" before reading its start instructions.
  *  0.4.16 (card #1158, 17 Dec 2026): chat messages reach the chosen open
- *  session, and Codex posts in the chat under its own name. */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.16";
+ *  session, and Codex posts in the chat under its own name.
+ *  0.4.17 (card #1162, 19 Dec 2026): `vibecodes-msg picture` posts a picture from
+ *  an app tab into the team chat without a permission stop, and Codex tabs open
+ *  chat pictures without asking. */
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.17";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the
