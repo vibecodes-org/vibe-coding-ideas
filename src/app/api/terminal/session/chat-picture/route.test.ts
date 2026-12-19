@@ -68,7 +68,7 @@ function setup(over: { row?: unknown; agent?: string | null } = {}) {
       c.columns === "agent"
         ? { data: { agent: over.agent === undefined ? "codex" : over.agent } }
         : { data: over.row === undefined ? { user_id: OWNER, idea_id: IDEA, status: "active", expires_at: future() } : over.row },
-    users: () => ({ data: { full_name: "Nick Ball" } }),
+    users: () => ({ data: { full_name: "Sam Test" } }),
   };
 }
 beforeEach(() => {
@@ -142,7 +142,7 @@ describe("session/chat-picture", () => {
     const r = await POST(req(await postBody({ caption: "hi" })));
     const j = await r.json();
     expect(r.status).toBe(200);
-    expect(j).toMatchObject({ ok: true, messageId: "m1", postedAs: "Codex · Nick's session" });
+    expect(j).toMatchObject({ ok: true, messageId: "m1", postedAs: "Codex · Sam's session" });
     const input = lib.post.mock.calls[0][1];
     expect(input).toMatchObject({ ideaId: IDEA, authorId: OWNER, callerId: OWNER, body: "hi", postedVia: "ai_session" });
     expect(input.session).toEqual({ tool: "codex", sid: SID, userId: OWNER });

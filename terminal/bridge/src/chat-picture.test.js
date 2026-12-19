@@ -16,7 +16,7 @@ function make({ link, up, posted, logs = [] } = {}) {
     post: async (body) => {
       calls.push(["post", body]);
       const r = body.action === "link" ? (typeof link === "function" ? link(calls) : link) : posted;
-      return r ?? { ok: true, status: 200, json: body.action === "link" ? { ok: true, path: "i/o/x.png", uploadUrl: "https://s.test/up?t=SECRETLINK" } : { ok: true, messageId: "m1", postedAs: "Codex · Nick's session" } };
+      return r ?? { ok: true, status: 200, json: body.action === "link" ? { ok: true, path: "i/o/x.png", uploadUrl: "https://s.test/up?t=SECRETLINK" } : { ok: true, messageId: "m1", postedAs: "Codex · Sam's session" } };
     },
     put: async (url, bytes, type) => { calls.push(["put", url, bytes.length, type]); return up ?? { ok: true, status: 200 }; },
   });
@@ -27,7 +27,7 @@ test("posts a picture end to end with the caption and says who it posted as", as
   const { sender, calls } = make();
   const r = await sender.send({ file: file("a.png", PNG), caption: "hi" });
   assert.equal(r.status, "ok");
-  assert.equal(r.body, "Posted your picture to the team chat as Codex · Nick's session (message m1). It goes to Telegram too.");
+  assert.equal(r.body, "Posted your picture to the team chat as Codex · Sam's session (message m1). It goes to Telegram too.");
   assert.deepEqual(calls.map((c) => c[0]), ["post", "put", "post"]);
   assert.deepEqual(calls[0][1], { action: "link", contentType: "image/png", name: "a.png", size: PNG.length });
   assert.deepEqual(calls[1], ["put", "https://s.test/up?t=SECRETLINK", PNG.length, "image/png"]);
