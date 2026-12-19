@@ -415,6 +415,23 @@ describe("messages that reach a reader through a refresh (round 7)", () => {
     expect(markedUpTo()).toContain("m030");
   });
 
+  it("the here-now beat refreshes the unread number while the chat is closed, and marks nothing read", async () => {
+    mount({ open: false, unread: 0 });
+    await flush();
+    expect(text("unread")).toBe("0");
+    actions.touchTeamChat.mockClear();
+    actions.getTeamChatSummary.mockResolvedValue(summary(2));
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await flush();
+    expect(text("unread")).toBe("2");
+    expect(markedUpTo()).toEqual([]);
+    // A hidden tab does not ask.
+    setVisibility("hidden");
+    actions.getTeamChatSummary.mockClear();
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(actions.getTeamChatSummary).not.toHaveBeenCalled();
+  });
+
   it("fetches the unread number once more when a message lands while it is being fetched", async () => {
     mount({ open: false, unread: 0 });
     await flush();

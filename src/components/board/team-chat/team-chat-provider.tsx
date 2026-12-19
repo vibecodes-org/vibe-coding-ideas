@@ -565,6 +565,9 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
           await markRead();
           return;
         }
+        // Closed: keep the Chat button's new-message mark right even if the live feed missed a message.
+        // This only refreshes the count; nothing is marked read.
+        if (!openRef.current) await refreshSummary();
         // Scrolled up, hidden, failed load or closed: presence only. An open chat also asks the
         // server whether it is missing a message (mark false), which marks nothing.
         const claim =
