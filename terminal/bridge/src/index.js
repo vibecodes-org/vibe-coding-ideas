@@ -104,6 +104,7 @@ import { FrameEncryptor, FrameDecryptor, PtyCryptoError } from "../../shared/pty
 import { buildChatPass, buildSessionEnvValue, isPeerBridgeFrameType } from "../../shared/peer-message.mjs";
 import { createChatHandover } from "./chat-handover.js";
 import { CHAT_QUIET_MS } from "./peer-delivery.js";
+import { createPictureSender } from "./chat-picture.js";
 import { agentInstructions, createMailbox, sameMachineMessagesSupported } from "./local-mail.js";
 import {
   antigravityHooksJson,
@@ -1725,7 +1726,36 @@ async function main() {
     try {
       // The command keeps one address across resumes (card 94302f0c); the agent finds this session's
       // folder in its own environment, set here before it starts.
-      mailbox = createMailbox({ send: toApp, log, stableDir: path.join(os.homedir(), ".vibecodes", "bin") });
+      // Card 1162 stage 3: `picture` is handled here, with this session's own token. No sender
+      // without a token, so the command then says it can't send pictures.
+      const pictureSender = TOKEN && SESSION
+        ? createPictureSender({
+            log,
+            post: async (body, { timeoutMs }) => {
+              try {
+                const res = await fetch(`${APP_URL.replace(/\/$/, "")}/api/terminal/session/chat-picture`, {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ sid: SESSION, token: TOKEN, ...body }),
+                  signal: AbortSignal.timeout(timeoutMs),
+                });
+                return { ok: res.ok, status: res.status, json: await res.json().catch(() => null) };
+              } catch {
+                return { ok: false, status: 0, json: null };
+              }
+            },
+            put: async (url, bytes, contentType, { timeoutMs }) => {
+              const res = await fetch(url, { method: "PUT", headers: { "content-type": contentType }, body: bytes, signal: AbortSignal.timeout(timeoutMs) });
+              return { ok: res.ok, status: res.status };
+            },
+          })
+        : null;
+      mailbox = createMailbox({
+        send: toApp,
+        log,
+        stableDir: path.join(os.homedir(), ".vibecodes", "bin"),
+        ...(pictureSender ? { picture: (req) => pictureSender.send(req) } : {}),
+      });
       cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), ...mailbox.env };
     } catch (e) {
       log("warn", "session mailbox unavailable — this session cannot send messages", { err: String(e?.message || e) });

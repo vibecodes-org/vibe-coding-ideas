@@ -1,7 +1,7 @@
 // Team chat hand-over (card 1158): typing a chat message into a session, with a fake terminal.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createPeerBridge, CODEX_CHAT_TOOL, codexHookArgs } from "./peer-bridge.js";
+import { createPeerBridge, CODEX_CHAT_TOOL, CODEX_VIEW_TOOL, codexHookArgs } from "./peer-bridge.js";
 
 const NOW = 1_700_000_000_000;
 const SESSION_VALUE = "sid1.secretproof";
@@ -370,6 +370,20 @@ test("codex: only post_team_chat on the vibecodes server is pre-approved, and th
   const claude = ready("claude");
   assert.deepEqual(claude.bridge.handleHook({ hook_event_name: "PermissionRequest", tool_name: CODEX_CHAT_TOOL }), {});
   assert.equal(claude.bridge.state.phase, "asking");
+});
+
+test("codex: view_chat_picture is pre-approved by exact name, never marks 'asking', and other vibecodes tools still ask", () => {
+  const { bridge } = ready("codex");
+  assert.equal(CODEX_VIEW_TOOL, "mcp__vibecodes__view_chat_picture");
+  const allow = bridge.handleHook({ hook_event_name: "PermissionRequest", tool_name: CODEX_VIEW_TOOL });
+  assert.deepEqual(allow, { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } });
+  assert.equal(bridge.state.phase, "idle");
+  for (const tool of ["mcp__vibecodes__get_task", "mcp__other__view_chat_picture", "mcp__vibecodes__view_chat_picture_x"]) {
+    assert.deepEqual(bridge.handleHook({ hook_event_name: "PermissionRequest", tool_name: tool }), {}, tool);
+    assert.equal(bridge.state.phase, "asking", tool);
+    bridge.handleHook({ hook_event_name: "Stop" });
+  }
+  assert.deepEqual(ready("claude").bridge.handleHook({ hook_event_name: "PermissionRequest", tool_name: CODEX_VIEW_TOOL }), {});
 });
 
 test("codex: the chat tool call carries a short-lived pass, never the session value, and nothing prints the value", () => {
