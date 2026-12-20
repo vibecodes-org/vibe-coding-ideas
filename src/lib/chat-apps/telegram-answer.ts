@@ -14,12 +14,12 @@ export const TELEGRAM_ANSWER_WINDOW_MS = 30 * 60 * 1000;
  */
 export async function answersTheirTelegram(
   db: Client,
-  msg: { id: string; created_at: string },
+  msg: { id: string; created_at: string; idea_id?: string; author_id?: string },
   userId: string,
 ): Promise<boolean | null> {
   const { data: sess, error: e1 } = await db.from("team_chat_message_sessions").select("sid").eq("message_id", msg.id).maybeSingle();
   if (e1) return null;
-  if (!sess?.sid) return false;
+  if (!sess?.sid) return askedFromTelegramInProject(db, msg, userId);
   const postedAt = new Date(msg.created_at).getTime();
   const { data: handovers, error: e2 } = await db
     .from("team_chat_handovers")
@@ -31,7 +31,7 @@ export async function answersTheirTelegram(
     .lte("passed_at", msg.created_at);
   if (e2) return null;
   const ids = (handovers ?? []).map((h) => h.message_id);
-  if (ids.length === 0) return false;
+  if (ids.length === 0) return askedFromTelegramInProject(db, msg, userId);
   const { data: asked, error: e3 } = await db
     .from("team_chat_messages")
     .select("id")
@@ -40,6 +40,42 @@ export async function answersTheirTelegram(
     .eq("posted_via", "telegram")
     .limit(1);
   if (e3) return null;
+  if ((asked ?? []).length > 0) return true;
+  return askedFromTelegramInProject(db, msg, userId);
+}
+
+/**
+ * Card b4074bb1. The post is the person's own AI session answering in the project where, in the
+ * last half hour, they sent a message from Telegram that was handed to a session (any hand-over
+ * state: "unsure" or an unnamed answer must not lose the copy). The session link above misses
+ * those cases: a post made without naming its session has no link, and a hand-over that stayed
+ * "unsure" never reached "passed". Needs the post's project and author; without them, false.
+ */
+async function askedFromTelegramInProject(
+  db: Client,
+  msg: { created_at: string; idea_id?: string; author_id?: string },
+  userId: string,
+): Promise<boolean | null> {
+  if (!msg.idea_id || msg.author_id !== userId) return false;
+  const postedAt = new Date(msg.created_at).getTime();
+  const { data: handovers, error: e1 } = await db
+    .from("team_chat_handovers")
+    .select("message_id")
+    .eq("owner_id", userId)
+    .eq("idea_id", msg.idea_id)
+    .gte("created_at", new Date(postedAt - TELEGRAM_ANSWER_WINDOW_MS).toISOString())
+    .lte("created_at", msg.created_at);
+  if (e1) return null;
+  const ids = (handovers ?? []).map((h) => h.message_id);
+  if (ids.length === 0) return false;
+  const { data: asked, error: e2 } = await db
+    .from("team_chat_messages")
+    .select("id")
+    .in("id", ids)
+    .eq("author_id", userId)
+    .eq("posted_via", "telegram")
+    .limit(1);
+  if (e2) return null;
   return (asked ?? []).length > 0;
 }
 
