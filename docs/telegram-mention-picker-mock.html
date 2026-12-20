@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telegram: pick who a message is for (design mock)</title>
+<style>
+  :root { --muted-fg: #a1a1aa; --fg: #fafafa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1c1c20; color: var(--fg); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .page { max-width: 1320px; margin: 0 auto; padding: 32px 24px 80px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .lede { color: var(--muted-fg); max-width: 920px; margin: 0 0 8px; }
+  .section-title { margin: 40px 0 6px; font-size: 16px; font-weight: 600; }
+  .section-note { color: var(--muted-fg); margin: 0 0 14px; max-width: 980px; }
+  .row { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+  .cap { width: 340px; }
+  .cap h3 { font-size: 13px; margin: 10px 0 4px; }
+  .cap p { font-size: 12.5px; color: var(--muted-fg); margin: 0; }
+  .num { display:inline-flex; width:20px; height:20px; border-radius:50%; background:#3b82f6; color:white; font-size:11px; font-weight:700; align-items:center; justify-content:center; margin-right:6px; flex-shrink:0; }
+  .callout { display: inline-block; background: #1e293b; border: 1px solid #334155; color: #cbd5e1; padding: 2px 8px; border-radius: 6px; font-size: 12px; margin-right: 6px; }
+  .note { background: #3b2f0b; border: 1px solid #78591a; color: #fde68a; padding: 10px 12px; border-radius: 8px; max-width: 980px; font-size: 13px; }
+
+  /* Telegram (dark theme), same colours as the earlier team chat mock */
+  .tg { width: 340px; height: 560px; background: #0e1621; border-radius: 16px; border: 1px solid #3f3f46; overflow: hidden; font-size: 13px; display: flex; flex-direction: column; }
+  .tg .top { background: #17212b; padding: 10px 12px; display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
+  .tg .av { width: 32px; height: 32px; border-radius: 50%; background: #2b5278; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
+  .tg .title b { display: block; font-size: 13.5px; }
+  .tg .title span { font-size: 11.5px; color: #8a9aab; }
+  .tg .body2 { padding: 10px; display: flex; flex-direction: column; gap: 6px; flex: 1; overflow: hidden; justify-content: flex-end; }
+  .tgb { background: #182533; border-radius: 10px; padding: 6px 9px; max-width: 88%; }
+  .tgb.mine { align-self: flex-end; background: #2b5278; }
+  .tgb .tm { font-size: 10px; color: #8a9aab; text-align: right; margin-top: 2px; }
+  .tgb .quote { border-left: 2px solid #6ab2f2; padding-left: 6px; margin-bottom: 4px; font-size: 11.5px; color: #c7d4e1; }
+  .tgb .quote b { color: #6ab2f2; display: block; font-size: 11px; }
+  .kb { display: flex; flex-direction: column; gap: 3px; max-width: 88%; }
+  .kb .r { display: flex; gap: 3px; }
+  .kb .b { flex: 1; background: rgba(43,82,120,.55); border-radius: 7px; text-align: center; padding: 7px 6px; font-size: 12.5px; color: #e6eef6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kb .b.hit { outline: 2px solid #3b82f6; }
+  .input { background: #17212b; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+  .input .reply { border-left: 2px solid #6ab2f2; padding-left: 8px; font-size: 11.5px; }
+  .input .reply b { color: #6ab2f2; display: block; }
+  .input .reply span { color: #8a9aab; }
+  .input .box { background: #0e1621; border-radius: 16px; padding: 7px 12px; color: #6b7c8c; font-size: 13px; }
+  .input .box.typed { color: #e6eef6; }
+  .cmds { background: #17212b; border-top: 1px solid #22303e; flex-shrink: 0; }
+  .cmds .c { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #1d2a37; }
+  .cmds .c .av { width: 26px; height: 26px; font-size: 10px; }
+  .cmds .c b { font-size: 13px; }
+  .cmds .c span { color: #8a9aab; font-size: 12px; }
+  .cmds .c.hit { background: #22303e; }
+  .mention { color: #6ab2f2; }
+
+  /* VibeCodes website chat inset (dark, zinc) */
+  .web { width: 340px; background: #09090b; border: 1px solid #3f3f46; border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+  .web .who { font-size: 12px; font-weight: 600; }
+  .web .via { font-size: 10px; color: #a1a1aa; border: 1px solid rgba(255,255,255,.15); border-radius: 4px; padding: 0 4px; margin-left: 6px; font-weight: 400; }
+  .web .when { font-size: 10px; color: #a1a1aa; margin-left: 6px; font-weight: 400; }
+  .web .m { background: rgba(96,165,250,.15); color: #93c5fd; border-radius: 4px; padding: 0 3px; }
+  .web .avatar { width: 24px; height: 24px; border-radius: 50%; background: #7c3aed; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; flex-shrink: 0; }
+  ul.notes { max-width: 980px; color: #d4d4d8; font-size: 13px; padding-left: 20px; }
+  ul.notes li { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Telegram: pick who a message is for, from your team and your coding sessions</h1>
+  <p class="lede">Design mock for card #1165, 20 Dec 2026. This is the recommended option (pick from a list, then type). Telegram does not let a bot add names to the list that pops up when you type @ in the message box, so the list opens from the bot's own "/" menu instead. Names, projects and messages are made up. Numbered circles match the notes under each picture.</p>
+  <p><span class="callout">Sections 1 to 3: what you see in Telegram</span><span class="callout">Section 4: what the team sees on the website</span></p>
+
+  <div class="section-title">1. Open the list</div>
+  <p class="section-note">Typing "/" in the bot chat already shows Telegram's own pop-up of the bot's commands (today it holds only /stop). A new entry, /team, sits at the top. If you have more than one project switched on, the bot asks which project first, with the same buttons it already uses for "Which project is this for?".</p>
+  <div class="row">
+    <div>
+      <div class="tg">
+        <div class="top"><div class="av">VC</div><div class="title"><b>VibeCodes</b><span>bot</span></div></div>
+        <div class="body2">
+          <div class="tgb"><b>Sam Taylor:</b> Pushed the pricing fix, can someone check it?<div class="tm">14:02</div></div>
+        </div>
+        <div class="cmds">
+          <div class="c hit"><div class="av">VC</div><div><b>/team</b> <span>Write to someone on a project: people, agents or your coding sessions</span></div></div>
+          <div class="c"><div class="av">VC</div><div><b>/stop</b> <span>Disconnect from VibeCodes</span></div></div>
+        </div>
+        <div class="input"><div class="box typed">/</div></div>
+      </div>
+      <div class="cap"><h3><span class="num">1</span>Type "/" and pick /team</h3><p>This pop-up is Telegram's own, the same one that shows /stop today. Typing <b>/team</b> by hand works too.</p></div>
+    </div>
+    <div>
+      <div class="tg">
+        <div class="top"><div class="av">VC</div><div class="title"><b>VibeCodes</b><span>bot</span></div></div>
+        <div class="body2">
+          <div class="tgb mine">/team<div class="tm">14:03 ✓✓</div></div>
+          <div class="tgb">Which project is this for?<div class="tm">14:03</div></div>
+          <div class="kb">
+            <div class="r"><div class="b">Harbour Bakery</div></div>
+            <div class="r"><div class="b hit">Northwind</div></div>
+            <div class="r"><div class="b">Side project</div></div>
+            <div class="r"><div class="b">Don't send it</div></div>
+          </div>
+        </div>
+        <div class="input"><div class="box">Message</div></div>
+      </div>
+      <div class="cap"><h3><span class="num">2</span>Which project? (only with 2 or more switched on)</h3><p>Exactly the existing project buttons: 8 a page with Back and More. With one project switched on, this step is skipped.</p></div>
+    </div>
+    <div>
+      <div class="tg">
+        <div class="top"><div class="av">VC</div><div class="title"><b>VibeCodes</b><span>bot</span></div></div>
+        <div class="body2">
+          <div class="tgb mine">/team<div class="tm">14:03 ✓✓</div></div>
+          <div class="tgb">Who is this for on <b>Northwind</b>? People first, then your open coding sessions, then AI agents.<div class="tm">14:03</div></div>
+          <div class="kb">
+            <div class="r"><div class="b">Sam Taylor</div></div>
+            <div class="r"><div class="b">Jo Patel</div></div>
+            <div class="r"><div class="b">Claude · Northwind · 3f2a</div></div>
+            <div class="r"><div class="b">Codex · Northwind · 9c1d</div></div>
+            <div class="r"><div class="b hit">Atlas · Full Stack Engineer</div></div>
+            <div class="r"><div class="b">Lens · Code Reviewer</div></div>
+            <div class="r"><div class="b">Planner</div></div>
+            <div class="r"><div class="b">Sentinel · QA Engineer</div></div>
+            <div class="r"><div class="b">More</div></div>
+            <div class="r"><div class="b">Don't send it</div></div>
+          </div>
+        </div>
+        <div class="input"><div class="box">Message</div></div>
+      </div>
+      <div class="cap"><h3><span class="num">3</span>The names, in the website's order</h3><p>Same order as the @ list on the website: people, then your own open coding sessions, then AI agents. You are never listed. An agent shows its job after its name (left out when the job is the same as the name). Sessions are named the way the bot already names them when it asks "Which Claude is this for?". 8 a page, with Back and More.</p></div>
+    </div>
+  </div>
+
+  <div class="section-title">2. Type the message</div>
+  <p class="section-note">Pressing a name makes the bot ask for the message, and Telegram opens a reply to that question straight away, so you just type. What you send is posted to the project's chat with the @name in front, exactly as if you had typed "@Atlas" on the website.</p>
+  <div class="row">
+    <div>
+      <div class="tg">
+        <div class="top"><div class="av">VC</div><div class="title"><b>VibeCodes</b><span>bot</span></div></div>
+        <div class="body2">
+          <div class="tgb">Picked <b>Atlas</b> on <b>Northwind</b>.<div class="tm">14:03</div></div>
+          <div class="tgb">Write your message for <b>@Atlas</b>. It goes to <b>Northwind</b>'s chat.<div class="tm">14:03</div></div>
+        </div>
+        <div class="input">
+          <div class="reply"><b>Reply to VibeCodes</b><span>Write your message for @Atlas…</span></div>
+          <div class="box">Message for Atlas</div>
+        </div>
+      </div>
+      <div class="cap"><h3><span class="num">4</span>The bot asks for the words</h3><p>The reply bar opens by itself, with "Message for Atlas" in the empty box. The list above is replaced by one line saying who was picked, so an old list can't be pressed again by mistake.</p></div>
+    </div>
+    <div>
+      <div class="tg">
+        <div class="top"><div class="av">VC</div><div class="title"><b>VibeCodes</b><span>bot</span></div></div>
+        <div class="body2">
+          <div class="tgb">Write your message for <b>@Atlas</b>. It goes to <b>Northwind</b>'s chat.<div class="tm">14:03</div></div>
+          <div class="tgb mine"><div class="quote"><b>VibeCodes</b>Write your message for @Atlas…</div>Can you check the pricing fix Sam pushed?<div class="tm">14:04 ✓✓</div></div>
+          <div class="tgb">Posted to <b>Northwind</b> for <span class="mention">@Atlas</span>.<div class="tm">14:04</div></div>
+        </div>
+        <div class="input"><div class="box">Message</div></div>
+      </div>
+      <div class="cap"><h3><span class="num">5</span>Sent</h3><p>Your words go to the project's chat as "@Atlas Can you check…". The bot's confirmation is the existing "Posted to Northwind." line with the name added. A picture with a caption works the same way.</p></div>
+    </div>
+    <div>
+      <div class="tg">
+        <div class="top"><div class="av">VC</div><div class="title"><b>VibeCodes</b><span>bot</span></div></div>
+        <div class="body2">
+          <div class="tgb">Write your message for <b>@Claude</b> (Northwind · 3f2a). It goes to <b>Northwind</b>'s chat and to that session.<div class="tm">14:10</div></div>
+          <div class="tgb mine"><div class="quote"><b>VibeCodes</b>Write your message for @Claude…</div>Run the tests again please<div class="tm">14:11 ✓✓</div></div>
+          <div class="tgb">Posted to <b>Northwind</b> for <span class="mention">@Claude</span>.<div class="tm">14:11</div></div>
+          <div class="tgb">Passed to Claude on Northwind · 3f2a, at 14:11<div class="tm">14:11</div></div>
+        </div>
+        <div class="input"><div class="box">Message</div></div>
+      </div>
+      <div class="cap"><h3><span class="num">6</span>Picking a coding session</h3><p>Because you picked one exact session, the bot does not ask "Which Claude is this for?" again. The quiet status line under it is the one the bot already sends today.</p></div>
+    </div>
+  </div>
+
+  <div class="section-title">3. Short cut: type part of the name</div>
+  <p class="section-note">/team followed by part of a name skips the list. One match goes straight to the question in picture 4; several matches show just those; none says so and shows the full list. With more than one project switched on, matches come from every switched-on project.</p>
+  <div class="row">
+    <div>
+      <div class="tg">
+        <div class="top"><div class="av">VC</div><div class="title"><b>VibeCodes</b><span>bot</span></div></div>
+        <div class="body2">
+          <div class="tgb mine">/team atl<div class="tm">14:20 ✓✓</div></div>
+          <div class="tgb">Write your message for <b>@Atlas</b>. It goes to <b>Northwind</b>'s chat.<div class="tm">14:20</div></div>
+        </div>
+        <div class="input">
+          <div class="reply"><b>Reply to VibeCodes</b><span>Write your message for @Atlas…</span></div>
+          <div class="box">Message for Atlas</div>
+        </div>
+      </div>
+      <div class="cap"><h3><span class="num">7</span>One match: straight in</h3><p>Matching ignores capitals and looks anywhere in the name, like the website's list.</p></div>
+    </div>
+    <div>
+      <div class="tg">
+        <div class="top"><div class="av">VC</div><div class="title"><b>VibeCodes</b><span>bot</span></div></div>
+        <div class="body2">
+          <div class="tgb mine">/team atlas<div class="tm">14:22 ✓✓</div></div>
+          <div class="tgb">2 names match "atlas". Who is this for?<div class="tm">14:22</div></div>
+          <div class="kb">
+            <div class="r"><div class="b">Atlas · Full Stack Engineer · Northwind</div></div>
+            <div class="r"><div class="b">Atlas · Full Stack Engineer · Harbour Bakery</div></div>
+            <div class="r"><div class="b">Don't send it</div></div>
+          </div>
+        </div>
+        <div class="input"><div class="box">Message</div></div>
+      </div>
+      <div class="cap"><h3><span class="num">8</span>Several matches</h3><p>Only the matches are shown. When they come from more than one project, each button ends with its project (a session's name already includes it).</p></div>
+    </div>
+    <div>
+      <div class="tg">
+        <div class="top"><div class="av">VC</div><div class="title"><b>VibeCodes</b><span>bot</span></div></div>
+        <div class="body2">
+          <div class="tgb mine">/team zed<div class="tm">14:25 ✓✓</div></div>
+          <div class="tgb">Nobody called "zed" on your switched-on projects. Which project is this for?<div class="tm">14:25</div></div>
+          <div class="kb">
+            <div class="r"><div class="b">Harbour Bakery</div></div>
+            <div class="r"><div class="b">Northwind</div></div>
+            <div class="r"><div class="b">Side project</div></div>
+            <div class="r"><div class="b">Don't send it</div></div>
+          </div>
+        </div>
+        <div class="input"><div class="box">Message</div></div>
+      </div>
+      <div class="cap"><h3><span class="num">9</span>No match</h3><p>Says so, then carries on as if you had typed /team on its own.</p></div>
+    </div>
+  </div>
+
+  <div class="section-title">4. What the team sees on the website</div>
+  <p class="section-note">Nothing new on the website: the message is an ordinary chat message tagged "Telegram", and the name is highlighted and notifies Atlas exactly as a typed @Atlas does today.</p>
+  <div class="row">
+    <div class="web">
+      <div style="display:flex; gap:8px"><span class="avatar">AM</span><div><div class="who">Alex Morgan<span class="via">Telegram</span><span class="when">2:04 pm</span></div><div><span class="m">@Atlas</span> Can you check the pricing fix Sam pushed?</div></div></div>
+    </div>
+  </div>
+
+  <div class="section-title">How it differs from the website's @ list (each is a decision for Nick)</div>
+  <ul class="notes">
+    <li><b>It opens from "/team", not from typing "@".</b> Telegram keeps the @ pop-up for itself. Typing "@Atlas" by hand keeps working exactly as today.</li>
+    <li><b>Buttons, not a list with pictures.</b> Telegram buttons have no avatars or group headings, so the order (people, sessions, agents) and the job after an agent's name do that work, and the line above the buttons says the order.</li>
+    <li><b>One name per message.</b> The website lets you pick several people in one message; here you pick one. You can still type more @names in the message itself.</li>
+    <li><b>Sessions whose Mac app needs updating are left out</b>, where the website shows them greyed. The line above the buttons says so when any are left out.</li>
+    <li><b>Only a reply to the bot's question gets the name.</b> If you close the reply bar and send a plain message instead, it goes the normal way with no name added.</li>
+  </ul>
+  <p class="note">Not shown: a reply that comes in after the project has been switched off or you've left its team gets the existing "You're no longer on that project's team, so this was not posted." line. Pressing an old list's button gets the existing pop-up "That one has already been handled or has run out." A reply to a question more than 24 hours old gets a new line, "That question has run out, so this was not posted. Send /team to pick again.", and nothing is posted.</p>
+</div>
+</body>
+</html>
