@@ -218,7 +218,7 @@
  *  0.4.17 (card #1162, 19 Dec 2026): `vibecodes-msg picture` posts a picture from
  *  an app tab into the team chat without a permission stop, and Codex tabs open
  *  chat pictures without asking. */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.17";
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.18";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the
