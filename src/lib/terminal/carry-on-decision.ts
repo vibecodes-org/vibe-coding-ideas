@@ -24,7 +24,7 @@ export type CarryOnDecision =
 export interface CarryOnDecisionInput {
   /** The notice row's status. Only "approved" and "sent_back" ever carry on. */
   status: string;
-  /** Set by the database only for the owner's own approval that leaves a step still to run. */
+  /** Set by the database only for the owner's own answer on the website (an approval of any step, the last one included, or a send-back). */
   autoContinue: boolean;
   /** The person clicked Carry on / Tell it to redo themselves (a manual request). */
   manual: boolean;
@@ -45,7 +45,7 @@ export interface CarryOnDecisionInput {
 export function decideCarryOn(i: CarryOnDecisionInput): CarryOnDecision {
   if (i.status !== "approved" && i.status !== "sent_back") return { kind: "none" };
   const request = i.status === "approved" ? "carry-on" : "redo";
-  // Not automatic: someone else approved, it was the last step, or the person
+  // Not automatic: someone else approved, or the person
   // cancelled it. Today's bar stays until they use it. A manual click is its own request.
   if (!i.manual && (!i.autoContinue || i.cancelledHere)) return { kind: "fallback" };
 

@@ -542,8 +542,8 @@ export default function LaunchingClaudeCodePage() {
             if you send it back it shows{" "}
             <strong className="text-foreground">&quot;Sent back&quot;</strong> with{" "}
             <strong className="text-foreground">&quot;Tell it to redo&quot;</strong>.
-            When you approve or send back a step yourself on the web page and
-            the run still has more steps, the session carries on by itself:
+            When you approve or send back a step yourself on the web page,
+            the session carries on by itself:
             the Mac app types one fixed sentence (naming only the card
             number) as soon as the session is free, and never over a message
             you are half-way through typing. Until then the bar shows why it

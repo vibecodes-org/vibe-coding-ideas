@@ -3978,7 +3978,7 @@ describe("TerminalDock - approval bar (card 688)", () => {
       const sid = `sid-for-${key}`;
       approvalsMock.current = new Map([[sid, [approvalFor(sid, { status: "approved", auto_continue: true, updated_at: fresh() })]]]);
       offersMock.current = new Map([[sid, {
-        sid, user_id: "u1", idea_id: "idea-1", finished_task_id: "t-1", finished_task_title: "Done card",
+        sid, user_id: "u1", idea_id: "idea-1", finished_task_id: "t-688", finished_task_title: "Done card",
         next_task_id: "t-next", next_task_title: "Fix the footer", agent: "claude", still_working_on: 0,
         status: "offered", created_at: "", updated_at: "",
       }]]);

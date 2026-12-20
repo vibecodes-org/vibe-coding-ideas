@@ -69,7 +69,8 @@ describe("migration 00225 auto_continue", () => {
     expect(carry).toMatch(/\),\s*false\s*\),\s*updated_at/);
   });
 
-  it("is true for a send-back, and for an approval only while other steps remain", () => {
+  // Superseded by migration 00233 (card 1164): the "other steps remain" rule below no longer applies.
+  it("[superseded by 00233] is true for a send-back, and for an approval only while other steps remain", () => {
     expect(carry).toContain("new.status = 'failed'");
     expect(carry).toContain("new.status = 'completed'");
     expect(carry).toContain("o.run_id = new.run_id");
@@ -79,5 +80,39 @@ describe("migration 00225 auto_continue", () => {
 
   it("still only touches waiting rows", () => {
     expect(carry).toContain("t.status = 'waiting'");
+  });
+});
+
+// Card 1164: approving the LAST step carries the session on too.
+const last = readFileSync(
+  join(process.cwd(), "supabase/migrations/00233_terminal_approval_auto_continue_last_step.sql"),
+  "utf8",
+);
+// Strip comment lines so the "gone" checks read only the SQL.
+const lastSql = last.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+
+describe("migration 00233 last-step auto_continue", () => {
+  it("keeps the function security definer with an empty search_path", () => {
+    expect(lastSql).toMatch(/security definer/);
+    expect(lastSql).toMatch(/set search_path = ''/);
+  });
+
+  it("is still true only for the row owner answering themselves", () => {
+    expect(lastSql).toContain("(select auth.uid()) = t.user_id");
+  });
+
+  it("is never null", () => {
+    expect(lastSql).toMatch(/auto_continue = coalesce\(/);
+    expect(lastSql).toMatch(/\),\s*false\s*\),\s*updated_at/);
+  });
+
+  it("is true for an approval or a send-back, with no 'other steps remain' clause", () => {
+    expect(lastSql).toContain("new.status in ('completed', 'failed')");
+    expect(lastSql).not.toMatch(/exists/i);
+    expect(lastSql).not.toContain("o.run_id = new.run_id");
+  });
+
+  it("still only touches waiting rows", () => {
+    expect(lastSql).toContain("t.status = 'waiting'");
   });
 });
