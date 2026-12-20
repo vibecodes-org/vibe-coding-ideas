@@ -10,7 +10,7 @@ const delivery = (over: Partial<ChatAppDelivery> = {}): ChatAppDelivery => ({
   created_at: "", sent_at: null, ...over,
 });
 
-function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string; postedVia?: string; sessionTool?: string; msgAt?: string; sid?: string | null; handovers?: { message_id: string }[]; asked?: boolean; failHandover?: boolean; pictures?: unknown; body?: string }) {
+function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolean; deleted?: boolean; onTeam?: boolean; blockedLink?: boolean; origSent?: object | null; failRead?: string; postedVia?: string; sessionTool?: string; msgAt?: string; sid?: string | null; handovers?: { message_id: string }[]; asked?: boolean; failHandover?: boolean; pictures?: unknown; body?: string; authorId?: string }) {
   let claimed = false;
   const fake = fakeSupabase({
     rpc: () => {
@@ -21,7 +21,7 @@ function setup(opts: { d?: ChatAppDelivery; read?: string | null; muted?: boolea
     tables: {
       team_chat_message_sessions: () => ({ data: opts.sid ? { sid: opts.sid } : null }),
       team_chat_handovers: () => (opts.failHandover ? { data: null, error: { message: "db down" } } : { data: opts.handovers ?? [] }),
-      team_chat_messages: (c: FakeCall) => c.columns === "id" ? { data: opts.asked ? [{ id: "t1" }] : [] } : ({ data: { id: "m1", idea_id: "i1", author_id: "a1", body: opts.body ?? "hello", pictures: opts.pictures ?? [], posted_via: opts.postedVia ?? "board", session_tool: opts.sessionTool ?? null, deleted_at: opts.deleted ? "x" : null, created_at: opts.msgAt ?? "2026-12-14T10:00:00Z" } }),
+      team_chat_messages: (c: FakeCall) => c.columns === "id" ? { data: opts.asked ? [{ id: "t1" }] : [] } : ({ data: { id: "m1", idea_id: "i1", author_id: opts.authorId ?? "a1", body: opts.body ?? "hello", pictures: opts.pictures ?? [], posted_via: opts.postedVia ?? "board", session_tool: opts.sessionTool ?? null, deleted_at: opts.deleted ? "x" : null, created_at: opts.msgAt ?? "2026-12-14T10:00:00Z" } }),
       chat_app_links: (c: FakeCall) => ({ data: c.op === "select" ? { external_id: "555", blocked_at: opts.blockedLink ? "x" : null } : null }),
       chat_app_mutes: () => ({ data: opts.muted ? { idea_id: "i1" } : null }),
       team_chat_reads: () => ({ data: opts.read ? { last_read_at: opts.read } : null }),
@@ -97,6 +97,49 @@ describe("processDeliveries", () => {
       const call = await run(f, { kind: "ok", result: {} });
       expect(call).not.toHaveBeenCalled();
       expect(last(f)).toMatchObject({ state: "skipped", reason: "already read" });
+    });
+    // Card b4074bb1: the session that answered was not named (or the hand-over never reached "passed"),
+    // so the session-linked check above found nothing and the answer was skipped as read.
+    describe("when the answering session cannot be tied to the hand-over", () => {
+      const own = { read: "2026-12-14T10:00:01Z", postedVia: "ai_session", authorId: "u1", sid: null, handovers: [{ message_id: "t1" }], asked: true };
+      it("is still sent: the person asked from Telegram in this project a moment ago", async () => {
+        const f = setup(own);
+        const call = await run(f, { kind: "ok", result: { message_id: 9 } });
+        expect(call).toHaveBeenCalledWith("sendMessage", expect.anything());
+        expect(last(f)).toMatchObject({ state: "sent" });
+        const h = f.calls.find((c) => c.table === "team_chat_handovers" && c.filters.some(([n, a]) => n === "eq" && (a as string[])[0] === "idea_id"));
+        expect(h?.filters).toEqual(expect.arrayContaining([["eq", ["owner_id", "u1"]], ["eq", ["idea_id", "i1"]]]));
+      });
+      it("only looks at hand-overs that were not cancelled or refused, in the 30 minutes before the reply", async () => {
+        const f = setup({ ...own, msgAt: "2026-12-14T10:40:00Z", read: "2026-12-14T10:40:01Z" });
+        await run(f, { kind: "ok", result: { message_id: 9 } });
+        const h = f.calls.find((c) => c.table === "team_chat_handovers" && c.filters.some(([n, a]) => n === "eq" && (a as string[])[0] === "idea_id"));
+        expect(h?.filters).toEqual(expect.arrayContaining([
+          ["not", ["state", "in", "(cancelled,refused)"]],
+          ["gte", ["created_at", "2026-12-14T10:10:00.000Z"]],
+          ["lte", ["created_at", "2026-12-14T10:40:00Z"]],
+        ]));
+      });
+      it("a reply more than 30 minutes after the Telegram message is still skipped as read", async () => {
+        // The fake does not apply filters: the database finds no hand-over inside the window, as it would here.
+        const f = setup({ ...own, msgAt: "2026-12-14T11:00:00Z", read: "2026-12-14T11:00:01Z", handovers: [] });
+        const call = await run(f, { kind: "ok", result: {} });
+        expect(call).not.toHaveBeenCalled();
+        expect(last(f)).toMatchObject({ state: "skipped", reason: "already read" });
+        // And the question asked is "in the 30 minutes before the reply", not any longer.
+        const h = f.calls.find((c) => c.table === "team_chat_handovers" && c.filters.some(([n, a]) => n === "eq" && (a as string[])[0] === "idea_id"));
+        expect(h?.filters).toEqual(expect.arrayContaining([["gte", ["created_at", "2026-12-14T10:30:00.000Z"]]]));
+      });
+      it.each([
+        ["nothing was handed over lately", { handovers: [] }],
+        ["the handed-over message was not theirs from Telegram", { asked: false }],
+        ["the AI session is someone else's", { authorId: "a1" }],
+      ])("is still skipped as read when %s", async (_n, o) => {
+        const f = setup({ ...own, ...o });
+        const call = await run(f, { kind: "ok", result: {} });
+        expect(call).not.toHaveBeenCalled();
+        expect(last(f)).toMatchObject({ state: "skipped", reason: "already read" });
+      });
     });
     it("a failed read means try again soon, not skip", async () => {
       const f = setup({ ...answer, failHandover: true });

@@ -1,0 +1,9 @@
+{
+  "title": "Answers to your Telegram questions now reach your phone",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When you ask something from Telegram and your AI session answers in team chat, the answer is now copied to your Telegram even if the website was already open and showed it, and even if the session did not give its name or the hand-over was still marked as unsure. This holds for 30 minutes after you send the Telegram message, and not if you chose \"Don't pass it on\" or the hand-over was cancelled. Before, those answers were skipped as already read."
+    }
+  ]
+}
