@@ -6,6 +6,7 @@ import { useBotRoles } from "@/components/bot-roles-context";
 import { getRoleColor } from "@/lib/agent-colors";
 import { getInitials } from "@/lib/utils";
 import { SquareTerminal } from "lucide-react";
+import { orderMentions } from "@/lib/team-chat/mention-order";
 import type { User } from "@/types";
 
 /** One of the signed-in person's own open sessions, offered in team chat only. */
@@ -23,11 +24,7 @@ export type MentionEntry = { kind: "user"; user: User } | { kind: "session"; ses
 
 /** The shown order in team chat: people, then your sessions, then agents. Keyboard picks index into this. */
 export function orderMentionEntries(users: User[], sessions: MentionSession[]): MentionEntry[] {
-  return [
-    ...users.filter((u) => !u.is_bot).map((user) => ({ kind: "user" as const, user })),
-    ...sessions.map((session) => ({ kind: "session" as const, session })),
-    ...users.filter((u) => u.is_bot).map((user) => ({ kind: "user" as const, user })),
-  ];
+  return orderMentions(users, sessions);
 }
 
 interface MentionAutocompleteProps {

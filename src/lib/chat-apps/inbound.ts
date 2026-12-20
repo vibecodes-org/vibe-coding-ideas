@@ -15,6 +15,8 @@ import { escapeHtml, cutText } from "./telegram/format";
 import { siteUrl } from "./telegram/config";
 import { disconnectApp } from "./disconnect";
 import { hashConnectCode, looksLikeConnectCode } from "./codes";
+import { ensureTelegramRegistered } from "./telegram/register";
+import { buildEntries, filterEntries, pickKeyboard, listText, questionText, placeholderFor, type PickEntry } from "./team-picker";
 
 type Client = SupabaseClient<Database>;
 type Caller = typeof callTelegram;
@@ -75,8 +77,12 @@ export const MSG = {
   slowDown: "You're sending messages too fast, so this was not posted. Please slow down and try again in a minute.",
   // The sessions sentence is added only for someone with an open session on a recent Mac app (see helpText).
   help: (withSessions = false) =>
-    `This bot sends you the chat of each project you've switched on in Settings on VibeCodes. Reply to a message and your words go to that project's chat.${withSessions ? " Add @Claude, @Codex or @Antigravity to also pass it to your open session. On a project where you're the only person, a plain message goes to your open session too." : ""}\n\nSend /stop to disconnect. How we handle your data: ${siteUrl()}/privacy`,
+    `This bot sends you the chat of each project you've switched on in Settings on VibeCodes. Reply to a message and your words go to that project's chat. Type /team to pick who a message is for.${withSessions ? " Add @Claude, @Codex or @Antigravity to also pass it to your open session. On a project where you're the only person, a plain message goes to your open session too." : ""}\n\nSend /stop to disconnect. How we handle your data: ${siteUrl()}/privacy`,
   failed: "Something went wrong and this was not posted. Please try again.",
+  questionExpired: "That question has run out, so this was not posted. Send /team to pick again.",
+  memberGone: (mention: string) => `${mention} is no longer on that project's team, so this was not posted.`,
+  nobody: (q: string) => `Nobody called "${q}" on your switched-on projects.`,
+  stale: "That one has already been handled or has run out.",
 };
 
 /**
@@ -239,6 +245,7 @@ async function postTo(
   isReply = false,
   refs: TgPictureRef[] = [],
   handOver = true,
+  chosenSid: string | null = null,
 ) {
   try {
     const pictures = refs.length ? await saveTelegramPictures(db, call, ideaId, userId, refs.slice(0, MAX_PICTURES)) : [];
@@ -260,7 +267,7 @@ async function postTo(
   // Passing on is best-effort and never undoes the saved message.
   if (!handOver) return true;
   try {
-    await passOn(db, call, chatId, userId, ideaId, body, messageId, replyToMessageId, isReply);
+    await passOn(db, call, chatId, userId, ideaId, body, messageId, replyToMessageId, isReply, chosenSid);
   } catch (e) {
     logger.error("telegram pass-on failed", { error: e instanceof Error ? e.message : "unknown" });
   }
@@ -282,12 +289,13 @@ async function postEach(
   replyToMessageId: string | null,
   isReply: boolean,
   refs: TgPictureRef[],
+  chosenSid: string | null = null,
 ): Promise<number> {
-  if (refs.length === 0) return (await postTo(db, call, chatId, userId, ideaId, body, firstId, replyToMessageId, isReply)) ? 1 : 0;
+  if (refs.length === 0) return (await postTo(db, call, chatId, userId, ideaId, body, firstId, replyToMessageId, isReply, [], true, chosenSid)) ? 1 : 0;
   let done = 0;
   for (const [i, ref] of refs.slice(0, MAX_PICTURES).entries()) {
     const first = i === 0;
-    const ok = await postTo(db, call, chatId, userId, ideaId, first ? body : "", first ? firstId : crypto.randomUUID(), first ? replyToMessageId : null, first ? isReply : false, [ref], first);
+    const ok = await postTo(db, call, chatId, userId, ideaId, first ? body : "", first ? firstId : crypto.randomUUID(), first ? replyToMessageId : null, first ? isReply : false, [ref], first, chosenSid);
     if (ok) done++;
   }
   return done;
@@ -296,7 +304,7 @@ async function postEach(
 const QUIET = { disable_notification: true };
 
 /** Hands a posted Telegram message to the person's own sessions and says what happened, quietly. */
-async function passOn(db: Client, call: Caller, chatId: number, userId: string, ideaId: string, body: string, messageId: string, replyToMessageId: string | null, isReply: boolean) {
+async function passOn(db: Client, call: Caller, chatId: number, userId: string, ideaId: string, body: string, messageId: string, replyToMessageId: string | null, isReply: boolean, chosenSid: string | null = null) {
   const roster = await fetchChatRoster(db, ideaId);
   const tools = extractToolMentions(body, roster);
   // A plain message (no @tool, not a reply of any kind, no AI agent mentioned) may still go to the
@@ -314,6 +322,7 @@ async function passOn(db: Client, call: Caller, chatId: number, userId: string, 
     tools,
     replyToMessageId,
     plainTelegram: plain,
+    ...(chosenSid ? { chosenSid } : {}),
   });
   for (const h of routed) {
     if (!h.id) continue;
@@ -412,15 +421,15 @@ export async function syncHandoverMessages(db: Client, call: Caller = callTelegr
 }
 
 /** A page of project buttons: 8 at a time with Back and More, and "Don't send it" on every page. */
-function projectKeyboard(inboundId: string, projects: { id: string; title: string }[], page: number) {
+function projectKeyboard(inboundId: string, projects: { id: string; title: string }[], page: number, kinds = { pick: "p", page: "m" }) {
   const pages = Math.max(1, Math.ceil(projects.length / PAGE_SIZE));
   const at = Math.min(Math.max(page, 0), pages - 1);
   const rows = projects
     .slice(at * PAGE_SIZE, (at + 1) * PAGE_SIZE)
-    .map((p) => [{ text: cutText(p.title, 60), callback_data: `p:${inboundId}:${p.id.slice(0, 8)}` }]);
+    .map((p) => [{ text: cutText(p.title, 60), callback_data: `${kinds.pick}:${inboundId}:${p.id.slice(0, 8)}` }]);
   const nav: { text: string; callback_data: string }[] = [];
-  if (at > 0) nav.push({ text: "Back", callback_data: `m:${inboundId}:${at - 1}` });
-  if (at < pages - 1) nav.push({ text: "More", callback_data: `m:${inboundId}:${at + 1}` });
+  if (at > 0) nav.push({ text: "Back", callback_data: `${kinds.page}:${inboundId}:${at - 1}` });
+  if (at < pages - 1) nav.push({ text: "More", callback_data: `${kinds.page}:${inboundId}:${at + 1}` });
   if (nav.length) rows.push(nav);
   rows.push([{ text: "Don't send it", callback_data: `x:${inboundId}` }]);
   return rows;
@@ -450,8 +459,8 @@ async function overLimit(db: Client, call: Caller, chatId: number, userId: strin
   return true;
 }
 
-const postedLine = (title: string, pictureCount: number) =>
-  `Posted to <b>${escapeHtml(title)}</b>${pictureCount ? `, with ${formatPictureCount(pictureCount)}` : ""}.`;
+const postedLine = (title: string, pictureCount: number, forName?: string) =>
+  `Posted to <b>${escapeHtml(title)}</b>${forName ? ` for ${escapeHtml(forName)}` : ""}${pictureCount ? `, with ${formatPictureCount(pictureCount)}` : ""}.`;
 
 /**
  * A later picture of an album (Telegram sends each as its own update, sometimes at the same moment).
@@ -544,6 +553,9 @@ async function handleText(db: Client, call: Caller, update: TelegramUpdate, m: T
   let ideaId: string | null = null;
   let replyToMessageId: string | null = null;
 
+  // A reply to the /team question gets the picked name in front, and is posted at once.
+  if (m.reply_to_message && (await replyToQuestion(db, call, m, userId, row, body, projects))) return;
+
   if (m.reply_to_message) {
     const { data: orig } = await db
       .from("chat_app_deliveries")
@@ -618,7 +630,7 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
     return void (await send(call, chatId, MSG.notConnected));
   }
   const [kind, inboundId, prefix] = data.split(":");
-  if ((kind !== "p" && kind !== "x" && kind !== "m" && kind !== "s" && kind !== "n") || !/^[0-9a-f-]{36}$/.test(inboundId ?? "")) return void (await answer());
+  if ((kind !== "p" && kind !== "x" && kind !== "m" && kind !== "s" && kind !== "n" && kind !== "w" && kind !== "v" && kind !== "t" && kind !== "k") || !/^[0-9a-f-]{36}$/.test(inboundId ?? "")) return void (await answer());
   const projects = await myProjects(db, link.user_id);
 
   // A button press counts as one incoming post. The marker row also keeps a repeat of the same press from counting twice.
@@ -628,6 +640,7 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
   if (markErr && !isDup(markErr)) throw new RetryUpdate("saving the button press");
   if (!markErr && (await overLimit(db, call, chatId, link.user_id, null, () => answer()))) return;
 
+  if (kind === "w" || kind === "v" || kind === "t" || kind === "k") return await handleTeamPress(db, call, cq, link.user_id, kind, inboundId, prefix, projects);
   if (kind === "s" || kind === "n") return await handlePassOnPress(db, call, cq, link.user_id, kind, inboundId, prefix);
 
   if (kind === "m") {
@@ -661,7 +674,22 @@ async function handleCallback(db: Client, call: Caller, cq: NonNullable<Telegram
     .select("id, body, chat_message_id, prompt_message_id, pictures")
     .maybeSingle();
   if (!taken) {
-    await answer("That one has already been handled or has run out.");
+    // "Don't send it" under a /team list is a picker row, not a waiting message.
+    if (kind === "x") {
+      const { data: picked } = await db
+        .from("chat_app_inbound")
+        .update({ state: "cancelled", body: null })
+        .eq("id", inboundId)
+        .eq("user_id", link.user_id)
+        .in("state", ["picking", "awaiting_words"])
+        .select("id")
+        .maybeSingle();
+      if (picked) {
+        await answer();
+        return void (await call("editMessageText", { chat_id: chatId, message_id: cq.message!.message_id, text: "Not sent.", parse_mode: "HTML" }));
+      }
+    }
+    await answer(MSG.stale);
     return;
   }
   const editPrompt = (text: string) =>
@@ -715,6 +743,8 @@ async function handleEdit(db: Client, call: Caller, update: TelegramUpdate, m: T
  */
 export async function handleTelegramUpdate(db: Client, update: TelegramUpdate, call: Caller = callTelegram): Promise<void> {
   try {
+    // Keeps the bot's "/" menu up to date by itself: one small read when nothing has changed.
+    await ensureTelegramRegistered(db, call).catch((e) => logger.warn("telegram registration check failed", { error: e instanceof Error ? e.message : "unknown" }));
     if (update.my_chat_member) return await handleMyChatMember(db, update.my_chat_member);
     if (update.callback_query) return await handleCallback(db, call, update.callback_query, update.update_id);
     const edited = update.edited_message;
@@ -727,6 +757,7 @@ export async function handleTelegramUpdate(db: Client, update: TelegramUpdate, c
       const command = cmd.split("@")[0].toLowerCase();
       if (command === "/start") return await handleStart(db, call, m, arg);
       if (command === "/stop") return await stop(db, call, m.chat.id, m.from.id);
+      if (command === "/team") return await handleTeam(db, call, update, m, text.trim().replace(/^\S+\s*/, "").trim());
       // Any other command is not a message for the team.
       if (command.startsWith("/")) return void (await send(call, m.chat.id, MSG.help(await canPassToSessions(db, m.from.id))));
     }
@@ -767,4 +798,229 @@ async function syncWaitingReasons(db: Client, call: Caller): Promise<void> {
       await db.from("team_chat_handovers").update({ tg_shown_reason: h.reason ?? "" }).eq("id", h.id);
     }
   }
+}
+
+// ------------------------------------------------------------------ /team: pick who a message is for
+
+type Project = { id: string; title: string; on: boolean };
+
+/** Every name on the person's switched-on projects (or just the one project given). A failed read of the team asks Telegram to retry. */
+async function entriesFor(db: Client, userId: string, projects: Project[]) {
+  try {
+    const parts = await Promise.all(projects.map((p) => buildEntries(db, userId, p)));
+    return { entries: parts.flatMap((p) => p.entries), outdated: parts.reduce((n, p) => n + p.outdated, 0) };
+  } catch (e) {
+    logger.error("team picker: could not read the team", { error: e instanceof Error ? e.message : "unknown" });
+    throw new RetryUpdate("reading the team");
+  }
+}
+
+/** The name list for one project, or for the matches of a short cut across projects. */
+async function showList(
+  db: Client,
+  call: Caller,
+  chatId: number,
+  userId: string,
+  rowId: string,
+  projects: Project[],
+  query: string,
+  page: number,
+  opts: { messageId?: number; prefix?: string } = {},
+) {
+  const { entries, outdated } = await entriesFor(db, userId, projects);
+  const shown = query ? filterEntries(entries, query) : entries;
+  const text = `${opts.prefix ? `${opts.prefix} ` : ""}${listText({ projectTitle: projects[0]?.title, query: query || undefined, count: shown.length, outdated })}`;
+  const markup = { inline_keyboard: pickKeyboard(rowId, shown, page, projects.length > 1) };
+  if (opts.messageId) return void (await call("editMessageText", { chat_id: chatId, message_id: opts.messageId, text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup: markup }));
+  await send(call, chatId, text, { reply_markup: markup });
+}
+
+/** Takes the row in one step: whoever flips it from "picking" first wins. */
+async function takePick(db: Client, rowId: string, userId: string, e: PickEntry): Promise<boolean> {
+  const { data, error } = await db
+    .from("chat_app_inbound")
+    .update({ state: "awaiting_words", idea_id: e.ideaId, mention: e.mention, chosen_sid: e.sid ?? null, body: null })
+    .eq("id", rowId)
+    .eq("user_id", userId)
+    .eq("state", "picking")
+    .gt("expires_at", new Date().toISOString())
+    .select("id")
+    .maybeSingle();
+  if (error) throw new RetryUpdate("saving the pick");
+  return !!data;
+}
+
+/** The question with the reply bar open; its message id is what a reply is matched to. */
+async function askForWords(db: Client, call: Caller, chatId: number, rowId: string, e: PickEntry) {
+  const out = await send(call, chatId, questionText(e), { reply_markup: { force_reply: true, input_field_placeholder: placeholderFor(e) } });
+  const mid = out.kind === "ok" ? (out.result as { message_id?: number })?.message_id : undefined;
+  if (mid != null) await db.from("chat_app_inbound").update({ prompt_message_id: String(mid) }).eq("id", rowId);
+}
+
+async function handleTeam(db: Client, call: Caller, update: TelegramUpdate, m: TgMessage, words: string) {
+  const link = await findLink(db, m.from!.id);
+  if (!link) return void (await send(call, m.chat.id, MSG.notConnected));
+  await clearBlocked(db, link);
+  const userId = link.user_id;
+  const chatId = m.chat.id;
+  const query = words.slice(0, 100);
+  const { data: row, error } = await db
+    .from("chat_app_inbound")
+    .insert({ app: "telegram", update_id: update.update_id, user_id: userId, state: "picking", body: query || null })
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    if (isDup(error)) return; // the same update again
+    logger.error("chat_app_inbound insert failed", { error: error.message });
+    throw new RetryUpdate("saving /team");
+  }
+  if (!row) return;
+  if (await overLimit(db, call, chatId, userId, row.id)) return;
+
+  const projects = await myProjects(db, userId);
+  const on = projects.filter((p) => p.on);
+  if (on.length === 0) {
+    await db.from("chat_app_inbound").update({ state: "refused", body: null }).eq("id", row.id);
+    return void (await send(call, chatId, projects.length ? MSG.allOff : MSG.noProjects));
+  }
+
+  let prefix: string | undefined;
+  if (query) {
+    const { entries } = await entriesFor(db, userId, on);
+    const hits = filterEntries(entries, query);
+    if (hits.length === 1) {
+      if (await takePick(db, row.id, userId, hits[0])) await askForWords(db, call, chatId, row.id, hits[0]);
+      return;
+    }
+    if (hits.length > 1) {
+      if (on.length === 1) await db.from("chat_app_inbound").update({ idea_id: on[0].id }).eq("id", row.id);
+      return await showList(db, call, chatId, userId, row.id, on, query, 0);
+    }
+    // Nobody matches: say so, then carry on as plain /team.
+    prefix = MSG.nobody(escapeHtml(query));
+    await db.from("chat_app_inbound").update({ body: null }).eq("id", row.id);
+  }
+  if (on.length === 1) {
+    await db.from("chat_app_inbound").update({ idea_id: on[0].id }).eq("id", row.id);
+    return await showList(db, call, chatId, userId, row.id, on, "", 0, { prefix });
+  }
+  const out = await send(call, chatId, `${prefix ? `${prefix} ` : ""}Which project is this for?`, {
+    reply_markup: { inline_keyboard: projectKeyboard(row.id, on, 0, { pick: "w", page: "v" }) },
+  });
+  const prompt = out.kind === "ok" ? (out.result as { message_id?: number })?.message_id : undefined;
+  if (prompt != null) await db.from("chat_app_inbound").update({ prompt_message_id: String(prompt) }).eq("id", row.id);
+}
+
+/** Presses under a /team list: w (project), v (project page), t (name page), k (a name). */
+async function handleTeamPress(
+  db: Client,
+  call: Caller,
+  cq: NonNullable<TelegramUpdate["callback_query"]>,
+  userId: string,
+  kind: "w" | "v" | "t" | "k",
+  rowId: string,
+  prefix: string | undefined,
+  projects: Project[],
+) {
+  const chatId = cq.message!.chat.id;
+  const messageId = cq.message!.message_id;
+  const answer = (text?: string) => call("answerCallbackQuery", { callback_query_id: cq.id, ...(text ? { text } : {}) });
+  const { data: row, error } = await db
+    .from("chat_app_inbound")
+    .select("id, idea_id, body")
+    .eq("id", rowId)
+    .eq("user_id", userId)
+    .eq("state", "picking")
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+  if (error) throw new RetryUpdate("reading the list");
+  if (!row) return void (await answer(MSG.stale));
+  const on = projects.filter((p) => p.on);
+  const query = row.body ?? "";
+
+  if (kind === "v") {
+    await answer();
+    return void (await call("editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: projectKeyboard(rowId, on, Number(prefix) || 0, { pick: "w", page: "v" }) } }));
+  }
+  if (kind === "w") {
+    const chosen = on.find((p) => p.id.startsWith(prefix ?? "\0"));
+    if (!chosen) return void (await answer(MSG.stale));
+    const { data: set } = await db.from("chat_app_inbound").update({ idea_id: chosen.id }).eq("id", rowId).eq("state", "picking").select("id").maybeSingle();
+    if (!set) return void (await answer(MSG.stale));
+    await answer();
+    return await showList(db, call, chatId, userId, rowId, [chosen], "", 0, { messageId });
+  }
+  if (kind === "t") {
+    const scope = query || on.length === 1 ? on : on.filter((p) => p.id === row.idea_id);
+    if (scope.length === 0) return void (await answer(MSG.stale));
+    await answer();
+    return await showList(db, call, chatId, userId, rowId, scope, query, Number(prefix) || 0, { messageId });
+  }
+  // k: a name. "u<id8>" or "s<sid8>", plus ".<project8>" when the list spans projects.
+  const [key, proj8] = (prefix ?? "").split(".");
+  const project = proj8 ? on.find((p) => p.id.startsWith(proj8)) : on.find((p) => p.id === row.idea_id) ?? (on.length === 1 ? on[0] : undefined);
+  if (!project) return void (await answer(MSG.stale));
+  const { entries } = await entriesFor(db, userId, [project]);
+  const hits = entries.filter((e) => e.key === key);
+  if (hits.length !== 1) return void (await answer(MSG.stale));
+  const pick = hits[0];
+  if (!(await takePick(db, rowId, userId, pick))) return void (await answer(MSG.stale));
+  await answer();
+  await call("editMessageText", { chat_id: chatId, message_id: messageId, text: `Picked <b>${escapeHtml(pick.mention.slice(1) + (pick.kind === "session" && pick.tab ? ` (${pick.tab})` : ""))}</b> on <b>${escapeHtml(pick.ideaTitle)}</b>.`, parse_mode: "HTML" });
+  await askForWords(db, call, chatId, rowId, pick);
+}
+
+/**
+ * A reply to a /team question: posts it with the picked name in front. Returns true when this
+ * message was dealt with (posted or refused); false when it is not a reply to a question, so the
+ * normal route carries on.
+ */
+async function replyToQuestion(db: Client, call: Caller, m: TgMessage, userId: string, row: { id: string; chat_message_id: string }, body: string, projects: Project[]): Promise<boolean> {
+  const { data: q, error } = await db
+    .from("chat_app_inbound")
+    .select("id, idea_id, mention, chosen_sid, expires_at")
+    .eq("app", "telegram")
+    .eq("user_id", userId)
+    .eq("state", "awaiting_words")
+    .eq("prompt_message_id", String(m.reply_to_message!.message_id))
+    .maybeSingle();
+  if (error) throw new RetryUpdate("reading the question");
+  if (!q || !q.idea_id || !q.mention) return false;
+  const refuse = async (text: string) => {
+    await db.from("chat_app_inbound").update({ state: "refused", body: null }).eq("id", row.id);
+    await send(call, m.chat.id, text);
+  };
+  // Take the question in one step so a second reply does not post again.
+  const { data: taken, error: takeErr } = await db.from("chat_app_inbound").update({ state: Date.parse(q.expires_at) <= Date.now() ? "cancelled" : "posted" }).eq("id", q.id).eq("state", "awaiting_words").select("id").maybeSingle();
+  if (takeErr) throw new RetryUpdate("taking the question");
+  if (!taken) return false;
+  if (Date.parse(q.expires_at) <= Date.now()) { await refuse(MSG.questionExpired); return true; }
+  const project = projects.find((p) => p.id === q.idea_id);
+  if (!project || !project.on) { await refuse(MSG.notOnTeam); return true; }
+  if (!q.chosen_sid) {
+    // A person or agent: still on the team?
+    let roster: Awaited<ReturnType<typeof fetchChatRoster>>;
+    try {
+      roster = await fetchChatRoster(db, q.idea_id);
+    } catch {
+      throw new RetryUpdate("reading the team");
+    }
+    if (extractMentions(q.mention, roster).length === 0) { await refuse(MSG.memberGone(q.mention)); return true; }
+  }
+  const full = body ? `${q.mention} ${body}` : q.mention;
+  if (full.length > TEAM_CHAT_MAX_LENGTH) { await refuse(MSG.tooLong); return true; }
+  const { data: claimed, error: claimErr } = await db
+    .from("chat_app_inbound")
+    .update({ state: "posted", idea_id: q.idea_id })
+    .eq("id", row.id)
+    .eq("state", "received")
+    .select("pictures")
+    .maybeSingle();
+  if (claimErr) throw new RetryUpdate("taking the message");
+  if (!claimed) return true;
+  const refs = parseRefs(claimed.pictures);
+  const done = await postEach(db, call, m.chat.id, userId, q.idea_id, full, row.chat_message_id, null, false, refs, q.chosen_sid);
+  await db.from("chat_app_inbound").update({ state: done > 0 ? "posted" : "refused", body: null, ...(done > 0 ? {} : { pictures: [] as never }) }).eq("id", row.id);
+  if (done > 0) await send(call, m.chat.id, postedLine(project.title, refs.length, q.mention));
+  return true;
 }

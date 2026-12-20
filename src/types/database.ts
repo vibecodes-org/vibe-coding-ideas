@@ -2,7 +2,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 export type ChatApp = "telegram" | "whatsapp";
 export type ChatAppDeliveryState = "pending" | "sending" | "sent" | "skipped" | "failed" | "unknown";
-export type ChatAppInboundState = "received" | "awaiting_project" | "posted" | "refused" | "cancelled";
+export type ChatAppInboundState = "received" | "awaiting_project" | "picking" | "awaiting_words" | "posted" | "refused" | "cancelled";
 
 export interface WorkflowTemplateStep {
   title: string;
@@ -1995,6 +1995,8 @@ export type Database = {
           pictures: Json;
           media_group_id: string | null;
           album_leader: boolean;
+          chosen_sid: string | null;
+          mention: string | null;
           state: ChatAppInboundState;
           created_at: string;
           expires_at: string;
@@ -2011,6 +2013,8 @@ export type Database = {
           pictures?: Json;
           media_group_id?: string | null;
           album_leader?: boolean;
+          chosen_sid?: string | null;
+          mention?: string | null;
           state?: ChatAppInboundState;
           created_at?: string;
           expires_at?: string;
@@ -2027,6 +2031,8 @@ export type Database = {
           pictures?: Json;
           media_group_id?: string | null;
           album_leader?: boolean;
+          chosen_sid?: string | null;
+          mention?: string | null;
           state?: ChatAppInboundState;
           created_at?: string;
           expires_at?: string;
