@@ -199,10 +199,17 @@ describe("LaunchClaudeCodeButton — task-menu-item variant (browser launch item
     renderMenuItem();
     const items = screen.getAllByRole("menuitem");
     expect(items).toHaveLength(4);
-    expect(items[0]).toHaveTextContent("Launch in browser terminal");
-    expect(items[1]).toHaveTextContent("Launch Codex in browser terminal");
-    expect(items[2]).toHaveTextContent("Launch Antigravity in browser terminal");
-    expect(items[3]).toHaveTextContent("Open in a terminal instead");
+    // Card #1171: one heading, then the three agents named by their own names.
+    expect(screen.getByText("Launch in browser terminal", { selector: '[role="group"] *' })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Launch in browser terminal" })).toBeNull();
+    // Visible text is just the agent's name; the spoken name is the full sentence.
+    expect(items.map((i) => i.textContent)).toEqual(["Claude Code", "Codex", "Antigravity", "Open in a terminal instead"]);
+    expect(items.slice(0, 3).map((i) => i.getAttribute("aria-label"))).toEqual([
+      "Launch Claude Code in browser terminal",
+      "Launch Codex in browser terminal",
+      "Launch Antigravity in browser terminal",
+    ]);
+    expect(screen.getByRole("menuitem", { name: "Launch Claude Code in browser terminal" })).toBe(items[0]);
     expect(screen.queryByRole("menuitem", { name: /^Launch in Claude Code/ })).toBeNull();
     fireEvent.keyDown(items[3], { key: "ArrowRight" });
     fireEvent.click(await screen.findByRole("menuitem", { name: /^Claude Code\s*Opens a Terminal window/ }));

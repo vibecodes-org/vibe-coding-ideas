@@ -325,9 +325,9 @@ export default function AiAgentTeamsPage() {
             <Link href="/guide/launching-claude-code" className="text-primary hover:underline">
               Launching Claude Code, Codex or Antigravity
             </Link>
-            . A card&apos;s menu has{" "}
-            <strong className="text-foreground">Launch Codex in browser terminal</strong>{" "}
-            next to the Claude Code choice. You can also type to a session you
+            . A card&apos;s menu has a{" "}
+            <strong className="text-foreground">Launch in browser terminal</strong>{" "}
+            list with Claude Code, Codex and Antigravity. You can also type to a session you
             started yourself:
           </p>
           <div className="space-y-3">
