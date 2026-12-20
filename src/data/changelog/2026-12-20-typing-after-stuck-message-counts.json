@@ -1,9 +1,9 @@
 {
-  "title": "Approving a step works again after a stuck team chat message",
+  "title": "Fewer wrongly refused step approvals after a stuck team chat message",
   "items": [
     {
       "type": "fix",
-      "description": "If a team chat message got stuck half-typed in an AI session, anything you typed after it was not recognised as you speaking, so that session kept refusing to approve steps. Your own words are now recognised, and a message that is never confirmed no longer blocks your next reply. A chat message still never counts as your approval. Needs the next Mac app update."
+      "description": "An AI session that was left holding an unconfirmed team chat message could keep refusing to approve steps even after you typed in it. Two cases are fixed: words you type after a stuck message are now recognised as you, and a session that cannot report prompts at all (for example because its folder turns hooks off) now counts a line you typed and sent as you speaking. A chat message still never counts as your approval. Needs the next Mac app update."
     }
   ]
 }

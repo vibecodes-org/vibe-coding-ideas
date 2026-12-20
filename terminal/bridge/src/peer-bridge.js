@@ -54,6 +54,8 @@ export const QUIET_IDLE_MS = 10_000;
 // Card 1145: a held carry-on is typed once the session has been idle and the
 // screen quiet for this long (right after Stop, and on each tick).
 export const CARRY_ON_QUIET_MS = 1_500;
+// A line the person sent with no hook ever seen: how long to wait for the hook before counting the line alone.
+export const NO_HOOK_WAIT_MS = 8_000;
 
 /**
  * The `--settings` JSON for a Claude launch: http hooks to this bridge's own
@@ -457,6 +459,27 @@ export function createPeerBridge(deps) {
     try { deps.sendOwnerSpoke?.(); } catch { /* best effort */ }
   }
 
+  // Card eb7780ed: Claude can be told to run no hooks at all (its own "disable all hooks" setting in the
+  // project folder, which also beats ours). Then no prompt is ever reported and the person's typing never
+  // reached the site, so a team chat message left in the box blocked approvals for good. When the person
+  // typed a line and pressed Enter and, a moment later, no hook has EVER arrived in this session, that line
+  // is theirs: report it. Only their own keys count (our pastes never pass through handleInput).
+  let hookSeen = false;
+  let deadHookCheck = false;
+  function watchForDeadHooks() {
+    if (hookSeen || deadHookCheck || personKeys.lines.length === 0) return;
+    deadHookCheck = true;
+    delay(NO_HOOK_WAIT_MS)
+      .then(() => {
+        deadHookCheck = false;
+        if (hookSeen || personKeys.lines.length === 0) return;
+        personKeys = { ...personKeys, lines: [], fuzzyAt: 0 };
+        log("info", "no hook has ever arrived: counting the person's typed line as them speaking", {});
+        try { deps.sendOwnerSpoke?.(); } catch { /* best effort */ }
+      })
+      .catch(() => { deadHookCheck = false; });
+  }
+
   function clearLeftover() {
     leftoverText = null;
     if (state.chatDraft) state = { ...state, chatDraft: false };
@@ -553,6 +576,7 @@ export function createPeerBridge(deps) {
     /** The person's keystrokes (after decryption). */
     handleInput(bytes) {
       personKeys = scanPersonKeys(personKeys, bytes, state.phase === "asking", now());
+      watchForDeadHooks();
       state = onInput(state, bytes);
       lastKeyAt = now();
       refreshCarryOnReasons();
@@ -605,6 +629,7 @@ export function createPeerBridge(deps) {
     },
 
     handleHookInner(json) {
+      hookSeen = true;
       if (agent === "antigravity") return handleAntigravityHook(json);
       const name = typeof json?.hook_event_name === "string" ? json.hook_event_name : "";
       // Codex: the team chat tool and the chat picture viewer are pre-approved. This answer is NOT a question on screen, so it

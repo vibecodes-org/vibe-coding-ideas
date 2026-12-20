@@ -767,3 +767,42 @@ test("an unconfirmed session message leaves no waiter: the person's next prompt 
   hook(bridge, "UserPromptSubmit", { prompt: "yes, go ahead" });
   assert.equal(owner.length, 1, "the person spoke: the site must be told");
 });
+
+// Card eb7780ed round 2: a session whose hooks never reach the app (Claude's own "disable all hooks" setting
+// in the project folder) never says a prompt began, so the person's typing was never reported and a team chat
+// message left half-typed blocked approvals for good. Their own typed line, with no hook ever seen, now counts.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("no hook ever arrives: a line the person typed and sent still tells the site they spoke", async () => {
+  for (const agent of ["claude", "codex"]) {
+    const { bridge, owner, at } = make(agent);
+    bridge.handleInput("yes, go ahead\r");
+    at(1000);
+    await sleep(500);
+    assert.equal(owner.length, 1, agent);
+    // Used up: nothing more to report until they type again.
+    bridge.handleInput("\r");
+    await sleep(500);
+    assert.equal(owner.length, 1, agent);
+  }
+});
+
+test("no hook ever arrives: keys with no sent line, and the app's own typing, report nothing", async () => {
+  const { bridge, owner, writes } = make("claude");
+  bridge.handleInput("half a thought"); // never sent
+  bridge.handleInput("\x1b[200~pasted text, not sent\x1b[201~");
+  bridge.handleInput("\x03\r"); // Ctrl-C clears it; Enter on an empty line sends nothing
+  await sleep(500);
+  assert.equal(owner.length, 0);
+  assert.equal(writes.length, 0);
+});
+
+test("hooks work: the person's line is reported once, by the prompt hook, not again by the fallback", async () => {
+  const { bridge, owner, at } = ready();
+  bridge.handleInput("go on\r");
+  at(500);
+  hook(bridge, "UserPromptSubmit", { prompt: "go on" });
+  assert.equal(owner.length, 1);
+  await sleep(500);
+  assert.equal(owner.length, 1);
+});
