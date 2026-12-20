@@ -45,9 +45,11 @@ export function createScreenBox({ agent, cols = 80, rows = 24 }) {
         suggestion += ch || " ";
       }
       suggestion = suggestion.trim();
-      // Claude's own box says nothing or 'Try "…"'. Its agents screen (Left arrow) has a look-alike box,
-      // "describe a task for a new session", and a message typed there would start another session.
-      if (agent === "claude") return suggestion === "" || suggestion.startsWith('Try "');
+      // Claude's own box says nothing, 'Try "…"', or (newer versions) a dim suggested next reply such as
+      // "Yes it's on", with the cursor before it. All of that is dim, and typed text never is, so dim text
+      // is an empty box. Its agents screen (Left arrow) has a look-alike box, "describe a task for a new
+      // session", and a message typed there would start another session.
+      if (agent === "claude") return !/^describe a task/i.test(suggestion);
       return framed || suggestion !== "";
     },
     /** A turn is visibly running. */

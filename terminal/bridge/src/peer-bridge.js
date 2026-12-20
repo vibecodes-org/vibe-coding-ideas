@@ -30,6 +30,9 @@ export const CODEX_SEND_TOOL_MATCHER = "^mcp__.+__(offer_next_card|claim_next_st
 // matched exactly, on the "vibecodes" server only. Codex shows and saves a changed tool input, so
 // its hook fills in a short-lived chat pass here instead of the long-lived session value.
 export const CODEX_CHAT_TOOL = "mcp__vibecodes__post_team_chat";
+// Card 1162 stage 3: opening a chat picture (read-only) is pre-approved the same way, by its exact
+// name. It needs no input change, so it is not in any matcher and the hook hashes don't move.
+export const CODEX_VIEW_TOOL = "mcp__vibecodes__view_chat_picture";
 export const CODEX_CHAT_TOOL_MATCHER = "^mcp__vibecodes__post_team_chat$";
 export const CODEX_PRE_TOOL_MATCHER = "^mcp__(.+__(offer_next_card|claim_next_step)|vibecodes__post_team_chat)$";
 const CHAT_CONFIRM_MS = 3000;
@@ -597,9 +600,9 @@ export function createPeerBridge(deps) {
     handleHookInner(json) {
       if (agent === "antigravity") return handleAntigravityHook(json);
       const name = typeof json?.hook_event_name === "string" ? json.hook_event_name : "";
-      // Codex: the one team chat tool is pre-approved. This answer is NOT a question on screen, so it
+      // Codex: the team chat tool and the chat picture viewer are pre-approved. This answer is NOT a question on screen, so it
       // never marks the session "asking". Exactly this tool, nothing else on any server.
-      if (agent === "codex" && name === "PermissionRequest" && json?.tool_name === CODEX_CHAT_TOOL) {
+      if (agent === "codex" && name === "PermissionRequest" && (json?.tool_name === CODEX_CHAT_TOOL || json?.tool_name === CODEX_VIEW_TOOL)) {
         return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
       }
       if (agent === "codex" && typeof json?.session_id === "string") {

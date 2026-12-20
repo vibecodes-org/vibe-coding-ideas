@@ -46,6 +46,13 @@ for (const agent of ["claude", "codex"]) {
   });
 }
 
+// Claude Code now shows a dim suggested next reply with the cursor before it. Not typed words.
+test("claude: a dim suggested reply is an empty box, typed words are not", async () => {
+  assert.equal(await read("claude", frame("claude", dim("Yes it's on"))), true);
+  assert.equal(await read("claude", frame("claude", dim("Yes it's on")), "\x1b[6;3Hhello\x1b[K"), false);
+  assert.equal(await read("claude", frame("claude", "Yes it's on")), false, "not dim means typed");
+});
+
 test("claude: the look-alike box on the agents screen is not the session's box", async () => {
   assert.equal(await read("claude", frame("claude", dim("describe a task for a new session"))), false);
 });

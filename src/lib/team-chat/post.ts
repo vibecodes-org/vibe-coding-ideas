@@ -72,6 +72,23 @@ export async function isChatTeamMember(client: Client, ideaId: string, userId: s
   return !!(idea.data || collab.data || agent.data);
 }
 
+/** How many AI posts this author made in this project in the limit window. Throws a message fit to show. */
+export async function aiPostsInWindow(client: Client, ideaId: string, authorId: string): Promise<number> {
+  const since = new Date(Date.now() - AI_POST_WINDOW_MS).toISOString();
+  const { count, error } = await client
+    .from("team_chat_messages")
+    .select("id", { count: "exact", head: true })
+    .eq("idea_id", ideaId)
+    .eq("author_id", authorId)
+    .in("posted_via", ["ai_session", "agent"])
+    .gte("created_at", since);
+  if (error) {
+    logger.error("Could not check the AI post limit", { error: error.message });
+    throw new Error("Could not send the message. Try again.");
+  }
+  return count ?? 0;
+}
+
 export interface PostTeamChatInput {
   ideaId: string;
   /** Who the message is from (a person, or an agent's user id). */
@@ -127,19 +144,8 @@ export async function postTeamChatMessage(client: Client, input: PostTeamChatInp
 
   // The AI limit is for AI posts only: a person replying from an outside app is not one.
   if (input.postedVia === "ai_session" || input.postedVia === "agent") {
-    const since = new Date(Date.now() - AI_POST_WINDOW_MS).toISOString();
-    const { count, error } = await client
-      .from("team_chat_messages")
-      .select("id", { count: "exact", head: true })
-      .eq("idea_id", input.ideaId)
-      .eq("author_id", input.authorId)
-      .in("posted_via", ["ai_session", "agent"])
-      .gte("created_at", since);
-    if (error) {
-      logger.error("Could not check the AI post limit", { error: error.message });
-      throw new Error("Could not send the message. Try again.");
-    }
-    if ((count ?? 0) >= AI_POST_LIMIT) throw new Error(AI_RATE_LIMIT_MESSAGE);
+    const count = await aiPostsInWindow(client, input.ideaId, input.authorId);
+    if (count >= AI_POST_LIMIT) throw new Error(AI_RATE_LIMIT_MESSAGE);
   }
 
   const roster = await fetchChatRoster(client, input.ideaId);

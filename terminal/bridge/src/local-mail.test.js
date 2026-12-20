@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { agentInstructions, createMailbox, parseOutgoing, sameMachineMessagesSupported, shellPath } from "./local-mail.js";
+import { agentInstructions, buildMailScript, createMailbox, parseOutgoing, sameMachineMessagesSupported, shellPath } from "./local-mail.js";
 
 // Card 51d424f7: the mailbox is a shell script, so a Windows PC gets no
 // session-to-session messages until release 1c.
@@ -227,4 +227,103 @@ test("the stable command folder is private and the command is replaced without e
     a.close();
     b.close();
   }
+});
+
+// ---- Card 1162, stage 3: the picture command ----
+
+test("parseOutgoing reads picture requests and refuses bad ones in plain words", () => {
+  assert.deepEqual(parseOutgoing("picture\n/tmp/a.png\nlook at this"), { ok: true, cmd: "picture", file: "/tmp/a.png", caption: "look at this" });
+  assert.deepEqual(parseOutgoing("picture\n/tmp/a.png\n"), { ok: true, cmd: "picture", file: "/tmp/a.png", caption: "" });
+  assert.deepEqual(parseOutgoing("picture\n/tmp/a.png"), { ok: true, cmd: "picture", file: "/tmp/a.png", caption: "" });
+  assert.equal(parseOutgoing("picture\n\nhi").ok, false);
+  assert.equal(parseOutgoing("picture\nrelative.png\n").ok, false);
+  assert.equal(parseOutgoing(`picture\n/${"a".repeat(1100)}\n`).ok, false);
+  assert.match(parseOutgoing(`picture\n/tmp/a.png\n${"x".repeat(4001)}`).error, /caption is too long \(4,000/);
+  assert.equal(parseOutgoing(`picture\n/tmp/a.png\n${"x".repeat(4000)}`).ok, true);
+});
+
+test("the picture command: relative path becomes absolute, line break refused, longer wait, no stdin read", skipWin, async () => {
+  const requests = [];
+  let box;
+  box = createMailbox({
+    tmpRoot: tmpRoot(),
+    pollMs: 20,
+    send: () => true,
+    picture: async (req) => (requests.push(req), { status: "ok", body: "Posted your picture." }),
+  });
+  try {
+    const script = fs.readFileSync(box.scriptPath, "utf8");
+    assert.match(script, /max=100/);
+    assert.match(script, /\[ "\$cmd" = picture \] && max=600/);
+    const r = await run(box.scriptPath, ["picture", "shots/a.png", "my", "caption"], undefined, undefined);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, "Posted your picture.\n");
+    assert.equal(requests[0].file, path.join(process.cwd(), "shots/a.png"));
+    assert.equal(requests[0].caption, "my caption");
+    // no caption and no stdin: must not hang
+    const bare = await run(box.scriptPath, ["picture", "/tmp/b.png"]);
+    assert.equal(bare.code, 0);
+    assert.equal(requests[1].caption, "");
+    const nl = await run(box.scriptPath, ["picture", "/tmp/a\nb.png"]);
+    assert.equal(nl.code, 1);
+    assert.match(nl.stderr, /line break/);
+    assert.equal(requests.length, 2);
+    const noArg = await run(box.scriptPath, ["picture"]);
+    assert.equal(noArg.code, 2);
+  } finally {
+    box.close();
+  }
+});
+
+test("a picture request goes to the picture handler, never to the Mac app; failures answer in words", skipWin, async () => {
+  const sent = [];
+  const box = createMailbox({
+    tmpRoot: tmpRoot(), pollMs: 20, send: (m) => (sent.push(m), true),
+    picture: async () => ({ status: "error", body: "That file is empty." }),
+  });
+  try {
+    const r = await run(box.scriptPath, ["picture", "/tmp/x.png"]);
+    assert.equal(r.code, 1);
+    assert.equal(r.stdout, "That file is empty.\n");
+    assert.equal(sent.length, 0);
+  } finally {
+    box.close();
+  }
+  const thrower = createMailbox({ tmpRoot: tmpRoot(), pollMs: 20, send: () => true, picture: async () => { throw new Error("boom with SECRETPATH"); } });
+  try {
+    const r = await run(thrower.scriptPath, ["picture", "/tmp/x.png"]);
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /Nothing was posted/);
+    assert.doesNotMatch(r.stdout, /SECRETPATH/);
+  } finally {
+    thrower.close();
+  }
+});
+
+test("a slow picture times out with an honest answer; an old app says it can't send pictures", skipWin, async () => {
+  const slow = createMailbox({ tmpRoot: tmpRoot(), pollMs: 20, pictureTimeoutMs: 60, send: () => true, picture: () => new Promise(() => {}) });
+  try {
+    const r = await run(slow.scriptPath, ["picture", "/tmp/x.png"]);
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /took too long/);
+    assert.match(r.stdout, /Check the chat/);
+  } finally {
+    slow.close();
+  }
+  const old = createMailbox({ tmpRoot: tmpRoot(), pollMs: 20, send: () => true });
+  try {
+    const r = await run(old.scriptPath, ["picture", "/tmp/x.png"]);
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /can't send pictures/);
+  } finally {
+    old.close();
+  }
+});
+
+test("the launch note tells every agent how to post a picture, and the stable command handles picture too", skipWin, () => {
+  for (const a of ["claude", "codex", "antigravity"]) {
+    const note = agentInstructions("/x/vibecodes-msg", a);
+    assert.match(note, /To post a picture into this project's team chat \(it reaches Telegram too\), run: \/x\/vibecodes-msg picture <file> "optional caption"\. A big picture can take up to two minutes\./, a);
+  }
+  assert.match(buildMailScript(null), /picture\)/);
 });
