@@ -1,0 +1,9 @@
+{
+  "title": "Tell your open Claude sessions apart",
+  "items": [
+    {
+      "type": "fix",
+      "description": "When you have two or more AI sessions open and mention one in the team chat or on Telegram, each choice now shows the same name as its terminal tab (your own name for the tab, or the project name and a short code), so you can tell which is which."
+    }
+  ]
+}
