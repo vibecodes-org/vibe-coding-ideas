@@ -1,0 +1,9 @@
+{
+  "title": "Try Again now really tries again",
+  "items": [
+    {
+      "type": "fix",
+      "description": "After a laptop woke from sleep, a board could show \"Something went wrong\" and pressing Try Again did nothing useful, and pressing it several times could leave a blank white page. Try Again now loads the page afresh when the connection was cut, ignores extra presses while it works, and only ever runs when you press it."
+    }
+  ]
+}

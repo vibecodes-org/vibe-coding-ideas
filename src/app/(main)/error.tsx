@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { AlertCircle } from "lucide-react";
+import { useErrorRetry } from "@/hooks/use-error-retry";
 
 export default function MainError({
   error,
@@ -12,6 +13,8 @@ export default function MainError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const { retry, retrying } = useErrorRetry(error, reset);
+
   useEffect(() => {
     Sentry.captureException(error);
   }, [error]);
@@ -23,7 +26,7 @@ export default function MainError({
       <p className="mt-2 text-muted-foreground">
         {error.message || "An unexpected error occurred."}
       </p>
-      <Button onClick={reset} className="mt-6">
+      <Button onClick={retry} disabled={retrying} className="mt-6">
         Try Again
       </Button>
     </div>
