@@ -721,3 +721,88 @@ for (const agent of ["claude", "codex"]) {
     });
   }
 }
+
+// Card eb7780ed. The chat text was pasted but Enter was never pressed ("unsure"): it sits in the box.
+// The person then types their own words after it and presses Enter. The prompt that starts is our
+// text plus their words. They did speak, so the site must be told (otherwise an approval from this
+// session stays refused for ever). Our text alone is still not the person speaking.
+async function pastedNotSubmitted(agent) {
+  const m = ready(agent);
+  const p = m.bridge.typeChat(TEXT);
+  m.bridge.handleInput("\x1b[A"); // a key during the paste wait: Enter is never pressed
+  assert.deepEqual(await p, { outcome: "unsure" });
+  m.at(1000);
+  return m;
+}
+for (const agent of ["claude", "codex"]) {
+  for (const join of ["", " ", "\n"]) {
+    test(`${agent}: pasted-not-submitted, then the person types after it (joined by ${JSON.stringify(join)}): they spoke`, async () => {
+      const m = await pastedNotSubmitted(agent);
+      m.bridge.handleInput("yes, go ahead\r");
+      hook(m.bridge, "UserPromptSubmit", { prompt: `${TEXT}${join}yes, go ahead` });
+      assert.equal(m.owner.length, 1, "the person spoke: the site must be told");
+    });
+  }
+  test(`${agent}: pasted-not-submitted, Enter alone sends only our text: not the person speaking`, async () => {
+    const m = await pastedNotSubmitted(agent);
+    m.bridge.handleInput("\r");
+    hook(m.bridge, "UserPromptSubmit", { prompt: TEXT });
+    assert.equal(m.owner.length, 0);
+  });
+  test(`${agent}: pasted-not-submitted, someone else's words after our text are not the person speaking`, async () => {
+    const m = await pastedNotSubmitted(agent);
+    hook(m.bridge, "UserPromptSubmit", { prompt: `${TEXT} [Message from session x] hi` });
+    assert.equal(m.owner.length, 0);
+  });
+}
+
+// Card eb7780ed: a session message (not team chat) whose submit was never confirmed must not leave a
+// waiter behind that swallows the person's next real prompt as "the app's own prompt".
+test("an unconfirmed session message leaves no waiter: the person's next prompt is still reported", async () => {
+  const { bridge, owner, at } = ready();
+  const outcome = await bridge.deliver({ id: "m1", from: { name: "Other" }, text: "hello there" });
+  assert.equal(outcome, "unconfirmed");
+  at(1000);
+  bridge.handleInput("yes, go ahead\r");
+  hook(bridge, "UserPromptSubmit", { prompt: "yes, go ahead" });
+  assert.equal(owner.length, 1, "the person spoke: the site must be told");
+});
+
+// Card eb7780ed round 2: a session whose hooks never reach the app (Claude's own "disable all hooks" setting
+// in the project folder) never says a prompt began, so the person's typing was never reported and a team chat
+// message left half-typed blocked approvals for good. Their own typed line, with no hook ever seen, now counts.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("no hook ever arrives: a line the person typed and sent still tells the site they spoke", async () => {
+  for (const agent of ["claude", "codex"]) {
+    const { bridge, owner, at } = make(agent);
+    bridge.handleInput("yes, go ahead\r");
+    at(1000);
+    await sleep(500);
+    assert.equal(owner.length, 1, agent);
+    // Used up: nothing more to report until they type again.
+    bridge.handleInput("\r");
+    await sleep(500);
+    assert.equal(owner.length, 1, agent);
+  }
+});
+
+test("no hook ever arrives: keys with no sent line, and the app's own typing, report nothing", async () => {
+  const { bridge, owner, writes } = make("claude");
+  bridge.handleInput("half a thought"); // never sent
+  bridge.handleInput("\x1b[200~pasted text, not sent\x1b[201~");
+  bridge.handleInput("\x03\r"); // Ctrl-C clears it; Enter on an empty line sends nothing
+  await sleep(500);
+  assert.equal(owner.length, 0);
+  assert.equal(writes.length, 0);
+});
+
+test("hooks work: the person's line is reported once, by the prompt hook, not again by the fallback", async () => {
+  const { bridge, owner, at } = ready();
+  bridge.handleInput("go on\r");
+  at(500);
+  hook(bridge, "UserPromptSubmit", { prompt: "go on" });
+  assert.equal(owner.length, 1);
+  await sleep(500);
+  assert.equal(owner.length, 1);
+});

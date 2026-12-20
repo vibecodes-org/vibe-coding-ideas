@@ -54,6 +54,8 @@ export const QUIET_IDLE_MS = 10_000;
 // Card 1145: a held carry-on is typed once the session has been idle and the
 // screen quiet for this long (right after Stop, and on each tick).
 export const CARRY_ON_QUIET_MS = 1_500;
+// A line the person sent with no hook ever seen: how long to wait for the hook before counting the line alone.
+export const NO_HOOK_WAIT_MS = 8_000;
 
 /**
  * The `--settings` JSON for a Claude launch: http hooks to this bridge's own
@@ -309,11 +311,16 @@ export function createPeerBridge(deps) {
       state = endTyping(state, { pasted: true, submitted: false });
       return "unconfirmed";
     }
+    let waiter;
     const submitted = new Promise((resolve) => {
-      submitWaiters.push(() => resolve(true));
+      waiter = () => resolve(true);
+      submitWaiters.push(waiter);
     });
     writePty("\r");
     const ok = await Promise.race([submitted, delay(SUBMIT_WAIT_MS).then(() => false)]);
+    // An unconfirmed submit must not leave its waiter behind: a stale one would make the person's
+    // next real prompt look like the app's own and swallow the "person spoke" report (card eb7780ed).
+    submitWaiters = submitWaiters.filter((f) => f !== waiter);
     state = endTyping(state, { pasted: true, submitted: ok });
     return ok ? "delivered" : "unconfirmed";
   }
@@ -431,23 +438,46 @@ export function createPeerBridge(deps) {
     if (submitWaiters.length > 0) return;
     // Only when the person typed words and pressed Enter in THIS session for this prompt. A helper
     // finishing, a scheduled turn, another session's message: none of those lift the approval block.
-    const spoke = consumePersonPrompt(personKeys, promptText, now());
-    const person = spoke.person;
-    // A prompt that carries the text we pasted: it went in, so the box is empty. It is not the person speaking.
+    // A prompt that carries the text we pasted: it went in, so the box is empty. Our text alone is not
+    // the person speaking, but words the person typed after it (the box still held our text) are.
     const ours = leftoverText != null && typeof promptText === "string" && normalizeText(promptText).includes(normalizeText(leftoverText));
+    const forPerson = ours ? normalizeText(promptText).replace(normalizeText(leftoverText), "").trim() : promptText;
+    const spoke = ours && forPerson === "" ? { person: false, keys: personKeys } : consumePersonPrompt(personKeys, forPerson, now());
+    const person = spoke.person;
     // The box is known to be empty only after the person's own prompt or our own text. A helper's notice
     // or a scheduled prompt does not say anything about it.
     if (state.chatDraft && (person || ours)) {
       state = { ...state, chatDraft: false };
       leftoverText = null;
     }
-    if (ours) {
+    if (ours && !person) {
       personKeys = noPersonKeys();
       return;
     }
     if (!person) return;
     personKeys = spoke.keys;
     try { deps.sendOwnerSpoke?.(); } catch { /* best effort */ }
+  }
+
+  // Card eb7780ed: Claude can be told to run no hooks at all (its own "disable all hooks" setting in the
+  // project folder, which also beats ours). Then no prompt is ever reported and the person's typing never
+  // reached the site, so a team chat message left in the box blocked approvals for good. When the person
+  // typed a line and pressed Enter and, a moment later, no hook has EVER arrived in this session, that line
+  // is theirs: report it. Only their own keys count (our pastes never pass through handleInput).
+  let hookSeen = false;
+  let deadHookCheck = false;
+  function watchForDeadHooks() {
+    if (hookSeen || deadHookCheck || personKeys.lines.length === 0) return;
+    deadHookCheck = true;
+    delay(NO_HOOK_WAIT_MS)
+      .then(() => {
+        deadHookCheck = false;
+        if (hookSeen || personKeys.lines.length === 0) return;
+        personKeys = { ...personKeys, lines: [], fuzzyAt: 0 };
+        log("info", "no hook has ever arrived: counting the person's typed line as them speaking", {});
+        try { deps.sendOwnerSpoke?.(); } catch { /* best effort */ }
+      })
+      .catch(() => { deadHookCheck = false; });
   }
 
   function clearLeftover() {
@@ -546,6 +576,7 @@ export function createPeerBridge(deps) {
     /** The person's keystrokes (after decryption). */
     handleInput(bytes) {
       personKeys = scanPersonKeys(personKeys, bytes, state.phase === "asking", now());
+      watchForDeadHooks();
       state = onInput(state, bytes);
       lastKeyAt = now();
       refreshCarryOnReasons();
@@ -598,6 +629,7 @@ export function createPeerBridge(deps) {
     },
 
     handleHookInner(json) {
+      hookSeen = true;
       if (agent === "antigravity") return handleAntigravityHook(json);
       const name = typeof json?.hook_event_name === "string" ? json.hook_event_name : "";
       // Codex: the team chat tool and the chat picture viewer are pre-approved. This answer is NOT a question on screen, so it
