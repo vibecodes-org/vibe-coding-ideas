@@ -3972,6 +3972,20 @@ describe("TerminalDock - approval bar (card 688)", () => {
       expect(registeredActionsByKey.get(key)!.sendCarryOn).not.toHaveBeenCalled();
     });
 
+    it("a last-step approval with the next-card bar showing still carries the session on first (card 1164)", async () => {
+      const key = await connectedTab();
+      carryOnSummary.current = ready;
+      const sid = `sid-for-${key}`;
+      approvalsMock.current = new Map([[sid, [approvalFor(sid, { status: "approved", auto_continue: true, updated_at: fresh() })]]]);
+      offersMock.current = new Map([[sid, {
+        sid, user_id: "u1", idea_id: "idea-1", finished_task_id: "t-688", finished_task_title: "Done card",
+        next_task_id: "t-next", next_task_title: "Fix the footer", agent: "claude", still_working_on: 0,
+        status: "offered", created_at: "", updated_at: "",
+      }]]);
+      fireEvent.click(screen.getByTestId(`report-connected-${key}`));
+      await waitFor(() => expect(registeredActionsByKey.get(key)!.sendCarryOn).toHaveBeenCalled());
+    });
+
     it("an old approval (over 48 hours) is not carried on by itself", async () => {
       const key = await connectedTab();
       carryOnSummary.current = ready;
@@ -4043,14 +4057,14 @@ describe("TerminalDock - approval bar next to the next-card bar (card 688)", () 
     return screen.getByTestId("session-view").dataset.key as string;
   }
 
-  it("the next-card bar for the SAME card replaces Carry on", async () => {
+  it("the next-card bar for the SAME card does not hide Carry on (card 1164)", async () => {
     const key = await tab();
     const sid = `sid-for-${key}`;
     approvalsMock.current = new Map([[sid, [approved(sid, "t-688")]]]);
     offersMock.current = new Map([[sid, offer(sid, "t-688")]]);
     fireEvent.click(screen.getByTestId(`report-connected-${key}`));
     expect(await screen.findByTestId("offer-strip")).toBeInTheDocument();
-    expect(screen.queryByTestId("approval-strip")).not.toBeInTheDocument();
+    expect(screen.getByTestId("approval-strip")).toBeInTheDocument();
   });
 
   it("a next-card bar left from an EARLIER card does not hide Carry on", async () => {

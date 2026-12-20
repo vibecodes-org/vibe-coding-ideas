@@ -501,10 +501,12 @@ export default function LaunchingClaudeCodePage() {
             &quot;...&quot; menu instead of carrying on in the same growing
             conversation. It then stops and waits; say &quot;keep going
             here&quot; if you would rather stay in the same session. If you
-            approve (or finish, or skip) the last step on the card&apos;s web
-            page, the session says nothing until you talk to it, but in the
-            browser terminal the bar below appears by itself in the tab that
-            ran the card, if that tab is still open.
+            finish or skip the last step on the card&apos;s web page, the
+            session says nothing until you talk to it, but in the browser
+            terminal the bar below appears by itself in the tab that ran the
+            card, if that tab is still open. Approving the last step is
+            different: the session is waiting on that approval, so it is told
+            to carry on, as for any other step.
           </p>
           <p className="mt-4 text-muted-foreground">
             In the browser terminal the board also puts up a bar at the
@@ -540,8 +542,8 @@ export default function LaunchingClaudeCodePage() {
             if you send it back it shows{" "}
             <strong className="text-foreground">&quot;Sent back&quot;</strong> with{" "}
             <strong className="text-foreground">&quot;Tell it to redo&quot;</strong>.
-            When you approve or send back a step yourself on the web page and
-            the run still has more steps, the session carries on by itself:
+            When you approve or send back a step yourself on the web page,
+            the session carries on by itself:
             the Mac app types one fixed sentence (naming only the card
             number) as soon as the session is free, and never over a message
             you are half-way through typing. Until then the bar shows why it
@@ -550,7 +552,7 @@ export default function LaunchingClaudeCodePage() {
             button; after Cancel, the{" "}
             <strong className="text-foreground">&quot;Carry on&quot;</strong> button is
             back. It works the same in a popped-out window. If someone else
-            approved it, it was the last step, the approval is more than 48
+            approved it, the approval is more than 48
             hours old, or your Mac app is older than 0.4.15, nothing is typed
             until you click the button yourself. A tab you are not looking at shows an amber lock{" "}
             <strong className="text-foreground">&quot;approve&quot;</strong> label, and the

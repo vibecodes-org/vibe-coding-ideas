@@ -1,0 +1,7 @@
+{
+  "title": "Approving a card's last step now wakes the waiting session",
+  "items": [
+    { "type": "fix", "description": "When a session in the browser terminal is waiting for you to approve the last step of a card (for example before it releases), approving it on the board now tells the session to carry on, the same as for any other step. Before, you had to click Carry on yourself." },
+    { "type": "fix", "description": "The \"Card finished, next up\" bar no longer hides the approval bar and its Carry on button for the same card." }
+  ]
+}

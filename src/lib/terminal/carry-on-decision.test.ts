@@ -24,7 +24,15 @@ describe("decideCarryOn", () => {
     expect(d({ status: "sent_back" })).toEqual({ kind: "send", request: "redo" });
   });
 
-  it("shows today's bar when it is not automatic (someone else, last step) or was cancelled", () => {
+  it("last-step approval with autoContinue true leads to send", () => {
+    // Card 1164: the database now sets autoContinue for the run's last step too.
+    expect(d({ status: "approved", autoContinue: true, connected: true, canCarryOn: true, sent: false })).toEqual({
+      kind: "send",
+      request: "carry-on",
+    });
+  });
+
+  it("shows today's bar when it is not automatic (someone else) or was cancelled", () => {
     expect(d({ autoContinue: false })).toEqual({ kind: "fallback" });
     expect(d({ cancelledHere: true })).toEqual({ kind: "fallback" });
     expect(d({ autoContinue: false, bridge: { s: "delivered", why: null } })).toEqual({ kind: "fallback" });
