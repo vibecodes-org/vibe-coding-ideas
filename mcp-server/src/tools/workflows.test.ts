@@ -4525,6 +4525,8 @@ describe("failStep — auto-switch to the backup model (card 5d0665a2)", () => {
     expect(cascadeUpdates).toHaveLength(1);
     expect("model_unavailable_at" in cascadeUpdates[0]).toBe(false);
     expect("model_unavailable_model" in cascadeUpdates[0]).toBe(false);
+    // Card 1160: a send-back must keep the claim count, or the limit could be dodged.
+    expect("claim_count" in cascadeUpdates[0]).toBe(false);
   });
 });
 
@@ -5769,6 +5771,12 @@ describe("resetWorkflow", () => {
       attested_at: null,
       ran_in_own_agent: null,
     });
+  });
+
+  it("never touches claim_count, so an AI cannot clear the claim limit by resetting (card 1160)", async () => {
+    const { ctx, getStepUpdates } = ctxFor();
+    await resetWorkflow(ctx, { task_id: TASK_ID });
+    for (const u of getStepUpdates()) expect("claim_count" in u).toBe(false);
   });
 
   it("clears the auto-switch marker on every step in the run, as a separate call (AC-9)", async () => {
