@@ -446,7 +446,7 @@ describe("save_step_output / complete_step - the try limit inside one start (car
     expect(ops.some((o) => o.table === "workflow_step_comments" && o.kind === "insert")).toBe(true);
   });
 
-  it("the exact incident: three more write-ups in one start run into the limit (start counts 1, then 2, 3, then refused)", async () => {
+  it("the exact incident: repeated write-ups in one start run into the limit (first save free, each later save counts, then refused)", async () => {
     let count = 1;
     let output: string | null = null;
     const stopped: string[] = [];
@@ -460,9 +460,10 @@ describe("save_step_output / complete_step - the try limit inside one start (car
       return { data: null };
     });
     const save = (t: string) => saveStepOutput(ctx, { step_id: STEP_ID, work_token: WT.token, output: t });
-    await save("a"); await save("b"); await save("c");
+    await save("first"); // first save of a start is free
+    for (let i = 1; i < MAX_STEP_CLAIMS; i++) await save(`rewrite ${i}`);
     expect(count).toBe(MAX_STEP_CLAIMS);
-    await expect(save("d")).rejects.toThrow(/Stopped automatically/);
+    await expect(save("one too many")).rejects.toThrow(/Stopped automatically/);
     expect(stopped).toEqual(["failed"]);
   });
 

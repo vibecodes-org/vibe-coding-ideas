@@ -1338,7 +1338,7 @@ async function completeRunAndMoveCard(
 
 /**
  * Card 1160: the most "tries" ONE step gets before VibeCodes stops it and
- * waits for the person (Nick's number: 3, about two rounds of build then
+ * waits for the person (Nick's number, 20 Dec: 2, so two rounds of build then
  * review). A try is: each start (claim_next_step, including picking an open
  * step up again and the restart after a send-back), and each write-up saved
  * after the first one inside a single start (save_step_output when the step
@@ -1348,7 +1348,7 @@ async function completeRunAndMoveCard(
  * too. This is the only place the number lives. Only a person on the website
  * clears the count (Retry, full reset, sending a step back); no MCP tool does.
  */
-export const MAX_STEP_CLAIMS = 3;
+export const MAX_STEP_CLAIMS = 2;
 
 /** Tells the person (and any AI reading it) a looping step was stopped, and why. */
 function stoppedReason(title: string, tries: number): string {

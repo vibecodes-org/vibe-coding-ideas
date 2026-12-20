@@ -1,6 +1,6 @@
 {
   "title": "Workflow steps now stop instead of looping forever",
   "items": [
-    { "type": "fix", "description": "If a workflow step keeps being started again and again without finishing (for example going round and round between build and review), it now stops after 3 tries and is marked failed with a short explanation. Repeated rewrites inside one try count too, and adding a new workflow to the card does not get round it. Only you can let it carry on: press Retry on the step, or send the work back yourself on the website, and the count starts again." }
+    { "type": "fix", "description": "If a workflow step keeps being started again and again without finishing (for example going round and round between build and review), it now stops after 2 tries and is marked failed with a short explanation. Repeated rewrites inside one try count too, and adding a new workflow to the card does not get round it. Only you can let it carry on: press Retry on the step, or send the work back yourself on the website, and the count starts again." }
   ]
 }
