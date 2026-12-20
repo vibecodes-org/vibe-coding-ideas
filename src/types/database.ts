@@ -1007,6 +1007,8 @@ export type Database = {
           attested_agent_id: string | null;
           attested_at: string | null;
           ran_in_own_agent: "confirmed" | "other_agent" | "not_confirmed" | "cant_confirm" | null;
+          /** Migration 00234 (card 1160): times this step has been claimed; a person's Retry resets it. */
+          claim_count: number;
           skills_used: string[] | null;
           /** Migration 00195 (card 5d0665a2). Set once, by the code that observed
            *  the model failure (fail_step's explicit model_unavailable rescue;
@@ -1051,6 +1053,7 @@ export type Database = {
           attested_agent_id?: string | null;
           attested_at?: string | null;
           ran_in_own_agent?: "confirmed" | "other_agent" | "not_confirmed" | "cant_confirm" | null;
+          claim_count?: number;
           skills_used?: string[] | null;
           model_unavailable_at?: string | null;
           model_unavailable_model?: string | null;
@@ -1092,6 +1095,7 @@ export type Database = {
           attested_agent_id?: string | null;
           attested_at?: string | null;
           ran_in_own_agent?: "confirmed" | "other_agent" | "not_confirmed" | "cant_confirm" | null;
+          claim_count?: number;
           skills_used?: string[] | null;
           model_unavailable_at?: string | null;
           model_unavailable_model?: string | null;

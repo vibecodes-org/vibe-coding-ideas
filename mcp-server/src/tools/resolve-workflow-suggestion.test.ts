@@ -116,7 +116,7 @@ function setup(cfg: Config = {}) {
       call.eqs[col] = val;
       return chain;
     });
-    for (const m of ["neq", "not", "in", "order", "limit", "is"]) chain[m] = vi.fn(self);
+    for (const m of ["neq", "gte", "not", "in", "order", "limit", "is"]) chain[m] = vi.fn(self);
     chain.maybeSingle = vi.fn(() => Promise.resolve(result("maybe")));
     chain.single = vi.fn(() => Promise.resolve(result("maybe")));
     chain.then = (resolve: (v: unknown) => void) => Promise.resolve(result("list")).then(resolve);

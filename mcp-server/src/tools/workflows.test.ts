@@ -54,6 +54,7 @@ import {
   rematchWorkflowAgents,
   deliverableFileFormat,
   removeWorkflow,
+  MAX_STEP_CLAIMS,
 } from "./workflows";
 import { logger } from "../../../src/lib/logger";
 
@@ -382,6 +383,53 @@ function makeClaimContext(opts: {
   if (opts.ownerUserId) ctx.ownerUserId = opts.ownerUserId;
   return ctx;
 }
+
+describe("claimNextStep — claim limit (card 1160)", () => {
+  /** Records every update() payload sent to task_workflow_steps and workflow_step_comments inserts. */
+  const spyWrites = (ctx: McpContext) => {
+    const writes: { table: string; kind: "update" | "insert"; data: Record<string, unknown> }[] = [];
+    const orig = ctx.supabase.from.bind(ctx.supabase);
+    (ctx.supabase as unknown as { from: unknown }).from = (table: string) => {
+      const chain = orig(table as never) as unknown as Record<string, (...a: unknown[]) => unknown>;
+      for (const kind of ["update", "insert"] as const) {
+        const real = chain[kind];
+        chain[kind] = (data: unknown) => {
+          writes.push({ table, kind, data: data as Record<string, unknown> });
+          return real(data);
+        };
+      }
+      return chain as never;
+    };
+    return writes;
+  };
+
+  it("stops a step that has been claimed the maximum number of times: no tokens, step marked failed, a reason is saved", async () => {
+    const step = makeStepRow({ status: "in_progress", claim_count: MAX_STEP_CLAIMS });
+    const ctx = makeClaimContext({ pendingStep: step, updatedStep: step, priorSteps: [] });
+    const writes = spyWrites(ctx);
+    const result = (await claimNextStep(ctx, { task_id: TASK_ID })) as Record<string, unknown>;
+
+    expect(result.workflow_stopped).toBe(true);
+    expect(result.round_limit_reached).toBe(true);
+    expect(result.done).toBe(false);
+    expect(result).not.toHaveProperty("claim_token");
+    expect(result).not.toHaveProperty("work_token");
+    expect(String(result.instruction)).toContain("Do not");
+    const stepWrite = writes.find((w) => w.table === "task_workflow_steps" && w.kind === "update");
+    expect(stepWrite?.data).toMatchObject({ status: "failed", claim_token_hash: null, work_token_hash: null });
+    expect(writes.some((w) => w.table === "workflow_step_comments" && w.kind === "insert")).toBe(true);
+  });
+
+  it("counts every claim, including a re-claim of an in-progress step", async () => {
+    const step = makeStepRow({ status: "in_progress", claim_count: MAX_STEP_CLAIMS - 1 });
+    const ctx = makeClaimContext({ pendingStep: step, updatedStep: { ...step, claim_count: MAX_STEP_CLAIMS }, priorSteps: [] });
+    const writes = spyWrites(ctx);
+    const result = (await claimNextStep(ctx, { task_id: TASK_ID })) as Record<string, unknown>;
+    expect(result).toHaveProperty("claim_token");
+    const claimWrite = writes.find((w) => w.table === "task_workflow_steps" && w.kind === "update");
+    expect(claimWrite?.data).toMatchObject({ status: "in_progress", claim_count: MAX_STEP_CLAIMS });
+  });
+});
 
 describe("claimNextStep - current attempt only", () => {
   const OLD_RUN = "00000000-0000-4000-8000-0000000000a1";
@@ -4477,6 +4525,8 @@ describe("failStep — auto-switch to the backup model (card 5d0665a2)", () => {
     expect(cascadeUpdates).toHaveLength(1);
     expect("model_unavailable_at" in cascadeUpdates[0]).toBe(false);
     expect("model_unavailable_model" in cascadeUpdates[0]).toBe(false);
+    // Card 1160: a send-back must keep the claim count, or the limit could be dodged.
+    expect("claim_count" in cascadeUpdates[0]).toBe(false);
   });
 });
 
@@ -5723,6 +5773,12 @@ describe("resetWorkflow", () => {
     });
   });
 
+  it("never touches claim_count, so an AI cannot clear the claim limit by resetting (card 1160)", async () => {
+    const { ctx, getStepUpdates } = ctxFor();
+    await resetWorkflow(ctx, { task_id: TASK_ID });
+    for (const u of getStepUpdates()) expect("claim_count" in u).toBe(false);
+  });
+
   it("clears the auto-switch marker on every step in the run, as a separate call (AC-9)", async () => {
     const { ctx, getStepUpdates } = ctxFor();
 
@@ -6907,6 +6963,40 @@ describe("applyWorkflowTemplate — model_tier", () => {
     // Stage 5 of card 5e654dd1: the step's own effort travels with it.
     expect(insertedSteps[0].effort_override).toBe("high");
     expect(insertedSteps[1].effort_override).toBeNull();
+  });
+});
+
+describe("applyWorkflowTemplate - a stopped card stays stopped (card 1160)", () => {
+  const TEMPLATE = "00000000-0000-4000-a000-0000000000bb";
+  const build = (stoppedStep: unknown) => {
+    const tables: string[] = [];
+    const inserts: string[] = [];
+    const ctx = makeContext(((table: string) => {
+      tables.push(table);
+      if (table === "workflow_templates") {
+        return createChain({ id: TEMPLATE, name: "T", steps: [], idea_id: IDEA_ID, usage_count: 0 }).chain;
+      }
+      if (table === "board_tasks") return createChain({ id: TASK_ID, idea_id: IDEA_ID, title: "Task" }).chain;
+      const chain = createChain(table === "task_workflow_steps" ? stoppedStep : null).chain;
+      const realInsert = chain.insert;
+      chain.insert = vi.fn((...a: unknown[]) => { inserts.push(table); return (realInsert as (...x: unknown[]) => unknown)(...a); });
+      return chain;
+    }) as unknown as McpContext["supabase"]["from"]);
+    return { ctx, tables, inserts };
+  };
+
+  it("refuses to put a new workflow on a card whose step the try limit stopped, and creates nothing", async () => {
+    const { ctx, inserts } = build({ id: STEP_ID, claim_count: MAX_STEP_CLAIMS });
+    await expect(applyWorkflowTemplate(ctx, { task_id: TASK_ID, template_id: TEMPLATE })).rejects.toThrow(
+      /Only the person can carry on, by pressing Retry/
+    );
+    expect(inserts).toEqual([]);
+  });
+
+  it("still applies on a card with no stopped step", async () => {
+    const { ctx, inserts } = build(null);
+    await applyWorkflowTemplate(ctx, { task_id: TASK_ID, template_id: TEMPLATE }).catch(() => undefined);
+    expect(inserts).toContain("workflow_runs");
   });
 });
 

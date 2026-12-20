@@ -687,7 +687,12 @@ export default function WorkflowsPage() {
             </li>
             <li>
               <strong className="text-foreground">Retry</strong> — reset a
-              failed step back to pending for another attempt
+              failed step back to pending for another attempt. A step is
+              stopped automatically after 2 tries (each start, and each extra
+              write-up saved in one start, counts) so it cannot loop between
+              build and review forever; Retry, Reset Workflow, or sending a
+              step back from its approval gate on the website starts the
+              count again. No AI tool can.
             </li>
             <li>
               <strong className="text-foreground">Reset Workflow</strong>{" "}

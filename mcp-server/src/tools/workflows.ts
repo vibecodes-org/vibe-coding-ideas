@@ -1042,6 +1042,24 @@ export async function applyWorkflowTemplate(
     );
   }
 
+  // Card 1160: a card whose step the try limit stopped stays stopped. A fresh
+  // run would start every step at 0 tries, so an AI could dodge the limit; only
+  // the person (Retry on the card) may carry on.
+  const { data: stoppedStep } = await ctx.supabase
+    .from("task_workflow_steps")
+    .select("id, claim_count")
+    .eq("task_id", params.task_id)
+    .eq("status", "failed")
+    .gte("claim_count", MAX_STEP_CLAIMS)
+    .limit(1)
+    .maybeSingle();
+  if (stoppedStep && ((stoppedStep as { claim_count?: number | null }).claim_count ?? 0) >= MAX_STEP_CLAIMS) {
+    throw new Error(
+      "A step on this task was stopped automatically for using too many tries. A new workflow cannot be applied " +
+        "to get round that. Only the person can carry on, by pressing Retry on the step on the card."
+    );
+  }
+
   // Create workflow run
   const { data: run, error: runError } = await ctx.supabase
     .from("workflow_runs")
@@ -1318,6 +1336,63 @@ async function completeRunAndMoveCard(
   return runComplete;
 }
 
+/**
+ * Card 1160: the most "tries" ONE step gets before VibeCodes stops it and
+ * waits for the person (Nick's number, 20 Dec: 2, so two rounds of build then
+ * review). A try is: each start (claim_next_step, including picking an open
+ * step up again and the restart after a send-back), and each write-up saved
+ * after the first one inside a single start (save_step_output when the step
+ * already holds a write-up; the helper re-running inside one open step).
+ * claim_next_step refuses to start a step already at the limit; a save that
+ * would go over the limit, and complete_step on a step over it, stop the step
+ * too. This is the only place the number lives. Only a person on the website
+ * clears the count (Retry, full reset, sending a step back); no MCP tool does.
+ */
+export const MAX_STEP_CLAIMS = 2;
+
+/** Tells the person (and any AI reading it) a looping step was stopped, and why. */
+function stoppedReason(title: string, tries: number): string {
+  return (
+    `Stopped automatically: step "${title}" has used ${tries} tries without finishing ` +
+    `(limit ${MAX_STEP_CLAIMS}; each start and each extra saved write-up counts). It may be going round in circles ` +
+    `between build and review, using up your Claude allowance. Check the latest feedback, then press Retry on the ` +
+    `step to allow another ${MAX_STEP_CLAIMS} tries, or change the plan.`
+  );
+}
+
+/**
+ * Card 1160: stop a looping step. The step becomes "failed" with both tokens
+ * cleared, the run fails, and a plain comment says why. Only a person's action
+ * on the website clears it (and zeroes claim_count), so no AI session restarts it.
+ */
+async function stopStepAtLimit(
+  ctx: McpContext,
+  step: { id: string; title: string; run_id: string | null; idea_id: string | null },
+  tries: number,
+  taskId: string
+): Promise<string> {
+  const reason = stoppedReason(step.title, tries);
+  await ctx.supabase
+    .from("task_workflow_steps")
+    .update({ status: "failed", completed_at: new Date().toISOString(), claim_token_hash: null, work_token_hash: null })
+    .eq("id", step.id)
+    .in("status", ["pending", "in_progress"]);
+  if (step.run_id) {
+    await ctx.supabase.from("workflow_runs").update({ status: "failed" }).eq("id", step.run_id);
+  }
+  if (step.idea_id) {
+    await ctx.supabase.from("workflow_step_comments").insert({
+      step_id: step.id,
+      idea_id: step.idea_id,
+      author_id: ctx.ownerUserId ?? ctx.userId,
+      type: "failure",
+      content: reason,
+    });
+  }
+  logger.warn("a step was stopped at the try limit", { stepId: step.id, taskId, tries });
+  return reason;
+}
+
 export async function claimNextStep(
   ctx: McpContext,
   params: z.infer<typeof claimNextStepSchema>
@@ -1332,7 +1407,7 @@ export async function claimNextStep(
   // and a FAILED step stops the claim - the workflow has stopped.
   const { data: allSteps, error } = await ctx.supabase
     .from("task_workflow_steps")
-    .select("id, task_id, idea_id, run_id, title, agent_role, bot_id, claimed_by, human_check_required, status, position, step_order, output, comment_count, started_at, completed_at, created_at, model_tier")
+    .select("id, task_id, idea_id, run_id, title, agent_role, bot_id, claimed_by, human_check_required, status, position, step_order, output, comment_count, started_at, completed_at, created_at, model_tier, claim_count")
     .eq("task_id", params.task_id);
 
   if (error) throw new Error(`Failed to fetch pending steps: ${error.message}`);
@@ -1349,6 +1424,19 @@ export async function claimNextStep(
       workflow_stopped: true,
       failed_step: { id: nextOpen.id, title: nextOpen.title, step_order: nextOpen.step_order },
       instruction: `Step ${nextOpen.step_order ?? ""} "${nextOpen.title}" failed and this workflow has stopped. Do not start later steps. Tell the user; they can retry the failed step on the card, or send the work back.`,
+    };
+  }
+
+  if (nextOpen && ((nextOpen as { claim_count?: number | null }).claim_count ?? 0) >= MAX_STEP_CLAIMS) {
+    // Card 1160: a looping step is stopped here, before any token is minted.
+    const claims = (nextOpen as { claim_count?: number | null }).claim_count ?? 0;
+    const reason = await stopStepAtLimit(ctx, nextOpen, claims, params.task_id);
+    return {
+      done: false,
+      workflow_stopped: true,
+      round_limit_reached: true,
+      failed_step: { id: nextOpen.id, title: nextOpen.title, step_order: nextOpen.step_order },
+      instruction: `${reason} Do not claim or start any step on this card. Tell the user in plain words: what step, how many tries, and that only they can allow more by pressing Retry on the card.`,
     };
   }
 
@@ -1517,6 +1605,7 @@ export async function claimNextStep(
     .update({
       status: "in_progress",
       started_at: new Date().toISOString(),
+      claim_count: ((step as { claim_count?: number | null }).claim_count ?? 0) + 1,
       claimed_by: claimedFor,
       claim_token_hash: claimTokenHash,
       work_token_hash: workTokenPair?.hash ?? null,
@@ -2038,7 +2127,7 @@ export async function completeStep(
   // model_tier for P2c tier-adherence computation below)
   const { data: step, error: fetchError } = await ctx.supabase
     .from("task_workflow_steps")
-    .select("id, run_id, idea_id, human_check_required, status, bot_id, agent_role, claim_token_hash, model_tier, effort_override, output, attested_agent_type")
+    .select("id, run_id, idea_id, title, human_check_required, status, bot_id, agent_role, claim_token_hash, model_tier, effort_override, output, attested_agent_type, claim_count")
     .eq("id", params.step_id)
     .single();
 
@@ -2076,6 +2165,22 @@ export async function completeStep(
     throw new Error(
       "This step isn't claimed by you. Call claim_next_step to (re)claim it — " +
       "you'll receive a claim_token to pass to complete_step."
+    );
+  }
+
+  // Card 1160: a step over its try limit cannot be finished by an AI; it is
+  // stopped and waits for the person (Retry on the card).
+  const usedTries = (step as { claim_count?: number | null }).claim_count ?? 0;
+  if (usedTries > MAX_STEP_CLAIMS) {
+    const stepRow = step as { id: string; title?: string; run_id: string | null; idea_id: string | null };
+    const reason = await stopStepAtLimit(
+      ctx,
+      { id: stepRow.id, title: stepRow.title ?? "this step", run_id: stepRow.run_id, idea_id: stepRow.idea_id },
+      usedTries,
+      params.step_id
+    );
+    throw new Error(
+      `${reason} Nothing was completed. Do not claim or start any step on this card. Tell the user in plain words that only they can allow more by pressing Retry on the card.`
     );
   }
 
@@ -2334,11 +2439,44 @@ export async function saveStepOutput(
     withOutput: true,
   });
 
+  // Card 1160: a write-up saved when the step already holds one is another
+  // try (the helper re-running inside one open step). The first save of a
+  // start is free: a send-back or reset clears the output. Over the limit, the
+  // step is stopped exactly as claim_next_step stops it and nothing is saved.
+  const hasEarlierWriteUp = typeof step.output === "string" && step.output.trim() !== "";
+  let nextCount: number | null = null;
+  if (hasEarlierWriteUp) {
+    const { data: counted } = await ctx.supabase
+      .from("task_workflow_steps")
+      .select("claim_count, run_id, idea_id, title")
+      .eq("id", params.step_id)
+      .maybeSingle();
+    const tries = ((counted as { claim_count?: number | null } | null)?.claim_count ?? 0) + 1;
+    if (tries > MAX_STEP_CLAIMS) {
+      const reason = await stopStepAtLimit(
+        ctx,
+        {
+          id: params.step_id,
+          title: (counted as { title?: string } | null)?.title ?? "this step",
+          run_id: (counted as { run_id?: string | null } | null)?.run_id ?? null,
+          idea_id: (counted as { idea_id?: string | null } | null)?.idea_id ?? null,
+        },
+        tries - 1,
+        step.task_id
+      );
+      await touchBoardTask(ctx, step.task_id);
+      throw new Error(
+        `${reason} Nothing was saved. If you are the working subagent, stop now and tell your orchestrator; do not start another round.`
+      );
+    }
+    nextCount = tries;
+  }
+
   // One guarded write: a re-claim or completion between the check above and
   // here changes the status or the token hash, so an old helper can't overwrite.
   const { data: updated, error } = await ctx.supabase
     .from("task_workflow_steps")
-    .update({ output: params.output })
+    .update(nextCount === null ? { output: params.output } : { output: params.output, claim_count: nextCount })
     .eq("id", params.step_id)
     .eq("status", "in_progress")
     .eq("work_token_hash", hashClaimToken(params.work_token))

@@ -279,6 +279,15 @@ describe("web paths clear the work token (card 24936814)", () => {
     expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: "pending", ...BOTH_CLEARED, ...REPORT_CLEARED }));
   });
 
+  it("a person's Retry and full reset set the claim count back to 0 (card 1160)", async () => {
+    mockSingle.mockResolvedValueOnce({ data: { id: "s1", run_id: null }, error: null });
+    await retryWorkflowStep("s1");
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ claim_count: 0 }));
+    mockUpdate.mockClear();
+    await resetWorkflow("run-1").catch(() => undefined);
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ claim_count: 0 }));
+  });
+
   it("resetWorkflow clears both hashes and the agent report on every step", async () => {
     await resetWorkflow("run-1").catch(() => undefined);
     expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: "pending", ...BOTH_CLEARED, ...REPORT_CLEARED }));

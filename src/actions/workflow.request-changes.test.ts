@@ -7,7 +7,7 @@ let ops: Op[] = [];
 // Return an error for a write, like the real database refusing it. Null = no error.
 let failWhen: (op: Op) => { message: string } | null = () => null;
 let runs: Record<string, { id: string; status: string }>;
-let steps: Record<string, { id: string; run_id: string; idea_id: string; status: string; step_order: number; output: string | null; claimed_by: string | null }>;
+let steps: Record<string, { id: string; run_id: string; idea_id: string; status: string; step_order: number; output: string | null; claimed_by: string | null; claim_count?: number }>;
 
 function builder(table: string) {
   const op: Op = { table, kind: "select", filters: [] };
@@ -82,6 +82,23 @@ beforeEach(() => {
     s2: mk("s2", 2, "awaiting_approval", "build output"),
     s3: mk("s3", 3, "pending"),
   };
+});
+
+describe("requestStepChanges - the try count (card 1160)", () => {
+  it("a person's send-back on the website sets the step's count back to 0", async () => {
+    steps.s2.claim_count = 3;
+    await requestStepChanges("s2", "fix the button");
+    expect(ops[pendingIdx()].payload).toMatchObject({ claim_count: 0 });
+    expect(steps.s2.claim_count).toBe(0);
+  });
+
+  it("sending back to an earlier step zeroes every step that restarts, and only those", async () => {
+    steps.s1.claim_count = 2;
+    steps.s2.claim_count = 3;
+    await requestStepChanges("s2", "redo the plan", "s1");
+    expect(steps.s1.claim_count).toBe(0);
+    expect(steps.s2.claim_count).toBe(0);
+  });
 });
 
 describe("requestStepChanges - this step only", () => {
