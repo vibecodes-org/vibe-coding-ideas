@@ -4126,16 +4126,15 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           const offer = entrySid ? sessionOffers.get(entrySid) : undefined;
           const approvals = entrySid ? (approvalsBySid.get(entrySid) ?? []) : [];
           const approval = approvals[0];
-          // When the approved step was the card's last one, the next-card bar for
-          // THAT card takes over (nothing left to carry on with). A bar left
-          // from an earlier card does not hide it.
+          // The approval bar is never hidden behind the next-card bar (card 1164):
+          // the session is waiting on that approval (for example to release), so
+          // it must be told, or offered Carry on, whatever bar is also showing.
           const carryOnDecision = carryOn.decisions.get(entry.key);
           const approvalStrip =
             approval &&
             carryOnDecision?.kind !== "done" &&
             carryOnDecision?.kind !== "pending" &&
-            carryOnDecision?.kind !== "send" &&
-            !(offer && approval.status === "approved" && offer.finished_task_id === approval.task_id) ? (
+            carryOnDecision?.kind !== "send" ? (
             <TerminalApprovalStrip
               status={approval.status === "approved" || approval.status === "sent_back" ? approval.status : "waiting"}
               queuedReason={
