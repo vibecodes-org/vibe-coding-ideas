@@ -4,6 +4,8 @@
 // exact writes (and the guards on them).
 import { describe, it, expect, vi } from "vitest";
 import { createHash } from "crypto";
+import { readdirSync, readFileSync } from "fs";
+import { join } from "path";
 import type { McpContext } from "../context";
 import { mintClaimToken, mintWorkToken, hashClaimToken } from "../claim-token";
 import {
@@ -11,6 +13,7 @@ import {
   saveStepOutputSchema,
   completeStep,
   failStep,
+  MAX_STEP_CLAIMS,
 } from "./workflows";
 import { buildReworkInstructions } from "../lib/rework";
 import { logger } from "../../../src/lib/logger";
@@ -399,5 +402,92 @@ describe("buildReworkInstructions", () => {
 describe("work token hashing", () => {
   it("hashClaimToken is sha256 hex", () => {
     expect(hashClaimToken("wt_abc")).toBe(createHash("sha256").update("wt_abc").digest("hex"));
+  });
+});
+
+// ---------------------------------------------------------------- card 1160: tries inside one start
+describe("save_step_output / complete_step - the try limit inside one start (card 1160)", () => {
+  function setup(row: Record<string, unknown>) {
+    return fakeDb((op) => {
+      if (op.table === "task_workflow_steps" && op.kind === "select") return { data: row };
+      if (op.table === "task_workflow_steps" && op.kind === "update") {
+        return { data: op.payload && "output" in (op.payload as object) ? { id: STEP_ID, task_id: TASK_ID } : { id: row.task_id } };
+      }
+      return { data: null };
+    });
+  }
+  const stepWrites = (ops: Op[]) => ops.filter((o) => o.table === "task_workflow_steps" && o.kind === "update");
+
+  it("the first write-up of a start is free: the count is not touched", async () => {
+    const { ctx, ops } = setup(stepRow({ claim_count: 1, output: null }));
+    await saveStepOutput(ctx, { step_id: STEP_ID, work_token: WT.token, output: "first" });
+    const write = stepWrites(ops).find((o) => o.payload && "output" in (o.payload as object))!;
+    expect(write.payload).toEqual({ output: "first" });
+  });
+
+  it("a second write-up in the same start counts as another try", async () => {
+    const { ctx, ops } = setup(stepRow({ claim_count: 1, output: "first" }));
+    await saveStepOutput(ctx, { step_id: STEP_ID, work_token: WT.token, output: "second" });
+    const write = stepWrites(ops).find((o) => o.payload && "output" in (o.payload as object))!;
+    expect(write.payload).toEqual({ output: "second", claim_count: 2 });
+  });
+
+  it("a write-up that would go over the limit is refused, and the step is stopped like claim_next_step stops it", async () => {
+    const { ctx, ops } = setup(stepRow({ claim_count: MAX_STEP_CLAIMS, output: "earlier" }));
+    await expect(
+      saveStepOutput(ctx, { step_id: STEP_ID, work_token: WT.token, output: "yet another round" })
+    ).rejects.toThrow(/Stopped automatically[\s\S]*Nothing was saved/);
+    const writes = stepWrites(ops);
+    expect(writes.some((o) => o.payload && "output" in (o.payload as object))).toBe(false);
+    expect(writes.find((o) => (o.payload as { status?: string })?.status === "failed")?.payload).toMatchObject({
+      status: "failed", claim_token_hash: null, work_token_hash: null,
+    });
+    expect(ops.some((o) => o.table === "workflow_runs" && o.kind === "update" && (o.payload as { status?: string }).status === "failed")).toBe(true);
+    expect(ops.some((o) => o.table === "workflow_step_comments" && o.kind === "insert")).toBe(true);
+  });
+
+  it("the exact incident: three more write-ups in one start run into the limit (start counts 1, then 2, 3, then refused)", async () => {
+    let count = 1;
+    let output: string | null = null;
+    const stopped: string[] = [];
+    const { ctx } = fakeDb((op) => {
+      if (op.table === "task_workflow_steps" && op.kind === "select") return { data: stepRow({ claim_count: count, output }) };
+      if (op.table === "task_workflow_steps" && op.kind === "update") {
+        const p = op.payload as Record<string, unknown>;
+        if (p.status === "failed") stopped.push("failed");
+        if ("output" in p) { output = p.output as string; if (typeof p.claim_count === "number") count = p.claim_count; return { data: { id: STEP_ID, task_id: TASK_ID } }; }
+      }
+      return { data: null };
+    });
+    const save = (t: string) => saveStepOutput(ctx, { step_id: STEP_ID, work_token: WT.token, output: t });
+    await save("a"); await save("b"); await save("c");
+    expect(count).toBe(MAX_STEP_CLAIMS);
+    await expect(save("d")).rejects.toThrow(/Stopped automatically/);
+    expect(stopped).toEqual(["failed"]);
+  });
+
+  it("complete_step on a step already over the limit is refused and the step is stopped", async () => {
+    const { ctx, ops } = setup(stepRow({ claim_count: MAX_STEP_CLAIMS + 1, output: "saved" }));
+    await expect(
+      completeStep(ctx, { step_id: STEP_ID, claim_token: CT.token, usage_unavailable: "test" } as never)
+    ).rejects.toThrow(/Stopped automatically/);
+    expect(stepWrites(ops).some((o) => (o.payload as { status?: string })?.status === "completed")).toBe(false);
+    expect(stepWrites(ops).some((o) => (o.payload as { status?: string })?.status === "failed")).toBe(true);
+  });
+
+  it("complete_step at exactly the limit still works", async () => {
+    const { ctx, ops } = setup(stepRow({ claim_count: MAX_STEP_CLAIMS, output: "saved" }));
+    await completeStep(ctx, { step_id: STEP_ID, claim_token: CT.token, usage_unavailable: "test" } as never).catch(() => undefined);
+    expect(stepWrites(ops).some((o) => (o.payload as { status?: string })?.status === "failed")).toBe(false);
+  });
+});
+
+describe("only a person on the website can zero the try count (card 1160)", () => {
+  it("no MCP tool (anything an AI or API token can reach) ever writes claim_count to zero", () => {
+    const dir = __dirname;
+    const offenders = readdirSync(dir)
+      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+      .filter((f) => /claim_count\s*:\s*0\b/.test(readFileSync(join(dir, f), "utf8")));
+    expect(offenders).toEqual([]);
   });
 });

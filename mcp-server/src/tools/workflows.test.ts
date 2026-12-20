@@ -6966,6 +6966,40 @@ describe("applyWorkflowTemplate — model_tier", () => {
   });
 });
 
+describe("applyWorkflowTemplate - a stopped card stays stopped (card 1160)", () => {
+  const TEMPLATE = "00000000-0000-4000-a000-0000000000bb";
+  const build = (stoppedStep: unknown) => {
+    const tables: string[] = [];
+    const inserts: string[] = [];
+    const ctx = makeContext(((table: string) => {
+      tables.push(table);
+      if (table === "workflow_templates") {
+        return createChain({ id: TEMPLATE, name: "T", steps: [], idea_id: IDEA_ID, usage_count: 0 }).chain;
+      }
+      if (table === "board_tasks") return createChain({ id: TASK_ID, idea_id: IDEA_ID, title: "Task" }).chain;
+      const chain = createChain(table === "task_workflow_steps" ? stoppedStep : null).chain;
+      const realInsert = chain.insert;
+      chain.insert = vi.fn((...a: unknown[]) => { inserts.push(table); return (realInsert as (...x: unknown[]) => unknown)(...a); });
+      return chain;
+    }) as unknown as McpContext["supabase"]["from"]);
+    return { ctx, tables, inserts };
+  };
+
+  it("refuses to put a new workflow on a card whose step the try limit stopped, and creates nothing", async () => {
+    const { ctx, inserts } = build({ id: STEP_ID, claim_count: MAX_STEP_CLAIMS });
+    await expect(applyWorkflowTemplate(ctx, { task_id: TASK_ID, template_id: TEMPLATE })).rejects.toThrow(
+      /Only the person can carry on, by pressing Retry/
+    );
+    expect(inserts).toEqual([]);
+  });
+
+  it("still applies on a card with no stopped step", async () => {
+    const { ctx, inserts } = build(null);
+    await applyWorkflowTemplate(ctx, { task_id: TASK_ID, template_id: TEMPLATE }).catch(() => undefined);
+    expect(inserts).toContain("workflow_runs");
+  });
+});
+
 describe("applyWorkflowTemplate — board check", () => {
   it("refuses a template that belongs to a different board and creates nothing", async () => {
     const tables: string[] = [];

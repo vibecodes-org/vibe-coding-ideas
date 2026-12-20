@@ -549,6 +549,7 @@ export async function requestStepChanges(stepId: string, note: string, resetToSt
       claimed_by: null,
       claim_token_hash: null, // resets invalidate outstanding claim tokens
       work_token_hash: null, // ...and the work token, which is also the attestation key
+      claim_count: 0, // card 1160: a person's own send-back (signed in, on the website) starts the count again
       ...CLEARED_OWN_AGENT_REPORT,
     });
   reset = fromOrder !== null
