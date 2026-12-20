@@ -1,0 +1,9 @@
+{
+  "title": "Pick who a message is for in Telegram",
+  "items": [
+    {
+      "type": "feature",
+      "description": "In the Telegram bot, type /team to choose who a message is for: the people on a project, your own open coding sessions, or its AI agents. Pick a name, reply to the bot's question, and your words are posted to the project chat with their @name in front so they are notified, just as if you had typed it on the website. Type /team and part of a name (like /team atl) to skip the list."
+    }
+  ]
+}
