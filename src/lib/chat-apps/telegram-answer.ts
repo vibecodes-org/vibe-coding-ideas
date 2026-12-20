@@ -8,6 +8,13 @@ type Client = SupabaseClient<Database>;
 export const TELEGRAM_ANSWER_WINDOW_MS = 30 * 60 * 1000;
 
 /**
+ * Hand-over states that mean the message was NOT passed on: the person chose "Don't pass it on" (or the
+ * hand-over was cancelled), or it could never be typed in. Such a Telegram message does not open the
+ * window below. Every other state ("unsure", "expired", a still-open one) does. Nick, 20 Dec.
+ */
+export const NOT_PASSED_ON_STATES = ["cancelled", "refused"] as const;
+
+/**
  * true when this AI session post comes from a session that, in the last
  * half hour, was passed a message this person sent from Telegram. null when a
  * read failed (try again, never skip for good).
@@ -47,7 +54,7 @@ export async function answersTheirTelegram(
 /**
  * Card b4074bb1. The post is the person's own AI session answering in the project where, in the
  * last half hour, they sent a message from Telegram that was handed to a session (any hand-over
- * state: "unsure" or an unnamed answer must not lose the copy). The session link above misses
+ * state except cancelled or refused: "unsure" or an unnamed answer must not lose the copy). The session link above misses
  * those cases: a post made without naming its session has no link, and a hand-over that stayed
  * "unsure" never reached "passed". Needs the post's project and author; without them, false.
  */
@@ -63,6 +70,7 @@ async function askedFromTelegramInProject(
     .select("message_id")
     .eq("owner_id", userId)
     .eq("idea_id", msg.idea_id)
+    .not("state", "in", `(${NOT_PASSED_ON_STATES.join(",")})`)
     .gte("created_at", new Date(postedAt - TELEGRAM_ANSWER_WINDOW_MS).toISOString())
     .lte("created_at", msg.created_at);
   if (e1) return null;

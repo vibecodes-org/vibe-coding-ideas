@@ -110,6 +110,26 @@ describe("processDeliveries", () => {
         const h = f.calls.find((c) => c.table === "team_chat_handovers" && c.filters.some(([n, a]) => n === "eq" && (a as string[])[0] === "idea_id"));
         expect(h?.filters).toEqual(expect.arrayContaining([["eq", ["owner_id", "u1"]], ["eq", ["idea_id", "i1"]]]));
       });
+      it("only looks at hand-overs that were not cancelled or refused, in the 30 minutes before the reply", async () => {
+        const f = setup({ ...own, msgAt: "2026-12-14T10:40:00Z", read: "2026-12-14T10:40:01Z" });
+        await run(f, { kind: "ok", result: { message_id: 9 } });
+        const h = f.calls.find((c) => c.table === "team_chat_handovers" && c.filters.some(([n, a]) => n === "eq" && (a as string[])[0] === "idea_id"));
+        expect(h?.filters).toEqual(expect.arrayContaining([
+          ["not", ["state", "in", "(cancelled,refused)"]],
+          ["gte", ["created_at", "2026-12-14T10:10:00.000Z"]],
+          ["lte", ["created_at", "2026-12-14T10:40:00Z"]],
+        ]));
+      });
+      it("a reply more than 30 minutes after the Telegram message is still skipped as read", async () => {
+        // The fake does not apply filters: the database finds no hand-over inside the window, as it would here.
+        const f = setup({ ...own, msgAt: "2026-12-14T11:00:00Z", read: "2026-12-14T11:00:01Z", handovers: [] });
+        const call = await run(f, { kind: "ok", result: {} });
+        expect(call).not.toHaveBeenCalled();
+        expect(last(f)).toMatchObject({ state: "skipped", reason: "already read" });
+        // And the question asked is "in the 30 minutes before the reply", not any longer.
+        const h = f.calls.find((c) => c.table === "team_chat_handovers" && c.filters.some(([n, a]) => n === "eq" && (a as string[])[0] === "idea_id"));
+        expect(h?.filters).toEqual(expect.arrayContaining([["gte", ["created_at", "2026-12-14T10:30:00.000Z"]]]));
+      });
       it.each([
         ["nothing was handed over lately", { handovers: [] }],
         ["the handed-over message was not theirs from Telegram", { asked: false }],
