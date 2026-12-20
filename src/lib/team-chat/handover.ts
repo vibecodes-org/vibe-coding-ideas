@@ -3,6 +3,7 @@ import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { nudgeSessionForChat } from "@/lib/terminal/chat-nudge";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
+import { resolveSessionName } from "@/lib/terminal/resolve-session-name";
 import { fetchChatRoster } from "./post";
 import { SESSION_TOOL_NAMES, parseSessionTool, type SessionTool } from "./session-label";
 
@@ -34,11 +35,20 @@ export interface SessionRow {
   chat_state: string | null;
   machine_label: string | null;
   display_name: string | null;
+  task_title?: string | null;
   created_at: string;
 }
 
+/**
+ * The name this session's terminal tab shows: the renamed title, else the task title, else
+ * "<project> · <first 4 of sid>" (the one naming rule, shared with the tabs on screen).
+ */
+export function tabName(r: Pick<SessionRow, "sid" | "display_name" | "task_title">, ideaTitle?: string | null): string {
+  return resolveSessionName({ displayName: r.display_name, taskTitle: r.task_title, ideaTitle, sessionId: r.sid });
+}
+
 /** Which sessions may be offered. A hint only: the Mac app's claim is what really decides. */
-export function readySessions(rows: SessionRow[], now = Date.now()): ReadySession[] {
+export function readySessions(rows: SessionRow[], now = Date.now(), ideaTitle?: string | null): ReadySession[] {
   return rows
     .filter(
       (r) =>
@@ -56,7 +66,7 @@ export function readySessions(rows: SessionRow[], now = Date.now()): ReadySessio
       sid: r.sid,
       tool: r.agent as SessionTool,
       machine: (r.chat_machine ?? r.machine_label)?.trim() || null,
-      tab: r.display_name?.trim() || null,
+      tab: tabName(r, ideaTitle),
       createdAt: r.created_at,
     }))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -67,7 +77,7 @@ export function readySessions(rows: SessionRow[], now = Date.now()): ReadySessio
  * closed since the question was asked, so pressing the button never loses the message. Same
  * checks as the list (able to take messages, new enough Mac app); `closed` says it is not open now.
  */
-export function choosableSessions(rows: SessionRow[], now = Date.now()): (ReadySession & { closed: boolean })[] {
+export function choosableSessions(rows: SessionRow[], now = Date.now(), ideaTitle?: string | null): (ReadySession & { closed: boolean })[] {
   return rows
     .filter(
       (r) =>
@@ -80,20 +90,20 @@ export function choosableSessions(rows: SessionRow[], now = Date.now()): (ReadyS
       sid: r.sid,
       tool: r.agent as SessionTool,
       machine: (r.chat_machine ?? r.machine_label)?.trim() || null,
-      tab: r.display_name?.trim() || null,
+      tab: tabName(r, ideaTitle),
       createdAt: r.created_at,
       closed: r.status !== "active" || Date.parse(r.expires_at) <= now,
     }))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-/** How a session is named in a list. Mac name; the tab name when the Macs match or are unknown. */
+/** How a session is named in a list: its tab name, so the list matches the tabs on screen. The Mac is added only when the Macs differ. */
 export function choiceLabels(options: ReadySession[]): { sid: string; label: string }[] {
   const macs = new Set(options.map((o) => (o.machine ?? "").toLowerCase()));
   const macsDiffer = macs.size > 1 && !macs.has("");
   return options.map((o, i) => {
     const name = SESSION_TOOL_NAMES[o.tool];
-    const detail = macsDiffer ? o.machine : (o.tab ?? o.machine);
+    const detail = o.tab ? (macsDiffer && o.machine ? `${o.tab} (${o.machine})` : o.tab) : o.machine;
     return { sid: o.sid, label: detail ? `${name} on ${detail}` : `${name} (${i + 1})` };
   });
 }
@@ -187,14 +197,18 @@ export async function listSessionsForChat(
 ): Promise<{ ready: ReadySession[]; choosable: (ReadySession & { closed: boolean })[]; outdated: SessionTool[] }> {
   const { data, error } = await service
     .from("terminal_sessions")
-    .select("sid, agent, status, expires_at, chat_ready_at, chat_app_version, chat_machine, chat_state, machine_label, display_name, created_at")
+    .select("sid, agent, status, expires_at, chat_ready_at, chat_app_version, chat_machine, chat_state, machine_label, display_name, task_title, created_at")
     .eq("user_id", ownerId)
     .eq("idea_id", ideaId)
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) throw new Error(`Could not read your sessions: ${error.message}`);
   const rows = (data ?? []) as SessionRow[];
-  return { ready: readySessions(rows), choosable: choosableSessions(rows), outdated: outdatedTools(rows) };
+  // The project's title names the tab ("<project> · <sid4>"). A failed read just drops it: the
+  // names still differ by session id.
+  const { data: idea } = await service.from("ideas").select("title").eq("id", ideaId).maybeSingle();
+  const ideaTitle = (idea as { title: string | null } | null)?.title ?? null;
+  return { ready: readySessions(rows, Date.now(), ideaTitle), choosable: choosableSessions(rows, Date.now(), ideaTitle), outdated: outdatedTools(rows) };
 }
 
 /**

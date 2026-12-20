@@ -70,9 +70,24 @@ describe("readySessions: open and able, not just safe this second", () => {
 });
 
 describe("choiceLabels", () => {
-  it("uses Mac names when the Macs differ", () => {
+  it("adds the Mac to the tab name when the Macs differ", () => {
+    const l = choiceLabels([rs({ sid: "a", machine: "Studio", tab: "docs" }), rs({ sid: "b", machine: "Laptop", tab: "api" })]);
+    expect(l.map((x) => x.label)).toEqual(["Claude on docs (Studio)", "Claude on api (Laptop)"]);
+  });
+  it("falls back to the Mac name when a session has no tab name", () => {
     const l = choiceLabels([rs({ sid: "a", machine: "Studio" }), rs({ sid: "b", machine: "Laptop" })]);
     expect(l.map((x) => x.label)).toEqual(["Claude on Studio", "Claude on Laptop"]);
+  });
+  // Card 1166: two never-renamed tabs on one Mac both read "Claude on <Mac>" and could not be told apart.
+  it("names two unrenamed sessions on one Mac the way their tabs read", () => {
+    const rows = [row({ sid: "9aef1111" }), row({ sid: "89a42222", created_at: "2026-12-16T08:01:00Z" })];
+    const l = choiceLabels(readySessions(rows, NOW, "VibeCodes"));
+    expect(l.map((x) => x.label)).toEqual(["Claude on VibeCodes · 9aef", "Claude on VibeCodes · 89a4"]);
+  });
+  it("uses the renamed tab title, then the task title", () => {
+    const rows = [row({ sid: "a1", display_name: " My tab " }), row({ sid: "b2", task_title: "Fix login", created_at: "2026-12-16T08:01:00Z" })];
+    const l = choiceLabels(readySessions(rows, NOW, "VibeCodes"));
+    expect(l.map((x) => x.label)).toEqual(["Claude on My tab", "Claude on Fix login"]);
   });
   it("uses tab names when the Macs match", () => {
     const l = choiceLabels([rs({ sid: "a", tab: "docs" }), rs({ sid: "b", tab: "api" })]);
