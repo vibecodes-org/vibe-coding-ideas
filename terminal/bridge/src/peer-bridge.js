@@ -309,11 +309,16 @@ export function createPeerBridge(deps) {
       state = endTyping(state, { pasted: true, submitted: false });
       return "unconfirmed";
     }
+    let waiter;
     const submitted = new Promise((resolve) => {
-      submitWaiters.push(() => resolve(true));
+      waiter = () => resolve(true);
+      submitWaiters.push(waiter);
     });
     writePty("\r");
     const ok = await Promise.race([submitted, delay(SUBMIT_WAIT_MS).then(() => false)]);
+    // An unconfirmed submit must not leave its waiter behind: a stale one would make the person's
+    // next real prompt look like the app's own and swallow the "person spoke" report (card eb7780ed).
+    submitWaiters = submitWaiters.filter((f) => f !== waiter);
     state = endTyping(state, { pasted: true, submitted: ok });
     return ok ? "delivered" : "unconfirmed";
   }
@@ -431,17 +436,19 @@ export function createPeerBridge(deps) {
     if (submitWaiters.length > 0) return;
     // Only when the person typed words and pressed Enter in THIS session for this prompt. A helper
     // finishing, a scheduled turn, another session's message: none of those lift the approval block.
-    const spoke = consumePersonPrompt(personKeys, promptText, now());
-    const person = spoke.person;
-    // A prompt that carries the text we pasted: it went in, so the box is empty. It is not the person speaking.
+    // A prompt that carries the text we pasted: it went in, so the box is empty. Our text alone is not
+    // the person speaking, but words the person typed after it (the box still held our text) are.
     const ours = leftoverText != null && typeof promptText === "string" && normalizeText(promptText).includes(normalizeText(leftoverText));
+    const forPerson = ours ? normalizeText(promptText).replace(normalizeText(leftoverText), "").trim() : promptText;
+    const spoke = ours && forPerson === "" ? { person: false, keys: personKeys } : consumePersonPrompt(personKeys, forPerson, now());
+    const person = spoke.person;
     // The box is known to be empty only after the person's own prompt or our own text. A helper's notice
     // or a scheduled prompt does not say anything about it.
     if (state.chatDraft && (person || ours)) {
       state = { ...state, chatDraft: false };
       leftoverText = null;
     }
-    if (ours) {
+    if (ours && !person) {
       personKeys = noPersonKeys();
       return;
     }

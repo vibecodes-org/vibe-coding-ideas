@@ -721,3 +721,49 @@ for (const agent of ["claude", "codex"]) {
     });
   }
 }
+
+// Card eb7780ed. The chat text was pasted but Enter was never pressed ("unsure"): it sits in the box.
+// The person then types their own words after it and presses Enter. The prompt that starts is our
+// text plus their words. They did speak, so the site must be told (otherwise an approval from this
+// session stays refused for ever). Our text alone is still not the person speaking.
+async function pastedNotSubmitted(agent) {
+  const m = ready(agent);
+  const p = m.bridge.typeChat(TEXT);
+  m.bridge.handleInput("\x1b[A"); // a key during the paste wait: Enter is never pressed
+  assert.deepEqual(await p, { outcome: "unsure" });
+  m.at(1000);
+  return m;
+}
+for (const agent of ["claude", "codex"]) {
+  for (const join of ["", " ", "\n"]) {
+    test(`${agent}: pasted-not-submitted, then the person types after it (joined by ${JSON.stringify(join)}): they spoke`, async () => {
+      const m = await pastedNotSubmitted(agent);
+      m.bridge.handleInput("yes, go ahead\r");
+      hook(m.bridge, "UserPromptSubmit", { prompt: `${TEXT}${join}yes, go ahead` });
+      assert.equal(m.owner.length, 1, "the person spoke: the site must be told");
+    });
+  }
+  test(`${agent}: pasted-not-submitted, Enter alone sends only our text: not the person speaking`, async () => {
+    const m = await pastedNotSubmitted(agent);
+    m.bridge.handleInput("\r");
+    hook(m.bridge, "UserPromptSubmit", { prompt: TEXT });
+    assert.equal(m.owner.length, 0);
+  });
+  test(`${agent}: pasted-not-submitted, someone else's words after our text are not the person speaking`, async () => {
+    const m = await pastedNotSubmitted(agent);
+    hook(m.bridge, "UserPromptSubmit", { prompt: `${TEXT} [Message from session x] hi` });
+    assert.equal(m.owner.length, 0);
+  });
+}
+
+// Card eb7780ed: a session message (not team chat) whose submit was never confirmed must not leave a
+// waiter behind that swallows the person's next real prompt as "the app's own prompt".
+test("an unconfirmed session message leaves no waiter: the person's next prompt is still reported", async () => {
+  const { bridge, owner, at } = ready();
+  const outcome = await bridge.deliver({ id: "m1", from: { name: "Other" }, text: "hello there" });
+  assert.equal(outcome, "unconfirmed");
+  at(1000);
+  bridge.handleInput("yes, go ahead\r");
+  hook(bridge, "UserPromptSubmit", { prompt: "yes, go ahead" });
+  assert.equal(owner.length, 1, "the person spoke: the site must be told");
+});
