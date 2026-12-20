@@ -155,6 +155,22 @@ describe("/team", () => {
     expect(edits(call)[0].text).toBe("Picked <b>Atlas</b> on <b>Northwind</b>.");
     expect(sent(call)[0].reply_markup).toEqual({ force_reply: true, input_field_placeholder: "Message for Atlas" });
   });
+  it("with one project on and several matches, /team stores that project on the row", async () => {
+    const { fake, call } = setup();
+    await handleTelegramUpdate(fake.client, say("/team a"), call as never);
+    const upd = fake.calls.find((c) => c.table === "chat_app_inbound" && c.op === "update" && (c.payload as { idea_id?: string }).idea_id === P1);
+    expect(upd).toBeTruthy();
+  });
+  it("a row with no project still works when only one project is on (name press and paging)", async () => {
+    const a = setup({ picking: { id: ROW, idea_id: null, body: "a" } });
+    await handleTelegramUpdate(a.fake.client, press(`k:${ROW}:u${ATLAS.id.slice(0, 8)}`), a.call as never);
+    expect(edits(a.call)[0].text).toBe("Picked <b>Atlas</b> on <b>Northwind</b>.");
+    expect(sent(a.call)[0].reply_markup).toEqual({ force_reply: true, input_field_placeholder: "Message for Atlas" });
+    const b = setup({ picking: { id: ROW, idea_id: null, body: null } });
+    await handleTelegramUpdate(b.fake.client, press(`t:${ROW}:0`), b.call as never);
+    expect(edits(b.call).length).toBe(1);
+    expect(b.call).not.toHaveBeenCalledWith("answerCallbackQuery", expect.objectContaining({ text: MSG.stale }));
+  });
   it("pressing a session names the tab and says it goes to that session", async () => {
     const { fake, call } = setup({ picking: { id: ROW, idea_id: P1, body: null } });
     await handleTelegramUpdate(fake.client, press(`k:${ROW}:s${SID.slice(0, 8)}`), call as never);

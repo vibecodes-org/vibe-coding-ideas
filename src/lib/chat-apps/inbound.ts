@@ -892,7 +892,10 @@ async function handleTeam(db: Client, call: Caller, update: TelegramUpdate, m: T
       if (await takePick(db, row.id, userId, hits[0])) await askForWords(db, call, chatId, row.id, hits[0]);
       return;
     }
-    if (hits.length > 1) return await showList(db, call, chatId, userId, row.id, on, query, 0);
+    if (hits.length > 1) {
+      if (on.length === 1) await db.from("chat_app_inbound").update({ idea_id: on[0].id }).eq("id", row.id);
+      return await showList(db, call, chatId, userId, row.id, on, query, 0);
+    }
     // Nobody matches: say so, then carry on as plain /team.
     prefix = MSG.nobody(escapeHtml(query));
     await db.from("chat_app_inbound").update({ body: null }).eq("id", row.id);
@@ -948,14 +951,14 @@ async function handleTeamPress(
     return await showList(db, call, chatId, userId, rowId, [chosen], "", 0, { messageId });
   }
   if (kind === "t") {
-    const scope = query ? on : on.filter((p) => p.id === row.idea_id);
+    const scope = query || on.length === 1 ? on : on.filter((p) => p.id === row.idea_id);
     if (scope.length === 0) return void (await answer(MSG.stale));
     await answer();
     return await showList(db, call, chatId, userId, rowId, scope, query, Number(prefix) || 0, { messageId });
   }
   // k: a name. "u<id8>" or "s<sid8>", plus ".<project8>" when the list spans projects.
   const [key, proj8] = (prefix ?? "").split(".");
-  const project = proj8 ? on.find((p) => p.id.startsWith(proj8)) : on.find((p) => p.id === row.idea_id);
+  const project = proj8 ? on.find((p) => p.id.startsWith(proj8)) : on.find((p) => p.id === row.idea_id) ?? (on.length === 1 ? on[0] : undefined);
   if (!project) return void (await answer(MSG.stale));
   const { entries } = await entriesFor(db, userId, [project]);
   const hits = entries.filter((e) => e.key === key);
