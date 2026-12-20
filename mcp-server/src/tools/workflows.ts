@@ -1318,6 +1318,16 @@ async function completeRunAndMoveCard(
   return runComplete;
 }
 
+/**
+ * Card 1160: the most times ONE step may be claimed before VibeCodes stops it
+ * and waits for the person. Counts every claim: the first, each send-back
+ * restart, and each re-claim of a step that is still open (the helper re-runs
+ * that looped Build/Review for ~20 rounds). Nick's number to change; this is
+ * the only place it lives. Only the Retry button on the card (a person)
+ * clears the count; no MCP tool does.
+ */
+export const MAX_STEP_CLAIMS = 6;
+
 export async function claimNextStep(
   ctx: McpContext,
   params: z.infer<typeof claimNextStepSchema>
@@ -1332,7 +1342,7 @@ export async function claimNextStep(
   // and a FAILED step stops the claim - the workflow has stopped.
   const { data: allSteps, error } = await ctx.supabase
     .from("task_workflow_steps")
-    .select("id, task_id, idea_id, run_id, title, agent_role, bot_id, claimed_by, human_check_required, status, position, step_order, output, comment_count, started_at, completed_at, created_at, model_tier")
+    .select("id, task_id, idea_id, run_id, title, agent_role, bot_id, claimed_by, human_check_required, status, position, step_order, output, comment_count, started_at, completed_at, created_at, model_tier, claim_count")
     .eq("task_id", params.task_id);
 
   if (error) throw new Error(`Failed to fetch pending steps: ${error.message}`);
@@ -1349,6 +1359,43 @@ export async function claimNextStep(
       workflow_stopped: true,
       failed_step: { id: nextOpen.id, title: nextOpen.title, step_order: nextOpen.step_order },
       instruction: `Step ${nextOpen.step_order ?? ""} "${nextOpen.title}" failed and this workflow has stopped. Do not start later steps. Tell the user; they can retry the failed step on the card, or send the work back.`,
+    };
+  }
+
+  if (nextOpen && ((nextOpen as { claim_count?: number | null }).claim_count ?? 0) >= MAX_STEP_CLAIMS) {
+    // Card 1160: a looping step is stopped here, before any token is minted.
+    // The step becomes "failed", the state only a person's Retry on the card
+    // clears (and Retry also zeroes the count), so no AI session can restart it.
+    const claims = (nextOpen as { claim_count?: number | null }).claim_count ?? 0;
+    const reason =
+      `Stopped automatically: step "${nextOpen.title}" has been started ${claims} times without finishing ` +
+      `(limit ${MAX_STEP_CLAIMS}). It may be going round in circles between build and review, using up your ` +
+      `Claude allowance. Check the latest feedback, then press Retry on the step to allow another ${MAX_STEP_CLAIMS} tries, ` +
+      `or change the plan.`;
+    await ctx.supabase
+      .from("task_workflow_steps")
+      .update({ status: "failed", completed_at: new Date().toISOString(), claim_token_hash: null, work_token_hash: null })
+      .eq("id", nextOpen.id)
+      .in("status", ["pending", "in_progress"]);
+    if (nextOpen.run_id) {
+      await ctx.supabase.from("workflow_runs").update({ status: "failed" }).eq("id", nextOpen.run_id);
+    }
+    if (nextOpen.idea_id) {
+      await ctx.supabase.from("workflow_step_comments").insert({
+        step_id: nextOpen.id,
+        idea_id: nextOpen.idea_id,
+        author_id: ctx.ownerUserId ?? ctx.userId,
+        type: "failure",
+        content: reason,
+      });
+    }
+    logger.warn("claim_next_step stopped a step at the claim limit", { stepId: nextOpen.id, taskId: params.task_id, claims });
+    return {
+      done: false,
+      workflow_stopped: true,
+      round_limit_reached: true,
+      failed_step: { id: nextOpen.id, title: nextOpen.title, step_order: nextOpen.step_order },
+      instruction: `${reason} Do not claim or start any step on this card. Tell the user in plain words: what step, how many tries, and that only they can allow more by pressing Retry on the card.`,
     };
   }
 
@@ -1517,6 +1564,7 @@ export async function claimNextStep(
     .update({
       status: "in_progress",
       started_at: new Date().toISOString(),
+      claim_count: ((step as { claim_count?: number | null }).claim_count ?? 0) + 1,
       claimed_by: claimedFor,
       claim_token_hash: claimTokenHash,
       work_token_hash: workTokenPair?.hash ?? null,

@@ -1,0 +1,6 @@
+{
+  "title": "Workflow steps now stop instead of looping forever",
+  "items": [
+    { "type": "fix", "description": "If a workflow step keeps being started again and again without finishing (for example going round and round between build and review), it now stops after 6 tries and is marked failed with a short explanation. Only you can let it carry on, by pressing Retry on the step." }
+  ]
+}

@@ -54,6 +54,7 @@ import {
   rematchWorkflowAgents,
   deliverableFileFormat,
   removeWorkflow,
+  MAX_STEP_CLAIMS,
 } from "./workflows";
 import { logger } from "../../../src/lib/logger";
 
@@ -382,6 +383,53 @@ function makeClaimContext(opts: {
   if (opts.ownerUserId) ctx.ownerUserId = opts.ownerUserId;
   return ctx;
 }
+
+describe("claimNextStep — claim limit (card 1160)", () => {
+  /** Records every update() payload sent to task_workflow_steps and workflow_step_comments inserts. */
+  const spyWrites = (ctx: McpContext) => {
+    const writes: { table: string; kind: "update" | "insert"; data: Record<string, unknown> }[] = [];
+    const orig = ctx.supabase.from.bind(ctx.supabase);
+    (ctx.supabase as unknown as { from: unknown }).from = (table: string) => {
+      const chain = orig(table as never) as unknown as Record<string, (...a: unknown[]) => unknown>;
+      for (const kind of ["update", "insert"] as const) {
+        const real = chain[kind];
+        chain[kind] = (data: unknown) => {
+          writes.push({ table, kind, data: data as Record<string, unknown> });
+          return real(data);
+        };
+      }
+      return chain as never;
+    };
+    return writes;
+  };
+
+  it("stops a step that has been claimed the maximum number of times: no tokens, step marked failed, a reason is saved", async () => {
+    const step = makeStepRow({ status: "in_progress", claim_count: MAX_STEP_CLAIMS });
+    const ctx = makeClaimContext({ pendingStep: step, updatedStep: step, priorSteps: [] });
+    const writes = spyWrites(ctx);
+    const result = (await claimNextStep(ctx, { task_id: TASK_ID })) as Record<string, unknown>;
+
+    expect(result.workflow_stopped).toBe(true);
+    expect(result.round_limit_reached).toBe(true);
+    expect(result.done).toBe(false);
+    expect(result).not.toHaveProperty("claim_token");
+    expect(result).not.toHaveProperty("work_token");
+    expect(String(result.instruction)).toContain("Do not");
+    const stepWrite = writes.find((w) => w.table === "task_workflow_steps" && w.kind === "update");
+    expect(stepWrite?.data).toMatchObject({ status: "failed", claim_token_hash: null, work_token_hash: null });
+    expect(writes.some((w) => w.table === "workflow_step_comments" && w.kind === "insert")).toBe(true);
+  });
+
+  it("counts every claim, including a re-claim of an in-progress step", async () => {
+    const step = makeStepRow({ status: "in_progress", claim_count: MAX_STEP_CLAIMS - 1 });
+    const ctx = makeClaimContext({ pendingStep: step, updatedStep: { ...step, claim_count: MAX_STEP_CLAIMS }, priorSteps: [] });
+    const writes = spyWrites(ctx);
+    const result = (await claimNextStep(ctx, { task_id: TASK_ID })) as Record<string, unknown>;
+    expect(result).toHaveProperty("claim_token");
+    const claimWrite = writes.find((w) => w.table === "task_workflow_steps" && w.kind === "update");
+    expect(claimWrite?.data).toMatchObject({ status: "in_progress", claim_count: MAX_STEP_CLAIMS });
+  });
+});
 
 describe("claimNextStep - current attempt only", () => {
   const OLD_RUN = "00000000-0000-4000-8000-0000000000a1";
