@@ -1,0 +1,9 @@
+{
+  "title": "Clearer card menu for launching in the browser",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "On a computer that can run the browser terminal, a card's ... menu now has one \"Launch in browser terminal\" heading with Claude Code, Codex and Antigravity listed under it, instead of three differently worded lines."
+    }
+  ]
+}

@@ -915,18 +915,25 @@ export function LaunchClaudeCodeButton(props: LaunchClaudeCodeButtonProps) {
       // terminal-window launches live in one "Open in a terminal instead" list.
       return (
         <>
-          <DropdownMenuItem onSelect={() => handleLaunchInBrowser("claude")} className="py-2.5 sm:py-1.5">
-            <Globe className="mr-2 h-4 w-4" />
-            Launch in browser terminal
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => handleLaunchInBrowser("codex")} className="py-2.5 sm:py-1.5">
-            <Globe className="mr-2 h-4 w-4" />
-            Launch Codex in browser terminal
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => handleLaunchInBrowser("antigravity")} className="py-2.5 sm:py-1.5">
-            <Globe className="mr-2 h-4 w-4" />
-            Launch Antigravity in browser terminal
-          </DropdownMenuItem>
+          {/* Card #1171: one heading, then each agent by its own name. The
+              aria-label keeps each item's spoken name a full sentence, so it
+              can't be mistaken for the same agent in the submenu below. */}
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="px-2 py-1.5 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground/70">
+              {TASK_ICON_LABEL_BROWSER}
+            </DropdownMenuLabel>
+            {(["claude", "codex", "antigravity"] as const).map((agent) => (
+              <DropdownMenuItem
+                key={agent}
+                onSelect={() => handleLaunchInBrowser(agent)}
+                aria-label={`Launch ${AGENT_LABEL[agent]} in browser terminal`}
+                className="py-2.5 sm:py-1.5"
+              >
+                <Globe className="mr-2 h-4 w-4" />
+                {AGENT_LABEL[agent]}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
           {backupSubmenu(
             {
               // The submenu renders in its own portal, so it needs the card menu's

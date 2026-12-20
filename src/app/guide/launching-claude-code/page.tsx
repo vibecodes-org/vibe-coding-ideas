@@ -75,11 +75,13 @@ export default function LaunchingClaudeCodePage() {
             <li>
               <strong className="text-foreground">Task card menu</strong> (the{" "}
               <strong className="text-foreground">...</strong> on a card) —
-              on a Mac or Windows PC, three browser choices:{" "}
-              <strong className="text-foreground">&quot;Launch in browser terminal&quot;</strong>,{" "}
-              <strong className="text-foreground">&quot;Launch Codex in browser terminal&quot;</strong>{" "}
+              on a Mac or Windows PC, a{" "}
+              <strong className="text-foreground">&quot;Launch in browser terminal&quot;</strong>{" "}
+              heading with three choices under it:{" "}
+              <strong className="text-foreground">&quot;Claude Code&quot;</strong>,{" "}
+              <strong className="text-foreground">&quot;Codex&quot;</strong>{" "}
               and{" "}
-              <strong className="text-foreground">&quot;Launch Antigravity in browser terminal&quot;</strong>,
+              <strong className="text-foreground">&quot;Antigravity&quot;</strong>,
               then one tucked-away{" "}
               <strong className="text-foreground">&quot;Open in a terminal instead&quot;</strong>{" "}
               item that opens a short list (Claude Code, and Codex on a Mac) for a Terminal window.
@@ -249,8 +251,8 @@ export default function LaunchingClaudeCodePage() {
             Antigravity is Google&apos;s coding agent. It runs in the in-app
             browser terminal on your Mac through the VibeCodes helper, and you
             choose it from a card&apos;s{" "}
-            <strong className="text-foreground">&quot;Launch Antigravity in browser terminal&quot;</strong>{" "}
-            item or the same Claude Code / Codex / Antigravity picker. It
+            <strong className="text-foreground">&quot;Launch in browser terminal&quot;</strong>{" "}
+            list (pick <strong className="text-foreground">Antigravity</strong>) or the same Claude Code / Codex / Antigravity picker. It
             needs:
           </p>
           <ul className="list-inside list-disc space-y-2 text-muted-foreground">
@@ -520,7 +522,7 @@ export default function LaunchingClaudeCodePage() {
             <strong className="text-foreground">&quot;Not now&quot;</strong> and{" "}
             <strong className="text-foreground">&quot;Start in a new tab&quot;</strong>.
             Start in a new tab opens the next card exactly as the card&apos;s
-            &quot;Launch in browser terminal&quot; does, with the same kind of
+            &quot;Launch in browser terminal&quot; choices do, with the same kind of
             agent, and the old tab&apos;s bar then offers{" "}
             <strong className="text-foreground">&quot;Close this session&quot;</strong>.
             Nothing starts until you click. &quot;Not now&quot;, or saying
