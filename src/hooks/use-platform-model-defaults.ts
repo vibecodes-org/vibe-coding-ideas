@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getPlatformModelDefaultsAction, getAgentAwarePlatformModelDefaultsAction } from "@/actions/admin-platform";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 import {
   SEED_PLATFORM_MODEL_DEFAULTS,
   SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS,
@@ -19,7 +19,7 @@ const listeners = new Set<(defaults: PlatformModelDefaults) => void>();
 
 function fetchOnce(): Promise<PlatformModelDefaults> {
   if (!inFlight) {
-    inFlight = getPlatformModelDefaultsAction()
+    inFlight = readSharedSetting("platformModelDefaults")
       .then((defaults) => {
         cachedDefaults = defaults;
         return defaults;
@@ -94,7 +94,7 @@ const agentAwareListeners = new Set<(defaults: AgentAwarePlatformModelDefaults) 
 
 function fetchAgentAwareOnce(): Promise<AgentAwarePlatformModelDefaults> {
   if (!agentAwareInFlight) {
-    agentAwareInFlight = getAgentAwarePlatformModelDefaultsAction()
+    agentAwareInFlight = readSharedSetting("platformAgentAwareDefaults")
       .then((defaults) => {
         cachedAgentAwareDefaults = defaults;
         return defaults;

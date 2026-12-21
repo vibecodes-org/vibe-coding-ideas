@@ -3,10 +3,20 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 
 const mockAgentAwareAction = vi.fn();
 
-vi.mock("@/actions/admin-platform", () => ({
-  getPlatformModelDefaultsAction: vi.fn(),
-  getAgentAwarePlatformModelDefaultsAction: () => mockAgentAwareAction(),
-}));
+vi.mock("@/actions/viewer-terminal-settings", () => {
+  const settle = async (run: () => unknown) => {
+    try {
+      return { ok: true, value: await run() };
+    } catch {
+      return { ok: false };
+    }
+  };
+  return {
+    getViewerTerminalSettings: async () => ({
+    platformAgentAwareDefaults: await settle(() => mockAgentAwareAction()),
+    }),
+  };
+});
 
 afterEach(() => {
   vi.resetModules();

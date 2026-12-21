@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTerminalEffort } from "@/actions/profile";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 
 // Module-level cache mirroring use-viewer-effort-tier-map.ts's pattern —
 // fetched once per session rather than once per mount. `undefined` = not yet
@@ -12,7 +12,7 @@ const listeners = new Set<(effort: string | null) => void>();
 
 function fetchOnce(): Promise<string | null> {
   if (!inFlight) {
-    inFlight = getTerminalEffort()
+    inFlight = readSharedSetting("viewerEffort")
       .then((effort) => {
         cachedEffort = effort;
         return effort;

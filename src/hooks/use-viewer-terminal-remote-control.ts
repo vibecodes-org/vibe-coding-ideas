@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTerminalRemoteControl } from "@/actions/profile";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 
 // Task 5c8969cc — a line-for-line mirror of use-viewer-terminal-auto-accept.ts.
 // Module-level cache: fetched once per session rather than once per mount.
@@ -12,7 +12,7 @@ const listeners = new Set<(remoteControl: boolean) => void>();
 
 function fetchOnce(): Promise<boolean> {
   if (!inFlight) {
-    inFlight = getTerminalRemoteControl()
+    inFlight = readSharedSetting("viewerRemoteControl")
       .then((remoteControl) => {
         cachedRemoteControl = remoteControl;
         return remoteControl;

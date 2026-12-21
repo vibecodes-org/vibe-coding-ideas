@@ -3,9 +3,20 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 
 const mockGetPlatformTerminalModelDefaultAction = vi.fn();
 
-vi.mock("@/actions/admin-platform", () => ({
-  getPlatformTerminalModelDefaultAction: () => mockGetPlatformTerminalModelDefaultAction(),
-}));
+vi.mock("@/actions/viewer-terminal-settings", () => {
+  const settle = async (run: () => unknown) => {
+    try {
+      return { ok: true, value: await run() };
+    } catch {
+      return { ok: false };
+    }
+  };
+  return {
+    getViewerTerminalSettings: async () => ({
+    platformModel: await settle(() => mockGetPlatformTerminalModelDefaultAction()),
+    }),
+  };
+});
 
 // Each test needs a fresh module (the cache is module-level state), so reset
 // the module registry between tests rather than sharing cachedDefault.

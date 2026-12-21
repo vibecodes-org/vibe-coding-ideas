@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getPlatformTerminalEffortDefaultAction } from "@/actions/admin-platform";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 
 // Module-level cache shared by every mounted consumer (model-tier-settings.tsx's
 // "Terminal sessions" group, the chooser footer, the per-task dedupe dialog) —
@@ -14,7 +14,7 @@ const listeners = new Set<(effort: string | null) => void>();
 
 function fetchOnce(): Promise<string | null> {
   if (!inFlight) {
-    inFlight = getPlatformTerminalEffortDefaultAction()
+    inFlight = readSharedSetting("platformEffort")
       .then((effort) => {
         cachedDefault = effort;
         return effort;

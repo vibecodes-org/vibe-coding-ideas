@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTerminalAutoCompact } from "@/actions/profile";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 
 export type ViewerAutoCompact = { claude: number | null; codex: number | null };
 
@@ -13,7 +13,7 @@ const listeners = new Set<(v: ViewerAutoCompact) => void>();
 
 function fetchOnce(): Promise<ViewerAutoCompact> {
   if (!inFlight) {
-    inFlight = getTerminalAutoCompact()
+    inFlight = readSharedSetting("viewerAutoCompact")
       .then((v) => {
         cached = v;
         return v;

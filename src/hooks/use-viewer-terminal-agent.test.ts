@@ -12,13 +12,27 @@ const mockGetTerminalAgentToastSeen = vi.fn();
 const mockMarkTerminalAgentToastSeen = vi.fn();
 
 vi.mock("@/actions/profile", () => ({
-  getTerminalAgent: () => mockGetTerminalAgent(),
   updateTerminalAgent: (agent: string) => mockUpdateTerminalAgent(agent),
   getTerminalAgentToastSeen: () => mockGetTerminalAgentToastSeen(),
   markTerminalAgentToastSeen: () => mockMarkTerminalAgentToastSeen(),
 }));
 
 const mockToast = vi.fn();
+vi.mock("@/actions/viewer-terminal-settings", () => {
+  const settle = async (run: () => unknown) => {
+    try {
+      return { ok: true, value: await run() };
+    } catch {
+      return { ok: false };
+    }
+  };
+  return {
+    getViewerTerminalSettings: async () => ({
+    viewerAgent: await settle(() => mockGetTerminalAgent()),
+    }),
+  };
+});
+
 vi.mock("sonner", () => ({
   toast: (...args: unknown[]) => mockToast(...args),
 }));
