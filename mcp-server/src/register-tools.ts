@@ -211,6 +211,7 @@ import {
   applyAutoRuleRetroactively,
   applyAutoRuleRetroactivelySchema,
 } from "./tools/workflows";
+import { retryStep, retryStepSchema } from "./tools/retry-step";
 import {
   listKitsSchema,
   listKits,
@@ -1728,6 +1729,23 @@ export function registerTools(
       try {
         const ctx = await getContext(extra);
         return jsonResult(await approveStep(ctx, approveStepSchema.parse(args)));
+      } catch (e) {
+        return errorResult(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "retry_step",
+    {
+      description:
+        "Restart a workflow step that failed or was stopped for using too many tries, giving it another 2 tries. Same as the Retry button on the card. HUMAN-ONLY: call it only when the person has explicitly told you in chat to retry or carry on (for example \"retry it\" or \"go for it\"); never on your own initiative, and never to get round a stop yourself. Bot identities are rejected. Only works on a failed step. Posts a note on the step saying who restarted it. After it, call claim_next_step to carry on.",
+      inputSchema: retryStepSchema,
+    },
+    async (args: Record<string, unknown>, extra: ServerExtra) => {
+      try {
+        const ctx = await getContext(extra);
+        return jsonResult(await retryStep(ctx, retryStepSchema.parse(args)));
       } catch (e) {
         return errorResult(e);
       }

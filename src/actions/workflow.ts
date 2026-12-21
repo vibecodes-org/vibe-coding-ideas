@@ -12,6 +12,7 @@ import {
   validateDeliverables,
   MAX_WORKFLOW_ROLE_LENGTH,
 } from "@/lib/validation";
+import { RETRY_STEP_RESET } from "@/lib/workflow-step-retry";
 import { MODEL_TIER_VALUES } from "@/lib/constants";
 import { isStepEffort, STEP_EFFORT_LEVELS } from "@/lib/platform-model-defaults";
 
@@ -614,17 +615,7 @@ export async function retryWorkflowStep(stepId: string) {
 
   const { data, error } = await supabase
     .from("task_workflow_steps")
-    .update({
-      status: "pending",
-      output: null,
-      started_at: null,
-      completed_at: null,
-      claimed_by: null,
-      claim_token_hash: null, // resets invalidate outstanding claim tokens
-      work_token_hash: null, // ...and the work token, which is also the attestation key
-      ...CLEARED_OWN_AGENT_REPORT,
-      claim_count: 0, // card 1160: a person's Retry is what allows another round of tries
-    })
+    .update({ ...RETRY_STEP_RESET })
     .eq("id", stepId)
     .eq("status", "failed")
     .select("*")

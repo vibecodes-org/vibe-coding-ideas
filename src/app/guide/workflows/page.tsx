@@ -692,7 +692,9 @@ export default function WorkflowsPage() {
               write-up saved in one start, counts) so it cannot loop between
               build and review forever; Retry, Reset Workflow, or sending a
               step back from its approval gate on the website starts the
-              count again. No AI tool can.
+              count again. You can also just tell Claude to retry it: it
+              uses the retry_step tool, only when you ask, and leaves a
+              note on the step saying so. Claude never does it on its own.
             </li>
             <li>
               <strong className="text-foreground">Reset Workflow</strong>{" "}
