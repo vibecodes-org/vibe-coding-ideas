@@ -15,6 +15,7 @@ import {
   touchTeamChat,
   listMyChatSessions,
   getMyChatAppGuess,
+  getChatSessionNames,
   type SendChoice,
   type TeamChatSummary,
 } from "@/actions/team-chat";
@@ -77,6 +78,13 @@ interface TeamChatContextValue {
   /** Your open sessions on this project (empty for people who have none). */
   sessions: ChatSession[];
   /**
+   * Read the open sessions again now (at most once every few seconds), so a session opened since
+   * the last minute's read shows in the @ list as soon as you type "@" (card 1158 follow-up).
+   */
+  refreshSessions: () => void;
+  /** The tab name behind each AI session reply, by message id, for the reply's sign-off. */
+  sessionNames: Map<string, string>;
+  /**
    * True when one of your open sessions can really take a message from here (its Mac app is new
    * enough). Everything that promises messaging a session is gated on this. With no session open
    * there is no app version to check, so it is false.
@@ -107,6 +115,13 @@ export function useTeamChat(): TeamChatContextValue {
 }
 
 const HEARTBEAT_MS = 60_000;
+/** Typing "@" re-reads your open sessions, but not more often than this. */
+const SESSIONS_REFRESH_GAP_MS = 5_000;
+/** Tab names are asked for at most this many replies at a time (the server's own cap). */
+const NAMES_BATCH = 200;
+/** A reply that comes back unnamed is asked once more after this long. */
+const NAME_RETRY_MS = 3_000;
+const NAME_TRIES = 2;
 // A summary read this recently is not read again by the closed-chat beat (card 1174, stage 2):
 // the tab-focus beat right after load repeated the read the page had just made. The 60s timer
 // and every other refresh still read as before.
@@ -166,6 +181,8 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   const [handoverRows, setHandoverRows] = useState<TeamChatHandover[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const loadSessionsRef = useRef<(() => Promise<void>) | null>(null);
+  const lastSessionsRefresh = useRef(0);
   // The list of open sessions has been read at least once (an empty list is only "none open" then).
   const [sessionsKnown, setSessionsKnown] = useState(false);
   // The last good answer about the Mac app from the person's newest session. Kept when a later
@@ -481,6 +498,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     };
     void load();
     void loadSessions();
+    loadSessionsRef.current = loadSessions;
     const timer = setInterval(() => void loadSessions(), 60_000);
     const channel = supabase
       .channel(`team-chat-handovers:${ideaId}`)
@@ -496,6 +514,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
       .subscribe();
     return () => {
       cancelled = true;
+      loadSessionsRef.current = null;
       clearInterval(timer);
       void supabase.removeChannel(channel);
     };
@@ -703,6 +722,46 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     void loadLatest();
   }, [loadLatest]);
 
+  const refreshSessions = useCallback(() => {
+    const now = Date.now();
+    if (now - lastSessionsRefresh.current < SESSIONS_REFRESH_GAP_MS) return;
+    lastSessionsRefresh.current = now;
+    void loadSessionsRef.current?.();
+  }, []);
+
+  // Card 1158 follow-up: name the tab each AI session reply came from. A reply that arrives live
+  // can beat the server's record of which tab wrote it, so one that comes back unnamed is asked
+  // once more a few seconds later. After that it shows without a name (a tab with no name of its
+  // own never gets one).
+  const [sessionNames, setSessionNames] = useState<Map<string, string>>(() => new Map());
+  const nameTries = useRef<Map<string, number>>(new Map());
+  const askNames = useCallback(
+    (ids: string[]) => {
+      for (let k = 0; k < ids.length; k += NAMES_BATCH) {
+        const batch = ids.slice(k, k + NAMES_BATCH);
+        for (const id of batch) nameTries.current.set(id, (nameTries.current.get(id) ?? 0) + 1);
+        void getChatSessionNames(ideaId, batch)
+          .catch(() => ({}) as Record<string, string>)
+          .then((found) => {
+            if (Object.keys(found).length > 0) {
+              setSessionNames((prev) => {
+                const next = new Map(prev);
+                for (const [id, name] of Object.entries(found)) next.set(id, name);
+                return next;
+              });
+            }
+            const again = batch.filter((id) => !found[id] && (nameTries.current.get(id) ?? 0) < NAME_TRIES);
+            if (again.length > 0) window.setTimeout(() => askNames(again), NAME_RETRY_MS);
+          });
+      }
+    },
+    [ideaId]
+  );
+  useEffect(() => {
+    const ids = messages.filter((m) => m.posted_via === "ai_session" && !nameTries.current.has(m.id)).map((m) => m.id);
+    if (ids.length > 0) askNames(ids);
+  }, [messages, askNames]);
+
   const canMessageSessions = sessions.some((x) => !x.old);
   const value: TeamChatContextValue = {
     ideaId,
@@ -732,6 +791,8 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     reportAtNewest,
     handovers,
     sessions,
+    refreshSessions,
+    sessionNames,
     canMessageSessions,
     sessionsOffered: canMessageSessions || (sessionsKnown && sessions.length === 0 && appGuess),
     draftRequest,

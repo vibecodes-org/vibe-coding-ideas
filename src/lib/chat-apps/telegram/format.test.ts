@@ -18,6 +18,14 @@ describe("formatCopy", () => {
     expect(t).not.toContain("(AI session)");
     expect(formatCopy({ ...base, senderName: "James Hill", senderKind: "ai_session", sessionTool: "codex" })).toContain("<b>Codex · James' session</b> (AI)");
   });
+
+  it("adds the tab name of the session that wrote it, escaped, when known", () => {
+    const t = formatCopy({ ...base, senderName: "James Hill", senderKind: "ai_session", sessionTool: "codex", sessionName: "Fix <login>" });
+    expect(t).toContain("<b>Codex · James' session · Fix &lt;login&gt;</b> (AI)");
+    expect(formatCopy({ ...base, senderName: "James Hill", senderKind: "ai_session", sessionTool: "codex", sessionName: "  " })).toContain("<b>Codex · James' session</b> (AI)");
+    // A person's message never carries a tab name.
+    expect(formatCopy({ ...base, senderName: "James Hill", senderKind: "person", sessionName: "Tab" })).toContain("<b>James Hill</b>\n");
+  });
   it("a session with no proven tool keeps the owner's name and (AI session)", () => {
     expect(formatCopy({ ...base, senderName: "Maya Lindqvist", senderKind: "ai_session", sessionTool: null })).toContain("<b>Maya Lindqvist</b> (AI session)");
   });

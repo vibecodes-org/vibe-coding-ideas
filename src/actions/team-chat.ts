@@ -8,7 +8,7 @@ import { verifyChatPictures, removeChatPictureFiles, type PictureRef } from "@/l
 import { parsePictures, MAX_PICTURES } from "@/lib/team-chat/pictures";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
-import { listReadySessions, listSessionsForChat, choiceLabels, planHandover, routeChatToSessions, type RoutedHandover } from "@/lib/team-chat/handover";
+import { listReadySessions, listSessionsForChat, sessionTabNamesForMessages, choiceLabels, planHandover, routeChatToSessions, type RoutedHandover } from "@/lib/team-chat/handover";
 import { postTeamChatMessage, fetchChatRoster, type TeamChatMessageRow } from "@/lib/team-chat/post";
 import { recordChatPresence, MAX_HELD_IDS, type ReadClaim, type ReadResult } from "@/lib/team-chat/read-state";
 import {
@@ -366,5 +366,32 @@ export async function listMyChatSessions(
     return { ok: true, sessions };
   } catch (e) {
     return refusal(e, "Could not check your open sessions");
+  }
+}
+
+/**
+ * The tab names behind AI session replies, keyed by message id, so a reply's sign-off can say
+ * which tab wrote it (card 1158 follow-up). Only messages the caller can already read are looked
+ * up (the read goes through their own access rules). A failure answers with no names: the
+ * replies then show as before.
+ */
+export async function getChatSessionNames(ideaId: string, messageIds: string[]): Promise<Record<string, string>> {
+  if (!uuid.safeParse(ideaId).success) return {};
+  const ids = Array.from(new Set(messageIds.filter((id) => uuid.safeParse(id).success))).slice(0, 200);
+  if (ids.length === 0) return {};
+  try {
+    const { supabase } = await requireAuth();
+    const { data, error } = await supabase
+      .from("team_chat_messages")
+      .select("id")
+      .eq("idea_id", ideaId)
+      .eq("posted_via", "ai_session")
+      .in("id", ids);
+    if (error || !data || data.length === 0) return {};
+    const names = await sessionTabNamesForMessages(createServiceRoleClient(), ideaId, data.map((m) => m.id));
+    return Object.fromEntries(names);
+  } catch (e) {
+    logger.warn("Could not load the session names for chat replies", { error: e instanceof Error ? e.message : String(e) });
+    return {};
   }
 }

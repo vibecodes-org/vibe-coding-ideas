@@ -1,0 +1,25 @@
+{
+  "title": "Team chat tidy-ups",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "A reply from Claude, Codex or Antigravity now says which tab it came from, in the chat and in Telegram, so you can tell two sessions apart."
+    },
+    {
+      "type": "improvement",
+      "description": "A session you just opened shows up in the @ list as soon as you type @, instead of up to a minute later."
+    },
+    {
+      "type": "improvement",
+      "description": "Your Macs are named the way you'd say them, so a name like \"Studio-Mac-mini.local\" now reads \"Studio Mac mini\"."
+    },
+    {
+      "type": "fix",
+      "description": "After you update the Mac app, the \"newer version available\" bar goes away when you come back to the board, instead of staying until you reload the page."
+    },
+    {
+      "type": "fix",
+      "description": "On the start-a-session box, a long card title no longer pushes the green button over the words beside it."
+    }
+  ]
+}

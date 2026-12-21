@@ -178,6 +178,7 @@ import { carryOnLine, redoLine } from "@/lib/terminal/approval-copy";
 import type { CarryOnRequest } from "@/lib/terminal/carry-on";
 import { useCarryOnDriver } from "./use-carry-on-driver";
 import { fetchHelperStatus, type HelperStatus } from "@/lib/terminal/helper-row";
+import { shouldShowChooserHelperNudge } from "@/lib/terminal/helper-version";
 import {
   DISPLAY_NAME_COUNTER_THRESHOLD,
   DISPLAY_NAME_MAX_CODE_POINTS,
@@ -847,6 +848,34 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       setHelperStatusCheckedAt(status ? Date.now() : null);
     });
   }, []);
+
+  // Card 1158 follow-up: the check above ran once, so a board opened before the Mac app was
+  // updated kept saying "a newer helper is available" after the update. Check again when the
+  // tab comes back into view, and every minute while that bar would show. A failed check
+  // keeps the last answer (fetchHelperStatus resolves null on failure).
+  const helperNudgeDue = shouldShowChooserHelperNudge(helperStatus?.version);
+  useEffect(() => {
+    let last = 0;
+    const recheck = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - last < 10_000) return;
+      last = now;
+      void fetchHelperStatus().then((status) => {
+        if (!status) return;
+        setHelperStatus(status);
+        setHelperStatusCheckedAt(Date.now());
+      });
+    };
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("focus", recheck);
+    const timer = helperNudgeDue ? window.setInterval(recheck, 60_000) : undefined;
+    return () => {
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("focus", recheck);
+      if (timer !== undefined) window.clearInterval(timer);
+    };
+  }, [helperNudgeDue]);
 
   // The chooser's own "Update now" shares the My sessions panel's
   // quiesce-then-download flow (use-helper-update-flow.ts) but has no fetch

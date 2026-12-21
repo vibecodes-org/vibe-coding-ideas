@@ -5,6 +5,8 @@ vi.mock("@/lib/terminal/chat-nudge", () => ({ nudgeSessionForChat: nudge }));
 import {
   readySessions,
   choiceLabels,
+  friendlyMachineName,
+  sessionTabNamesForMessages,
   planHandover,
   handoverStatusText,
   mayPassOn,
@@ -394,5 +396,68 @@ describe("planPlain", () => {
     expect(planPlain({ sessions: [rs({ sid: "a" }), rs({ sid: "b", tool: "codex" })], outdated: [] })).toMatchObject({ kind: "choose", anyTool: true });
     expect(planPlain({ sessions: [], outdated: [] })).toMatchObject({ kind: "refuse", reason: NO_SESSION_OPEN_REASON });
     expect(planPlain({ sessions: [], outdated: ["codex"] })).toMatchObject({ kind: "refuse", tool: "codex", reason: OLD_APP_REASON });
+  });
+});
+
+describe("friendlyMachineName (card 1158 follow-up)", () => {
+  it("drops .local and turns dashes into spaces", () => {
+    expect(friendlyMachineName("Studio-Mac-mini.local")).toBe("Studio Mac mini");
+    expect(friendlyMachineName("Studio-MacBook-Pro.local")).toBe("Studio MacBook Pro");
+  });
+  it("leaves an already friendly name alone and treats blank as unknown", () => {
+    expect(friendlyMachineName("Studio Mac")).toBe("Studio Mac");
+    expect(friendlyMachineName("  ")).toBeNull();
+    expect(friendlyMachineName(null)).toBeNull();
+  });
+  it("is what the session list shows", () => {
+    const now = Date.now();
+    const row = {
+      sid: "s1", agent: "claude", status: "active", expires_at: new Date(now + 60_000).toISOString(),
+      chat_ready_at: new Date(now).toISOString(), chat_app_version: "9.9.9", chat_machine: "Studio-Mac-mini.local",
+      chat_state: "ready", machine_label: null, display_name: null, task_title: null, created_at: "1",
+    };
+    expect(readySessions([row as never], now)[0].machine).toBe("Studio Mac mini");
+  });
+});
+
+describe("sessionTabNamesForMessages (the tab behind a reply)", () => {
+  const db = (opts: { linksError?: boolean; owner?: string } = {}) =>
+    fakeSupabase({
+      tables: {
+        team_chat_message_sessions: () =>
+          opts.linksError
+            ? { data: null, error: { message: "db down" } }
+            : { data: [{ message_id: "m1", sid: "abcd1234", user_id: "u1" }, { message_id: "m2", sid: "zzzz9999", user_id: "u1" }] },
+        terminal_sessions: () => ({ data: [{ sid: "abcd1234", user_id: opts.owner ?? "u1", display_name: null, task_title: "Fix login" }] }),
+        ideas: () => ({ data: { title: "Proj" } }),
+      },
+    });
+
+  it("names the tab of each reply whose session is found, and skips the rest", async () => {
+    const names = await sessionTabNamesForMessages(db().client as never, "i1", ["m1", "m2"]);
+    expect(names.get("m1")).toBe("Fix login");
+    expect(names.has("m2")).toBe(false);
+  });
+
+  it("names nothing for a tab with no name or card title (its fallback name holds part of the session id)", async () => {
+    const f = fakeSupabase({
+      tables: {
+        team_chat_message_sessions: () => ({ data: [{ message_id: "m1", sid: "abcd1234", user_id: "u1" }] }),
+        terminal_sessions: () => ({ data: [{ sid: "abcd1234", user_id: "u1", display_name: " ", task_title: null }] }),
+      },
+    });
+    expect((await sessionTabNamesForMessages(f.client as never, "i1", ["m1"])).size).toBe(0);
+  });
+
+  it("names nothing when the session belongs to someone else", async () => {
+    const names = await sessionTabNamesForMessages(db({ owner: "u2" }).client as never, "i1", ["m1"]);
+    expect(names.size).toBe(0);
+  });
+
+  it("names nothing on a failed read, and asks nothing for no messages", async () => {
+    expect((await sessionTabNamesForMessages(db({ linksError: true }).client as never, "i1", ["m1"])).size).toBe(0);
+    const f = db();
+    expect((await sessionTabNamesForMessages(f.client as never, "i1", [])).size).toBe(0);
+    expect(f.calls.length).toBe(0);
   });
 });

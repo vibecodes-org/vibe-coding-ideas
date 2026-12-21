@@ -402,16 +402,19 @@ export function TerminalSessionChooser({
       )}
 
       <div className="border-b border-zinc-800 px-3.5 py-3">
-        <div className="flex items-center gap-2.5">
+        {/* Wraps instead of overlapping: a long task title or a narrow panel used to push the
+            button over the sentence beside it (card 1158 follow-up). */}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <Button
             ref={taskMatch ? undefined : firstFocusRef}
-            className="bg-emerald-500 text-emerald-950 hover:bg-emerald-400"
+            className="max-w-full bg-emerald-500 text-emerald-950 hover:bg-emerald-400"
             disabled={busy}
             onClick={onStartNew}
+            title={startNewLabel}
           >
-            <TerminalIcon className="h-4 w-4" /> {startNewLabel}
+            <TerminalIcon className="h-4 w-4 shrink-0" /> <span className="truncate">{startNewLabel}</span>
           </Button>
-          <span className="text-[11.5px] text-zinc-500">{newSessionTooltip(cap).replace(/^New terminal — /, "")}</span>
+          <span className="min-w-0 text-[11.5px] text-zinc-500">{newSessionTooltip(cap).replace(/^New terminal — /, "")}</span>
         </div>
         {/* Codex support (design §1a) — a two-option picker directly under
             the Start button, inside the same bordered block. Omitted when
