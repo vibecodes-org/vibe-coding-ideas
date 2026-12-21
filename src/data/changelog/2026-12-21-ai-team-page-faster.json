@@ -8,6 +8,10 @@
     {
       "type": "improvement",
       "description": "Boards now load your terminal and model preferences in one go instead of a long line of separate requests, so everything on the page gets going sooner."
+    },
+    {
+      "type": "improvement",
+      "description": "Boards now load their background information in one go instead of one piece at a time, so the Workflow Roles box on the AI Team tab fills in sooner."
     }
   ]
 }

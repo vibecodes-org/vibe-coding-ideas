@@ -1,4 +1,5 @@
 import { getViewerTerminalSettings, type ViewerTerminalSettings } from "@/actions/viewer-terminal-settings";
+import { boardIdeaIdFromPath, readBoardLoad } from "@/lib/board-load-reads-client";
 
 // One shared fetch per page load for every per-viewer / platform terminal
 // setting hook (card 1174). Next.js runs a client's server actions strictly
@@ -7,7 +8,16 @@ let inFlight: Promise<ViewerTerminalSettings> | null = null;
 
 function loadAll(): Promise<ViewerTerminalSettings> {
   if (!inFlight) {
-    inFlight = getViewerTerminalSettings().catch((error) => {
+    // On a board page the settings ride along in the board's single load call
+    // (card 1174, stage 2); anywhere else they keep their own call.
+    const boardId = typeof window === "undefined" ? null : boardIdeaIdFromPath(window.location.pathname);
+    const fetched: Promise<ViewerTerminalSettings> = boardId
+      ? readBoardLoad(boardId, "viewerSettings").then((v) => {
+          if (!v) throw new Error("Viewer settings unavailable");
+          return v;
+        })
+      : getViewerTerminalSettings();
+    inFlight = fetched.catch((error) => {
       // Let a later hook try again, but make every waiting hook fall back now.
       inFlight = null;
       throw error;

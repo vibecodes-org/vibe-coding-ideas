@@ -18,6 +18,7 @@ import {
   type SendChoice,
   type TeamChatSummary,
 } from "@/actions/team-chat";
+import { readBoardLoad, boardIdeaIdFromPath } from "@/lib/board-load-reads-client";
 import type { TeamChatMessageRow } from "@/lib/team-chat/post";
 import { MAX_HELD_IDS, tsKey, type ReadClaim } from "@/lib/team-chat/read-state";
 import type { User, TeamChatHandover } from "@/types";
@@ -136,6 +137,17 @@ interface ProviderProps {
   children: React.ReactNode;
 }
 
+/**
+ * On a board page, the first chat lookups come from the board's single load call
+ * (card 1174, stage 2). Returns undefined when this lookup must ask the server itself.
+ */
+function takeFirstLoad<K extends "chatSummary" | "chatSessions" | "chatAppGuess">(ideaId: string, key: K) {
+  if (typeof window === "undefined" || boardIdeaIdFromPath(window.location.pathname) !== ideaId) {
+    return Promise.resolve(undefined);
+  }
+  return readBoardLoad(ideaId, key);
+}
+
 export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, cards, children }: ProviderProps) {
   const storageKey = `vc-team-chat-open:${ideaId}`;
   const [open, setOpenState] = useState(false);
@@ -194,7 +206,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     const run = async (canRetry: boolean): Promise<TeamChatSummary | null> => {
       liveWhileCountingRef.current = false;
       try {
-        const s = await getTeamChatSummary(ideaId);
+        const s = (await takeFirstLoad(ideaId, "chatSummary")) ?? (await getTeamChatSummary(ideaId));
         if (canRetry && liveWhileCountingRef.current && !openRef.current) return run(false);
         setSummary(s);
         setSummaryFailed(false);
@@ -443,7 +455,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     };
     const loadSessions = async () => {
       try {
-        const r = await listMyChatSessions(ideaId);
+        const r = (await takeFirstLoad(ideaId, "chatSessions")) ?? (await listMyChatSessions(ideaId));
         if (!cancelled && r.ok) {
           setSessions(r.sessions);
           setSessionsKnown(true);
@@ -452,7 +464,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
         // A hint only: the composer still works without it.
       }
       try {
-        const g = await getMyChatAppGuess();
+        const g = (await takeFirstLoad(ideaId, "chatAppGuess")) ?? (await getMyChatAppGuess());
         if (!cancelled && g.ok) setAppGuess(g.recentEnough);
       } catch {
         // A failed guess leaves the wording as it was (today's, until a read succeeds).

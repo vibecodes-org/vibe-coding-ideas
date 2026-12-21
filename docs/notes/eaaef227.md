@@ -26,3 +26,23 @@ Status: built, tests passing, PR open (see PR).
 ## Tests
 - Failed before, pass after: `agents-tab.test.tsx` "shows the cards and stats while role coverage is still pending..." and "stops the spinner and shows an error when a stats read throws" (both failed on the old file).
 - New: `src/hooks/viewer-terminal-settings-shared.test.ts` (one call shared by 11 hooks; whole-fetch failure gives each hook its fallback; one failed setting falls back alone), `src/actions/viewer-terminal-settings.test.ts`.
+
+## Stage 2 (combine the rest of the board's load-time reads)
+
+### Reproduction
+Live check (unauthenticated-neutral, new tab, plain board load): 8 server-action POSTs, strictly one after another, ~0.6s each, finishing ~6.1s after navigation. Role coverage joins the back of this queue. A unit test counts calls instead (below).
+
+### Root cause
+Same as stage 1: Next runs a client's server actions one at a time. After stage 1 the board still fired these separately on load: `getTeamChatSummary`, `listMyChatSessions`, `getMyChatAppGuess` (team-chat-provider mount effects), `getUserRecentBoards` (board-switcher), and the one viewer-settings call. (The remaining POSTs up to 8-9 are visibility/focus beats and conditional calls; not load reads.)
+
+### Decisions
+1. New read-only action `getBoardLoadReads(ideaId)` (`src/actions/board-load-reads.ts`) just calls those five existing actions in parallel, each settled alone as `{ok,value}|{ok:false}`. No auth change: every inner action keeps its own sign-in check and reads only what the viewer can already read.
+2. Client `src/lib/board-load-reads-client.ts`: one shared promise per board id; the board id is read from the URL path (`/ideas/<id>/board`) because the viewer-settings hooks have no board id. Off a board page, nothing changes (each caller keeps its own call).
+3. One-shot slices (chat summary, sessions, app guess, recent boards) answer only the FIRST lookup; later refreshes (heartbeat, 60s timer, picker opening) still call the server directly, so values stay fresh. The viewer settings are cached as in stage 1.
+4. A failed slice rejects, so each caller's existing catch/fallback applies. Board switcher also falls back to a direct call if its slice failed.
+5. Left alone: `touchTeamChat` (write), launch-path pin migration (write), Telegram lines (only when the chat panel opens), `listRecordedProjectPaths` and other click-time calls, `pingAppVersion` (focus-triggered), role coverage itself.
+
+### Tests
+- Failed before, pass after: `team-chat-provider-board-load.test.tsx` "makes no server call of its own for the summary, sessions or app guess" (failed on the old provider).
+- New: `src/lib/board-load-reads-client.test.ts` (one call serves every slice, one-shot behaviour, failure handling, viewer settings ride along).
+- Live before/after numbers to be re-measured after deploy.
