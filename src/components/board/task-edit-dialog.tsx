@@ -411,7 +411,7 @@ export function TaskEditDialog({
 
         const { error: uploadError } = await supabase.storage
           .from("task-attachments")
-          .upload(storagePath, file);
+          .upload(storagePath, file, { cacheControl: "31536000" });
 
         if (uploadError) {
           logger.error("Upload failed", { error: uploadError.message });

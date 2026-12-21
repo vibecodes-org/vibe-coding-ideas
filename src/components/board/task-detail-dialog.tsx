@@ -29,6 +29,7 @@ import { enhanceTaskDescription } from "@/actions/ai";
 import { useBoardOps } from "./board-context";
 import { useBoardLaunch } from "./board-launch-context";
 import { LaunchClaudeCodeButton } from "./launch-claude-code-button";
+import { getOrCreateSignedUrl } from "@/lib/signed-url-cache";
 import { createClient } from "@/lib/supabase/client";
 import { logger } from "@/lib/logger";
 import { logTaskActivity } from "@/lib/activity";
@@ -498,12 +499,12 @@ export function TaskDetailDialog({
       return;
     }
     let cancelled = false;
-    const supabase = createClient();
-    supabase.storage
-      .from("task-attachments")
-      .createSignedUrl(localCoverPath, 3600)
-      .then(({ data }) => {
-        if (!cancelled && data?.signedUrl) setCoverUrl(data.signedUrl);
+    getOrCreateSignedUrl(createClient(), localCoverPath)
+      .then((url) => {
+        if (!cancelled) setCoverUrl(url);
+      })
+      .catch((err) => {
+        logger.warn("Cover picture address failed", { error: err instanceof Error ? err.message : String(err) });
       });
     return () => {
       cancelled = true;

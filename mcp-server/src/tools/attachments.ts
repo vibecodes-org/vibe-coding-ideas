@@ -115,6 +115,7 @@ export async function uploadAttachment(
     .upload(storagePath, buffer, {
       contentType: params.content_type,
       upsert: false,
+      cacheControl: "31536000", // unique path per file, so a year is safe (card 1154)
     });
 
   if (uploadError) throw new Error(`Failed to upload file: ${uploadError.message}`);
@@ -252,7 +253,7 @@ export async function requestUploadUrl(
     .then(() => {});
 
   // Build a ready-to-use curl command
-  const curlCommand = `curl -X PUT -H "Content-Type: ${params.content_type}" -T "<LOCAL_FILE_PATH>" "${signedData.signedUrl}"`;
+  const curlCommand = `curl -X PUT -H "Content-Type: ${params.content_type}" -H "Cache-Control: max-age=31536000" -T "<LOCAL_FILE_PATH>" "${signedData.signedUrl}"`;
 
   return {
     signed_url: signedData.signedUrl,

@@ -32,6 +32,8 @@ import { useNow } from "@/hooks/use-now";
 import { TaskLabelBadges } from "./task-label-badges";
 import { LabelPicker } from "./label-picker";
 import { DueDateBadge } from "./due-date-badge";
+import { getOrCreateSignedUrl } from "@/lib/signed-url-cache";
+import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/client";
 import { TaskAutoOpenContext } from "./kanban-board";
 import { TaskCardMenu } from "./task-card-menu";
@@ -419,12 +421,12 @@ export const BoardTaskCard = memo(function BoardTaskCard({
       return;
     }
     let cancelled = false;
-    const supabase = createClient();
-    supabase.storage
-      .from("task-attachments")
-      .createSignedUrl(coverImagePath, 3600)
-      .then(({ data }) => {
-        if (!cancelled && data?.signedUrl) setCoverUrl(data.signedUrl);
+    getOrCreateSignedUrl(createClient(), coverImagePath)
+      .then((url) => {
+        if (!cancelled) setCoverUrl(url);
+      })
+      .catch((err) => {
+        logger.warn("Cover picture address failed", { error: err instanceof Error ? err.message : String(err) });
       });
     return () => {
       cancelled = true;
