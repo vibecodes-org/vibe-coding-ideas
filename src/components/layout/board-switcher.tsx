@@ -10,6 +10,7 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { getUserRecentBoards, type RecentBoard } from "@/actions/board";
+import { boardIdeaIdFromPath, readBoardLoad } from "@/lib/board-load-reads-client";
 import { useUser } from "@/hooks/use-user";
 import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
 import { BoardPicker } from "./board-picker";
@@ -38,7 +39,15 @@ export function BoardSwitcher() {
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
-    getUserRecentBoards().then((result) => {
+    // On a board page the first list rides in the board's single load call
+    // (card 1174, stage 2); if that read failed or was already used, ask directly.
+    const boardId = boardIdeaIdFromPath(window.location.pathname);
+    (boardId
+      ? readBoardLoad(boardId, "recentBoards")
+          .catch(() => undefined)
+          .then((first) => first ?? getUserRecentBoards())
+      : getUserRecentBoards()
+    ).then((result) => {
       if (!cancelled) setBoards(result);
     });
     return () => {
