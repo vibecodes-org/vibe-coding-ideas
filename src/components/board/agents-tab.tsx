@@ -73,6 +73,10 @@ export function AgentsTab({
   const [loading, setLoading] = useState(true);
   // True while the Workflow Roles box is recalculating after a team change
   const [updatingCoverage, setUpdatingCoverage] = useState(false);
+  // True until the FIRST role-coverage result (or failure) arrives. The agent
+  // cards don't wait for it: it queues behind the board's other server calls
+  // and can take 15s+ (card 1174), so only the Workflow Roles box waits.
+  const [coverageLoading, setCoverageLoading] = useState(true);
   // Team key the on-screen roleCoverage was worked out for (null before first load)
   const shownPoolKeyRef = useRef<string | null>(null);
   const [selectedBotIds, setSelectedBotIds] = useState<Set<string>>(new Set());
@@ -103,31 +107,39 @@ export function AgentsTab({
       }
       const supabase = createClient();
 
-      const [taskResult, stepResult, templateResult] = await Promise.all([
-        fetchAllRows((from, to) =>
-          supabase
-            .from("board_tasks")
-            .select("assignee_id")
-            .eq("idea_id", ideaId)
-            .not("assignee_id", "is", null)
-            .order("id")
-            .range(from, to)
-        ),
-        fetchAllRows((from, to) =>
-          supabase
-            .from("task_workflow_steps")
-            .select("bot_id, status")
-            .eq("idea_id", ideaId)
-            .not("bot_id", "is", null)
-            .order("id")
-            .range(from, to)
-        ),
-        supabase
-          .from("workflow_templates")
-          .select("id, steps")
-          .eq("idea_id", ideaId),
-      ]);
-
+      let taskResult, stepResult;
+      try {
+        [taskResult, stepResult] = await Promise.all([
+          fetchAllRows((from, to) =>
+            supabase
+              .from("board_tasks")
+              .select("assignee_id")
+              .eq("idea_id", ideaId)
+              .not("assignee_id", "is", null)
+              .order("id")
+              .range(from, to)
+          ),
+          fetchAllRows((from, to) =>
+            supabase
+              .from("task_workflow_steps")
+              .select("bot_id, status")
+              .eq("idea_id", ideaId)
+              .not("bot_id", "is", null)
+              .order("id")
+              .range(from, to)
+          ),
+        ]);
+      } catch {
+        // Never leave the page on a spinner: show the cards (without stats)
+        // and say what went wrong.
+        if (!cancelled) {
+          toast.error("Couldn't load agent activity");
+          setLoading(false);
+          setCoverageLoading(false);
+          setUpdatingCoverage(false);
+        }
+        return;
+      }
       if (cancelled) return;
 
       // Build agent stats
@@ -154,6 +166,8 @@ export function AgentsTab({
       }
 
       setAgentStats(stats);
+      // Cards and stats are ready: show them now, don't wait for role matching.
+      setLoading(false);
 
       // Build role coverage using AI-powered matching (same algorithm as workflow steps)
       const agentPool = ideaAgentDetails
@@ -166,17 +180,17 @@ export function AgentsTab({
           setRoleCoverage(coverage);
           shownPoolKeyRef.current = key;
           setUpdatingCoverage(false);
+          setCoverageLoading(false);
         }
       } catch {
         // First load: silently fall through — coverage panel just won't show.
         // After a team change: keep the old matches and say so.
         if (!cancelled) {
           setUpdatingCoverage(false);
+          setCoverageLoading(false);
           if (isRefresh) toast.error("Couldn't update the workflow roles");
         }
       }
-
-      setLoading(false);
     }
 
     fetchData();
@@ -400,6 +414,17 @@ export function AgentsTab({
           </div>
         )}
       </div>
+
+      {/* Workflow Roles Panel: its own small loading line while matches are worked out */}
+      {coverageLoading && roleCoverage.length === 0 && ideaAgentDetails.some((a) => a.bot?.role) && (
+        <div className="rounded-lg border bg-card p-4">
+          <h3 className="text-[13px] font-semibold text-foreground">Workflow Roles</h3>
+          <span role="status" className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            Finding matches…
+          </span>
+        </div>
+      )}
 
       {/* Workflow Roles Panel */}
       {roleCoverage.length > 0 && (() => {
