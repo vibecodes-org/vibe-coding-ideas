@@ -3,7 +3,7 @@
   "items": [
     {
       "type": "improvement",
-      "description": "Opening a card, previewing a picture or having the board update around you now reuses pictures your browser already has, instead of downloading them again each time. Boards with pictures load faster and use far less data."
+      "description": "The board, opening a card and previewing a picture now reuse the pictures your browser already has, even after you return to the board or reload the page, instead of downloading them all again each time."
     }
   ]
 }

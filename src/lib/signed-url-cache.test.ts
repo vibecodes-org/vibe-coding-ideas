@@ -3,6 +3,9 @@ import {
   getOrCreateSignedUrl,
   seedSignedUrl,
   resetSignedUrlCache,
+  resolveCoverUrls,
+  forgetMemoryOnlyForTests,
+  peekSignedUrl,
   SIGNED_URL_TTL_SECONDS,
 } from "./signed-url-cache";
 
@@ -65,5 +68,34 @@ describe("signed url cache (card 1154)", () => {
     const supabase = { storage: { from: () => ({ createSignedUrl }) } } as never;
     await expect(getOrCreateSignedUrl(supabase, "p.png")).rejects.toThrow("boom");
     expect(await getOrCreateSignedUrl(supabase, "p.png")).toBe("https://x/ok");
+  });
+
+  describe("board cover addresses (the main cause of card 1154)", () => {
+    it("a second board render with new server addresses keeps the addresses the cards already had", () => {
+      const first = resolveCoverUrls({ "a.png": "https://x/a.png?token=1", "b.png": "https://x/b.png?token=1" });
+      expect(first["a.png"]).toBe("https://x/a.png?token=1");
+      // Page rendered again: the server signs everything again with new tokens.
+      const second = resolveCoverUrls({ "a.png": "https://x/a.png?token=2", "b.png": "https://x/b.png?token=2" });
+      expect(second).toEqual(first);
+      // The card dialog and the card therefore agree on one address.
+      expect(peekSignedUrl("a.png")).toBe("https://x/a.png?token=1");
+    });
+
+    it("uses the server address for a cover with nothing remembered, and replaces an address near expiry", () => {
+      resolveCoverUrls({ "a.png": "https://x/a.png?token=1" });
+      const mixed = resolveCoverUrls({ "a.png": "https://x/a.png?token=2", "c.png": "https://x/c.png?token=2" });
+      expect(mixed["c.png"]).toBe("https://x/c.png?token=2");
+      vi.advanceTimersByTime((SIGNED_URL_TTL_SECONDS - 5 * 60) * 1000);
+      const later = resolveCoverUrls({ "a.png": "https://x/a.png?token=3" });
+      expect(later["a.png"]).toBe("https://x/a.png?token=3");
+    });
+
+    it("keeps the same addresses across a full page reload in the same tab", () => {
+      resolveCoverUrls({ "a.png": "https://x/a.png?token=1" });
+      vi.advanceTimersByTime(0);
+      forgetMemoryOnlyForTests(); // a reload empties memory; sessionStorage survives
+      const afterReload = resolveCoverUrls({ "a.png": "https://x/a.png?token=2" });
+      expect(afterReload["a.png"]).toBe("https://x/a.png?token=1");
+    });
   });
 });

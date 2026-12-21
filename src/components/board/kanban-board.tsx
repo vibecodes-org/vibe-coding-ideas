@@ -67,7 +67,7 @@ import {
   MAX_PER_CARD_REFETCH,
   COVER_URL_TTL_SECONDS,
 } from "@/lib/board-refetch";
-import { seedSignedUrl } from "@/lib/signed-url-cache";
+import { resolveCoverUrls } from "@/lib/signed-url-cache";
 import { createClient } from "@/lib/supabase/client";
 import { POSITION_GAP } from "@/lib/constants";
 import { getDueDateStatus } from "@/lib/utils";
@@ -414,16 +414,16 @@ export function KanbanBoard({
     setBoardLabels(initialBoardLabels);
   }, [initialBoardLabels]);
 
-  const [coverImageUrls, setCoverImageUrls] = useState(initialCoverImageUrls);
+  const [coverImageUrls, setCoverImageUrls] = useState(() => resolveCoverUrls(initialCoverImageUrls));
   // When each cover address was signed (epoch ms), so refetches reuse an address
   // until it nears expiry instead of minting a new one (a new address makes the
   // browser download the picture again).
   const coverSignedAtRef = useRef<Map<string, number>>(new Map());
   useEffect(() => {
-    setCoverImageUrls(initialCoverImageUrls);
+    // The remembered address wins over the server's new one for the same cover.
+    setCoverImageUrls(resolveCoverUrls(initialCoverImageUrls));
     const now = Date.now();
-    for (const [path, url] of Object.entries(initialCoverImageUrls)) {
-      seedSignedUrl(path, url);
+    for (const path of Object.keys(initialCoverImageUrls)) {
       if (!coverSignedAtRef.current.has(path)) coverSignedAtRef.current.set(path, now);
     }
   }, [initialCoverImageUrls]);
@@ -640,11 +640,11 @@ export function KanbanBoard({
   }, []);
   const noteCoverUrls = useCallback((urls: Record<string, string>) => {
     const now = Date.now();
-    for (const [path, url] of Object.entries(urls)) {
-      coverSignedAtRef.current.set(path, now);
-      seedSignedUrl(path, url);
+    for (const path of Object.keys(urls)) coverSignedAtRef.current.set(path, now);
+    if (Object.keys(urls).length > 0) {
+      const resolved = resolveCoverUrls(urls);
+      setCoverImageUrls((prev) => ({ ...prev, ...resolved }));
     }
-    if (Object.keys(urls).length > 0) setCoverImageUrls((prev) => ({ ...prev, ...urls }));
   }, []);
 
   const loadArchived = useCallback(async () => {
