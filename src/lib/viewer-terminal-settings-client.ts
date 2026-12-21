@@ -12,10 +12,8 @@ function loadAll(): Promise<ViewerTerminalSettings> {
     // (card 1174, stage 2); anywhere else they keep their own call.
     const boardId = typeof window === "undefined" ? null : boardIdeaIdFromPath(window.location.pathname);
     const fetched: Promise<ViewerTerminalSettings> = boardId
-      ? readBoardLoad(boardId, "viewerSettings").then((v) => {
-          if (!v) throw new Error("Viewer settings unavailable");
-          return v;
-        })
+      ? // undefined means the board's part was already reported failed: ask the server directly.
+        readBoardLoad(boardId, "viewerSettings").then((v) => v ?? getViewerTerminalSettings())
       : getViewerTerminalSettings();
     inFlight = fetched.catch((error) => {
       // Let a later hook try again, but make every waiting hook fall back now.

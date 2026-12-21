@@ -5,6 +5,9 @@ import { getBoardLoadReads, type BoardLoadReads } from "@/actions/board-load-rea
 // reads used to queue ahead of the AI Team tab's role matching.
 let inFlight: { ideaId: string; promise: Promise<BoardLoadReads> } | null = null;
 const handedOut = new Set<string>();
+// A part that came back failed is used up too: its first read rejects (the caller's
+// fallback runs once), later reads resolve undefined so the caller asks the server directly.
+const failedSeen = new Set<string>();
 
 const BOARD_PATH = /^\/ideas\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/board(?:\/|$)/i;
 
@@ -23,6 +26,7 @@ const ONE_SHOT: Key[] = ["chatSummary", "chatSessions", "chatAppGuess", "recentB
 function load(ideaId: string): Promise<BoardLoadReads> {
   if (!inFlight || inFlight.ideaId !== ideaId) {
     handedOut.clear();
+    failedSeen.clear();
     const promise = getBoardLoadReads(ideaId).catch((error) => {
       // Let a later caller try again, but fail every waiting one now.
       if (inFlight?.promise === promise) inFlight = null;
@@ -36,12 +40,17 @@ function load(ideaId: string): Promise<BoardLoadReads> {
 /**
  * Reads one slice of the shared board-load fetch. REJECTS when the whole call
  * or that slice failed, so each caller's existing catch applies its fallback.
- * Resolves `undefined` for a one-shot slice already handed out: ask the server.
+ * Resolves `undefined` for a one-shot slice already handed out, or a failed slice
+ * already reported once: ask the server.
  */
 export async function readBoardLoad<K extends Key>(ideaId: string, key: K): Promise<ValueOf<K> | undefined> {
   const all = await load(ideaId);
   const slice = all[key] as { ok: true; value: ValueOf<K> } | { ok: false };
-  if (!slice.ok) throw new Error(`Board load read unavailable: ${key}`);
+  if (!slice.ok) {
+    if (failedSeen.has(key)) return undefined;
+    failedSeen.add(key);
+    throw new Error(`Board load read unavailable: ${key}`);
+  }
   if (ONE_SHOT.includes(key)) {
     if (handedOut.has(key)) return undefined;
     handedOut.add(key);
@@ -53,4 +62,5 @@ export async function readBoardLoad<K extends Key>(ideaId: string, key: K): Prom
 export function resetBoardLoadReadsForTests(): void {
   inFlight = null;
   handedOut.clear();
+  failedSeen.clear();
 }

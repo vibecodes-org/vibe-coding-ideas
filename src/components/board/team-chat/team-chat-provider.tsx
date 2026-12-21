@@ -107,6 +107,10 @@ export function useTeamChat(): TeamChatContextValue {
 }
 
 const HEARTBEAT_MS = 60_000;
+// A summary read this recently is not read again by the closed-chat beat (card 1174, stage 2):
+// the tab-focus beat right after load repeated the read the page had just made. The 60s timer
+// and every other refresh still read as before.
+const SUMMARY_FRESH_MS = 15_000;
 /** Pages of 50 fetched to fill a gap, at most; a gap longer than this is left as history. */
 const MAX_FILL_PAGES = 10;
 /** Unresolved gap checks in a row before the browser stops trying to fill one. */
@@ -202,9 +206,13 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
   // fetched at that moment (and so may not include it) is fetched once more.
   const liveWhileCountingRef = useRef(false);
 
+  // When the summary was last asked for (0 after a failure, so the next beat retries).
+  const summaryAskedAtRef = useRef(0);
+
   const refreshSummary = useCallback(async (): Promise<TeamChatSummary | null> => {
     const run = async (canRetry: boolean): Promise<TeamChatSummary | null> => {
       liveWhileCountingRef.current = false;
+      summaryAskedAtRef.current = Date.now();
       try {
         const s = (await takeFirstLoad(ideaId, "chatSummary")) ?? (await getTeamChatSummary(ideaId));
         if (canRetry && liveWhileCountingRef.current && !openRef.current) return run(false);
@@ -220,6 +228,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
         }
         return s;
       } catch {
+        summaryAskedAtRef.current = 0;
         setSummaryFailed(true);
         return null;
       }
@@ -579,7 +588,7 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
         }
         // Closed: keep the Chat button's new-message mark right even if the live feed missed a message.
         // This only refreshes the count; nothing is marked read.
-        if (!openRef.current) await refreshSummary();
+        if (!openRef.current && Date.now() - summaryAskedAtRef.current > SUMMARY_FRESH_MS) await refreshSummary();
         // Scrolled up, hidden, failed load or closed: presence only. An open chat also asks the
         // server whether it is missing a message (mark false), which marks nothing.
         const claim =

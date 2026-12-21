@@ -421,8 +421,12 @@ describe("messages that reach a reader through a refresh (round 7)", () => {
     expect(text("unread")).toBe("0");
     actions.touchTeamChat.mockClear();
     actions.getTeamChatSummary.mockResolvedValue(summary(2));
+    // A summary read in the last few seconds is not repeated (card 1174); this tab came back later.
+    const realNow = Date.now();
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(realNow + 20_000);
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await flush();
+    nowSpy.mockRestore();
     expect(text("unread")).toBe("2");
     expect(markedUpTo()).toEqual([]);
     // A hidden tab does not ask.

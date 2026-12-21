@@ -92,4 +92,31 @@ describe("chat load reads on a board page", () => {
     expect(chat.listMyChatSessions).toHaveBeenCalledTimes(1);
     expect(chat.getMyChatAppGuess).toHaveBeenCalledTimes(1);
   });
+
+  it("does not read the summary a second time when the tab becomes visible right after load", async () => {
+    window.history.pushState({}, "", `/ideas/${IDEA}/board`);
+    await act(async () => { mount(); });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(chat.getTeamChatSummary).not.toHaveBeenCalled();
+    // The write that saves "here now" still runs.
+    expect(chat.touchTeamChat).toHaveBeenCalled();
+  });
+
+  it("still refreshes the summary on a beat once the last read is old", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      window.history.pushState({}, "", `/ideas/${IDEA}/board`);
+      await act(async () => { mount(); });
+      await act(async () => { await Promise.resolve(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+      expect(chat.getTeamChatSummary).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

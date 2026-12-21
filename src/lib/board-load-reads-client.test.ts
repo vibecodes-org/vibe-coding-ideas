@@ -61,6 +61,18 @@ describe("board load reads (card 1174 stage 2)", () => {
     await expect(readBoardLoad(IDEA, "recentBoards")).resolves.toEqual([{ ideaId: IDEA }]);
   });
 
+  it("treats a failed slice as used: first read rejects, later reads resolve undefined so callers ask the server", async () => {
+    const b = bundle();
+    (b as Record<string, unknown>).chatSummary = { ok: false };
+    (b as Record<string, unknown>).viewerSettings = { ok: false };
+    getBoardLoadReads.mockResolvedValue(b);
+    await expect(readBoardLoad(IDEA, "chatSummary")).rejects.toThrow();
+    await expect(readBoardLoad(IDEA, "chatSummary")).resolves.toBeUndefined();
+    await expect(readBoardLoad(IDEA, "viewerSettings")).rejects.toThrow();
+    await expect(readBoardLoad(IDEA, "viewerSettings")).resolves.toBeUndefined();
+    expect(getBoardLoadReads).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects every slice when the whole call fails, and lets a later call retry", async () => {
     getBoardLoadReads.mockRejectedValueOnce(new Error("boom"));
     await expect(readBoardLoad(IDEA, "chatSessions")).rejects.toThrow("boom");
@@ -85,6 +97,25 @@ describe("viewer settings on a board page", () => {
     const mod = await import("./viewer-terminal-settings-client");
     expect(await mod.readSharedSetting("viewerModel")).toBe("opus");
     expect(own).not.toHaveBeenCalled();
+    expect(getBoardLoadReads).toHaveBeenCalledTimes(1);
+    window.history.pushState({}, "", "/");
+  });
+});
+
+describe("viewer settings after a failed part of the board call", () => {
+  it("first lookup falls back, a later one calls the plain settings action", async () => {
+    vi.resetModules();
+    getBoardLoadReads.mockReset();
+    const own = vi.fn().mockResolvedValue({ viewerModel: { ok: true, value: "haiku" } });
+    vi.doMock("@/actions/viewer-terminal-settings", () => ({ getViewerTerminalSettings: own }));
+    vi.doMock("@/actions/board-load-reads", () => ({ getBoardLoadReads: () => getBoardLoadReads() }));
+    getBoardLoadReads.mockResolvedValue({ ...bundle(), viewerSettings: { ok: false } });
+    window.history.pushState({}, "", `/ideas/${IDEA}/board`);
+    const mod = await import("./viewer-terminal-settings-client");
+    await expect(mod.readSharedSetting("viewerModel")).rejects.toThrow();
+    expect(own).not.toHaveBeenCalled();
+    expect(await mod.readSharedSetting("viewerModel")).toBe("haiku");
+    expect(own).toHaveBeenCalledTimes(1);
     expect(getBoardLoadReads).toHaveBeenCalledTimes(1);
     window.history.pushState({}, "", "/");
   });
