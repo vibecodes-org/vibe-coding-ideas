@@ -436,17 +436,18 @@ describe("sessionTabNamesForMessages (the tab behind a reply)", () => {
   it("names the tab of each reply whose session is found, and skips the rest", async () => {
     const names = await sessionTabNamesForMessages(db().client as never, "i1", ["m1", "m2"]);
     expect(names.get("m1")).toBe("Fix login");
-    expect(names.has("m2")).toBe(false);
+    expect(names.has("m2")).toBe(false); // no session found for it
   });
 
-  it("names nothing for a tab with no name or card title (its fallback name holds part of the session id)", async () => {
+  it("names a tab with no name or card title by the four characters its tab ends in, never the full id", async () => {
     const f = fakeSupabase({
       tables: {
         team_chat_message_sessions: () => ({ data: [{ message_id: "m1", sid: "abcd1234", user_id: "u1" }] }),
         terminal_sessions: () => ({ data: [{ sid: "abcd1234", user_id: "u1", display_name: " ", task_title: null }] }),
       },
     });
-    expect((await sessionTabNamesForMessages(f.client as never, "i1", ["m1"])).size).toBe(0);
+    const names = await sessionTabNamesForMessages(f.client as never, "i1", ["m1"]);
+    expect(names.get("m1")).toBe("abcd");
   });
 
   it("names nothing when the session belongs to someone else", async () => {

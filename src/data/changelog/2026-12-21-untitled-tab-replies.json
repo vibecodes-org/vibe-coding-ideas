@@ -1,0 +1,9 @@
+{
+  "title": "Replies from untitled tabs say which tab too",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "A reply from a session tab you haven't named, and that didn't start from a card, now ends with the four characters shown at the end of that tab's name (for example \"· a3f9\"), so two such tabs can be told apart in the chat and on Telegram."
+    }
+  ]
+}
