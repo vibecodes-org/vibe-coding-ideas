@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTerminalModel } from "@/actions/profile";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 
 // Module-level cache mirroring use-viewer-model-tier-map.ts's pattern —
 // fetched once per session rather than once per mount. `undefined` = not yet
@@ -12,7 +12,7 @@ const listeners = new Set<(model: string | null) => void>();
 
 function fetchOnce(): Promise<string | null> {
   if (!inFlight) {
-    inFlight = getTerminalModel()
+    inFlight = readSharedSetting("viewerModel")
       .then((model) => {
         cachedModel = model;
         return model;

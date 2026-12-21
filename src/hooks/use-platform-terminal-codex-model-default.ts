@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  getPlatformTerminalCodexModelDefaultAction,
-  type PlatformTerminalCodexModelAudit,
-} from "@/actions/admin-platform";
+import { type PlatformTerminalCodexModelAudit } from "@/actions/admin-platform";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 
 type Pair = PlatformTerminalCodexModelAudit["value"];
 let cachedDefault: Pair | undefined;
@@ -13,7 +11,7 @@ const listeners = new Set<(pair: Pair) => void>();
 
 function fetchOnce(): Promise<Pair> {
   if (!inFlight) {
-    inFlight = getPlatformTerminalCodexModelDefaultAction()
+    inFlight = readSharedSetting("platformCodexModel")
       .then((pair) => (cachedDefault = pair))
       .catch(() => (cachedDefault = null));
   }

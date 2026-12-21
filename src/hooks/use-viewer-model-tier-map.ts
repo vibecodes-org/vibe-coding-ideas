@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getModelTierMap, getAgentAwareModelTierMap } from "@/actions/profile";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 import type { ModelTierMap } from "@/lib/constants";
 import type { AgentAwareUserModelTierMap } from "@/lib/platform-model-defaults";
 
@@ -14,7 +14,7 @@ const listeners = new Set<(map: ModelTierMap | null) => void>();
 
 function fetchOnce(): Promise<ModelTierMap | null> {
   if (!inFlight) {
-    inFlight = getModelTierMap()
+    inFlight = readSharedSetting("viewerTierMap")
       .then((map) => {
         cachedMap = map;
         return map;
@@ -85,7 +85,7 @@ const agentAwareListeners = new Set<(map: AgentAwareUserModelTierMap) => void>()
 
 function fetchAgentAwareOnce(): Promise<AgentAwareUserModelTierMap> {
   if (!agentAwareInFlight) {
-    agentAwareInFlight = getAgentAwareModelTierMap()
+    agentAwareInFlight = readSharedSetting("viewerAgentAwareTierMap")
       .then((map) => {
         cachedAgentAwareMap = map;
         return map;

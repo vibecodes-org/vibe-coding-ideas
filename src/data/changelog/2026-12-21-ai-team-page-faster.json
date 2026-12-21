@@ -1,0 +1,13 @@
+{
+  "title": "Boards and the AI Team page open much faster",
+  "items": [
+    {
+      "type": "fix",
+      "description": "The AI Team page now shows your agents straight away instead of spinning for 15 seconds or more. Only the Workflow Roles box waits for its matches, with its own small loading line."
+    },
+    {
+      "type": "improvement",
+      "description": "Boards now load your terminal and model preferences in one go instead of a long line of separate requests, so everything on the page gets going sooner."
+    }
+  ]
+}

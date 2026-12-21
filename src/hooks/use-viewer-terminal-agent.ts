@@ -9,11 +9,11 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
-  getTerminalAgent,
   updateTerminalAgent,
   getTerminalAgentToastSeen,
   markTerminalAgentToastSeen,
 } from "@/actions/profile";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 import { normalizeAgent, type LaunchAgent } from "@/lib/terminal/agent-launch";
 import { AGENT_LABEL } from "@/lib/terminal/agent-copy";
 
@@ -26,7 +26,7 @@ const listeners = new Set<(agent: LaunchAgent) => void>();
 
 function fetchOnce(): Promise<LaunchAgent> {
   if (!inFlight) {
-    inFlight = getTerminalAgent()
+    inFlight = readSharedSetting("viewerAgent")
       .then((agent) => {
         cachedAgent = agent;
         return agent;

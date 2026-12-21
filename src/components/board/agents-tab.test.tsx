@@ -126,7 +126,8 @@ describe("AgentsTab Updating matches note", () => {
   it("does not show on first load", async () => {
     mocked.mockReset().mockResolvedValue(cov("Atlas") as never);
     render(<AgentsTab {...props} ideaAgentDetails={[a]} />);
-    expect(await screen.findByText("Workflow Roles")).toBeInTheDocument();
+    // The roles box's own heading also shows while loading; wait for the loaded panel's line.
+    expect(await screen.findByText("Which of your agents handle each workflow role")).toBeInTheDocument();
     expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
   });
 
@@ -183,5 +184,56 @@ describe("AgentsTab Updating matches note", () => {
     await act(async () => d2.resolve(cov("Newest")));
     await waitFor(() => expect(screen.queryByText(NOTE)).not.toBeInTheDocument());
     expect(screen.getByText("Newest")).toBeInTheDocument();
+  });
+});
+
+describe("AgentsTab shows the agent cards before role matching finishes (card 1174)", () => {
+  const agent = {
+    id: "ia-1",
+    bot_id: BOT,
+    added_by: "u1",
+    bot: { id: BOT, name: "Atlas", role: "Engineer", avatar_url: null, owner: { id: "u1", full_name: "Nick" } },
+  } as unknown as IdeaAgentWithDetails;
+  const props = {
+    ideaId: "idea-1",
+    ideaAgentDetails: [agent],
+    userBotProfiles: [],
+    currentUserId: "u1",
+    isAuthor: true,
+    isTeamMember: true,
+    isReadOnly: false,
+  };
+  const mocked = vi.mocked(getRoleCoverage);
+
+  it("shows the cards and stats while role coverage is still pending, with a small loading line in the roles box", async () => {
+    let resolve!: (v: never) => void;
+    mocked.mockReset().mockReturnValue(new Promise((r) => (resolve = r as never)) as never);
+    render(<AgentsTab {...props} />);
+
+    expect(await screen.findByText("1045")).toBeInTheDocument();
+    expect(screen.getByText("Atlas")).toBeInTheDocument();
+    expect(screen.getByText("Finding matches…")).toBeInTheDocument();
+
+    await act(async () => resolve([] as never));
+    await waitFor(() => expect(screen.queryByText("Finding matches…")).not.toBeInTheDocument());
+  });
+
+  it("clears the loading line when role matching fails", async () => {
+    mocked.mockReset().mockRejectedValue(new Error("boom"));
+    render(<AgentsTab {...props} />);
+    await waitFor(() => expect(screen.queryByText("Finding matches…")).not.toBeInTheDocument());
+    expect(await screen.findByText("Atlas")).toBeInTheDocument();
+  });
+
+  it("stops the spinner and shows an error when a stats read throws", async () => {
+    mocked.mockReset().mockResolvedValue([] as never);
+    vi.mocked(toast.error).mockClear();
+    vi.spyOn(client, "from").mockImplementationOnce(() => {
+      throw new Error("db down");
+    });
+    render(<AgentsTab {...props} />);
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn't load agent activity"));
+    expect(await screen.findByText("Atlas")).toBeInTheDocument();
   });
 });

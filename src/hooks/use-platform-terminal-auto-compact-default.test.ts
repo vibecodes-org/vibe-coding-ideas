@@ -3,9 +3,21 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 
 const mockAction = vi.fn();
 
-vi.mock("@/actions/admin-platform", () => ({
-  getPlatformTerminalAutoCompactDefaultAction: (agent: string) => mockAction(agent),
-}));
+vi.mock("@/actions/viewer-terminal-settings", () => {
+  const settle = async (run: () => unknown) => {
+    try {
+      return { ok: true, value: await run() };
+    } catch {
+      return { ok: false };
+    }
+  };
+  return {
+    getViewerTerminalSettings: async () => ({
+    platformAutoCompactClaude: await settle(() => mockAction("claude")),
+    platformAutoCompactCodex: await settle(() => mockAction("codex")),
+    }),
+  };
+});
 
 afterEach(() => {
   vi.resetModules();

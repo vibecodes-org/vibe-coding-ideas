@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getPlatformTerminalAutoCompactDefaultAction } from "@/actions/admin-platform";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 import type { AutoCompactAgent } from "@/lib/terminal/auto-compact";
 
 // Module-level cache per agent, shared by every mounted consumer (Settings'
@@ -16,7 +16,7 @@ const listeners: Record<AutoCompactAgent, Set<(window: number | null) => void>> 
 
 function fetchOnce(agent: AutoCompactAgent): Promise<number | null> {
   if (!inFlight[agent]) {
-    inFlight[agent] = getPlatformTerminalAutoCompactDefaultAction(agent)
+    inFlight[agent] = readSharedSetting(agent === "claude" ? "platformAutoCompactClaude" : "platformAutoCompactCodex")
       .then((window) => {
         cachedDefault[agent] = window;
         return window;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTerminalAutoAccept } from "@/actions/profile";
+import { readSharedSetting } from "@/lib/viewer-terminal-settings-client";
 
 // Module-level cache mirroring use-viewer-terminal-model.ts's pattern —
 // fetched once per session rather than once per mount. `undefined` = not yet
@@ -12,7 +12,7 @@ const listeners = new Set<(autoAccept: boolean) => void>();
 
 function fetchOnce(): Promise<boolean> {
   if (!inFlight) {
-    inFlight = getTerminalAutoAccept()
+    inFlight = readSharedSetting("viewerAutoAccept")
       .then((autoAccept) => {
         cachedAutoAccept = autoAccept;
         return autoAccept;

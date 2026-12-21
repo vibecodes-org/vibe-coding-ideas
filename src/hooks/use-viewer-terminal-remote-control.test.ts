@@ -3,9 +3,20 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 
 const mockGetTerminalRemoteControl = vi.fn();
 
-vi.mock("@/actions/profile", () => ({
-  getTerminalRemoteControl: () => mockGetTerminalRemoteControl(),
-}));
+vi.mock("@/actions/viewer-terminal-settings", () => {
+  const settle = async (run: () => unknown) => {
+    try {
+      return { ok: true, value: await run() };
+    } catch {
+      return { ok: false };
+    }
+  };
+  return {
+    getViewerTerminalSettings: async () => ({
+    viewerRemoteControl: await settle(() => mockGetTerminalRemoteControl()),
+    }),
+  };
+});
 
 // Each test needs a fresh module (the cache is module-level state), so reset
 // the module registry between tests rather than sharing cachedRemoteControl.
