@@ -3,7 +3,7 @@ import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { nudgeSessionForChat } from "@/lib/terminal/chat-nudge";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
-import { resolveSessionName } from "@/lib/terminal/resolve-session-name";
+import { resolveSessionName, shortSessionId } from "@/lib/terminal/resolve-session-name";
 import { fetchChatRoster } from "./post";
 import { SESSION_TOOL_NAMES, parseSessionTool, type SessionTool } from "./session-label";
 
@@ -495,11 +495,12 @@ export async function sessionTabNamesForMessages(
   const bySid = new Map((Array.isArray(rows) ? rows : []).map((r) => [r.sid, r]));
   for (const l of links) {
     const r = bySid.get(l.sid);
-    // Only a name someone gave the tab, or its card's title. The fallback name carries part of
-    // the session id, which must never leave the server (see the 00230 migration).
-    if (r && r.user_id === l.user_id && (r.display_name?.trim() || r.task_title?.trim())) {
-      out.set(l.message_id, tabName(r));
-    }
+    if (!r || r.user_id !== l.user_id) continue;
+    // A name someone gave the tab, or its card's title. A tab with neither shows the four
+    // characters the tab bar ends in ("a3f9"), so two untitled tabs can still be told apart.
+    // Nick chose that on 21 Dec, knowing the team and Telegram see those four characters. The
+    // full session id still never leaves the server.
+    out.set(l.message_id, r.display_name?.trim() || r.task_title?.trim() ? tabName(r) : shortSessionId(r.sid));
   }
   return out;
 }
