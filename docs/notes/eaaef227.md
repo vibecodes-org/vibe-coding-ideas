@@ -33,7 +33,7 @@ Status: built, tests passing, PR open (see PR).
 Live check (unauthenticated-neutral, new tab, plain board load): 8 server-action POSTs, strictly one after another, ~0.6s each, finishing ~6.1s after navigation. Role coverage joins the back of this queue. A unit test counts calls instead (below).
 
 ### Root cause
-Same as stage 1: Next runs a client's server actions one at a time. After stage 1 the board still fired these separately on load: `getTeamChatSummary`, `listMyChatSessions`, `getMyChatAppGuess` (team-chat-provider mount effects), `getUserRecentBoards` (board-switcher), and the one viewer-settings call. (The remaining POSTs up to 8-9 are visibility/focus beats and conditional calls; not load reads.)
+Same as stage 1: Next runs a client's server actions one at a time. After stage 1 the board still fired these separately on load: `getTeamChatSummary`, `listMyChatSessions`, `getMyChatAppGuess` (team-chat-provider mount effects), `getUserRecentBoards` (board-switcher), and the one viewer-settings call. See "Every load-time call, identified" below for the full list.
 
 ### Decisions
 1. New read-only action `getBoardLoadReads(ideaId)` (`src/actions/board-load-reads.ts`) just calls those five existing actions in parallel, each settled alone as `{ok,value}|{ok:false}`. No auth change: every inner action keeps its own sign-in check and reads only what the viewer can already read.
@@ -46,3 +46,13 @@ Same as stage 1: Next runs a client's server actions one at a time. After stage 
 - Failed before, pass after: `team-chat-provider-board-load.test.tsx` "makes no server call of its own for the summary, sessions or app guess" (failed on the old provider).
 - New: `src/lib/board-load-reads-client.test.ts` (one call serves every slice, one-shot behaviour, failure handling, viewer settings ride along).
 - Live before/after numbers to be re-measured after deploy.
+
+### Every load-time call, identified (live, by Next-Action id, mapped from the production chunks)
+Method: wrapped `fetch` to log the `next-action` header ids, loaded the board in a same-origin frame (patched before hydration) and separately fired focus/visibility events in the top window, then matched each id to its function in the production JS chunks.
+- Plain board load, exactly 5 calls, all now folded into the one call: `getUserRecentBoards`, `getViewerTerminalSettings`, `getTeamChatSummary`, `listMyChatSessions`, `getMyChatAppGuess`.
+- The earlier live count of 8 included 3 more calls that fire when the tab gets focus or becomes visible, which a freshly opened tab does at once: `pingAppVersion`, `touchTeamChat`, and a second `getTeamChatSummary` (the chat's here-now beat).
+- Why those 3 stay separate:
+  - `touchTeamChat` is a write (saves "here now" and the read time).
+  - `pingAppVersion` is a deliberate no-op probe: it exists to see whether this tab can still reach the server's actions at all, so it must be its own plain call.
+  - The beat's `getTeamChatSummary` is a repeat of the read already made at mount (for a chat that is closed) and runs right before the `touchTeamChat` write in the same step; folding it would mean changing the heartbeat's write logic, which this stage does not touch.
+- Role coverage is requested only when the AI Team tab opens, after the load calls above have drained, so it now queues behind at most those 3 focus-triggered calls.
