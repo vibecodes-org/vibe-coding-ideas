@@ -67,6 +67,7 @@ import {
   MAX_PER_CARD_REFETCH,
   COVER_URL_TTL_SECONDS,
 } from "@/lib/board-refetch";
+import { seedSignedUrl } from "@/lib/signed-url-cache";
 import { createClient } from "@/lib/supabase/client";
 import { POSITION_GAP } from "@/lib/constants";
 import { getDueDateStatus } from "@/lib/utils";
@@ -421,7 +422,8 @@ export function KanbanBoard({
   useEffect(() => {
     setCoverImageUrls(initialCoverImageUrls);
     const now = Date.now();
-    for (const path of Object.keys(initialCoverImageUrls)) {
+    for (const [path, url] of Object.entries(initialCoverImageUrls)) {
+      seedSignedUrl(path, url);
       if (!coverSignedAtRef.current.has(path)) coverSignedAtRef.current.set(path, now);
     }
   }, [initialCoverImageUrls]);
@@ -638,7 +640,10 @@ export function KanbanBoard({
   }, []);
   const noteCoverUrls = useCallback((urls: Record<string, string>) => {
     const now = Date.now();
-    for (const path of Object.keys(urls)) coverSignedAtRef.current.set(path, now);
+    for (const [path, url] of Object.entries(urls)) {
+      coverSignedAtRef.current.set(path, now);
+      seedSignedUrl(path, url);
+    }
     if (Object.keys(urls).length > 0) setCoverImageUrls((prev) => ({ ...prev, ...urls }));
   }, []);
 

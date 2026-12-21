@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { getOrCreateSignedUrl } from "@/lib/signed-url-cache";
 import { createClient } from "@/lib/supabase/client";
 import { logger } from "@/lib/logger";
 import { formatRelativeTime } from "@/lib/utils";
@@ -165,7 +166,7 @@ export function TaskAttachmentsSection({
     const uniqueName = `${crypto.randomUUID()}.${ext}`;
     const storagePath = `${ideaId}/${taskId}/${uniqueName}`;
 
-    const { error: uploadError } = await supabase.storage.from("task-attachments").upload(storagePath, file);
+    const { error: uploadError } = await supabase.storage.from("task-attachments").upload(storagePath, file, { cacheControl: "31536000" });
 
     if (uploadError) {
       logger.error("Upload failed", { error: uploadError.message, taskId, fileName: file.name });
@@ -284,10 +285,11 @@ export function TaskAttachmentsSection({
 
   async function handlePreview(attachment: BoardTaskAttachment) {
     const supabase = createClient();
-    const { data } = await supabase.storage.from("task-attachments").createSignedUrl(attachment.storage_path, 300);
-
-    if (data?.signedUrl) {
-      setPreviewUrl(data.signedUrl);
+    try {
+      setPreviewUrl(await getOrCreateSignedUrl(supabase, attachment.storage_path));
+    } catch (err) {
+      logger.warn("Attachment preview failed", { error: err instanceof Error ? err.message : String(err) });
+      toast.error("Couldn't open the picture");
     }
   }
 

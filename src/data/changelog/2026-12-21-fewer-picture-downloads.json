@@ -1,0 +1,9 @@
+{
+  "title": "Card pictures no longer download over and over",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "Opening a card, previewing a picture or having the board update around you now reuses pictures your browser already has, instead of downloading them again each time. Boards with pictures load faster and use far less data."
+    }
+  ]
+}
