@@ -6988,7 +6988,7 @@ describe("applyWorkflowTemplate - a stopped card stays stopped (card 1160)", () 
   it("refuses to put a new workflow on a card whose step the try limit stopped, and creates nothing", async () => {
     const { ctx, inserts } = build({ id: STEP_ID, claim_count: MAX_STEP_CLAIMS });
     await expect(applyWorkflowTemplate(ctx, { task_id: TASK_ID, template_id: TEMPLATE })).rejects.toThrow(
-      /Only the person can carry on, by pressing Retry/
+      /call retry_step on the stopped step/
     );
     expect(inserts).toEqual([]);
   });

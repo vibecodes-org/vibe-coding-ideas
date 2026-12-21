@@ -414,6 +414,7 @@ export default function McpIntegrationPage() {
                   { name: "fail_step", description: "Fail a step with optional cascade rejection to an earlier step" },
                   { name: "skip_step", description: "Skip a pending step that isn't applicable" },
                   { name: "approve_step", description: "Approve a step awaiting human review (humans only)" },
+                  { name: "retry_step", description: "Restart a failed or stopped step for another round of tries (humans only, on your say-so)" },
                   { name: "add_step_comment", description: "Add a comment to a workflow step" },
                   { name: "rematch_workflow_agents", description: "Re-match unmatched pending steps against the agent team" },
                   { name: "reset_workflow", description: "Reset all steps to pending and restart the workflow" },

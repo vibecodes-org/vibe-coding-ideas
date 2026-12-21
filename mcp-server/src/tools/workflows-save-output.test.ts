@@ -4,8 +4,6 @@
 // exact writes (and the guards on them).
 import { describe, it, expect, vi } from "vitest";
 import { createHash } from "crypto";
-import { readdirSync, readFileSync } from "fs";
-import { join } from "path";
 import type { McpContext } from "../context";
 import { mintClaimToken, mintWorkToken, hashClaimToken } from "../claim-token";
 import {
@@ -480,15 +478,5 @@ describe("save_step_output / complete_step - the try limit inside one start (car
     const { ctx, ops } = setup(stepRow({ claim_count: MAX_STEP_CLAIMS, output: "saved" }));
     await completeStep(ctx, { step_id: STEP_ID, claim_token: CT.token, usage_unavailable: "test" } as never).catch(() => undefined);
     expect(stepWrites(ops).some((o) => (o.payload as { status?: string })?.status === "failed")).toBe(false);
-  });
-});
-
-describe("only a person on the website can zero the try count (card 1160)", () => {
-  it("no MCP tool (anything an AI or API token can reach) ever writes claim_count to zero", () => {
-    const dir = __dirname;
-    const offenders = readdirSync(dir)
-      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
-      .filter((f) => /claim_count\s*:\s*0\b/.test(readFileSync(join(dir, f), "utf8")));
-    expect(offenders).toEqual([]);
   });
 });

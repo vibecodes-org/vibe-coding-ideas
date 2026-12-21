@@ -83,6 +83,7 @@ const EXPECTED_TOOL_NAMES = [
   "skip_step",
   "update_step",
   "approve_step",
+  "retry_step",
   "add_step_comment",
   "rematch_workflow_agents",
   "reset_workflow",
@@ -106,13 +107,13 @@ function createMockServer() {
 }
 
 describe("registerTools", () => {
-  it("registers exactly 95 tools", () => {
+  it("registers exactly 96 tools", () => {
     const server = createMockServer();
     const getContext = vi.fn();
 
     registerTools(server, getContext);
 
-    expect(server.registerTool).toHaveBeenCalledTimes(95);
+    expect(server.registerTool).toHaveBeenCalledTimes(96);
   });
 
   it("declares a result size limit on sync_board_agents so its file isn't saved to disk", () => {

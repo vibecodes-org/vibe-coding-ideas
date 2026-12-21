@@ -36,7 +36,7 @@ export async function buildWorkflowInstruction(
   if (nextOpen?.status === "failed") {
     return (
       `This task's workflow has stopped: step ${nextOpen.step_order ?? ""} "${nextOpen.title}" failed. ` +
-      `Do NOT claim further steps or begin implementation. Tell the user; they can retry the failed step on the card, or send the work back.`
+      `Do NOT claim further steps or begin implementation. Tell the user and ask if they want it retried; only on their yes in chat, call retry_step on the failed step (or they can press Retry on the card, or send the work back).`
     );
   }
   if (pendingCount > 0) {

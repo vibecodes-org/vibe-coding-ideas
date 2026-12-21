@@ -1,0 +1,9 @@
+{
+  "title": "Tell Claude to retry a stopped step",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "When a workflow step is stopped for using up its tries, you no longer have to open the card and press Retry. Just tell Claude in chat to retry it (for example \"go for it\") and it restarts the step with a fresh set of tries. Claude only does this when you ask, and it leaves a note on the step saying it was restarted on your say-so."
+    }
+  ]
+}

@@ -1044,7 +1044,7 @@ export async function applyWorkflowTemplate(
 
   // Card 1160: a card whose step the try limit stopped stays stopped. A fresh
   // run would start every step at 0 tries, so an AI could dodge the limit; only
-  // the person (Retry on the card) may carry on.
+  // the person (retry_step on their say-so, or Retry on the card) may carry on.
   const { data: stoppedStep } = await ctx.supabase
     .from("task_workflow_steps")
     .select("id, claim_count")
@@ -1056,7 +1056,7 @@ export async function applyWorkflowTemplate(
   if (stoppedStep && ((stoppedStep as { claim_count?: number | null }).claim_count ?? 0) >= MAX_STEP_CLAIMS) {
     throw new Error(
       "A step on this task was stopped automatically for using too many tries. A new workflow cannot be applied " +
-        "to get round that. Only the person can carry on, by pressing Retry on the step on the card."
+        "to get round that. Only the person can allow more tries. Ask them in chat; if they say yes (retry / go for it), call retry_step on the stopped step."
     );
   }
 
@@ -1346,7 +1346,8 @@ async function completeRunAndMoveCard(
  * claim_next_step refuses to start a step already at the limit; a save that
  * would go over the limit, and complete_step on a step over it, stop the step
  * too. This is the only place the number lives. Only a person on the website
- * clears the count (Retry, full reset, sending a step back); no MCP tool does.
+ * clears the count (Retry, full reset, sending a step back); over MCP only retry_step does,
+ * and only on the person's say-so in chat.
  */
 export const MAX_STEP_CLAIMS = 2;
 
@@ -1355,15 +1356,15 @@ function stoppedReason(title: string, tries: number): string {
   return (
     `Stopped automatically: step "${title}" has used ${tries} tries without finishing ` +
     `(limit ${MAX_STEP_CLAIMS}; each start and each extra saved write-up counts). It may be going round in circles ` +
-    `between build and review, using up your Claude allowance. Check the latest feedback, then press Retry on the ` +
-    `step to allow another ${MAX_STEP_CLAIMS} tries, or change the plan.`
+    `between build and review, using up your Claude allowance. Check the latest feedback. Ask the person in chat whether to carry on; if they say yes, call retry_step on this ` +
+    `step to allow another ${MAX_STEP_CLAIMS} tries (they can also press Retry on the card), or change the plan.`
   );
 }
 
 /**
  * Card 1160: stop a looping step. The step becomes "failed" with both tokens
  * cleared, the run fails, and a plain comment says why. Only a person's action
- * on the website clears it (and zeroes claim_count), so no AI session restarts it.
+ * (Retry on the website, or retry_step on their say-so in chat) clears it and zeroes claim_count; an AI never restarts it on its own.
  */
 async function stopStepAtLimit(
   ctx: McpContext,
@@ -1423,7 +1424,7 @@ export async function claimNextStep(
       done: false,
       workflow_stopped: true,
       failed_step: { id: nextOpen.id, title: nextOpen.title, step_order: nextOpen.step_order },
-      instruction: `Step ${nextOpen.step_order ?? ""} "${nextOpen.title}" failed and this workflow has stopped. Do not start later steps. Tell the user; they can retry the failed step on the card, or send the work back.`,
+      instruction: `Step ${nextOpen.step_order ?? ""} "${nextOpen.title}" failed and this workflow has stopped. Do not start later steps. Tell the user and ask if they want it retried; only on their yes in chat, call retry_step on the failed step (or they can press Retry on the card, or send the work back).`,
     };
   }
 
@@ -1436,7 +1437,7 @@ export async function claimNextStep(
       workflow_stopped: true,
       round_limit_reached: true,
       failed_step: { id: nextOpen.id, title: nextOpen.title, step_order: nextOpen.step_order },
-      instruction: `${reason} Do not claim or start any step on this card. Tell the user in plain words: what step, how many tries, and that only they can allow more by pressing Retry on the card.`,
+      instruction: `${reason} Do not claim or start any step on this card. Tell the user in plain words: what step, how many tries, and ask if they want another go. Only on their yes in chat, call retry_step on that step (never on your own).`,
     };
   }
 
@@ -2169,7 +2170,7 @@ export async function completeStep(
   }
 
   // Card 1160: a step over its try limit cannot be finished by an AI; it is
-  // stopped and waits for the person (Retry on the card).
+  // stopped and waits for the person (retry_step on their say-so, or Retry on the card).
   const usedTries = (step as { claim_count?: number | null }).claim_count ?? 0;
   if (usedTries > MAX_STEP_CLAIMS) {
     const stepRow = step as { id: string; title?: string; run_id: string | null; idea_id: string | null };
@@ -2180,7 +2181,7 @@ export async function completeStep(
       params.step_id
     );
     throw new Error(
-      `${reason} Nothing was completed. Do not claim or start any step on this card. Tell the user in plain words that only they can allow more by pressing Retry on the card.`
+      `${reason} Nothing was completed. Do not claim or start any step on this card. Tell the user in plain words and ask if they want another go. Only on their yes in chat, call retry_step on that step (never on your own).`
     );
   }
 
