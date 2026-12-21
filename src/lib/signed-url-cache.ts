@@ -24,6 +24,15 @@ interface Entry {
   expiresAt: number;
 }
 
+/**
+ * The store is for the browser only. On the server one module instance serves
+ * many requests and users, so remembering there would hand one request another's
+ * addresses (and mismatch the browser's first render). No window = no store.
+ */
+function inBrowser(): boolean {
+  return typeof window !== "undefined";
+}
+
 const cache = new Map<string, Entry>();
 const inFlight = new Map<string, Promise<string>>();
 
@@ -37,6 +46,7 @@ export function seedSignedUrl(path: string, url: string, ttlSeconds = SIGNED_URL
 }
 
 function seedOne(path: string, url: string, ttlSeconds: number): boolean {
+  if (!inBrowser()) return false;
   if (fresh(cache.get(path))) return false; // keep the address the browser may already hold
   cache.set(path, { url, expiresAt: Date.now() + ttlSeconds * 1000 });
   return true;
@@ -49,13 +59,29 @@ function seedOne(path: string, url: string, ttlSeconds: number): boolean {
  * signs all covers again with new tokens; without this each render swapped every
  * card to a new address and the browser downloaded every cover again.
  */
-export function resolveCoverUrls(serverUrls: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
+export interface ResolvedCovers {
+  /** The address to show for each cover path. */
+  urls: Record<string, string>;
+  /** When each of those addresses was really signed (epoch ms), for the board's "still good" stamps. */
+  signedAt: Record<string, number>;
+}
+
+export function resolveCoverUrls(serverUrls: Record<string, string>): ResolvedCovers {
+  if (!inBrowser()) {
+    // Server: nothing remembered, nothing stored. Each request keeps its own addresses.
+    const now = Date.now();
+    const signedAt: Record<string, number> = {};
+    for (const path of Object.keys(serverUrls)) signedAt[path] = now;
+    return { urls: { ...serverUrls }, signedAt };
+  }
+  const urls: Record<string, string> = {};
+  const signedAt: Record<string, number> = {};
   for (const [path, url] of Object.entries(serverUrls)) {
     seedOne(path, url, SIGNED_URL_TTL_SECONDS);
-    out[path] = cache.get(path)?.url ?? url;
+    urls[path] = cache.get(path)?.url ?? url;
+    signedAt[path] = signedAtOf(path) ?? Date.now();
   }
-  return out;
+  return { urls, signedAt };
 }
 
 /** The remembered address for a path, if still good. */
@@ -75,6 +101,16 @@ export function signedAtOf(path: string): number | null {
   return entry ? entry.expiresAt - SIGNED_URL_TTL_SECONDS * 1000 : null;
 }
 
+async function signOnce(supabase: SupabaseClient<Database>, path: string): Promise<string> {
+  const { data, error } = await supabase.storage
+    .from(BUCKET)
+    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+  if (error || !data?.signedUrl) {
+    throw new Error(error?.message ?? "Failed to create signed URL");
+  }
+  return data.signedUrl;
+}
+
 /** Reuse a good address for the path, or sign one (shared between simultaneous callers). Throws on failure. */
 export async function getOrCreateSignedUrl(
   supabase: SupabaseClient<Database>,
@@ -82,18 +118,14 @@ export async function getOrCreateSignedUrl(
 ): Promise<string> {
   const hit = peekSignedUrl(path);
   if (hit) return hit;
+  if (!inBrowser()) return signOnce(supabase, path); // server: sign, remember nothing
   const pending = inFlight.get(path);
   if (pending) return pending;
 
   const promise = (async () => {
-    const { data, error } = await supabase.storage
-      .from(BUCKET)
-      .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
-    if (error || !data?.signedUrl) {
-      throw new Error(error?.message ?? "Failed to create signed URL");
-    }
-    cache.set(path, { url: data.signedUrl, expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000 });
-    return data.signedUrl;
+    const url = await signOnce(supabase, path);
+    cache.set(path, { url, expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000 });
+    return url;
   })().finally(() => inFlight.delete(path));
   inFlight.set(path, promise);
   return promise;
