@@ -11,6 +11,7 @@ import { buildPictureCalls, messageIdsFrom, type PictureCall } from "./telegram/
 import { parsePictures, PICTURE_BUCKET, type ChatPicture } from "@/lib/team-chat/pictures";
 import { parseSessionTool } from "@/lib/team-chat/session-label";
 import { answersTheirTelegram } from "./telegram-answer";
+import { sessionTabNamesForMessages } from "@/lib/team-chat/handover";
 
 type Client = SupabaseClient<Database>;
 type Caller = typeof callTelegram;
@@ -137,12 +138,16 @@ async function handlePost(db: Client, d: ChatAppDelivery, call: Caller) {
     if (answers === null) return readFailed(db, d, "telegram handover");
     if (!answers) return finish(db, d, { state: "skipped", reason: "already read" });
   }
+  // Which tab wrote a session reply; a failed read just leaves the name out.
+  const tabNames =
+    msg.posted_via === "ai_session" ? await sessionTabNamesForMessages(db, d.idea_id, [msg.id]).catch(() => null) : null;
   const kind = msg.posted_via === "ai_session" ? "ai_session" : author?.is_bot || msg.posted_via === "agent" ? "agent" : "person";
   const text = formatCopy({
     projectTitle: idea?.title ?? "Project",
     senderName: author?.full_name?.trim() || "Someone",
     senderKind: kind,
     sessionTool: parseSessionTool(msg.session_tool),
+    sessionName: tabNames?.get(msg.id) ?? null,
     body: msg.body,
     ideaId: d.idea_id,
   });

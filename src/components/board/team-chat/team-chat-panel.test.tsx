@@ -73,6 +73,8 @@ function setCtx(over: Record<string, unknown> = {}) {
     handovers: new Map(),
     sessions: [],
     canMessageSessions: false,
+    sessionNames: new Map(),
+    refreshSessions: vi.fn(),
     sessionsOffered: over.canMessageSessions ?? false,
     draftRequest: null,
     requestDraft: vi.fn(),
@@ -208,6 +210,20 @@ describe("deleted messages and message controls", () => {
     setCtx({ messages: [row("b", { posted_via: "ai_session", session_tool: null })] });
     render(<TeamChatPanel />);
     expect(screen.getByText("AI session")).toBeTruthy();
+  });
+
+  it("adds the tab name to a session's sign-off when known, and splits replies from two tabs", () => {
+    setCtx({
+      messages: [
+        row("a", { posted_via: "ai_session", session_tool: "claude" }),
+        row("b", { posted_via: "ai_session", session_tool: "claude" }),
+      ],
+      sessionNames: new Map([["a", "Fix login"], ["b", "Write docs"]]),
+    });
+    render(<TeamChatPanel />);
+    expect(screen.getByText("· Fix login")).toBeTruthy();
+    expect(screen.getByText("· Write docs")).toBeTruthy();
+    expect(screen.getAllByText("Claude")).toHaveLength(2);
   });
 
   it("does not group an AI session's post with the owner's own typing", () => {

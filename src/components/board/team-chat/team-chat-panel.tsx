@@ -177,12 +177,13 @@ function MessageItem({
   highlighted: boolean;
   readOnly?: boolean;
 }) {
-  const { people, currentUserId, isOwner, edit, remove, handovers, messages, setReplyTo } = useTeamChat();
+  const { people, currentUserId, isOwner, edit, remove, handovers, messages, setReplyTo, sessionNames } = useTeamChat();
   const author = people.get(m.author_id);
   const isMine = m.author_id === currentUserId;
   const isBot = !!author?.is_bot;
   const sessionTool = m.posted_via === "ai_session" ? parseSessionTool(m.session_tool) : null;
   const session = sessionTool ? splitSessionLabel(sessionLabel({ tool: sessionTool, ownerName: author?.full_name })) : null;
+  const tabLabel = session ? (sessionNames.get(m.id) ?? null) : null;
   const canEdit = !readOnly && !m.deleted_at && isMine;
   const canDelete = !readOnly && !m.deleted_at && (isMine || isOwner);
   const [editing, setEditing] = useState(false);
@@ -200,6 +201,7 @@ function MessageItem({
     prev.author_id === m.author_id &&
     prev.posted_via === m.posted_via &&
     (prev.session_tool ?? null) === (m.session_tool ?? null) &&
+    (sessionNames.get(prev.id) ?? null) === (sessionNames.get(m.id) ?? null) &&
     !prev.deleted_at === !m.deleted_at &&
     new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() < GROUP_WINDOW_MS &&
     new Date(prev.created_at).toDateString() === new Date(m.created_at).toDateString();
@@ -282,6 +284,11 @@ function MessageItem({
               {session ? session.name : (author?.full_name ?? author?.email ?? "Someone")}
             </span>
             {session && session.rest && <span className="text-xs text-zinc-400">{session.rest}</span>}
+            {session && tabLabel && (
+              <span className="max-w-[16rem] truncate text-xs text-zinc-500" title={tabLabel}>
+                · {tabLabel}
+              </span>
+            )}
             {tag && (
               <span
                 className={cn(
@@ -497,7 +504,7 @@ function openTools(sessions: { tool: (typeof TOOL_ORDER)[number]; old: boolean }
 }
 
 function Composer() {
-  const { ideaId, mentionable, currentUserId, send, sessions, replyTo, setReplyTo, people, canMessageSessions, sessionsOffered, draftRequest } = useTeamChat();
+  const { ideaId, mentionable, currentUserId, send, sessions, refreshSessions, replyTo, setReplyTo, people, canMessageSessions, sessionsOffered, draftRequest } = useTeamChat();
   // With no session open the name is the tool a launch from here would start.
   const launchTool = useViewerTerminalAgent() ?? "claude";
   const [content, setContent] = useState("");
@@ -587,6 +594,8 @@ function Composer() {
   function detectMention(value: string, pos: number) {
     const match = value.slice(0, pos).match(/(?:^|[\s])@(\S*)$/);
     if (match) {
+      // The @ list just opened: re-read your open sessions so a new tab shows without waiting.
+      if (mentionQuery === null) refreshSessions();
       setMentionQuery(match[1]);
       setMentionIndex(0);
     } else {

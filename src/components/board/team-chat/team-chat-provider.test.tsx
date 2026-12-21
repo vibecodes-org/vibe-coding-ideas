@@ -17,6 +17,7 @@ const actions = vi.hoisted(() => ({
   getTeamChatContext: vi.fn(),
   listMyChatSessions: vi.fn().mockResolvedValue({ ok: true, sessions: [] }),
   getMyChatAppGuess: vi.fn().mockResolvedValue({ ok: true, recentEnough: false }),
+  getChatSessionNames: vi.fn().mockResolvedValue({}),
 }));
 vi.mock("@/actions/team-chat", () => actions);
 
@@ -958,5 +959,26 @@ describe("talking about sessions when none is open (the app-version guess)", () 
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(text("can")).toBe("false");
     expect(text("offered")).toBe("true");
+  });
+});
+
+describe("the tab name on a session's reply (card 1158 follow-up)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("asks again a few seconds later when a live reply comes back unnamed, then shows the name", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    actions.getChatSessionNames.mockResolvedValueOnce({}).mockResolvedValueOnce({ m030: "Fix login" });
+    mount();
+    await flush();
+    await incoming({ ...row(30, "me"), posted_via: "ai_session", session_tool: "claude" } as never);
+    await flush();
+    expect(actions.getChatSessionNames).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("· Fix login")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(actions.getChatSessionNames).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("· Fix login")).toBeTruthy();
+    // Two tries at most: a reply with no name is not asked about again.
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(actions.getChatSessionNames).toHaveBeenCalledTimes(2);
   });
 });

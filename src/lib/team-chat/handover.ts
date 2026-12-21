@@ -47,6 +47,15 @@ export function tabName(r: Pick<SessionRow, "sid" | "display_name" | "task_title
   return resolveSessionName({ displayName: r.display_name, taskTitle: r.task_title, ideaTitle, sessionId: r.sid });
 }
 
+/**
+ * A Mac's name as people say it: the computer's network name without ".local" and with spaces
+ * for dashes, so "Studio-Mac-mini.local" reads "Studio Mac mini" (card 1158 follow-up).
+ */
+export function friendlyMachineName(raw: string | null | undefined): string | null {
+  const name = (raw ?? "").trim().replace(/\.local\.?$/i, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  return name || null;
+}
+
 /** Which sessions may be offered. A hint only: the Mac app's claim is what really decides. */
 export function readySessions(rows: SessionRow[], now = Date.now(), ideaTitle?: string | null): ReadySession[] {
   return rows
@@ -65,7 +74,7 @@ export function readySessions(rows: SessionRow[], now = Date.now(), ideaTitle?: 
     .map((r) => ({
       sid: r.sid,
       tool: r.agent as SessionTool,
-      machine: (r.chat_machine ?? r.machine_label)?.trim() || null,
+      machine: r.chat_machine ? friendlyMachineName(r.chat_machine) : r.machine_label,
       tab: tabName(r, ideaTitle),
       createdAt: r.created_at,
     }))
@@ -89,7 +98,7 @@ export function choosableSessions(rows: SessionRow[], now = Date.now(), ideaTitl
     .map((r) => ({
       sid: r.sid,
       tool: r.agent as SessionTool,
-      machine: (r.chat_machine ?? r.machine_label)?.trim() || null,
+      machine: r.chat_machine ? friendlyMachineName(r.chat_machine) : r.machine_label,
       tab: tabName(r, ideaTitle),
       createdAt: r.created_at,
       closed: r.status !== "active" || Date.parse(r.expires_at) <= now,
@@ -448,4 +457,49 @@ export async function cancelHandover(service: Client, id: string, ownerId: strin
     .in("state", ["choosing", "waiting"])
     .select("id");
   return (data?.length ?? 0) > 0;
+}
+
+/**
+ * The tab name of the session that wrote each of these messages (card 1158 follow-up: a reply
+ * says which tab it came from). Only the server knows which session wrote a message, and only a
+ * session of this project whose owner matches the recorded one is named. Anything not found, or a
+ * failed read, is left out: the reply then shows without a tab name.
+ */
+export async function sessionTabNamesForMessages(
+  service: Client,
+  ideaId: string,
+  messageIds: string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const ids = Array.from(new Set(messageIds)).slice(0, 200);
+  if (ids.length === 0) return out;
+  const { data: links, error } = await service
+    .from("team_chat_message_sessions")
+    .select("message_id, sid, user_id")
+    .in("message_id", ids);
+  if (error) {
+    logger.warn("Could not read which sessions wrote chat messages", { error: error.message });
+    return out;
+  }
+  if (!Array.isArray(links) || links.length === 0) return out;
+  const sids = Array.from(new Set(links.map((l) => l.sid)));
+  const { data: rows, error: rowsErr } = await service
+    .from("terminal_sessions")
+    .select("sid, user_id, display_name, task_title")
+    .eq("idea_id", ideaId)
+    .in("sid", sids);
+  if (rowsErr) {
+    logger.warn("Could not read session names for chat messages", { error: rowsErr.message });
+    return out;
+  }
+  const bySid = new Map((Array.isArray(rows) ? rows : []).map((r) => [r.sid, r]));
+  for (const l of links) {
+    const r = bySid.get(l.sid);
+    // Only a name someone gave the tab, or its card's title. The fallback name carries part of
+    // the session id, which must never leave the server (see the 00230 migration).
+    if (r && r.user_id === l.user_id && (r.display_name?.trim() || r.task_title?.trim())) {
+      out.set(l.message_id, tabName(r));
+    }
+  }
+  return out;
 }

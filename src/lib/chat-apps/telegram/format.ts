@@ -24,6 +24,8 @@ export interface CopyInput {
   senderKind: "person" | "agent" | "ai_session";
   /** Which AI tool an AI session post came from, when it was proven; names the sender like the chat does. */
   sessionTool?: SessionTool | null;
+  /** The tab name of the session that wrote it, when known (card 1158 follow-up). */
+  sessionName?: string | null;
   body: string;
   ideaId: string;
 }
@@ -35,7 +37,9 @@ export interface CopyInput {
  */
 export function formatCopy(i: CopyInput): string {
   const named = i.senderKind === "ai_session" && !!i.sessionTool;
-  const sender = named ? sessionLabel({ tool: i.sessionTool ?? null, ownerName: i.senderName }) : i.senderName;
+  const tab = named ? i.sessionName?.trim() : "";
+  const label = named ? sessionLabel({ tool: i.sessionTool ?? null, ownerName: i.senderName }) : i.senderName;
+  const sender = tab ? `${label} · ${tab}` : label;
   const mark = named ? " (AI)" : i.senderKind === "agent" ? " (AI agent)" : i.senderKind === "ai_session" ? " (AI session)" : "";
   const head = `<b>${escapeHtml(i.projectTitle)}</b>\n<b>${escapeHtml(sender)}</b>${mark}\n\n`;
   const tail = `…\n\n<a href="${siteUrl()}/ideas/${i.ideaId}/board">Read the rest on VibeCodes</a>`;
