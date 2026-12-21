@@ -3,7 +3,7 @@
   "items": [
     {
       "type": "improvement",
-      "description": "The board, opening a card and previewing a picture now reuse the pictures your browser already has, even after you return to the board or reload the page, instead of downloading them all again each time."
+      "description": "While you move around VibeCodes, the board, opening a card and previewing a picture now reuse the pictures your browser already has instead of downloading them all again. Refreshing the whole page still downloads each picture once."
     }
   ]
 }

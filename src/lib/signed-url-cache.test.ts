@@ -4,7 +4,7 @@ import {
   seedSignedUrl,
   resetSignedUrlCache,
   resolveCoverUrls,
-  forgetMemoryOnlyForTests,
+  signedAtOf,
   peekSignedUrl,
   SIGNED_URL_TTL_SECONDS,
 } from "./signed-url-cache";
@@ -90,12 +90,18 @@ describe("signed url cache (card 1154)", () => {
       expect(later["a.png"]).toBe("https://x/a.png?token=3");
     });
 
-    it("keeps the same addresses across a full page reload in the same tab", () => {
+    it("with nothing remembered (a fresh page load) the server's addresses are used, so server and first client render agree", () => {
+      const server = { "a.png": "https://x/a.png?token=9" };
+      expect(resolveCoverUrls(server)).toEqual(server);
+    });
+
+    it("reports when a remembered address was really signed, not when it was last offered", () => {
       resolveCoverUrls({ "a.png": "https://x/a.png?token=1" });
-      vi.advanceTimersByTime(0);
-      forgetMemoryOnlyForTests(); // a reload empties memory; sessionStorage survives
-      const afterReload = resolveCoverUrls({ "a.png": "https://x/a.png?token=2" });
-      expect(afterReload["a.png"]).toBe("https://x/a.png?token=1");
+      const signed = Date.now();
+      vi.advanceTimersByTime(5 * 3600 * 1000);
+      resolveCoverUrls({ "a.png": "https://x/a.png?token=2" }); // kept address wins
+      expect(signedAtOf("a.png")).toBe(signed);
+      expect(signedAtOf("missing.png")).toBeNull();
     });
   });
 });
