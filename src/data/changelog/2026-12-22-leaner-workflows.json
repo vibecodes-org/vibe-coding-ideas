@@ -1,0 +1,17 @@
+{
+  "title": "Leaner ready-made workflows: one check instead of two",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "The ready-made workflows for features and bug fixes are shorter. One agent now checks the work: it reads the code, tries the change the way you would, and writes you one plain-English summary. Workflows already copied to your boards stay as they are."
+    },
+    {
+      "type": "improvement",
+      "description": "The starter agents' instructions have been rewritten to match, and read-only Claude agents can now save temporary logs and screenshots outside your project. Agents you have already added to your own list are not changed."
+    },
+    {
+      "type": "fix",
+      "description": "Cost figures now use Anthropic's current prices, including the newest models, and correct the price for Sonnet 5.5. Figures for past work change too."
+    }
+  ]
+}

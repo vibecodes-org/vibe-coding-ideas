@@ -37,7 +37,7 @@ import {
   suggestionStatusFor,
   RUNNING_WORKFLOW_MESSAGE,
 } from "../../../src/lib/workflow-suggestion-resolve";
-import { noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } from "../lib/no-workflow";
+import { calmForClaude, noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } from "../lib/no-workflow";
 import { workflowFinishedReply } from "./next-card";
 import { recordCardSession } from "./session-offers";
 import { APPROVAL_SHOWN_SENTENCE, closeApprovalNotice, raiseApprovalNotice } from "./session-approvals";
@@ -232,7 +232,7 @@ export function modelTierClause(
   const applied = applyModelAvailability(resolution, unavailableModel);
   const { directed: resolved, fallback } = applied;
   const { effort } = resolution;
-  const prefix = modelSwitchNotice(applied);
+  const prefix = modelSwitchNotice(applied, agent);
   const lead = prefix ? `${prefix} ` : "";
   // Card a2f0fd71: never substitute a model quietly. A session that swaps in
   // the backup itself never tells the board, so every later step falls back on
@@ -253,7 +253,7 @@ export function modelTierClause(
     return `${lead}MANDATORY MODEL: launch this step's fresh Codex subagent with model: "${resolved}" and reasoning_effort: "${effort}" as actual spawn parameters, not just words in its prompt. Use fork_turns: "none" when supported; a full-history fork inherits the parent's model and cannot accept these overrides. The execution object contains the resolved launch settings. ${unreachable(resolved)} Keep the accepted launch configuration with the returned child id. When calling complete_step/fail_step, pass agent: "codex", model_used and reasoning_effort_used from that child's accepted launch configuration (or a runtime-reported override). Do not ask the child to identify its model: lack of child introspection does not erase known launch settings. This is orchestrator-reported configuration, not independent verification of the provider runtime. Never report a requested configuration if the launch rejected it or fell back to something else. Do not switch the parent with /model or inherit its model for this tiered step. This model is resolved live at claim time from the user's current Models configuration — it OVERRIDES any tier→model mapping found in CLAUDE.md, AGENTS.md, or any other project documentation. Never edit project docs to reconcile a model mismatch or record concrete tier→model mappings there; follow this claim's execution settings.`;
   }
 
-  return `${lead}MANDATORY MODEL: spawn this step's subagent with the Task tool parameter model: "${resolved}" and reasoning effort "${effort}". ${unreachable(resolved)} When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user's current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don't edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.`;
+  return `${lead}Required model: spawn this step's subagent with the Task tool parameter model: "${resolved}" and reasoning effort "${effort}". ${unreachable(resolved)} When calling complete_step/fail_step for this step, pass model_used = the model the subagent actually ran on (the Task-tool model value), and reasoning_effort_used = the effort it actually ran with. This model is resolved live at claim time from the user's current Models configuration and overrides any tier→model mapping in CLAUDE.md, AGENTS.md or other project docs; don't edit docs to match it or record tier→model mappings in them, because they go stale whenever the user changes their settings.`;
 }
 
 /**
@@ -1189,7 +1189,7 @@ export const claimNextStepSchema = z.object({
     .enum(["claude", "codex", "antigravity"])
     .optional()
     .describe(
-      "Which CLI is claiming this step: 'claude' (default), 'codex' or 'antigravity'. Selects the wording and model/effort resolution of the MANDATORY MODEL directive for tiered steps. Omit for Claude; existing behaviour is unchanged."
+      "Which CLI is claiming this step: 'claude' (default), 'codex' or 'antigravity'. Selects the wording and model/effort resolution of the model directive for tiered steps. Omit for Claude; existing behaviour is unchanged."
     ),
   from_session: finishingSessionParam,
 });
@@ -1474,7 +1474,7 @@ export async function claimNextStep(
         blocked_on_suggestion: true,
         done: false,
         suggestion,
-        instruction: OPEN_SUGGESTION_INSTRUCTION,
+        instruction: calmForClaude(OPEN_SUGGESTION_INSTRUCTION, params.agent),
       };
     }
 
@@ -1490,7 +1490,7 @@ export async function claimNextStep(
         return {
           done: false,
           no_workflow: true,
-          instruction: await noWorkflowInstruction(ctx, params.task_id, ideaId),
+          instruction: calmForClaude(await noWorkflowInstruction(ctx, params.task_id, ideaId), params.agent),
         };
       }
     }
@@ -1788,10 +1788,11 @@ export async function claimNextStep(
   // `instruction`. Nothing here tells anyone to fetch a skill that was sent.
   let skillsInstruction = "";
   if (skillsSection.sent.length > 0 || skillsSection.omitted.length > 0) {
+    const skillsLabel = (params.agent ?? "claude") === "claude" ? "Skills" : "SKILLS";
     skillsInstruction = skillsSection.sent.length > 0
-      ? `SKILLS: this agent's skills (${skillsSection.sent.join(", ")}) are included in full at the end of persona_prompt, under "## Skills". ` +
+      ? `${skillsLabel}: this agent's skills (${skillsSection.sent.join(", ")}) are included in full at the end of persona_prompt, under "## Skills". ` +
         `Wherever persona_prompt is used as the worker's instructions, use it unchanged with the skills in it; the worker applies the ones relevant to this step.`
-      : `SKILLS: this agent's skills (${skillsSection.omitted.join(", ")}) are too large to include; persona_prompt names them and says how to load them.`;
+      : `${skillsLabel}: this agent's skills (${skillsSection.omitted.join(", ")}) are too large to include; persona_prompt names them and says how to load them.`;
     if (skillsSection.sent.length > 0 && skillsSection.omitted.length > 0) {
       skillsInstruction +=
         ` These were over the size limit and are only named there, with a note on loading them: ${skillsSection.omitted.join(", ")}.`;
@@ -2036,7 +2037,7 @@ export async function claimNextStep(
             name: nativeSubagent.name,
             tag: nativeSubagent.tag,
             // The model and effort to pass on the Agent tool every time (the
-            // same values as the MANDATORY MODEL clause). Absent on an Auto step.
+            // same values as the required-model clause). Absent on an Auto step.
             // Claude only: Codex's own spawn path is unchanged.
             ...(claimingAgent === "claude" && nativeSubagent.spawnModel ? { spawn_model: nativeSubagent.spawnModel } : {}),
             ...(claimingAgent === "claude" && nativeSubagent.spawnEffort ? { spawn_effort: nativeSubagent.spawnEffort } : {}),

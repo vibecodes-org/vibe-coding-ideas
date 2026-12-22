@@ -30,6 +30,22 @@ describe("usageCost", () => {
     expect(usageCost({ model: "claude-opus-5-5", input_tokens: 92, output_tokens: 15714, cache_read_tokens: 6513217, cache_write_5m_tokens: 217462, cache_write_1h_tokens: 0 })).toBeCloseTo(2.70, 2);
   });
 
+  it("prices the 5.6 and 5.2 models (card 1177)", () => {
+    // Per million: input, output, 5-minute write, 1-hour write, read.
+    const rates = (m: string) => Object.values(MODEL_PRICES[m]);
+    expect(rates("claude-opus-5-6")).toEqual([4, 20, 5, 8, 0.2]);
+    expect(rates("claude-sonnet-5-6")).toEqual([2, 10, 2.5, 4, 0.1]);
+    expect(rates("claude-fable-5-2")).toEqual([8, 40, 10, 16, 0.2]);
+    expect(rates("claude-mythos-5-2")).toEqual([8, 40, 10, 16, 0.2]);
+    expect(rates("claude-sonnet-5-5")).toEqual([2, 10, 2.5, 4, 0.1]);
+  });
+
+  it("works one Sonnet 5.6 step out to the hand-worked figure (card 1177)", () => {
+    // 2,000 in x $2 = 0.004; 30,000 out x $10 = 0.30; 1,000,000 read x $0.10 = 0.10;
+    // 200,000 5-minute writes x $2.50 = 0.50. Total $0.904.
+    expect(usageCost({ model: "claude-sonnet-5-6", input_tokens: 2000, output_tokens: 30000, cache_read_tokens: 1_000_000, cache_write_5m_tokens: 200_000, cache_write_1h_tokens: 0 })).toBeCloseTo(0.904, 6);
+  });
+
   it("uses the special cache-read rates", () => {
     expect(MODEL_PRICES["claude-fable-5-1"].cacheRead).toBe(0.25);
     expect(MODEL_PRICES["claude-opus-5-5"].cacheRead).toBe(0.2);

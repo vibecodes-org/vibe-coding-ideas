@@ -48,7 +48,7 @@ export const createBotSchema = z.object({
     .enum(["full", "read_only"])
     .optional()
     .describe(
-      "What the agent can do. full (default): can read and change files. read_only: told not to create, edit or delete files, and in the in-app Claude Code terminal its file-editing tools are switched off. For reviewers and checkers."
+      "What the agent can do. full (default): can read and change files. read_only: told not to create, edit or delete the project's files, and in the in-app Claude Code terminal its file-editing tools are switched off. For reviewers and checkers."
     ),
   helper_agents: z
     .enum(["allowed", "blocked"])

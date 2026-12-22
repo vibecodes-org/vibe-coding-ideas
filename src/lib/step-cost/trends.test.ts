@@ -58,7 +58,8 @@ describe("buildCostTrends cost buckets", () => {
     const wk = (s: string) => t.cost.find((b) => b.start === s)!;
     expect(wk("2026-10-19")).toMatchObject({ partial: false, finished: 2, costed: 2 });
     expect(wk("2026-10-19").opus).toBeCloseTo(3, 6);
-    expect(wk("2026-10-19").sonnet).toBeCloseTo(1, 6);
+    // ONE is priced at Opus's read rate; Sonnet 5.5 reads cost half that.
+    expect(wk("2026-10-19").sonnet).toBeCloseTo(0.5, 6);
     expect(wk("2026-10-26")).toMatchObject({ partial: true, finished: 2, costed: 1 });
     expect(wk("2026-10-26").other).toBeGreaterThan(0);
     expect(t.cost.map((b) => b.start)).toEqual(["2026-09-28", "2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26"]);

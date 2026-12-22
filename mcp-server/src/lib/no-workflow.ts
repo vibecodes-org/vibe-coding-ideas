@@ -22,6 +22,14 @@ export const OPEN_SUGGESTION_INSTRUCTION =
   `Show the user the suggested workflow and its reason and ask whether to Keep, Replace (and with which workflow) or Remove it. ` +
   `Only when they tell you, record it with resolve_workflow_suggestion(task_id, decision). Never decide it yourself.`;
 
+/**
+ * A claim reply for Claude says its "Do not" in ordinary case. Codex,
+ * Antigravity and get_task keep the text above as written.
+ */
+export function calmForClaude(text: string, agent: "claude" | "codex" | "antigravity" = "claude"): string {
+  return agent === "claude" ? text.replaceAll("Do NOT", "Do not") : text;
+}
+
 export const NO_TEMPLATES_PREFIX = "This board has no workflows to suggest. ";
 
 /**

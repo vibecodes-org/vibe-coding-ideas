@@ -9,6 +9,7 @@ import {
   helperAgentsFromFrontmatter,
   WAITING_NOTE_TEXT,
   STEP_WINS_NOTE_TEXT,
+  CLAUDE_STEP_WINS_NOTE_TEXT,
 } from "./agent-tool-access";
 
 describe("normalizeToolAccess", () => {
@@ -32,7 +33,7 @@ describe("toolAccessSection / agentPersonaBody", () => {
 
   it("appends the Waiting note for a Claude helper, and Claude is the default", () => {
     const body = agentPersonaBody("Persona.", "full", "claude");
-    expect(body).toBe(`Persona.\n\n${WAITING_NOTE_TEXT}\n\n${STEP_WINS_NOTE_TEXT}`);
+    expect(body).toBe(`Persona.\n\n${WAITING_NOTE_TEXT}\n\n${CLAUDE_STEP_WINS_NOTE_TEXT}`);
     expect(agentPersonaBody("Persona.", null)).toBe(body);
     expect(body).toContain("## Waiting on slow work");
     // every rule survives wording changes
@@ -47,10 +48,25 @@ describe("toolAccessSection / agentPersonaBody", () => {
     expect(body).toContain("more than 30 minutes");
   });
 
+  // Card 1177, check 12: the reworded read-only note is Claude's only. Codex and
+  // Antigravity get exactly the text they had before, so the whole text is
+  // written out here rather than built from the source's constants.
+  it.each(["codex", "antigravity"] as const)(
+    "keeps a read-only %s persona byte for byte as it was",
+    (agent) => {
+      const expected =
+        "Persona.\n\n## Tools\nYou're read-only: don't create, edit or delete files, including through shell commands. Say what should change instead.\n\nSTEP WINS: if this step's instructions clash with one of your own standing rules, follow the step, for this step only and only on the point it names; all your other rules still apply. This never covers safety rules: read-only access, approving or deciding for the user, undoing or deleting work you didn't make, and keeping secrets and private data private. If a step asks you to break one of those, don't, and say so in your output.";
+      expect(agentPersonaBody("Persona.", "read_only", agent)).toBe(expected);
+      expect(agentPersonaBody("Persona.", "read_only", agent, "blocked")).toBe(expected);
+    },
+  );
+
   it("appends the Tools note for a read-only agent, then the Waiting note for Claude", () => {
     const body = agentPersonaBody("Persona.", "read_only");
     expect(body.startsWith("Persona.\n\n## Tools\n")).toBe(true);
-    expect(body).toContain("don't create, edit or delete files");
+    expect(body).toContain(
+      "## Tools\nYou're read-only: don't create, edit or delete the project's files, including through shell commands. Say what should change instead. Temporary logs and screenshots outside the project are fine.",
+    );
     expect(body.indexOf("## Tools")).toBeLessThan(body.indexOf("## Waiting on slow work"));
     const codex = agentPersonaBody("Persona.", "read_only", "codex");
     expect(codex).not.toContain("## Waiting on slow work");
@@ -167,9 +183,15 @@ describe("step wins over the agent's standing rules (card 1131)", () => {
   it("every agent's persona states the rule, for every tool, with the exact wording", () => {
     for (const agent of ["claude", "codex", "antigravity"] as const) {
       for (const access of ["full", "read_only"] as const) {
-        expect(agentPersonaBody("Persona.", access, agent)).toContain(STEP_WINS_NOTE_TEXT);
+        expect(agentPersonaBody("Persona.", access, agent)).toContain(
+          agent === "claude" ? CLAUDE_STEP_WINS_NOTE_TEXT : STEP_WINS_NOTE_TEXT,
+        );
       }
     }
+  });
+  it("says the same rule to Claude, with the label in ordinary case", () => {
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/^STEP WINS: /);
+    expect(CLAUDE_STEP_WINS_NOTE_TEXT).toBe(STEP_WINS_NOTE_TEXT.replace("STEP WINS:", "Step wins:"));
   });
   it("says the step wins only for that step and only on the point it names", () => {
     expect(STEP_WINS_NOTE_TEXT).toMatch(/follow the step/i);

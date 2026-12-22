@@ -216,8 +216,7 @@ export default function WorkflowsPage() {
               <strong className="text-foreground">Example:</strong> Create a
               workflow trigger mapping the &quot;feature&quot; label to your Feature
               Development template. Every new feature task automatically gets
-              a structured workflow with design, implementation, testing, and
-              review steps.
+              a structured workflow that plans, builds and checks the work.
             </p>
           </div>
           <p className="mt-4 text-muted-foreground">
@@ -490,8 +489,8 @@ export default function WorkflowsPage() {
           </ul>
           <p className="text-muted-foreground">
             This means later steps can build on earlier work without manual
-            handoffs. For example, a QA agent writing tests can see the code the
-            Developer agent produced in a previous step.
+            handoffs. For example, the agent checking a change can read the plan
+            and what the builder produced in earlier steps.
           </p>
         </section>
 

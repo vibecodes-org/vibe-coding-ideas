@@ -30,3 +30,20 @@ describe("AuroraBoard counts", () => {
     expect(text).toContain("Codex");
   });
 });
+
+// Card 1177: the standard workflows now have one independent check, so the
+// illustration must not show the two checking steps or the old step counts.
+describe("AuroraBoard workflow steps", () => {
+  it("shows the three-step feature and two-step bug fix workflows", () => {
+    const { container } = render(<AuroraBoard counts={null} />);
+    const steps = Array.from(container.querySelectorAll('[class*="prog"]')).map(
+      (p) => `${Array.from(p.children).filter((i) => i.className).length} of ${p.children.length}`
+    );
+    expect(steps).toEqual(["1 of 2", "0 of 2", "0 of 2", "1 of 3", "1 of 3", "2 of 3", "2 of 2"]);
+    const text = container.textContent ?? "";
+    expect(text).toContain("Lens is checking the code");
+    expect(text).toContain("Lens took the Check step");
+    expect(text).toContain("Code passed. Now trying it in a browser");
+    expect(text).not.toMatch(/Code review|Sentinel/);
+  });
+});

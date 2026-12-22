@@ -268,13 +268,13 @@ describe("sessionAgentClaimHint", () => {
       expect(i).toContain('Always pass model "opus" and effort "high" on the Agent tool');
       expect(i).toContain("it counts as the named agent");
       const withSync = sessionAgentClaimHint({ bot: ATLAS, tier: "frontier", model: "opus", effort: "high", ideaId: "i", stepId: "s" }).instruction;
-      expect(withSync.indexOf("starting \"vc-atlas-37e8ffb2\"")).toBeLessThan(withSync.indexOf("STOP"));
+      expect(withSync.indexOf("starting \"vc-atlas-37e8ffb2\"")).toBeLessThan(withSync.indexOf("stop and tell the user"));
     });
 
     it("same-agent alternative must carry the claim's persona hash (an out-of-date or names-only copy is not the named agent)", () => {
       const { instruction, tag } = sessionAgentClaimHint({ bot: ATLAS, tier: "frontier", model: "opus", effort: "high" });
       const hash = /^\[vc (\S+) /.exec(tag)![1];
-      expect(instruction).toContain(`AND its description ends with a tag starting "[vc ${hash} "`);
+      expect(instruction).toContain(`and its description ends with a tag starting "[vc ${hash} "`);
       expect(instruction).toContain('"[vc skills-names-only" does not count');
       // The exact name counts too when only its model or effort word differs (same hash).
       expect(instruction).toContain('If that exact tag isn\'t offered but the same agent is (a type starting "vc-atlas-37e8ffb2", this exact name included');
@@ -284,6 +284,7 @@ describe("sessionAgentClaimHint", () => {
     it("Codex is exempt: no board-native agents, so no stop-and-ask and no subagent_type", () => {
       const { instruction } = sessionAgentClaimHint({ bot: ATLAS, tier: "frontier", model: "gpt-5", effort: "high", agent: "codex" });
       expect(instruction).not.toContain("STOP");
+      expect(instruction).not.toContain("stop and tell");
       expect(instruction).not.toContain("subagent_type");
       expect(instruction).toContain("ignore this note and follow the steps above");
     });
@@ -334,11 +335,11 @@ describe("sessionAgentClaimHint", () => {
     it("never syncs over an unmarked launch copy: stops and says to restart or resume", () => {
       const { instruction } = sessionAgentClaimHint(full);
       expect(instruction).toMatch(
-        new RegExp(`without "${SYNC_MARKER}" at the start of its description, VibeCodes launched this session with its own copy, which a sync can't replace: STOP`),
+        new RegExp(`without "${SYNC_MARKER}" at the start of its description, VibeCodes launched this session with its own copy, which a sync can't replace: stop`),
       );
       expect(instruction).toContain("Agent Atlas was changed after this session started. Restart or Resume the session to load the current version.");
       // The launch-copy rule comes before the instruction to sync.
-      expect(instruction.indexOf("STOP and tell the user")).toBeLessThan(instruction.indexOf("call sync_board_agents"));
+      expect(instruction.indexOf("stop and tell the user")).toBeLessThan(instruction.indexOf("call sync_board_agents"));
     });
 
     it("still re-syncs a stale synced copy: the sync clause keys on 'offered with that tag'", () => {
@@ -347,8 +348,8 @@ describe("sessionAgentClaimHint", () => {
       expect(instruction).toContain("If none is offered with that tag (a listed copy with an older tag counts as not offered)");
       expect(instruction).not.toContain("If none is offered:");
       expect(instruction).toContain("call sync_board_agents");
-      // The STOP names the unmarked case only, and comes after the same-hash alternative.
-      expect(instruction.indexOf("this exact name included")).toBeLessThan(instruction.indexOf("STOP"));
+      // The stop names the unmarked case only, and comes after the same-hash alternative.
+      expect(instruction.indexOf("this exact name included")).toBeLessThan(instruction.indexOf("stop and tell the user"));
     });
 
     it("ends by stopping to ask the user, never by falling back, in one paragraph", () => {
@@ -489,7 +490,7 @@ describe("helper agents (card 9a308e9b)", () => {
 
 describe("tool access", () => {
   const READ_ONLY = { ...ATLAS, tool_access: "read_only" as const };
-  const NOTE = "## Tools\nYou're read-only: don't create, edit or delete files";
+  const NOTE = "## Tools\nYou're read-only: don't create, edit or delete the project's files";
   const key = "vc-atlas-37e8ffb2-frontier";
 
   it("gives a read-only agent disallowedTools and the Tools note in its prompt", () => {

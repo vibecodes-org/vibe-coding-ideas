@@ -17,8 +17,12 @@ export function normalizeToolAccess(value: unknown): ToolAccess {
   return value === "read_only" ? "read_only" : "full";
 }
 
+/** Codex and Antigravity. */
 const READ_ONLY_NOTE =
   "## Tools\nYou're read-only: don't create, edit or delete files, including through shell commands. Say what should change instead.";
+/** Card 1177: the reworded note is Claude's only; the other two keep theirs byte for byte. */
+const CLAUDE_READ_ONLY_NOTE =
+  "## Tools\nYou're read-only: don't create, edit or delete the project's files, including through shell commands. Say what should change instead. Temporary logs and screenshots outside the project are fine.";
 
 /** The persona note for an access level. "" for full access. */
 export function toolAccessSection(
@@ -28,7 +32,8 @@ export function toolAccessSection(
 ): string {
   const readOnly = normalizeToolAccess(access) === "read_only";
   const blocked = agent === "claude" && normalizeHelperAgents(helpers) === "blocked";
-  if (readOnly) return blocked ? `${READ_ONLY_NOTE} ${HELPER_NOTE_LINE}` : READ_ONLY_NOTE;
+  const note = agent === "claude" ? CLAUDE_READ_ONLY_NOTE : READ_ONLY_NOTE;
+  if (readOnly) return blocked ? `${note} ${HELPER_NOTE_LINE}` : note;
   return blocked ? `## Tools\n${HELPER_NOTE_LINE}` : "";
 }
 
@@ -82,9 +87,14 @@ const WAITING_NOTE = [
 // Card 1131: when a step's instructions clash with an agent's own standing
 // rules, the step wins, for that step only and only on the point it names.
 // Shared by every persona delivery (agentPersonaBody), for Claude, Codex and
-// Antigravity alike. It is not part of the claim hand-off text.
-export const STEP_WINS_NOTE_TEXT =
-  "STEP WINS: if this step's instructions clash with one of your own standing rules, follow the step, for this step only and only on the point it names; all your other rules still apply. This never covers safety rules: read-only access, approving or deciding for the user, undoing or deleting work you didn't make, and keeping secrets and private data private. If a step asks you to break one of those, don't, and say so in your output.";
+// Antigravity alike. It is not part of the claim hand-off text. The rule is the
+// same for all three; only Claude's label is in ordinary case.
+const STEP_WINS_RULE =
+  "if this step's instructions clash with one of your own standing rules, follow the step, for this step only and only on the point it names; all your other rules still apply. This never covers safety rules: read-only access, approving or deciding for the user, undoing or deleting work you didn't make, and keeping secrets and private data private. If a step asks you to break one of those, don't, and say so in your output.";
+
+/** Codex and Antigravity. */
+export const STEP_WINS_NOTE_TEXT = `STEP WINS: ${STEP_WINS_RULE}`;
+export const CLAUDE_STEP_WINS_NOTE_TEXT = `Step wins: ${STEP_WINS_RULE}`;
 
 /** The note every Claude helper gets about slow waits. */
 export const WAITING_NOTE_TEXT = WAITING_NOTE;
@@ -104,7 +114,7 @@ export function agentPersonaBody(
     systemPrompt,
     toolAccessSection(access, helpers, agent),
     agent === "claude" ? WAITING_NOTE : "",
-    STEP_WINS_NOTE_TEXT,
+    agent === "claude" ? CLAUDE_STEP_WINS_NOTE_TEXT : STEP_WINS_NOTE_TEXT,
   ].filter(
     (p, i) => i === 0 || p,
   );
