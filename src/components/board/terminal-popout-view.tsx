@@ -67,9 +67,13 @@ interface TerminalPopoutViewProps {
    * Optional so the component stays usable standalone (e.g. in tests).
    */
   onSessionActions?: (actions: TerminalSessionActions | null) => void;
+  /** "Bring back to dock" on this window. Omitted hides the button. */
+  onBringBack?: () => void;
+  /** A bring-back is under way: the button waits. */
+  bringingBack?: boolean;
 }
 
-export function TerminalPopoutView({ payload, onSessionActions }: TerminalPopoutViewProps) {
+export function TerminalPopoutView({ payload, onSessionActions, onBringBack, bringingBack = false }: TerminalPopoutViewProps) {
   const descriptor: TerminalSessionDescriptor = {
     ideaId: payload.ideaId,
     ideaTitle: payload.ideaTitle,
@@ -279,6 +283,18 @@ export function TerminalPopoutView({ payload, onSessionActions }: TerminalPopout
         )}
         <span className="font-mono text-xs text-zinc-500">{payload.identity}</span>
         <span className="ml-auto inline-flex items-center gap-1.5">
+          {showStream && onBringBack && (
+            <Button
+              variant="outline"
+              size="xs"
+              className="border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:bg-zinc-700"
+              onClick={onBringBack}
+              disabled={bringingBack}
+            >
+              {bringingBack ? <Loader2 className="h-3 w-3 animate-spin" /> : <Undo2 className="h-3 w-3" />}
+              Bring back to dock
+            </Button>
+          )}
           {showStream && (
             <Button
               variant="outline"

@@ -1,0 +1,9 @@
+{
+  "title": "Bring a popped-out terminal back from its own window",
+  "items": [
+    {
+      "type": "improvement",
+      "description": "A terminal in its own window now has a \"Bring back to dock\" button at the top. Press it and the session returns to its board with its history, and the window closes itself. If the board is no longer open, the window tells you and offers to open it."
+    }
+  ]
+}

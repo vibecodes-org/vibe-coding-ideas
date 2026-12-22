@@ -1647,8 +1647,12 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // tear down. No channel entry means Flow C already completed the reattach
   // moments earlier (the popped window closed on its own, racing this click)
   // — a no-op (E1).
+  //
+  // `show` is set when the click came from the popped window itself: that
+  // window is about to close, so open the panel on this tab, otherwise the
+  // session would seem to vanish behind a collapsed panel or another tab.
   const bringBackToDock = useCallback(
-    (key: string) => {
+    (key: string, show = false) => {
       const entry = popoutChannelsRef.current.get(key);
       if (!entry) return;
       // Card 31d1d32c: already bringing this tab back (a double-click on the
@@ -1657,7 +1661,13 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       entry.bringingBack = true;
       entry.cancelBringBack = startBringBackRequest({
         channel: entry.channel,
-        onSettle: (buffer) => applyBufferAndReattach(key, buffer),
+        onSettle: (buffer) => {
+          applyBufferAndReattach(key, buffer);
+          if (show) {
+            setExpanded(true);
+            setActiveKey(key);
+          }
+        },
       });
     },
     [applyBufferAndReattach],
@@ -1755,6 +1765,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         // either way, apply whatever buffer was stashed (or none) and
         // reattach automatically.
         onReattach: (stashedBuffer) => applyBufferAndReattach(key, stashedBuffer),
+        onReturnToDock: () => bringBackToDock(key, true),
       });
 
       posthogRef.current?.capture("terminal_popout_used", { origin: entry?.origin ?? "toolbar" });
@@ -1775,7 +1786,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         return neighbor ? neighbor.key : cur;
       });
     },
-    [ideaId, ideaTitle, applyBufferAndReattach],
+    [ideaId, ideaTitle, applyBufferAndReattach, bringBackToDock],
   );
 
   // ── close / remove a tab ────────────────────────────────────────────────────
