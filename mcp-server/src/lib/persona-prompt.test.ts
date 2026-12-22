@@ -70,7 +70,7 @@ describe("composePersonaPrompt", () => {
     const { prompt } = composePersonaPrompt(BOT, { system_prompt: PERSONA, tool_access: "read_only" }, SKILLS);
     const personaPart = prompt.split("\n\n## Skills\n")[0];
     expect(personaPart.startsWith(PERSONA)).toBe(true);
-    expect(personaPart).toContain("## Tools\nYou're read-only: don't create, edit or delete files");
+    expect(personaPart).toContain("## Tools\nYou're read-only: don't create, edit or delete the project's files");
     expect(personaPart.indexOf("## Tools")).toBeLessThan(personaPart.indexOf("## Waiting on slow work"));
     expect(personaPart.endsWith(STEP_WINS_NOTE_TEXT)).toBe(true);
     expect(prompt).toContain("### api-design-review");

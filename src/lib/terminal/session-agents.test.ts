@@ -489,7 +489,7 @@ describe("helper agents (card 9a308e9b)", () => {
 
 describe("tool access", () => {
   const READ_ONLY = { ...ATLAS, tool_access: "read_only" as const };
-  const NOTE = "## Tools\nYou're read-only: don't create, edit or delete files";
+  const NOTE = "## Tools\nYou're read-only: don't create, edit or delete the project's files";
   const key = "vc-atlas-37e8ffb2-frontier";
 
   it("gives a read-only agent disallowedTools and the Tools note in its prompt", () => {

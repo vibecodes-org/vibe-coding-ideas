@@ -50,7 +50,9 @@ describe("toolAccessSection / agentPersonaBody", () => {
   it("appends the Tools note for a read-only agent, then the Waiting note for Claude", () => {
     const body = agentPersonaBody("Persona.", "read_only");
     expect(body.startsWith("Persona.\n\n## Tools\n")).toBe(true);
-    expect(body).toContain("don't create, edit or delete files");
+    expect(body).toContain(
+      "## Tools\nYou're read-only: don't create, edit or delete the project's files, including through shell commands. Say what should change instead. Temporary logs and screenshots outside the project are fine.",
+    );
     expect(body.indexOf("## Tools")).toBeLessThan(body.indexOf("## Waiting on slow work"));
     const codex = agentPersonaBody("Persona.", "read_only", "codex");
     expect(codex).not.toContain("## Waiting on slow work");

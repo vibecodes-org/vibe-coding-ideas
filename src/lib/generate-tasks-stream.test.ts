@@ -107,6 +107,7 @@ describe("task sizing guidance", () => {
   });
 
   it("asks the AI to cover the whole idea and check itself before finishing", () => {
+    expect(TASK_SIZING_GUIDANCE).toContain("its own plan, build and check steps.");
     expect(TASK_SIZING_GUIDANCE).toContain("Cover everything the idea asks for");
     expect(TASK_SIZING_GUIDANCE).toContain("later phases included");
     expect(TASK_SIZING_GUIDANCE).toContain("success metrics");

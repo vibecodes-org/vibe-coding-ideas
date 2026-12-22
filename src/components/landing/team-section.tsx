@@ -10,8 +10,7 @@ const AGENTS = [
 
 const STEPS = [
   { initials: "AT", color: "#67e8f9", text: "Find the cause and fix it" },
-  { initials: "LE", color: "#f9a8d4", text: "Review the code" },
-  { initials: "SE", color: "#bef264", text: "Test it and sum up", waits: true },
+  { initials: "LE", color: "#f9a8d4", text: "Check it, try it and sum up", waits: true },
 ];
 
 export function TeamSection() {

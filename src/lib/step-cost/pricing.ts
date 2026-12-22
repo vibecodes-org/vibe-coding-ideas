@@ -1,6 +1,6 @@
 // API-equivalent prices for turning a workflow step's token counts into money
 // (card ba37039b). USD per million tokens, Anthropic first-party API rates as
-// listed in the Claude API reference on 15 Oct 2026. The report shows what
+// listed on Anthropic's pricing page on 22 Dec 2026. The report shows what
 // the tokens would cost at these rates, whether the session actually ran on a
 // subscription or an API key.
 //
@@ -21,17 +21,22 @@ function price(input: number, output: number, cacheRead: number): ModelPrice {
 }
 
 export const MODEL_PRICES: Record<string, ModelPrice> = {
-  // Cache reads are 0.1x input, except Fable 5.1 / Mythos 5.1 (0.025x) and Opus 5.5 (0.05x).
+  // Cache reads are 0.1x input, except Fable and Mythos 5.1 and 5.2 (0.025x)
+  // and Opus and Sonnet 5.5 and 5.6 (0.05x).
+  "claude-fable-5-2": price(8, 40, 0.2),
+  "claude-mythos-5-2": price(8, 40, 0.2),
   "claude-fable-5-1": price(10, 50, 0.25),
   "claude-mythos-5-1": price(10, 50, 0.25),
   "claude-fable-5": price(10, 50, 1),
   "claude-mythos-5": price(10, 50, 1),
+  "claude-opus-5-6": price(4, 20, 0.2),
   "claude-opus-5-5": price(4, 20, 0.2),
   "claude-opus-5": price(5, 25, 0.5),
   "claude-opus-4-8": price(5, 25, 0.5),
   "claude-opus-4-7": price(5, 25, 0.5),
   "claude-opus-4-6": price(5, 25, 0.5),
-  "claude-sonnet-5-5": price(2, 10, 0.2),
+  "claude-sonnet-5-6": price(2, 10, 0.1),
+  "claude-sonnet-5-5": price(2, 10, 0.1),
   "claude-sonnet-5": price(2, 10, 0.2),
   "claude-sonnet-4-6": price(3, 15, 0.3),
   "claude-haiku-5-5": price(0.1, 0.5, 0.01),

@@ -18,7 +18,7 @@ export function normalizeToolAccess(value: unknown): ToolAccess {
 }
 
 const READ_ONLY_NOTE =
-  "## Tools\nYou're read-only: don't create, edit or delete files, including through shell commands. Say what should change instead.";
+  "## Tools\nYou're read-only: don't create, edit or delete the project's files, including through shell commands. Say what should change instead. Temporary logs and screenshots outside the project are fine.";
 
 /** The persona note for an access level. "" for full access. */
 export function toolAccessSection(

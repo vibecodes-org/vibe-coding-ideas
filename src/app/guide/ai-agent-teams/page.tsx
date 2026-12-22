@@ -111,15 +111,18 @@ export default function AiAgentTeamsPage() {
             <div className="rounded-lg border border-border p-4">
               <h3 className="font-medium">Code Reviewer</h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                Reviews someone else&apos;s change independently against the
-                plan. Starts on Read-only, so it can&apos;t edit what it checks.
+                Checks someone else&apos;s change independently against the
+                plan: it reads the code, tries the finished change as a user
+                would, then writes the plain-English release summary. Starts on
+                Read-only, so it can&apos;t edit what it checks.
               </p>
             </div>
             <div className="rounded-lg border border-border p-4">
               <h3 className="font-medium">QA Engineer</h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                Tests someone else&apos;s change as a user would, and writes the
-                plain-English release summary.
+                Tests someone else&apos;s work as a user would, and writes the
+                plain-English release summary. Used where trying it out is the
+                main check, such as a landing page or a game level.
               </p>
             </div>
             <div className="rounded-lg border border-border p-4 sm:col-span-2">
@@ -175,7 +178,8 @@ export default function AiAgentTeamsPage() {
             (the default) can read and change code and files;{" "}
             <strong className="text-foreground">Read-only</strong> is for
             reviewers and checkers. A read-only agent is told not to create,
-            edit or delete files, and in the in-app browser terminal its
+            edit or delete the project&apos;s files (temporary logs and
+            screenshots are fine), and in the in-app browser terminal its
             file-editing tools are switched off.
           </p>
           <p className="mt-3 text-muted-foreground">

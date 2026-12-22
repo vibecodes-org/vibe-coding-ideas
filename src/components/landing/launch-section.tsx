@@ -78,14 +78,14 @@ export function LaunchSection() {
                 {i === 2 && (
                   <>
                     <div>
-                      <span className={styles.tg}>●</span> Took the <span className={styles.tp}>Code review</span> step
+                      <span className={styles.tg}>●</span> Took the <span className={styles.tp}>Check</span> step
                     </div>
                     <div>
                       <span className={styles.tg}>●</span> Reading the changes
                     </div>
                     <div className={styles.tm}>  Asked for one fix, then checked it</div>
                     <div>
-                      <span className={styles.tg}>●</span> Review passed. Over to Sentinel
+                      <span className={styles.tg}>●</span> Code passed. Now trying it in a browser
                     </div>
                   </>
                 )}

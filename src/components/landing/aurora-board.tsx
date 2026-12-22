@@ -43,7 +43,7 @@ const COLUMNS: Column[] = [
         tags: [{ kind: "bug", label: "Bug" }],
         title: "Finished-card message offers a new tab when there is no next card",
         meta: "Bug Fix",
-        progress: { done: 1, of: 3 },
+        progress: { done: 1, of: 2 },
       },
       {
         tags: [
@@ -52,7 +52,7 @@ const COLUMNS: Column[] = [
         ],
         title: "Terminal setup panel is cut off in a short window",
         meta: "Bug Fix",
-        progress: { done: 0, of: 3 },
+        progress: { done: 0, of: 2 },
       },
     ],
   },
@@ -68,7 +68,7 @@ const COLUMNS: Column[] = [
         ],
         title: "Terminal sessions survive the laptop sleeping: come back to the same live session",
         meta: "Bug Fix",
-        progress: { done: 2, of: 3 },
+        progress: { done: 0, of: 2 },
         working: { initials: "AT", color: "#67e8f9", text: "Atlas is writing the fix" },
       },
       {
@@ -78,13 +78,13 @@ const COLUMNS: Column[] = [
         ],
         title: 'Rebrand the site: the "Aurora" look',
         meta: "Feature Development",
-        progress: { done: 1, of: 4 },
+        progress: { done: 1, of: 3 },
       },
       {
         tags: [{ kind: "feat", label: "Feature" }],
         title: "Let terminal sessions message each other: Claude to Codex, and back",
         meta: "Build in progress",
-        progress: { done: 1, of: 4 },
+        progress: { done: 1, of: 3 },
       },
     ],
   },
@@ -97,14 +97,14 @@ const COLUMNS: Column[] = [
         tags: [{ kind: "feat", label: "Feature" }],
         title: "Next-card bar: the board offers the next card as soon as one finishes",
         meta: "Feature Development",
-        progress: { done: 4, of: 4 },
-        working: { initials: "LE", color: "#f9a8d4", text: "Lens is reviewing the code", lens: true },
+        progress: { done: 2, of: 3 },
+        working: { initials: "LE", color: "#f9a8d4", text: "Lens is checking the code", lens: true },
         delay: "-1.4s",
       },
       {
         title: "Warn on the board when a workflow run has steps with no cost recorded",
         meta: "Bug Fix",
-        progress: { done: 3, of: 3 },
+        progress: { done: 2, of: 2 },
       },
     ],
   },
@@ -269,14 +269,14 @@ export function AuroraBoard({ counts }: { counts: ColumnCounts | null }) {
               </div>
               <div className={`${styles.term} ${styles.seq}`}>
                 <div>
-                  <span className={styles.tg}>●</span> Lens took the <span className={styles.tp}>Code review</span> step
+                  <span className={styles.tg}>●</span> Lens took the <span className={styles.tp}>Check</span> step
                 </div>
                 <div>
                   <span className={styles.tg}>●</span> Reading the changes
                 </div>
                 <div className={styles.tm}>  Checked the plan&apos;s acceptance checks: 7 of 7</div>
                 <div>
-                  <span className={styles.tg}>●</span> Review passed. Handing to Sentinel to test
+                  <span className={styles.tg}>●</span> Code passed. Now trying it in a browser
                 </div>
               </div>
             </div>

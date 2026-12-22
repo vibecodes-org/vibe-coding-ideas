@@ -63,7 +63,7 @@ describe("buildClaimInstruction", () => {
   it("a step's own earlier complaint is a check list, never labelled as sent back", () => {
     const t = build({ reworkScope: null, hasOwnLastList: true });
     expect(t).toContain("own_last_list");
-    expect(t).not.toContain("REWORK REQUIRED");
+    expect(t).not.toContain("Sent back:");
     expect(t).not.toContain("sent back");
   });
 
@@ -74,7 +74,7 @@ describe("buildClaimInstruction", () => {
     const bg = build({ reworkScope: "earlier_step" });
     // Claude's brief points at the feedback instead of pasting it (card 1064).
     expect(bg).toContain("read rework_instructions.feedback.read_with");
-    expect(bg).not.toContain("REWORK REQUIRED");
+    expect(bg).not.toContain("Sent back:");
     expect(bg).not.toContain("failed");
     // Codex keeps the full wording.
     expect(build({ reworkScope: "earlier_step", agent: "codex" })).toContain("rework_instructions.feedback is background");
@@ -82,9 +82,9 @@ describe("buildClaimInstruction", () => {
   });
 
   it("adds the saved-write-up line only on a re-claim that holds one", () => {
-    expect(build()).not.toContain("SAVED WRITE-UP");
+    expect(build()).not.toContain("Saved write-up");
     const t = build({ savedOutputChars: 1234 });
-    expect(t).toContain("SAVED WRITE-UP: 1234 characters are already saved on this step from the earlier claim.");
+    expect(t).toContain("Saved write-up: 1234 characters are already saved on this step from the earlier claim.");
     expect(t).toContain("complete the step without output");
   });
 
@@ -100,10 +100,10 @@ describe("buildClaimInstruction", () => {
   });
 
   it("adds the stop-for-approval rule only on a gated step, and never lets the session approve", () => {
-    expect(build({ gated: false })).not.toContain("HUMAN APPROVAL REQUIRED");
+    expect(build({ gated: false })).not.toContain("needs the user's approval");
     const gated = build({ gated: true });
-    expect(gated).toContain("HUMAN APPROVAL REQUIRED");
-    expect(gated).toContain("Do NOT call approve_step yourself");
+    expect(gated).toContain("This step needs the user's approval: after complete_step, stop there.");
+    expect(gated).toContain("Only the user approves it, so don't call approve_step.");
   });
 
   it("gives the real get_task call (task, idea and step ids) and lists no step titles or write-ups", () => {
@@ -172,9 +172,11 @@ describe("buildClaimInstruction", () => {
       "never give it to the helper",
       "the helper gets the work_token",
       "without output, because the helper saved it",
-      "you MUST STOP. Do NOT call approve_step yourself",
+      "after complete_step, stop there",
+      "don't call approve_step",
       "fail_step with reset_to_step_id",
-      "PROTECT PRIOR WORK: Include this verbatim in your spawned subagent's brief",
+      "Protect earlier work: Include this verbatim in your spawned subagent's brief",
+      "stop and report it in your output",
       "Completed inline — no subagent capability.",
       'persona_used "adapted"',
       "This is the only exception.",
@@ -242,6 +244,60 @@ describe("buildClaimInstruction", () => {
         "d5e2e92bef312cc2",
       ]
     `);
+  });
+
+  // Card 1177: only Claude's wording changed. These were recorded from the text
+  // before that change: a gated step, a step sent back, and a step with notes.
+  it("leaves the Codex and Antigravity text byte for byte on a gated step, a rework and approval notes", () => {
+    const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
+    const cases: Partial<ClaimInstructionInput>[] = [
+      { gated: true },
+      { reworkScope: "this_step", priorSteps: [{ step_id: "s1", title: "T", output_chars: 5 }] },
+      { approvalNotesCount: 1, savedOutputChars: 7, fileDeliverable: true, hasOwnLastList: true },
+    ];
+    expect(
+      (["codex", "antigravity"] as const).flatMap((agent) => cases.map((c) => hash(build({ agent, ...c }))))
+    ).toMatchInlineSnapshot(`
+      [
+        "81d6e9386b65aaac",
+        "8e3e9e2344f59d31",
+        "adcd577fb3dbcc51",
+        "0778d49927406c5c",
+        "ff99f06f7161cbef",
+        "54097a3abbdbb069",
+      ]
+    `);
+  });
+
+  it("writes Claude's hand-off without capital-letter commands (card 1177)", () => {
+    const everything: Partial<ClaimInstructionInput> = {
+      gated: true,
+      approvalNotesCount: 1,
+      savedOutputChars: 900,
+      fileDeliverable: true,
+      reworkScope: "this_step",
+      priorSteps: [{ step_id: "s1", title: "T", output_chars: 1 }],
+      nativeInstruction: null,
+      personaPromptSent: true,
+    };
+    const text = build(everything);
+    expect(text).not.toMatch(/[A-Z]{3,}(?:[ -][A-Z]+)*:/);
+    expect(text).not.toMatch(/\b(STOP|MUST|NOT|NEVER|ALWAYS)\b/);
+    for (const label of [
+      "Save point:",
+      "Fresh helper:",
+      "If the helper fails:",
+      "Exception:",
+      "Protect earlier work:",
+      "Files:",
+      "Approval notes:",
+      "Earlier steps:",
+      "Faults in earlier work:",
+      "Saved write-up:",
+      "Sent back:",
+    ]) {
+      expect(text).toContain(label);
+    }
   });
 
   it("gives Codex its own full rulebook instead of relying on server instructions", () => {

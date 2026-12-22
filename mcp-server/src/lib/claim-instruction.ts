@@ -17,8 +17,8 @@
 // Safety wording that must survive any future trimming is pinned by
 // claim-instruction.test.ts: model/effort reporting, the fresh-helper rule and
 // its reason, the claim token never going to a helper, the human-approval stop,
-// fail_step with reset_to_step_id, SAVE-POINT COMMIT and PROTECT PRIOR WORK
-// word for word, retry/resume, the inline exception, and the usage command.
+// fail_step with reset_to_step_id, the save-point and protect-earlier-work
+// rules word for word, retry/resume, the inline exception, and the usage command.
 
 export type AgentKind = "claude" | "codex" | "antigravity";
 
@@ -90,20 +90,25 @@ export interface ClaimInstructionInput {
 /** The most steps get_task(step_ids) accepts in one call. */
 export const STEP_IDS_PER_CALL = 10;
 
-const PROTECT_PRIOR_WORK =
-  `PROTECT PRIOR WORK: Include this verbatim in your spawned subagent's brief — 'Never revert, reset, ` +
+const protectPriorWork = (label: string, stop: string) =>
+  `${label}: Include this verbatim in your spawned subagent's brief — 'Never revert, reset, ` +
   "`git checkout`/`restore`, `git clean`, stash, or delete changes you did not make. Unexplained uncommitted " +
   `changes in the working tree are someone else's intentional prior work, not a mess to clean up — build on them. ` +
-  `If something looks wrong, conflicting, or unexplained, STOP and report it in your output instead of removing ` +
+  `If something looks wrong, conflicting, or unexplained, ${stop} and report it in your output instead of removing ` +
   `or resetting it.'`;
+
+// Card 1177: Claude's hand-off uses ordinary words instead of capital-letter
+// labels and commands. Codex and Antigravity keep theirs byte for byte.
+const PROTECT_PRIOR_WORK = protectPriorWork("PROTECT PRIOR WORK", "STOP");
+const PROTECT_PRIOR_WORK_CLAUDE = protectPriorWork("Protect earlier work", "stop");
 
 // Card 1064: Claude gets the shorter wording below; Codex and Antigravity keep
 // today's text byte for byte (they never see the always-on server instructions).
 const SAVE_POINT_COMMIT_CLAUDE =
-  `SAVE-POINT COMMIT: before spawning the helper, if this is a git repository and a previous step's completed work is still uncommitted, commit it locally on the branch you are on. No new branch, worktree or folder; never push; never commit secrets or files covered by \`.gitignore\`. Skip if there is nothing to commit.`;
+  `Save point: before spawning the helper, if this is a git repository and a previous step's completed work is still uncommitted, commit it locally on the branch you are on. No new branch, worktree or folder; never push; never commit secrets or files covered by \`.gitignore\`. Skip if there is nothing to commit.`;
 
 const HUMAN_APPROVAL_CLAUDE =
-  `HUMAN APPROVAL REQUIRED: after complete_step you MUST STOP. Do NOT call approve_step yourself. Show the user the helper's summary (fetch the full write-up with get_task step_ids only if they ask) and wait for them to explicitly tell you to approve it.`;
+  `This step needs the user's approval: after complete_step, stop there. Only the user approves it, so don't call approve_step. Show the user the helper's summary (fetch the full write-up with get_task step_ids only if they ask) and wait for them to tell you to approve it.`;
 
 const SAVE_POINT_COMMIT =
   `SAVE-POINT COMMIT: Before spawning this step's subagent, if this project is a git repository and a previous step's completed work is still uncommitted, commit it locally now on the branch you are already on. Do not create a branch, worktree or folder for this, and never push. Skip this if there is nothing to commit or the project is not a git repository. Never commit secrets or files covered by \`.gitignore\`.`;
@@ -124,12 +129,15 @@ export function saveLine(stepId: string): string {
   );
 }
 
-const FILE_DELIVERABLE =
-  `DELIVERABLE: This step requires file-based output. For each deliverable with a format in parentheses (e.g. "(HTML)", "(JSON)"):\n` +
+const fileDeliverableBlock = (label: string, dont: string) =>
+  `${label}: This step requires file-based output. For each deliverable with a format in parentheses (e.g. "(HTML)", "(JSON)"):\n` +
   `1. Write the file to the docs/ directory using a descriptive filename based on the step title (e.g. docs/design-review.html)\n` +
   `2. Save a brief summary of what you produced + the file path with save_step_output\n` +
-  `3. Do NOT paste the full file content into the saved output — it will be truncated and unreadable\n` +
+  `3. ${dont} paste the full file content into the saved output — it will be truncated and unreadable\n` +
   `The saved output is for a summary and file path reference only.`;
+
+const FILE_DELIVERABLE = fileDeliverableBlock("DELIVERABLE", "Do NOT");
+const FILE_DELIVERABLE_CLAUDE = fileDeliverableBlock("Files", "Don't");
 
 function claudeIdentity(i: ClaimInstructionInput): string {
   const pick = i.assigned
@@ -158,16 +166,16 @@ function claudeIdentity(i: ClaimInstructionInput): string {
     (i.hasOwnLastList ? ` Tell it to read rework_instructions.own_last_list.read_with: the complaint this step raised last time, not rework; check those points were fixed.` : ``);
 
   return (
-    `FRESH SUBAGENT: run this step in a fresh subagent you spawn with your Agent/Task tool, not in this conversation (the persona, model and effort only take effect there); ` +
+    `Fresh helper: run this step in a fresh subagent you spawn with your Agent/Task tool, not in this conversation (the persona, model and effort only take effect there); ` +
     `don't do it yourself because it seems simpler.\n` +
     pick +
     `1. Keep the claim_token (ct_…) yourself and never give it to the helper; the helper gets the work_token (wt_…) so it comments in the persona's voice.\n` +
     `2. ${personaLine} ${brief}${readPointers}\n` +
-    `3. RELIABILITY: if the helper errors or drops, retry or resume it rather than finishing the step yourself.\n` +
+    `3. If the helper fails: if the helper errors or drops, retry or resume it rather than finishing the step yourself.\n` +
     `4. When it returns, run the usage_command (swap AGENT_ID for the helper's agentId) and pass the line it prints as usage, NO_TRANSCRIPT included (required, never skip it). ` +
     `Call complete_step with this step's id, the claim_token, usage,${personaUsed} model_used and reasoning_effort_used (honest self-report, never blocks completion), without output, because the helper saved it (after asking it for changes, have it save again first). ` +
     `If it couldn't save, pass its full write-up as output, never the summary. On failure call fail_step the same way.\n` +
-    `EXCEPTION: only if your client has no subagent/Agent tool at all, do the step inline as that persona (persona_prompt, or get_agent_prompt with as_persona true), ` +
+    `Exception: only if your client has no subagent/Agent tool at all, do the step inline as that persona (persona_prompt, or get_agent_prompt with as_persona true), ` +
     `pass the work_token on comments, and call complete_step with the claim_token, usage (run usage_command as is, or pass usage_unavailable + why) and your full write-up as output, stating verbatim in your output: "Completed inline — no subagent capability." and reporting persona_used "adapted" (an inline run is never verbatim). ` +
     `This is the only exception.`
   );
@@ -250,13 +258,12 @@ export function buildClaimInstruction(i: ClaimInstructionInput): string {
     }
   }
 
-  if (!i.personaCarriesProtectRule) blocks.push(PROTECT_PRIOR_WORK);
-
+  if (!i.personaCarriesProtectRule) blocks.push(claude ? PROTECT_PRIOR_WORK_CLAUDE : PROTECT_PRIOR_WORK);
 
   if (i.approvalNotesCount > 0) {
     blocks.push(
       claude
-        ? `APPROVER GUIDANCE: a human approved ${i.approvalNotesCount} prior step(s) with notes ("approval_notes"). They bind this and all later steps: put them in the helper's brief.`
+        ? `Approval notes: a human approved ${i.approvalNotesCount} prior step(s) with notes ("approval_notes"). They bind this and all later steps: put them in the helper's brief.`
         : `APPROVER GUIDANCE: a human approved ${i.approvalNotesCount} prior step(s) with notes (see "approval_notes"). Each note is a BINDING requirement on this and all later steps — put them in the helper's brief.`
     );
   }
@@ -268,24 +275,24 @@ export function buildClaimInstruction(i: ClaimInstructionInput): string {
     // Codex reads the earlier steps via its own child-message line (codexIdentity).
     if (claude) {
       blocks.push(
-        `PRIOR STEPS: earlier write-ups are listed in "prior_steps", not copied. ` +
+        `Earlier steps: earlier write-ups are listed in "prior_steps", not copied. ` +
           `Put this in the helper's brief: "Before starting, read the earlier steps in full with ${priorStepsLookup(i.taskId, i.ideaId, i.priorSteps.map((p) => p.step_id))}; build on them and flag anything your work contradicts." ` +
           `Don't paste or summarise them yourself.`
       );
     }
     blocks.push(
       claude
-        ? `CASCADE REJECTION: if prior work has issues, call fail_step with reset_to_step_id (ids in "prior_steps") instead of fixing it yourself.`
+        ? `Faults in earlier work: if prior work has issues, call fail_step with reset_to_step_id (ids in "prior_steps") instead of fixing it yourself.`
         : `CASCADE REJECTION: If you find issues with prior work, use fail_step with reset_to_step_id (ids in "prior_steps") to send work back to the responsible step instead of fixing it yourself.`
     );
     blocks.push(claude ? SAVE_POINT_COMMIT_CLAUDE : SAVE_POINT_COMMIT);
   }
 
-  if (i.fileDeliverable) blocks.push(FILE_DELIVERABLE);
+  if (i.fileDeliverable) blocks.push(claude ? FILE_DELIVERABLE_CLAUDE : FILE_DELIVERABLE);
 
   if (i.reworkScope === "this_step") {
     blocks.push(
-      `⚠️ REWORK REQUIRED: this step was sent back. Address rework_instructions.feedback first.`
+      `${claude ? "Sent back" : "⚠️ REWORK REQUIRED"}: this step was sent back. Address rework_instructions.feedback first.`
     );
   } else if (i.reworkScope === "earlier_step" && !claude) {
     // Claude's version is the pointer line in the helper's brief (claudeIdentity).
@@ -302,7 +309,7 @@ export function buildClaimInstruction(i: ClaimInstructionInput): string {
 
   if (i.savedOutputChars > 0) {
     blocks.push(
-      `SAVED WRITE-UP: ${i.savedOutputChars} characters are already saved on this step from the earlier claim. If the helper that wrote it finished, complete the step without output; otherwise run ${claude ? "it" : "the step"} as normal (a new save replaces it).`
+      `${claude ? "Saved write-up" : "SAVED WRITE-UP"}: ${i.savedOutputChars} characters are already saved on this step from the earlier claim. If the helper that wrote it finished, complete the step without output; otherwise run ${claude ? "it" : "the step"} as normal (a new save replaces it).`
     );
   }
 

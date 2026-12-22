@@ -30,7 +30,7 @@ export function AuroraHero({ stats }: { stats: LandingStats | null }) {
         </h1>
         <p className={styles.lede}>
           Drop an idea. VibeCodes turns it into a board, hands each card to a named agent, and
-          walks it through plan, build, review and test until it ships.
+          walks it through plan, build and check until it ships.
         </p>
         <div className={styles.ctas}>
           <Link className={`${styles.btn} ${styles.primary}`} href="/signup">
