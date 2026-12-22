@@ -18,7 +18,7 @@ test.describe("Front page (Aurora look)", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your ideas, built by a team of AI agents");
     await expect(
       page.getByText(
-        "Drop an idea. VibeCodes turns it into a board, hands each card to a named agent, and walks it through plan, build, review and test until it ships."
+        "Drop an idea. VibeCodes turns it into a board, hands each card to a named agent, and walks it through plan, build and check until it ships."
       )
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Get started free →" }).first()).toBeVisible();
@@ -55,7 +55,7 @@ test.describe("Front page (Aurora look)", () => {
     await page.goto("/");
     await page.getByRole("link", { name: "Watch a card ship" }).click();
     await expect(page).toHaveURL(/#how$/);
-    await expect(page.getByRole("heading", { name: /One card\. Four agents/ })).toBeInViewport();
+    await expect(page.getByRole("heading", { name: /One card\. Three agents/ })).toBeInViewport();
   });
 
   test("Copy puts the install command on the clipboard", async ({ page, context, browserName }) => {
@@ -154,7 +154,7 @@ test.describe("Front page (Aurora look)", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
     await expect(page.getByText("Writing the fix").first()).toBeVisible();
-    await expect(page.getByText("Review passed. Over to Sentinel")).toBeVisible();
+    await expect(page.getByText("Code passed. Now trying it in a browser").first()).toBeVisible();
     await expect(page.getByText("Sign up and log in")).toBeVisible();
     await context.close();
   });
