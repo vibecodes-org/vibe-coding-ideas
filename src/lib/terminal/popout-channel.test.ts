@@ -931,6 +931,19 @@ describe("createPoppedWindowMessageHandler (card 3ddcbc2e + Flow B)", () => {
     expect(onRename).not.toHaveBeenCalled();
   });
 
+  it("reports that the dock started a bring-back, even with no buffer to send", () => {
+    const channel = makeSpyChannel();
+    const onBringBackStarted = vi.fn();
+    const handler = createPoppedWindowMessageHandler({
+      channel,
+      serializeNow: () => null,
+      onRename: vi.fn(),
+      onBringBackStarted,
+    });
+    handler({ data: { type: "bring-back-request" } } as MessageEvent);
+    expect(onBringBackStarted).toHaveBeenCalledTimes(1);
+  });
+
   it("skips the bring-back reply when nothing is attached yet", () => {
     const channel = makeSpyChannel();
     const handler = createPoppedWindowMessageHandler({ channel, serializeNow: () => null, onRename: vi.fn() });
@@ -994,5 +1007,31 @@ describe("end-to-end: rename after the hand-off (card 3ddcbc2e)", () => {
 
     dockChannel.postMessage({ type: "bring-back-request" });
     expect(dockReceived).toContainEqual({ type: "buffer-reply", buffer: BUFFER });
+  });
+});
+
+describe("return-to-dock (the popped window's own button)", () => {
+  function setup(entry: DockPopoutEntry | undefined) {
+    const onReturnToDock = vi.fn();
+    const onReattach = vi.fn();
+    const handler = createDockPopoutMessageHandler({
+      getEntry: () => entry,
+      setEntry: vi.fn(),
+      getPayload: () => PAYLOAD,
+      onReattach,
+      onReturnToDock,
+    });
+    handler({ data: { type: "return-to-dock" } } as MessageEvent);
+    return { onReturnToDock, onReattach };
+  }
+
+  it("asks the dock to bring the session back, without reattaching early", () => {
+    const { onReturnToDock, onReattach } = setup({ channel: makeSpyChannel(), handshake: "payload-sent" });
+    expect(onReturnToDock).toHaveBeenCalledTimes(1);
+    expect(onReattach).not.toHaveBeenCalled();
+  });
+
+  it("is ignored once the dock has already taken the session back", () => {
+    expect(setup(undefined).onReturnToDock).not.toHaveBeenCalled();
   });
 });

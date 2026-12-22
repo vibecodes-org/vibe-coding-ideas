@@ -12,7 +12,7 @@
 
 import { useRef } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import type { UseTerminalSessionResult, TerminalSessionActions } from "./use-terminal-session";
 import { RELAY_CLOSE } from "@/lib/terminal/connection";
 import { BROUGHT_BACK_AUTO_CLOSE_MS } from "@/lib/terminal/popout-channel";
@@ -207,5 +207,27 @@ describe("TerminalPopoutView — auto-close on bring-back", () => {
     expect(() => vi.advanceTimersByTime(BROUGHT_BACK_AUTO_CLOSE_MS)).not.toThrow();
     expect(screen.getByText("Brought back to the dock")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close window" })).toBeInTheDocument();
+  });
+});
+
+describe("TerminalPopoutView: Bring back to dock button", () => {
+  it("calls onBringBack when pressed", () => {
+    installMockSession("connected", null);
+    const onBringBack = vi.fn();
+    render(<TerminalPopoutView payload={PAYLOAD} onBringBack={onBringBack} />);
+    fireEvent.click(screen.getByRole("button", { name: "Bring back to dock" }));
+    expect(onBringBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("can't be pressed again while the session is on its way back", () => {
+    installMockSession("connected", null);
+    render(<TerminalPopoutView payload={PAYLOAD} onBringBack={vi.fn()} bringingBack />);
+    expect(screen.getByRole("button", { name: "Bring back to dock" })).toBeDisabled();
+  });
+
+  it("is gone once the session has moved back", () => {
+    installMockSession("error", RELAY_CLOSE.DUP_BROWSER);
+    render(<TerminalPopoutView payload={PAYLOAD} onBringBack={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Bring back to dock" })).toBeNull();
   });
 });

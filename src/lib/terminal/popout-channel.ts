@@ -237,6 +237,13 @@ export type PopoutChannelMessage =
   /** Dock → popped (Flow B, design §3): "I'm about to reattach — send me your buffer first." No payload of its own. */
   | { type: "bring-back-request" }
   /**
+   * Popped → dock: the user pressed "Bring back to dock" on the popped window
+   * itself. The dock answers by running its own bring-back, so its
+   * `bring-back-request` doubles as the acknowledgement that a dock is still
+   * listening.
+   */
+  | { type: "return-to-dock" }
+  /**
    * Popped → dock: the popped window's full serialized scrollback, either as
    * the direct reply to `bring-back-request` (Flow B) or pushed unprompted
    * immediately before `closed` when the window is simply being closed
@@ -361,6 +368,7 @@ export function parsePopoutChannelMessage(data: unknown): PopoutChannelMessage |
   if (msg.type === "ready") return { type: "ready" };
   if (msg.type === "closed") return { type: "closed" };
   if (msg.type === "bring-back-request") return { type: "bring-back-request" };
+  if (msg.type === "return-to-dock") return { type: "return-to-dock" };
   if (msg.type === "payload") {
     // parsePopoutPayload already warns with the specific reason on rejection.
     const payload = parsePopoutPayload(msg.payload);
@@ -521,8 +529,10 @@ export function createDockPopoutMessageHandler(options: {
   setEntry: (next: DockPopoutEntry) => void;
   getPayload: () => PopoutPayload;
   onReattach: (stashedBuffer: TransferredBuffer | null) => void;
+  /** The popped window's own "Bring back to dock" button was pressed. */
+  onReturnToDock?: () => void;
 }): (ev: MessageEvent) => void {
-  const { getEntry, setEntry, getPayload, onReattach } = options;
+  const { getEntry, setEntry, getPayload, onReattach, onReturnToDock } = options;
   return (ev) => {
     const message = parsePopoutChannelMessage(ev.data);
     if (!message) return; // already warned with a reason
@@ -530,6 +540,10 @@ export function createDockPopoutMessageHandler(options: {
     if (!current) return; // already torn down (e.g. a racing bring-back)
     if (message.type === "buffer-reply") {
       setEntry({ ...current, pendingBuffer: message.buffer });
+      return;
+    }
+    if (message.type === "return-to-dock") {
+      onReturnToDock?.();
       return;
     }
     const result = reduceDockHandshake(current.handshake, message);
@@ -686,8 +700,10 @@ export function createPoppedWindowMessageHandler(options: {
   channel: Pick<PopoutChannelLike, "postMessage">;
   serializeNow: () => TransferredBuffer | null | undefined;
   onRename: (label: string) => void;
+  /** The dock has started taking the session back (whichever side asked). */
+  onBringBackStarted?: () => void;
 }): (ev: MessageEvent) => void {
-  const { channel, serializeNow, onRename } = options;
+  const { channel, serializeNow, onRename, onBringBackStarted } = options;
   return (ev) => {
     const message = parsePopoutChannelMessage(ev.data);
     if (message?.type === "rename") {
@@ -695,6 +711,7 @@ export function createPoppedWindowMessageHandler(options: {
       return;
     }
     if (message?.type !== "bring-back-request") return;
+    onBringBackStarted?.();
     const buffer = serializeNow();
     if (!buffer) return;
     try {
@@ -704,6 +721,12 @@ export function createPoppedWindowMessageHandler(options: {
     }
   };
 }
+
+/** How long the popped window waits for its dock to answer "return-to-dock". A live dock answers at once; silence means the board tab is closed or has moved on. */
+export const RETURN_TO_DOCK_ACK_TIMEOUT_MS = 1_500;
+
+/** After the dock has answered, how long before the button works again if this window is somehow still attached (the dock could not reconnect). */
+export const RETURN_TO_DOCK_RESET_MS = 5_000;
 
 // ── dock-side bring-back driver (Flow B, design §3) ─────────────────────────
 //

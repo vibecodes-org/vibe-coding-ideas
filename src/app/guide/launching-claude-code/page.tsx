@@ -438,7 +438,7 @@ export default function LaunchingClaudeCodePage() {
               <strong className="text-foreground">
                 &quot;Bring back to dock&quot;
               </strong>{" "}
-              from the dock&apos;s tab at any time.
+              on the popped-out window or on the dock&apos;s tab at any time.
             </li>
           </ul>
           <div className="rounded-xl border border-border bg-muted/30 p-6">

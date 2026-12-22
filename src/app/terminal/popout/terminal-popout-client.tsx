@@ -40,12 +40,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, RefreshCw, Square } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { relayBaseUrl } from "@/lib/terminal/connection";
 import {
   createPoppedWindowMessageHandler,
   popoutChannelName,
   startPopoutClientHandshake,
+  RETURN_TO_DOCK_ACK_TIMEOUT_MS,
+  RETURN_TO_DOCK_RESET_MS,
   type PopoutPayload,
 } from "@/lib/terminal/popout-channel";
 import { loadSessionSnapshot, isSnapshotFresh, toReconnectBuffer } from "@/lib/terminal/session-snapshot";
@@ -144,6 +147,50 @@ export function TerminalPopoutClient() {
     sessionActionsRef.current = actions;
   }, []);
 
+  // "Bring back to dock" on this window: ask the dock to take the session
+  // back. It answers with its usual bring-back-request, takes over the
+  // session, and this window then closes itself. No answer means no dock is
+  // listening (board tab closed, moved on, or this window was reloaded), so
+  // the session stays here, still working, and the user is told where to go.
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const [bringingBack, setBringingBack] = useState(false);
+  const bringBackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armBringBackTimer = useCallback((ms: number, onFire?: () => void) => {
+    if (bringBackTimerRef.current) clearTimeout(bringBackTimerRef.current);
+    bringBackTimerRef.current = setTimeout(() => {
+      bringBackTimerRef.current = null;
+      setBringingBack(false);
+      onFire?.();
+    }, ms);
+  }, []);
+  useEffect(
+    () => () => {
+      if (bringBackTimerRef.current) clearTimeout(bringBackTimerRef.current);
+    },
+    [],
+  );
+  const handleBringBackStarted = useCallback(() => {
+    setBringingBack(true);
+    armBringBackTimer(RETURN_TO_DOCK_RESET_MS);
+  }, [armBringBackTimer]);
+  const boardId = payload?.ideaId;
+  const handleBringBack = useCallback(() => {
+    setBringingBack(true);
+    armBringBackTimer(RETURN_TO_DOCK_ACK_TIMEOUT_MS, () => {
+      toast.error("Couldn't reach the board this window came from", {
+        description: "Your session is still running here. Open the board and reconnect to it from My sessions.",
+        action: boardId
+          ? { label: "Open board", onClick: () => window.open(`/ideas/${boardId}/board`, "_blank", "noopener") }
+          : undefined,
+      });
+    });
+    try {
+      channelRef.current?.postMessage({ type: "return-to-dock" });
+    } catch {
+      /* channel gone: the timer above tells the user */
+    }
+  }, [armBringBackTimer, boardId]);
+
   const attachPayload = useCallback((p: PopoutPayload) => {
     setPayload(p);
   }, []);
@@ -191,6 +238,7 @@ export function TerminalPopoutClient() {
     window.name = nonce;
 
     const channel = new BroadcastChannel(popoutChannelName(nonce));
+    channelRef.current = channel;
 
     // Rework (fix/terminal-popout-handshake): this used to post "ready"
     // exactly once. A Brave field test showed that one message can be lost
@@ -219,6 +267,7 @@ export function TerminalPopoutClient() {
           channel,
           serializeNow: () => sessionActionsRef.current?.serializeNow(),
           onRename: (label) => setPayload((prev) => (prev && prev.label !== label ? { ...prev, label } : prev)),
+          onBringBackStarted: handleBringBackStarted,
         });
       },
       // On timeout this ALSO posts "closed" on the channel (same module), so
@@ -289,14 +338,21 @@ export function TerminalPopoutClient() {
       // never look like the user closing the window. Only the real browser
       // lifecycle events above count as "closed".
     };
-  }, [nonce, attachPayload]);
+  }, [nonce, attachPayload, handleBringBackStarted]);
 
   // Once `payload` is set, the render below returns the live view BEFORE it
   // ever looks at `timedOut`/reload state — so a late interval tick racing a
   // just-arrived payload is harmless; there's no need to also clear those
   // here.
   if (payload) {
-    return <TerminalPopoutView payload={payload} onSessionActions={handleSessionActions} />;
+    return (
+      <TerminalPopoutView
+        payload={payload}
+        onSessionActions={handleSessionActions}
+        onBringBack={handleBringBack}
+        bringingBack={bringingBack}
+      />
+    );
   }
 
   if (reloadGone) {

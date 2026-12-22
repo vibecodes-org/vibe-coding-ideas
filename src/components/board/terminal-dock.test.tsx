@@ -572,13 +572,17 @@ import { toast } from "sonner";
 // Pop-out fix (2 Sep 2026): capture the dock's hand-off payload builder so a
 // test can assert exactly what the popped window would be sent, without
 // depending on BroadcastChannel delivery semantics in jsdom/node.
-const capturedPopout = vi.hoisted(() => ({ getPayload: null as null | (() => unknown) }));
+const capturedPopout = vi.hoisted(() => ({
+  getPayload: null as null | (() => unknown),
+  onReturnToDock: undefined as undefined | (() => void),
+}));
 vi.mock("@/lib/terminal/popout-channel", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/terminal/popout-channel")>();
   return {
     ...actual,
     createDockPopoutMessageHandler: (opts: Parameters<typeof actual.createDockPopoutMessageHandler>[0]) => {
       capturedPopout.getPayload = opts.getPayload;
+      capturedPopout.onReturnToDock = opts.onReturnToDock;
       return actual.createDockPopoutMessageHandler(opts);
     },
   };
@@ -3299,6 +3303,27 @@ describe("TerminalDock — pop-out with a second live tab (2 Sep 2026 fix)", () 
     expect(payload.sid).toBe(`sid-for-${keyA}`);
     expect(payload.browserToken).toBe(`token-for-${keyA}`);
     expect(payload.sessionKey).toBe(`key-for-${keyA}`);
+  });
+
+  it("the popped window's own Bring back button returns the session, opens the panel and selects its tab", async () => {
+    stubFetch(Promise.resolve([liveElsewhereRow()]));
+    vi.spyOn(window, "open").mockReturnValue({ opener: {} } as unknown as Window);
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+    const [keyA, keyB] = await mintTwo();
+    fireEvent.click(screen.getByTestId(`report-connected-${keyA}`));
+    fireEvent.click(screen.getByTestId(`report-connected-${keyB}`));
+    fireEvent.click(screen.getByTestId(`pop-out-${keyA}`));
+    await waitFor(() => expect(tabEl(keyB)).toHaveAttribute("aria-selected", "true"));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse terminal panel" }));
+    expect(screen.getByRole("button", { name: "Expand terminal panel" })).toBeInTheDocument();
+
+    act(() => capturedPopout.onReturnToDock?.());
+
+    await waitFor(() => expect(tabEl(keyA)).toHaveAttribute("aria-selected", "true"));
+    expect(screen.queryByRole("button", { name: "Expand terminal panel" })).toBeNull();
+    const view = screen.getAllByTestId("session-view").find((el) => el.dataset.key === keyA);
+    expect(view?.dataset.poppedOut).toBe("false");
+    expect(registeredActionsByKey.get(keyA)!.reconnectNow).toHaveBeenCalledTimes(1);
   });
 
   it("popping out the ONLY tab keeps it active (placeholder behaviour unchanged)", async () => {
