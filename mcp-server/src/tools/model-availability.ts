@@ -103,7 +103,7 @@ export function applyModelAvailability(
 }
 
 /**
- * The notice prepended to the MANDATORY MODEL directive when a switch is in
+ * The notice prepended to the required-model directive when a switch is in
  * force (AC-3, UX Design §1). Returns "" when nothing was switched, so
  * callers can concatenate unconditionally and the happy-path directive stays
  * byte-for-byte identical to what it was before this feature (AC-6).
@@ -113,10 +113,13 @@ export function applyModelAvailability(
  * still says frontier means fable. Wording is verbatim from the approved
  * design doc (docs/workflow-model-autoswitch-directive-wording.html §1).
  */
-export function modelSwitchNotice(applied: AppliedAvailability): string {
+export function modelSwitchNotice(
+  applied: AppliedAvailability,
+  agent: "claude" | "codex" | "antigravity" = "claude",
+): string {
   if (!applied.switched || !applied.unavailable) return "";
   return (
-    `MODEL SWITCH: "${applied.unavailable}" was reported unavailable on this board earlier today ` +
+    `${agent === "claude" ? "Model switch" : "MODEL SWITCH"}: "${applied.unavailable}" was reported unavailable on this board earlier today ` +
     `(credits, overload, rate limit, or not on this plan), so this step is directed at the configured ` +
     `backup "${applied.directed}" instead. This is deliberate and current; follow it. The switch lapses ` +
     `at midnight UTC, when "${applied.unavailable}" is tried again automatically.`

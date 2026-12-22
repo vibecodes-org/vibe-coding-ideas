@@ -9,6 +9,7 @@ import {
   helperAgentsFromFrontmatter,
   WAITING_NOTE_TEXT,
   STEP_WINS_NOTE_TEXT,
+  CLAUDE_STEP_WINS_NOTE_TEXT,
 } from "./agent-tool-access";
 
 describe("normalizeToolAccess", () => {
@@ -32,7 +33,7 @@ describe("toolAccessSection / agentPersonaBody", () => {
 
   it("appends the Waiting note for a Claude helper, and Claude is the default", () => {
     const body = agentPersonaBody("Persona.", "full", "claude");
-    expect(body).toBe(`Persona.\n\n${WAITING_NOTE_TEXT}\n\n${STEP_WINS_NOTE_TEXT}`);
+    expect(body).toBe(`Persona.\n\n${WAITING_NOTE_TEXT}\n\n${CLAUDE_STEP_WINS_NOTE_TEXT}`);
     expect(agentPersonaBody("Persona.", null)).toBe(body);
     expect(body).toContain("## Waiting on slow work");
     // every rule survives wording changes
@@ -169,9 +170,15 @@ describe("step wins over the agent's standing rules (card 1131)", () => {
   it("every agent's persona states the rule, for every tool, with the exact wording", () => {
     for (const agent of ["claude", "codex", "antigravity"] as const) {
       for (const access of ["full", "read_only"] as const) {
-        expect(agentPersonaBody("Persona.", access, agent)).toContain(STEP_WINS_NOTE_TEXT);
+        expect(agentPersonaBody("Persona.", access, agent)).toContain(
+          agent === "claude" ? CLAUDE_STEP_WINS_NOTE_TEXT : STEP_WINS_NOTE_TEXT,
+        );
       }
     }
+  });
+  it("says the same rule to Claude, with the label in ordinary case", () => {
+    expect(STEP_WINS_NOTE_TEXT).toMatch(/^STEP WINS: /);
+    expect(CLAUDE_STEP_WINS_NOTE_TEXT).toBe(STEP_WINS_NOTE_TEXT.replace("STEP WINS:", "Step wins:"));
   });
   it("says the step wins only for that step and only on the point it names", () => {
     expect(STEP_WINS_NOTE_TEXT).toMatch(/follow the step/i);

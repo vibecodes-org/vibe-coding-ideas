@@ -47,7 +47,7 @@ export interface ClaimInstructionInput {
   /** The card and board ids, written into the earlier-steps lookup line. */
   taskId: string;
   ideaId: string;
-  /** The MANDATORY MODEL clause (or MODEL SWITCH notice); "" on an Auto step. */
+  /** The required-model clause, with any model-switch notice; "" on an Auto step. */
   modelTierInstruction: string;
   /** "the X (Role) persona" or "an appropriate persona for the "Role" role". */
   personaRef: string;
@@ -61,7 +61,7 @@ export interface ClaimInstructionInput {
   personaPromptSent: boolean;
   /** The agent has persona text or skills at all, so persona_used can be reported. */
   personaEmbeddable: boolean;
-  /** The NATIVE SUBAGENT paragraph, when a native helper is named. */
+  /** The named-helper paragraph, when a native helper is named. */
   nativeInstruction: string | null;
   /** The SKILLS paragraph ("" when the agent has no skills). */
   skillsInstruction: string;
@@ -149,7 +149,7 @@ function claudeIdentity(i: ClaimInstructionInput): string {
   if (i.personaPromptSent) {
     personaLine = `Spawn it with the "persona_prompt" field in this response as its system prompt (${i.personaRef}, included in full).`;
   } else if (i.nativeInstruction) {
-    personaLine = `Spawn the NATIVE SUBAGENT below (${i.personaRef}).`;
+    personaLine = `Spawn the named helper below (${i.personaRef}).`;
   } else {
     personaLine = `Call get_agent_prompt with agent_id ${i.agentIdArg} to fetch ${i.personaRef}'s full system prompt, and spawn it with that as its system prompt.`;
   }

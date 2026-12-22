@@ -102,7 +102,9 @@ describe("modelSwitchNotice", () => {
     expect(notice).toContain("opus");
     expect(notice).toMatch(/unavailable/i);
     expect(notice).toMatch(/midnight UTC/);
-    expect(notice).toMatch(/^MODEL SWITCH:/);
+    expect(notice).toMatch(/^Model switch:/);
+    const codex = modelSwitchNotice(applyModelAvailability({ resolved: "fable", fallback: "opus" }, "fable"), "codex");
+    expect(codex).toMatch(/^MODEL SWITCH:/);
   });
 
   it("says the board, not the account, is scoped", () => {

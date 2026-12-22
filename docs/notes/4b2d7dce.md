@@ -72,7 +72,11 @@ Save this card's own Feature workflow during Build. If Code review has already b
 - Migration `00236` carries only the public master and starter wording. It backs up each starter prompt first, and raises (undoing everything) unless it updates 16 workflows and 4 agents. `docs/stage3-agents.json` stays the source for starter agents.
 - A second guide sentence that still described a test step was fixed, though the mock did not show it.
 - The tool-access picker's short line is unchanged: it is not in the mock.
-- Capital-letter labels written by files other than `claim-instruction.ts` are unchanged: the plan names only that file, and one is pinned by an earlier card's test. Nick to decide.
+- Acceptance check 12 covers the whole claim text, so Claude's remaining capital labels are now ordinary words too, whichever file adds them: `Required model:`, `Model switch:`, `Named helper:`, `Skills:`, `Step wins:`, plus `stop` and `and` in the named-helper paragraph and `Do not` in the no-workflow and suggestion replies. Every rule and value is the same. Codex and Antigravity output was compared old against new (16 replies and persona texts): identical. Claude's replies (16) were identical once the labels were swapped.
+- Card 0ddb40f6's test pins the model clause so that it is not trimmed for length, not for its capitals. Only its label changed; the test still requires the clause and the same length ceiling.
+- Capitals left in a Claude claim on purpose: machine values (`AGENT_ID`, `NO_TRANSCRIPT`, `READY`, `EXIT`), file names (`CLAUDE.md`, `AGENTS.md`) and file types (`HTML`, `JSON`). No stored agent, skill or step text matched the old labels.
+- Not claim text, so not changed: the replies to `sync_board_agents`, `complete_step` and `get_task`, some error messages and tool parameter descriptions still use capitals. `get_agent_prompt` with no `agent` argument gives Claude's persona, as before.
+- The `Step wins` label is part of each Claude agent's persona, so every Claude agent's session tag changes on release. A session already open with old agent copies is told to restart or resume on its next claim of a named agent (or syncs a newer copy). Release when no session is part-way through a card, or expect that prompt.
 - The new Sonnet price was checked against Anthropic's pricing page. It lowers past cost figures; two models that had no price now have one.
 
 ### Result on running cards

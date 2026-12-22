@@ -347,20 +347,20 @@ export function sessionAgentClaimHint(input: {
     : ` Its definition sets this step's model and effort: pass no model parameter.`;
   const sameAgentStep =
     ` If that exact tag isn't offered but the same agent is (a type starting "${base}", this exact name included) ` +
-    `AND its description ends with a tag starting "[vc ${hash} " (an out-of-date copy ` +
+    `and its description ends with a tag starting "[vc ${hash} " (an out-of-date copy ` +
     `or "[vc skills-names-only" does not count), spawn that one; it counts as the named agent (subagent_type its name).`;
   const syncStep =
     input.ideaId && input.stepId
       ? ` If none is offered with that tag (a listed copy with an older tag counts as not offered): when the ` +
         `listing has this name without "${SYNC_MARKER}" at the start of its description, VibeCodes launched this ` +
-        `session with its own copy, which a sync can't replace: STOP and tell the user "Agent ${input.bot.name} ` +
+        `session with its own copy, which a sync can't replace: stop and tell the user "Agent ${input.bot.name} ` +
         `was changed after this session started. Restart or Resume the session to load the current version." ` +
         `Otherwise call sync_board_agents (idea_id "${input.ideaId}", step_id "${input.stepId}") and follow its ` +
         `reply; once a sync this session has ended READY with that tag, spawn it by name even if the listing ` +
         `looks stale.`
       : ``;
   const instruction =
-    `NATIVE SUBAGENT: the board-named agent is never optional. Spawn Agent type "${name}" (description ` +
+    `Named helper: the board-named agent is never optional. Spawn Agent type "${name}" (description ` +
     `ends with ${tag}), no persona text: its system prompt is the persona.` +
     `${modelPassing}${sameAgentStep}${syncStep} Never use any other helper without the user's explicit yes ` +
     `(then: get_agent_prompt agent_id "${input.bot.id}", as_persona true; report persona_used "adapted", ` +
