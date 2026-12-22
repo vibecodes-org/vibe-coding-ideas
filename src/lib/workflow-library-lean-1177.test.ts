@@ -92,11 +92,22 @@ describe("migration 00236: leaner platform workflows (card 1177)", () => {
   });
 
   it("asks a live change 'Working as planned?' and keeps release wording only where approval comes first", () => {
+    const releasedFirst = [
+      "AI / ML Feature",
+      "API / Backend Feature",
+      "Bug Fix",
+      "Design System Component",
+      "Feature Development",
+      "Mobile App Feature",
+      "Web Application Feature",
+    ];
     for (const u of updates) {
-      for (const s of u.steps.filter((x) => x.title === "Check and release summary")) {
-        expect(s.description, u.name).toContain("Working as planned?");
-        expect(s.description, u.name).toContain("The finished work is approved from this step.");
-      }
+      const check = u.steps.find((s) => s.role === "Code Reviewer");
+      if (!check) continue;
+      const live = releasedFirst.includes(u.name);
+      expect(check.title === "Check and release summary", u.name).toBe(live);
+      expect(check.description.includes("Working as planned?"), u.name).toBe(live);
+      expect(check.description.includes("The finished work is approved from this step."), u.name).toBe(live);
     }
   });
 
