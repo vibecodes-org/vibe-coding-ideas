@@ -17,7 +17,11 @@ export function normalizeToolAccess(value: unknown): ToolAccess {
   return value === "read_only" ? "read_only" : "full";
 }
 
+/** Codex and Antigravity. */
 const READ_ONLY_NOTE =
+  "## Tools\nYou're read-only: don't create, edit or delete files, including through shell commands. Say what should change instead.";
+/** Card 1177: the reworded note is Claude's only; the other two keep theirs byte for byte. */
+const CLAUDE_READ_ONLY_NOTE =
   "## Tools\nYou're read-only: don't create, edit or delete the project's files, including through shell commands. Say what should change instead. Temporary logs and screenshots outside the project are fine.";
 
 /** The persona note for an access level. "" for full access. */
@@ -28,7 +32,8 @@ export function toolAccessSection(
 ): string {
   const readOnly = normalizeToolAccess(access) === "read_only";
   const blocked = agent === "claude" && normalizeHelperAgents(helpers) === "blocked";
-  if (readOnly) return blocked ? `${READ_ONLY_NOTE} ${HELPER_NOTE_LINE}` : READ_ONLY_NOTE;
+  const note = agent === "claude" ? CLAUDE_READ_ONLY_NOTE : READ_ONLY_NOTE;
+  if (readOnly) return blocked ? `${note} ${HELPER_NOTE_LINE}` : note;
   return blocked ? `## Tools\n${HELPER_NOTE_LINE}` : "";
 }
 

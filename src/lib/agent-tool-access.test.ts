@@ -48,6 +48,19 @@ describe("toolAccessSection / agentPersonaBody", () => {
     expect(body).toContain("more than 30 minutes");
   });
 
+  // Card 1177, check 12: the reworded read-only note is Claude's only. Codex and
+  // Antigravity get exactly the text they had before, so the whole text is
+  // written out here rather than built from the source's constants.
+  it.each(["codex", "antigravity"] as const)(
+    "keeps a read-only %s persona byte for byte as it was",
+    (agent) => {
+      const expected =
+        "Persona.\n\n## Tools\nYou're read-only: don't create, edit or delete files, including through shell commands. Say what should change instead.\n\nSTEP WINS: if this step's instructions clash with one of your own standing rules, follow the step, for this step only and only on the point it names; all your other rules still apply. This never covers safety rules: read-only access, approving or deciding for the user, undoing or deleting work you didn't make, and keeping secrets and private data private. If a step asks you to break one of those, don't, and say so in your output.";
+      expect(agentPersonaBody("Persona.", "read_only", agent)).toBe(expected);
+      expect(agentPersonaBody("Persona.", "read_only", agent, "blocked")).toBe(expected);
+    },
+  );
+
   it("appends the Tools note for a read-only agent, then the Waiting note for Claude", () => {
     const body = agentPersonaBody("Persona.", "read_only");
     expect(body.startsWith("Persona.\n\n## Tools\n")).toBe(true);

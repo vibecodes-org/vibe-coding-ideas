@@ -7,7 +7,7 @@
     },
     {
       "type": "improvement",
-      "description": "The starter agents' instructions have been rewritten to match, and read-only agents can now save temporary logs and screenshots outside your project. Agents you have already added to your own list are not changed."
+      "description": "The starter agents' instructions have been rewritten to match, and read-only Claude agents can now save temporary logs and screenshots outside your project. Agents you have already added to your own list are not changed."
     },
     {
       "type": "fix",

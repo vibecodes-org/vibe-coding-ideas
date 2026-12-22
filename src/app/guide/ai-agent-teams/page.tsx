@@ -178,8 +178,9 @@ export default function AiAgentTeamsPage() {
             (the default) can read and change code and files;{" "}
             <strong className="text-foreground">Read-only</strong> is for
             reviewers and checkers. A read-only agent is told not to create,
-            edit or delete the project&apos;s files (temporary logs and
-            screenshots are fine), and in the in-app browser terminal its
+            edit or delete the project&apos;s files (Claude agents may still
+            save temporary logs and screenshots), and in the in-app browser
+            terminal its
             file-editing tools are switched off.
           </p>
           <p className="mt-3 text-muted-foreground">
