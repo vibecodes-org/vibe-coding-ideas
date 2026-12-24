@@ -191,6 +191,7 @@ import {
   type TabTone,
   tabStatusMeta,
   isLiveTabStatus,
+  openTabsBySid,
   deriveTabLabel,
   findPristineSlot,
   findReclaimableEndedSlot,
@@ -953,6 +954,20 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   const ownSessionIds = useMemo(
     () => new Set(sessions.map((s) => summaries[s.key]?.sessionId).filter((id): id is string => !!id)),
     [sessions, summaries],
+  );
+  // Card 1184: which sessions are open in this panel NOW, for the chooser.
+  // `ownSessionIds` is wider: it keeps a tab's sid after a take-over or drop.
+  const openTabs = useMemo(
+    () =>
+      openTabsBySid(
+        sessions.map((s) => ({
+          key: s.key,
+          sessionId: summaries[s.key]?.sessionId,
+          status: summaries[s.key]?.status ?? "idle",
+          poppedOut: poppedOutKeys.has(s.key),
+        })),
+      ),
+    [sessions, summaries, poppedOutKeys],
   );
   const otherLiveHere = useMemo(
     () => liveSessionsElsewhereOnThisBoard(chooserSections, ownSessionIds),
@@ -2881,6 +2896,32 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     }
   }, [sessions, summaries, refreshRegistry]);
 
+  // Every way of choosing a tab goes through here: a click, Enter/Space on
+  // the tab, and the session list's "Go to tab" (card 1184). Split view: this
+  // must reach the pane-aware decision (§8 "keyboard reachability") — a blind
+  // setActiveKey would desync `activeKey` from whichever pane is actually
+  // focused, and skip the focus-move announcement.
+  const goToTab = useCallback(
+    (key: string) => {
+      setExpanded(true);
+      disarmCloseIfSwitching(key);
+      if (splitActive) handleSplitTabClick(key);
+      else setActiveKey(key);
+    },
+    [disarmCloseIfSwitching, splitActive, handleSplitTabClick],
+  );
+
+  const handleChooserGoToTab = useCallback(
+    (key: string) => {
+      handleChooserDismiss();
+      goToTab(key);
+      // In split view a popped-out session has neither a pane nor a tab; its
+      // place is the popped-out menu, which offers "Bring back to dock".
+      if (splitActive && poppedOutKeys.has(key)) setPoppedOutMenuOpen(true);
+    },
+    [handleChooserDismiss, goToTab, splitActive, poppedOutKeys],
+  );
+
   const handleTabKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>, index: number, key: string) => {
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -2896,14 +2937,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         document.getElementById(`terminal-tab-${sessions[sessions.length - 1].key}`)?.focus();
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        setExpanded(true);
-        disarmCloseIfSwitching(key);
-        // Split view: keyboard activation must reach the SAME pane-aware
-        // decision the click handler does (§8 "keyboard reachability") — a
-        // blind setActiveKey here would desync `activeKey` from whichever
-        // pane is actually focused, and skip the focus-move announcement.
-        if (splitActive) handleSplitTabClick(key);
-        else setActiveKey(key);
+        goToTab(key);
       } else if (e.key === "Delete") {
         e.preventDefault();
         requestClose(key);
@@ -2925,9 +2959,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       cancelClose,
       activeKey,
       openTabRename,
-      splitActive,
-      handleSplitTabClick,
-      disarmCloseIfSwitching,
+      goToTab,
     ],
   );
 
@@ -3498,6 +3530,8 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             busy={chooserBusy}
             onReconnectHere={handleChooserReconnectHere}
             onOpenBoardAndReconnect={handleChooserOpenBoardAndReconnect}
+            openTabs={openTabs}
+            onGoToTab={handleChooserGoToTab}
             onResume={handleChooserResume}
             onStartNew={handleChooserStartNew}
             modelLine={chooserModelLine}
@@ -3588,12 +3622,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                     tabIndex={isActive ? 0 : -1}
                     title={label}
                     onKeyDown={(e) => handleTabKeyDown(e, index, entry.key)}
-                    onClick={() => {
-                      setExpanded(true);
-                      disarmCloseIfSwitching(entry.key);
-                      if (splitActive) handleSplitTabClick(entry.key);
-                      else setActiveKey(entry.key);
-                    }}
+                    onClick={() => goToTab(entry.key)}
                     className={cn(
                       "flex flex-none cursor-pointer items-center gap-1.5 border-r border-t-2 border-zinc-800 border-t-transparent px-2.5 py-0 text-[12.5px] text-zinc-400",
                       // Card b70bcbeb (Nick, 27 Aug 2026, option 1): a tab
@@ -4393,6 +4422,8 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             busy={chooserBusy}
             onReconnectHere={handleChooserReconnectHere}
             onOpenBoardAndReconnect={handleChooserOpenBoardAndReconnect}
+            openTabs={openTabs}
+            onGoToTab={handleChooserGoToTab}
             onResume={handleChooserResume}
             onStartNew={handleChooserStartNew}
             modelLine={chooserModelLine}

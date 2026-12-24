@@ -54,9 +54,11 @@ import { useHelperUpdateFlow } from "@/lib/terminal/use-helper-update-flow";
 import { HelperUpdateButton } from "./terminal-helper-update-button";
 
 // F3 (common foundations): the SAME generic warning, visible before every
-// single Reconnect click — never conditional, never sniffed.
+// single Reconnect click — never conditional, never sniffed. A session open in
+// this panel has no Reconnect (card 1184), so it has no warning either.
 const TAKEOVER_LINE =
   "If this session is open somewhere else, reconnecting here takes it over.";
+const GO_TO_TAB = "Go to tab";
 
 export interface TerminalSessionChooserProps {
   sections: ChooserSections;
@@ -68,6 +70,15 @@ export interface TerminalSessionChooserProps {
   onReconnectHere: (row: ChooserLiveRow) => void;
   /** Reconnect a LIVE session on ANOTHER board — navigates there with `?reconnect=<sid>`. */
   onOpenBoardAndReconnect: (row: ChooserLiveRow) => void;
+  /**
+   * Card 1184: sessions open in this panel right now, sid → tab key
+   * (terminal-tabs.ts `openTabsBySid`). Those rows say "open in this window"
+   * and offer "Go to tab" (`onGoToTab`) instead of Reconnect, on either
+   * board's list. `wasOpenInThisTab` alone can't tell: it is true of every
+   * session this tab has ever held, open or not.
+   */
+  openTabs?: ReadonlyMap<string, string>;
+  onGoToTab?: (tabKey: string) => void;
   /** Resume a RECENT (ended) session — confirmed inline first (F4). */
   onResume: (row: ChooserRecentRow) => void;
   /** "Start new session" — the only action that mints (capped, rate-limited, exactly today's mint path). */
@@ -179,6 +190,8 @@ export function TerminalSessionChooser({
   busy = false,
   onReconnectHere,
   onOpenBoardAndReconnect,
+  openTabs,
+  onGoToTab,
   onResume,
   onStartNew,
   modelLine = null,
@@ -275,7 +288,8 @@ export function TerminalSessionChooser({
   // Focus the first row's primary action when the chooser opens (design:
   // "focus lands on the first live session's primary action when the choice
   // surface opens"); a row badged "was open in this tab" takes priority so
-  // Enter reconnects it immediately.
+  // Enter reconnects it immediately. Never a session that is already open
+  // (card 1184).
   useEffect(() => {
     firstFocusRef.current?.focus();
     // Only on mount — re-focusing on every prop change would steal focus
@@ -302,10 +316,11 @@ export function TerminalSessionChooser({
   const visibleRecentElsewhere = filterRecentByAgent(visibleRecentRows(sections.recentElsewhere), recentAgent);
 
   const taskMatch = pendingTask ? findLiveSessionForTask(sections, pendingTask.taskId) : null;
-  const wasOpenSid =
-    visibleLiveHere.find((r) => r.wasOpenInThisTab)?.sid ??
-    visibleLiveElsewhere.find((r) => r.wasOpenInThisTab)?.sid ??
-    null;
+  const openTabOf = (row: ChooserLiveRow) => (onGoToTab ? openTabs?.get(row.sid) : undefined);
+  const taskMatchTab = taskMatch ? openTabOf(taskMatch) : undefined;
+  const focusTaskMatch = taskMatch !== null && taskMatchTab === undefined;
+  const wasOpenHere = (r: ChooserLiveRow) => r.wasOpenInThisTab && openTabOf(r) === undefined;
+  const wasOpenSid = visibleLiveHere.find(wasOpenHere)?.sid ?? visibleLiveElsewhere.find(wasOpenHere)?.sid ?? null;
 
   // Resume confirm's honesty limit line (Nick's sign-off change 1): shown only
   // when the user is close enough to the cap that resuming matters.
@@ -386,17 +401,23 @@ export function TerminalSessionChooser({
             <div className="truncate text-[11.5px] text-zinc-500">{taskMatch.taskTitle}</div>
           </div>
           <Button
-            ref={firstFocusRef}
+            ref={focusTaskMatch ? firstFocusRef : undefined}
             size="xs"
             className="flex-none bg-sky-500 text-sky-950 hover:bg-sky-400"
             disabled={busy}
-            onClick={() =>
-              (sections.liveHere.some((r) => r.sid === taskMatch.sid) ? onReconnectHere : onOpenBoardAndReconnect)(
-                taskMatch,
-              )
-            }
+            onClick={() => {
+              if (taskMatchTab !== undefined) onGoToTab?.(taskMatchTab);
+              else if (sections.liveHere.some((r) => r.sid === taskMatch.sid)) onReconnectHere(taskMatch);
+              else onOpenBoardAndReconnect(taskMatch);
+            }}
           >
-            <RefreshCw className="h-3 w-3" /> Reconnect
+            {taskMatchTab !== undefined ? (
+              GO_TO_TAB
+            ) : (
+              <>
+                <RefreshCw className="h-3 w-3" /> Reconnect
+              </>
+            )}
           </Button>
         </div>
       )}
@@ -406,7 +427,7 @@ export function TerminalSessionChooser({
             button over the sentence beside it (card 1158 follow-up). */}
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <Button
-            ref={taskMatch ? undefined : firstFocusRef}
+            ref={focusTaskMatch ? undefined : firstFocusRef}
             className="max-w-full bg-emerald-500 text-emerald-950 hover:bg-emerald-400"
             disabled={busy}
             onClick={onStartNew}
@@ -491,9 +512,10 @@ export function TerminalSessionChooser({
               key={row.sid}
               row={row}
               busy={busy}
-              badge={row.wasOpenInThisTab ? "was open in this tab" : null}
+              openTab={openTabOf(row)}
+              onGoToTab={onGoToTab}
               buttonLabel="Reconnect"
-              autoFocusRef={!taskMatch && row.sid === wasOpenSid ? firstFocusRef : undefined}
+              autoFocusRef={!focusTaskMatch && row.sid === wasOpenSid ? firstFocusRef : undefined}
               onClick={() => onReconnectHere(row)}
               renameOverride={renameOverrides[row.sid]}
               renaming={renamingSid === row.sid}
@@ -535,9 +557,10 @@ export function TerminalSessionChooser({
               key={row.sid}
               row={row}
               busy={busy}
-              badge={row.wasOpenInThisTab ? "was open in this tab" : null}
+              openTab={openTabOf(row)}
+              onGoToTab={onGoToTab}
               buttonLabel="Open board & reconnect"
-              autoFocusRef={!taskMatch && visibleLiveHere.length === 0 && row.sid === wasOpenSid ? firstFocusRef : undefined}
+              autoFocusRef={!focusTaskMatch && visibleLiveHere.length === 0 && row.sid === wasOpenSid ? firstFocusRef : undefined}
               onClick={() => onOpenBoardAndReconnect(row)}
               renameOverride={renameOverrides[row.sid]}
               renaming={renamingSid === row.sid}
@@ -611,7 +634,8 @@ function ChooserSection({ label, children }: { label: string; children: React.Re
 function LiveRow({
   row,
   busy,
-  badge,
+  openTab,
+  onGoToTab,
   buttonLabel,
   autoFocusRef,
   onClick,
@@ -622,7 +646,9 @@ function LiveRow({
 }: {
   row: ChooserLiveRow;
   busy: boolean;
-  badge: string | null;
+  /** The tab this session is open in right now, if any (card 1184). */
+  openTab?: string;
+  onGoToTab?: (tabKey: string) => void;
   buttonLabel: string;
   autoFocusRef?: React.RefObject<HTMLButtonElement | null>;
   onClick: () => void;
@@ -642,6 +668,8 @@ function LiveRow({
   // ("<idea title> · <sid4>") — otherwise a never-renamed toolbar session
   // shows the idea title twice (design §1, "De-duplication rule for rows").
   const showIdeaChip = Boolean(row.ideaTitle) && !isFallbackSessionName({ displayName: userName, taskTitle: row.taskTitle });
+  const isOpen = openTab !== undefined;
+  const badge = isOpen ? "open in this window" : row.wasOpenInThisTab ? "was open in this tab" : null;
   const identity = [row.machineLabel, row.cwd].filter(Boolean).join(" · ") || `session ${row.sid.slice(0, 8)}`;
   return (
     <div className="flex items-start gap-2.5 border-t border-zinc-800 px-3.5 py-2.5">
@@ -662,7 +690,7 @@ function LiveRow({
           <div className="truncate font-mono text-[11px] text-zinc-500">
             {identity} · started {formatSessionAge(row.createdAt)} ago
           </div>
-          <div className="mt-1 text-[11px] text-zinc-500">{TAKEOVER_LINE}</div>
+          {!isOpen && <div className="mt-1 text-[11px] text-zinc-500">{TAKEOVER_LINE}</div>}
         </div>
       )}
       {onRenameSession && (
@@ -679,9 +707,15 @@ function LiveRow({
           size="xs"
           className="flex-none bg-sky-500 text-sky-950 hover:bg-sky-400"
           disabled={busy}
-          onClick={onClick}
+          onClick={isOpen ? () => onGoToTab?.(openTab) : onClick}
         >
-          <RefreshCw className="h-3 w-3" /> {buttonLabel}
+          {isOpen ? (
+            GO_TO_TAB
+          ) : (
+            <>
+              <RefreshCw className="h-3 w-3" /> {buttonLabel}
+            </>
+          )}
         </Button>
       )}
     </div>

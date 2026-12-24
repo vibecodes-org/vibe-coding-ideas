@@ -1,0 +1,9 @@
+{
+  "title": "The session list knows what you already have open",
+  "items": [
+    {
+      "type": "fix",
+      "description": "A terminal session you have open now shows \"open in this window\" in the session list, with a Go to tab button that takes you to it. Before, it said \"was open in this tab\" and offered Reconnect, which opened a second tab and cut off the first."
+    }
+  ]
+}
