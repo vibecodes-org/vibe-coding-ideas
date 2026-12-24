@@ -196,6 +196,28 @@ export function isLiveTabStatus(status: TerminalStatus): boolean {
   return !SESSION_OVER.has(status);
 }
 
+/** A tab in one of these really holds its session: attached, or attaching. */
+const HOLDING_SESSION: ReadonlySet<TerminalStatus> = new Set(["connecting", "waiting-to-pair", "connected"]);
+
+/**
+ * Which tab each session is open in RIGHT NOW (card 1184), sid → tab key.
+ *
+ * Stricter than `isLiveTabStatus`: a tab keeps its session id after the
+ * session is taken over elsewhere, drops or ends, and none of those are open.
+ * A popped-out tab always counts, because its own status is misleading while
+ * the session is alive in its other window. If two tabs carry the same
+ * session, the later one holds it (a newer attach takes over the older).
+ */
+export function openTabsBySid(
+  tabs: readonly { key: string; sessionId: string | null | undefined; status: TerminalStatus; poppedOut: boolean }[],
+): Map<string, string> {
+  const bySid = new Map<string, string>();
+  for (const t of tabs) {
+    if (t.sessionId && (t.poppedOut || HOLDING_SESSION.has(t.status))) bySid.set(t.sessionId, t.key);
+  }
+  return bySid;
+}
+
 // ── B3: tab label ────────────────────────────────────────────────────────────
 //
 // Naming rule unification (card 3bf262ac, docs/design-terminal-session-naming.html

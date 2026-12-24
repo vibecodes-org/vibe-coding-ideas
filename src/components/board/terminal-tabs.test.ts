@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   tabStatusMeta,
   isLiveTabStatus,
+  openTabsBySid,
   deriveTabLabel,
   findPristineSlot,
   findReclaimableEndedSlot,
@@ -83,6 +84,42 @@ describe("isLiveTabStatus", () => {
   it("treats every other status as live", () => {
     const live: TerminalStatus[] = ["idle", "connecting", "waiting-to-pair", "connected", "disconnected"];
     for (const s of live) expect(isLiveTabStatus(s)).toBe(true);
+  });
+});
+
+describe("openTabsBySid (card 1184)", () => {
+  const tab = (key: string, sessionId: string | null, status: TerminalStatus, poppedOut = false) => ({
+    key,
+    sessionId,
+    status,
+    poppedOut,
+  });
+
+  it("counts a tab that is attached or attaching", () => {
+    for (const status of ["connecting", "waiting-to-pair", "connected"] as const) {
+      expect(openTabsBySid([tab("t1", "sid-1", status)]).get("sid-1")).toBe("t1");
+    }
+  });
+
+  it("does not count a tab that only still carries the id: dropped, taken over, ended or idle", () => {
+    for (const status of ["disconnected", "error", "session-ended", "idle"] as const) {
+      expect(openTabsBySid([tab("t1", "sid-1", status)]).size).toBe(0);
+    }
+  });
+
+  it("counts a popped-out tab whatever status it reports", () => {
+    expect(openTabsBySid([tab("t1", "sid-1", "error", true)]).get("sid-1")).toBe("t1");
+  });
+
+  it("ignores a tab with no session yet", () => {
+    expect(openTabsBySid([tab("t1", null, "connecting")]).size).toBe(0);
+  });
+
+  it("picks the tab that holds the session over a leftover one, in either order", () => {
+    const leftover = tab("old", "sid-1", "error");
+    const holding = tab("new", "sid-1", "connected");
+    expect(openTabsBySid([leftover, holding]).get("sid-1")).toBe("new");
+    expect(openTabsBySid([holding, leftover]).get("sid-1")).toBe("new");
   });
 });
 

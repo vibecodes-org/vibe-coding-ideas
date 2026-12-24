@@ -164,6 +164,44 @@ describe("TerminalSessionChooser", () => {
     expect(screen.getByText("was open in this tab")).toBeInTheDocument();
   });
 
+  // Card 1184. The rows themselves are covered with the real dock in
+  // terminal-dock-open-session.test.tsx; this is the task banner above them.
+  it("the 'already running for this task' banner goes to the tab, unfocused, when that session is open here", () => {
+    const row = {
+      sid: "sid-task",
+      ideaId: "idea-1",
+      ideaTitle: "VibeCodes",
+      taskId: "task-1",
+      taskTitle: "Fix login",
+      machineLabel: null,
+      cwd: "~/projects/vibecodes",
+      createdAt: new Date().toISOString(),
+      wasOpenInThisTab: true,
+      displayName: null,
+    };
+    const onGoToTab = vi.fn();
+    const onReconnectHere = vi.fn();
+    render(
+      <TerminalSessionChooser
+        sections={sections({ liveHere: [row] })}
+        pendingTask={{ taskId: "task-1", taskTitle: "Fix login" }}
+        openTabs={new Map([["sid-task", "tab-1"]])}
+        onGoToTab={onGoToTab}
+        onReconnectHere={onReconnectHere}
+        onOpenBoardAndReconnect={vi.fn()}
+        onResume={vi.fn()}
+        onStartNew={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /start new session/i })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /reconnect/i })).not.toBeInTheDocument();
+    const [banner, rowButton] = screen.getAllByRole("button", { name: "Go to tab" });
+    fireEvent.click(banner);
+    fireEvent.click(rowButton);
+    expect(onGoToTab.mock.calls).toEqual([["tab-1"], ["tab-1"]]);
+    expect(onReconnectHere).not.toHaveBeenCalled();
+  });
+
   it("shows the task dedupe badge + Reconnect-first when a live session matches pendingTask", () => {
     const onReconnectHere = vi.fn();
     const row = {
