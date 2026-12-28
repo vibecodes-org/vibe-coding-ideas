@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-export type Shortcut = "mod+b";
+export type Shortcut = "mod+b" | "mod+k";
 
 /**
  * Bind a global keyboard shortcut. `mod` matches Cmd on Mac and Ctrl elsewhere.
@@ -13,12 +13,12 @@ export function useKeyboardShortcut(
   handler: (event: KeyboardEvent) => void
 ) {
   useEffect(() => {
-    function listener(event: KeyboardEvent) {
-      if (combo !== "mod+b") return;
+    const letter = combo.slice("mod+".length);
 
+    function listener(event: KeyboardEvent) {
       const isMod = event.metaKey || event.ctrlKey;
       if (!isMod) return;
-      if (event.key.toLowerCase() !== "b") return;
+      if (event.key.toLowerCase() !== letter) return;
 
       const target = event.target as HTMLElement | null;
       if (target) {

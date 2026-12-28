@@ -116,7 +116,8 @@ export default function KanbanBoardsPage() {
               <strong className="text-foreground">#42</strong> in a comment or
               description to link to that card, open a card with a link ending{" "}
               <code className="rounded bg-muted px-1.5 py-0.5 text-xs">?taskId=42</code>
-              , or tell an agent &quot;start on #42&quot;.
+              , or tell an agent &quot;start on #42&quot;. A link to an archived
+              card opens it too.
             </li>
             <li>
               <strong className="text-foreground">Title & Description</strong>{" "}
@@ -231,6 +232,11 @@ export default function KanbanBoardsPage() {
           <p className="mt-4 text-muted-foreground">
             While a search or filter is on, each column header shows how many of
             its tasks match, for example <strong className="text-foreground">(3 of 40)</strong>.
+          </p>
+          <p className="mt-4 text-muted-foreground">
+            This searches the board you are on. To search all your boards, ideas
+            and cards at once, use <strong className="text-foreground">Search</strong>{" "}
+            in the top bar.
           </p>
         </section>
 

@@ -97,7 +97,7 @@ export function BoardSwitcher() {
               <span className="flex h-4 w-4 items-center justify-center rounded bg-gradient-to-br from-violet-500 to-blue-500 text-[10px] font-bold text-white">
                 {initial}
               </span>
-              <span className="hidden lg:inline">{firstName}</span>
+              <span className="hidden xl:inline">{firstName}</span>
             </Link>
             {currentBoard && (
               <>
@@ -112,7 +112,7 @@ export function BoardSwitcher() {
                   aria-label="Switch board"
                   className="flex items-center gap-1.5 px-2.5 py-1.5 font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/50"
                 >
-                  <span className="max-w-[160px] truncate">{currentBoard.title}</span>
+                  <span className="max-w-[100px] truncate xl:max-w-[160px]">{currentBoard.title}</span>
                   <ChevronDown className="h-3 w-3 text-muted-foreground" />
                 </button>
               </>

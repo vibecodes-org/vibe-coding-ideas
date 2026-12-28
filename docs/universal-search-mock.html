@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Search everything: design mock</title>
+<style>
+:root{--bg:oklch(0.141 0.005 285.823);--fg:oklch(0.985 0 0);--card:oklch(0.21 0.006 285.885);--muted:oklch(0.274 0.006 286.033);--mfg:oklch(0.705 0.015 286.067);--bd:oklch(1 0 0/10%);--pri:oklch(0.92 0.004 286.32);--prifg:oklch(0.21 0.006 285.885)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 Geist,ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.nav{border-bottom:1px solid var(--bd);background:var(--bg);height:65px;display:flex;align-items:center;padding:0 32px}
+.top{position:sticky;top:0;z-index:5}
+.left{display:flex;align-items:center;gap:12px;flex:none}.logo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:20px}.logo svg{width:24px;height:24px}
+.chip{display:inline-flex;align-items:center;border:1px solid var(--bd);border-radius:8px;background:oklch(0.274 0.006 286.033/30%);height:33px}
+.chip span{display:flex;align-items:center;gap:6px;padding:0 10px;font-weight:600;white-space:nowrap}.chip i{font-style:normal;color:oklch(0.705 0.015 286.067/40%)}
+.sq{width:16px;height:16px;border-radius:4px;background:linear-gradient(135deg,#8b5cf6,#3b82f6);font-size:10px;font-weight:700;display:grid;place-items:center;color:#fff}
+.mid{flex:1;min-width:0;display:flex;justify-content:center;padding:0 16px}
+.field{width:100%;max-width:448px;height:36px;border:1px solid var(--bd);border-radius:8px;background:oklch(0.274 0.006 286.033/30%);display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;color:var(--mfg);text-align:left;overflow:hidden}
+.field:hover{background:oklch(0.274 0.006 286.033/60%)}.field b{font-weight:400;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+kbd{font:500 11px/1 inherit;font-family:inherit;border:1px solid var(--bd);border-radius:4px;background:var(--muted);padding:4px 6px;color:var(--mfg);white-space:nowrap}
+.links{display:flex;align-items:center;gap:16px;flex:none}.b{height:36px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;gap:8px;font-weight:500;white-space:nowrap}.b.p{background:var(--pri);color:var(--prifg)}
+.ic{width:36px;height:36px;display:inline-grid;place-items:center;border-radius:8px;position:relative}.ic svg{width:20px;height:20px}.ic.new{outline:2px dashed #8b5cf6;outline-offset:1px}
+.av{width:32px;height:32px;border-radius:50%;background:var(--muted);display:grid;place-items:center;font-size:12px}
+.dlg{width:100%;max-width:576px;background:var(--card);border:1px solid oklch(1 0 0/8%);border-radius:10px;box-shadow:0 25px 50px -12px rgba(0,0,0,.6);overflow:hidden;display:flex;flex-direction:column}
+.inp{display:flex;align-items:center;gap:8px;height:48px;padding:0 12px;border-bottom:1px solid var(--bd)}.inp svg{opacity:.5}.inp input,.inp .fake{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--fg);font:inherit;font-size:16px}.inp .ph{color:var(--mfg)}
+.list{overflow:auto;padding:4px;max-height:min(60vh,460px)}
+.h{padding:8px 8px 6px;font-size:12px;font-weight:500;color:var(--mfg)}
+.r{display:flex;align-items:center;gap:10px;padding:8px;border-radius:6px;cursor:pointer;min-height:44px}.r.on{background:var(--muted)}
+.r .t{flex:1;min-width:0}.r .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.r small{display:block;color:var(--mfg);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.n{color:var(--mfg);font-variant-numeric:tabular-nums;font-size:12px;min-width:38px}
+mark{background:oklch(0.606 0.25 292.717/25%);color:inherit;border-radius:2px}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:500;border:1px solid var(--bd);border-radius:99px;background:var(--muted);padding:2px 8px;color:var(--mfg)}.tag svg{width:12px;height:12px}
+.msg{padding:28px 20px;text-align:center;color:var(--mfg)}.msg strong{display:block;color:var(--fg);font-weight:500;margin-bottom:4px}
+.foot{border-top:1px solid var(--bd);padding:4px}.foot .r{color:var(--mfg)}.hint{padding:6px 12px 10px;font-size:12px;color:var(--mfg);text-align:center}
+.retry{margin-top:12px;border:1px solid var(--bd);border-radius:8px;height:32px;padding:0 12px;color:var(--fg)}
+.sk{height:14px;border-radius:4px;background:var(--muted);margin:15px 12px;animation:p 1.6s infinite}@keyframes p{50%{opacity:.5}}
+main{max-width:1240px;margin:0 auto;padding:32px 24px 80px}h1{font-size:24px;margin:0 0 6px}h2{font-size:16px;margin:44px 0 4px}p{color:var(--mfg);margin:0 0 14px;max-width:760px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:24px;align-items:start}.grid>div{min-width:0}.chip .sq{justify-content:center}.x{display:none;width:36px;height:36px;margin-right:-6px;place-items:center}.x svg{opacity:.7}.phone .keys{display:none}.phone .x{display:inline-grid}.grid h3{font-size:13px;font-weight:500;color:var(--mfg);margin:0 0 8px}
+.frame{border:1px solid var(--bd);border-radius:10px;overflow:hidden;max-width:100%}.scroll{overflow-x:auto}
+.ov{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);display:none;padding:12vh 16px 0;justify-content:center;align-items:flex-start}.ov.open{display:flex}
+.phone{width:375px;height:640px;background:var(--bg);position:relative}.phone .nav{padding:0 16px;justify-content:space-between}.phone .dim{position:absolute;inset:0;background:rgba(0,0,0,.7);padding:16px}.phone .list{max-height:470px}
+@media(max-width:1279px){.top .field{display:none}.top .mid{display:none}.top .links{margin-left:auto;gap:4px}.top .so{display:inline-grid!important}.top .fn{display:none}}
+@media(max-width:1023px){.top .lb{display:none}}
+@media(max-width:767px){.top .nav{padding:0 16px}.top .dk,.top .chip{display:none}.top .mb{display:inline-grid!important}main{padding:24px 16px 60px}.ov{padding-top:16px}.keys{display:none}.x{display:inline-grid}}
+.top .so,.top .mb{display:none}
+</style></head><body>
+<div class="top" id="top"></div>
+<main>
+<h1>Search everything</h1>
+<p>Try it: click the search box in the bar above (or press Cmd+K / Ctrl+K) and type <b>billing</b>, <b>login</b> or <b>#42</b>. All names here are made up.</p>
+<h2>1. What the search window shows</h2><p>One window for boards, ideas and cards. Arrow keys move, Enter opens, Esc closes.</p>
+<div class="grid" id="states"></div>
+<h2>2. The top bar at smaller window sizes</h2><p>Wide windows get the full box. Narrower ones get a magnifying glass (outlined here only to point it out).</p>
+<div class="grid" style="grid-template-columns:1fr" id="bars"></div>
+<h2>3. On a phone</h2><p>A magnifying glass beside the bell opens the same window.</p>
+<div style="display:flex;gap:24px;flex-wrap:wrap" id="phones"></div>
+</main>
+<div class="ov" id="ov"><div class="dlg" role="dialog" aria-label="Search everything"><div class="inp"><span id="si"></span><input id="q" placeholder="Search boards, ideas and cards" aria-label="Search boards, ideas and cards"><kbd class="keys">Esc</kbd><button class="x" id="cx" aria-label="Close"></button></div><div id="body"></div></div></div>
+<script>
+const I={"search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","sparkles":"<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>","bulb":"<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\"/><path d=\"M9 18h6\"/><path d=\"M10 22h4\"/>","bot":"<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>","shield":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/>","book":"<path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","menu":"<path d=\"M4 5h16\"/><path d=\"M4 12h16\"/><path d=\"M4 19h16\"/>","board":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M8 7v7\"/><path d=\"M12 7v4\"/><path d=\"M16 7v9\"/>","chev":"<path d=\"m6 9 6 6 6-6\"/>","arrow":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"};const ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+const col={bulb:'#fbbf24',bot:'#34d399',shield:'#a78bfa',book:'#22d3ee'};const ci=k=>`<span style="color:${col[k]};display:inline-flex">${ic(k)}</span>`;
+const P=[['Recipe Planner','Weekly meal plans, shopping lists and billing for families'],['Billing Portal','Invoices and payments for small clubs'],['Garden Diary','Track what you planted and when'],['Club Bookings','Court bookings with member login']];
+const C=[[42,'Billing page shows the wrong month','Recipe Planner',0],[118,'Send a receipt after each billing run','Billing Portal',0],[97,'Remember me on the login page','Club Bookings',0],[42,'Add a photo to a diary entry','Garden Diary',0],[42,'Let members cancel a booking','Club Bookings',1],[12,'First billing test with a real card','Billing Portal',1],[64,'Login link expires too quickly','Recipe Planner',1],[77,'Email members when a payment fails','Club Bookings',0,'billing']];
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function hl(t,ws){let o=esc(t);ws.forEach(w=>{if(!w)return;const i=t.toLowerCase().indexOf(w);if(i>=0)o=esc(t.slice(0,i))+'<mark>'+esc(t.slice(i,i+w.length))+'</mark>'+esc(t.slice(i+w.length))});return o}
+const row=(l,t,s,x='')=>`<div class="r">${l}<div class="t"><div>${t}</div>${s?`<small>${s}</small>`:''}</div>${x}</div>`;
+const mut=k=>`<span style="color:var(--mfg);display:inline-flex">${ic(k)}</span>`;
+function results(q){const s=q.trim().toLowerCase();if(!s||(s.length<2&&!/^\d$/.test(s)))return `<div class="msg"><strong>Find a board, idea or card</strong>Type a few words, or a card number like #42.</div>`;
+ const num=/^#?(\d+)$/.exec(s),exp=s[0]=='#'&&num,ws=exp?[]:s.split(/\s+/),has=t=>ws.every(w=>t.toLowerCase().includes(w));
+ let h='';if(!exp){const b=P.filter(p=>has(p[0]));if(b.length)h+=`<div class="h">Boards</div>`+b.map(p=>row(mut('board'),hl(p[0],ws))).join('');
+ const i=P.filter(p=>has(p[0]+' '+p[1]));if(i.length)h+=`<div class="h">Ideas</div>`+i.map(p=>row(ci('bulb'),hl(p[0],ws),has(p[0])?'':'Found in the description')).join('')}
+ const c=C.filter(c=>num&&c[0]==+num[1]||!exp&&has(c[1]+' '+(c[4]||'')));if(c.length)h+=`<div class="h">Cards</div>`+c.map(c=>row(`<span class="n">#${c[0]}</span>`,hl(c[1],ws),c[2]+(c[4]?' · Found in the description':''),c[3]?`<span class="tag">${ic('archive')}Archived</span>`:'')).join('');
+ const f=exp?'':`<div class="foot">${row(mut('search'),`Search public ideas for “${esc(q.trim())}”`,'',mut('arrow'))}</div>`;
+ return (h?`<div class="list">${h}</div>`:`<div class="msg"><strong>Nothing found for “${esc(q.trim())}”</strong>${exp?'None of your boards has a card with that number.':'Check the spelling or try fewer words.'}</div>`)+f}
+const dlg=(q,b)=>`<div class="dlg"><div class="inp">${ic('search')}<div class="fake ${q?'':'ph'}">${q||'Search boards, ideas and cards'}</div><kbd class="keys">Esc</kbd><button class="x" aria-label="Close">${ic('x')}</button></div>${b.replace('class="r"','class="r on"')}</div>`;
+const st=[['Just opened','',results('')],['Typing a word','billing',results('billing')],['A card number: every board’s #42, this board first','#42',results('#42')],['Nothing found','zebra',results('zebra')],['Still looking','billing','<div class="sk" style="width:60%"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:45%"></div>'],['Something went wrong','billing','<div class="msg"><strong>Search didn’t work</strong>Your boards are fine. Check your connection and try again.<br><button class="retry">Try again</button></div>']];
+states.innerHTML=st.map(s=>`<div><h3>${s[0]}</h3>${dlg(s[1],s[2])}</div>`).join('');
+const L=lb=>[['bulb','Ideas'],['bot','Agents'],['shield','Admin'],['book','Guide']].map(([k,n])=>`<button class="b dk" title="${n}">${ci(k)}${lb?`<span class="lb">${n}</span>`:''}</button>`).join('')+`<button class="b p dk" title="New Idea">${ic('plus')}${lb?'<span class="lb">New Idea</span>':''}</button>`;
+const left=fn=>`<div class="left"><span class="logo">${ic('sparkles')}VibeCodes</span><span class="chip"><span><span class="sq" style="padding:0">S</span>${fn?'<span class="fn" style="padding:0">Sam</span>':''}</span><i>/</i><span>Recipe Planner ${ic('chev').replace('<svg','<svg style="width:12px;height:12px"')}</span></span></div>`;
+const field=`<div class="mid"><button class="field" data-open>${ic('search')}<b>Search…</b><kbd>⌘K</kbd></button></div>`;
+const sbtn=c=>`<button class="ic ${c}" data-open aria-label="Search" title="Search (⌘K)">${ic('search')}</button>`;
+const tail=`<button class="ic" aria-label="Notifications">${ic('bell')}</button><span class="av dk">SB</span>`;
+document.getElementById('top').innerHTML=`<div class="nav">${left(1)}${field}<div class="links">${L(1)}${sbtn('so')}${tail}<button class="ic mb" aria-label="Menu">${ic('menu')}</button></div></div>`;
+const bar=(t,w,inner,g)=>`<div><h3>${t}</h3><div class="scroll"><div class="frame" style="width:${w}px;max-width:none"><div class="nav" style="padding:0 ${w<1024?24:32}px">${inner.replace('class="links"',`class="links" style="gap:${g}px;margin-left:auto"`)}</div></div></div></div>`;
+bars.innerHTML=bar('Wide window (1280 and up): full search box',1280,left(1)+field+`<div class="links">${L(1)}${tail}</div>`,16)+bar('Medium window (1024 to 1279): magnifying glass, buttons sit closer together, first name hidden',1024,left(0)+`<div class="links">${L(1)}${sbtn('new')}${tail}</div>`,4)+bar('Small window or tablet (768 to 1023): links become icons, so the bell and your picture stay on screen',768,left(0)+`<div class="links">${L(0)}${sbtn('new')}${tail}</div>`,4);
+const pn=c=>`<div class="nav"><span class="logo">${ic('sparkles')}VibeCodes</span><span style="display:flex;gap:8px">${sbtn(c)}<button class="ic">${ic('bell')}</button><button class="ic">${ic('menu')}</button></span></div>`;
+phones.innerHTML=`<div class="frame phone">${pn('new')}</div><div class="frame phone">${pn('')}<div class="dim">${dlg('billing',results('billing'))}</div></div>`;
+si.outerHTML=ic('search');cx.innerHTML=ic('x');cx.onclick=()=>hide();let at=0;const paint=()=>{const r=[...body.querySelectorAll('.r')];r.forEach((e,i)=>e.classList.toggle('on',i==at));r[at]?.scrollIntoView({block:'nearest'})};
+const show=()=>{ov.classList.add('open');q.value='';at=0;body.innerHTML=results('');q.focus()},hide=()=>ov.classList.remove('open');
+q.oninput=()=>{at=0;body.innerHTML=results(q.value);paint()};
+document.addEventListener('click',e=>{if(e.target.closest('[data-open]'))show();else if(e.target==ov||e.target.closest('#body .r'))hide()});
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()=='k'){e.preventDefault();show()}if(!ov.classList.contains('open'))return;const n=body.querySelectorAll('.r').length;if(e.key=='Escape')hide();if(e.key=='ArrowDown'){e.preventDefault();at=Math.min(n-1,at+1);paint()}if(e.key=='ArrowUp'){e.preventDefault();at=Math.max(0,at-1);paint()}if(e.key=='Enter'&&n)hide()});
+</script></body></html>
