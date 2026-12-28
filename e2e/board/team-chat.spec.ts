@@ -516,7 +516,7 @@ test.describe("Chat", () => {
 
     await a.getByRole("button", { name: "Search this chat" }).click();
     await a.getByRole("textbox", { name: "Search this chat" }).fill(word);
-    await a.getByRole("button", { name: "Search", exact: true }).click();
+    await panel(a).getByRole("button", { name: "Search", exact: true }).click();
     await expect(panel(a).getByText(word).first()).toBeVisible({ timeout: EXPECT_TIMEOUT });
 
     // Close search, delete the message, search again.
@@ -529,7 +529,7 @@ test.describe("Chat", () => {
 
     await a.getByRole("button", { name: "Search this chat" }).click();
     await a.getByRole("textbox", { name: "Search this chat" }).fill(word);
-    await a.getByRole("button", { name: "Search", exact: true }).click();
+    await panel(a).getByRole("button", { name: "Search", exact: true }).click();
     await expect(panel(a).getByText(/No messages match/)).toBeVisible({ timeout: EXPECT_TIMEOUT });
   });
 
