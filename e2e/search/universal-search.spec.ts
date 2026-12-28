@@ -467,3 +467,205 @@ test.describe("Universal search", () => {
     }
   });
 });
+
+test.describe("The opening sign", () => {
+  // The app's service worker would fetch the page out of reach of page.route.
+  test.use({ serviceWorkers: "block" });
+
+  /** What screen readers are told; empty when nothing is opening. */
+  const spoken = (page: Page) => page.locator('nav [role="status"]');
+  const spinner = (page: Page) => page.locator("nav button .animate-spin").filter({ visible: true });
+
+  /** Holds back the server's reply to every move to an address, until released. */
+  async function hold(page: Page, path: string) {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        if (route.request().headers()["rsc"]) await released;
+        await route.continue();
+      }
+    );
+    return release;
+  }
+
+  async function onOwnBoard(page: Page) {
+    await page.goto(`/ideas/${mine}/board`);
+    await expect(page.getByRole("main").getByText(live.title)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    // Next.js can lose a move made while a board's first server calls are still out.
+    await page.waitForLoadState("networkidle");
+    return hold(page, `/ideas/${mine}/board`);
+  }
+
+  async function choose(page: Page, target: Card) {
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(searchDialog(page)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await searchFor(page, target.title);
+    await result(page, target.title).click();
+    // The page behind is hidden from role queries until the window has faded.
+    await expect(searchDialog(page)).toHaveCount(0);
+  }
+
+  async function expectOpening(page: Page, label: string) {
+    await expect(spoken(page)).toHaveText(label);
+    await expect(spinner(page)).toHaveCount(1);
+  }
+
+  async function expectIdle(page: Page) {
+    await expect(spoken(page)).toHaveText("");
+    await expect(spinner(page)).toHaveCount(0);
+    await expect(searchControl(page)).toBeVisible();
+  }
+
+  test("shows for a card on the same board until it opens", async ({ userAPage: page }) => {
+    for (const target of [live, archived]) {
+      const release = await onOwnBoard(page);
+      await expectIdle(page);
+      await choose(page, target);
+      await expectOpening(page, `Opening #${target.number}…`);
+      await page.waitForTimeout(1500);
+      await expectOpening(page, `Opening #${target.number}…`);
+      release();
+      await expectCardOpen(page, target);
+      await expect(spoken(page)).toHaveText("");
+      await expect(spinner(page)).toHaveCount(0);
+    }
+  });
+
+  test("ends when filters hide the card", async ({ userAPage: page }) => {
+    const release = await onOwnBoard(page);
+    await page.getByPlaceholder("Search tasks or #number...").filter({ visible: true }).fill("nothing matches this");
+    await page.getByPlaceholder("Search tasks or #number...").filter({ visible: true }).blur();
+    await choose(page, live);
+    await expectOpening(page, `Opening #${live.number}…`);
+    release();
+    await expect(page.getByText("The linked task is hidden by current filters")).toBeVisible({
+      timeout: EXPECT_TIMEOUT,
+    });
+    await expectIdle(page);
+  });
+
+  test("ends when the card has gone", async ({ userAPage: page }) => {
+    const idea = await getTestUserId("userA").then((me) => board(me, "Gone", "private"));
+    await card(idea, `${TOKEN} still here`, 1000);
+    const gone = await card(idea, `${TOKEN} deleted meanwhile`, 2000);
+    await page.goto(`/ideas/${idea.id}/board`);
+    await expect(page.getByRole("main").getByText(gone.title)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await page.waitForLoadState("networkidle");
+    const release = await hold(page, `/ideas/${idea.id}/board`);
+    await choose(page, gone);
+    await expectOpening(page, `Opening #${gone.number}…`);
+    const { error } = await supabaseAdmin.from("board_tasks").delete().eq("id", gone.id);
+    expect(error).toBeNull();
+    release();
+    await expect(page.getByRole("main").getByText(gone.title)).toHaveCount(0, { timeout: EXPECT_TIMEOUT });
+    await expectIdle(page);
+  });
+
+  test("follows the second of two choices, and search still opens meanwhile", async ({ userAPage: page }) => {
+    const release = await onOwnBoard(page);
+    await choose(page, live);
+    await expectOpening(page, `Opening #${live.number}…`);
+    await choose(page, archived);
+    await expectOpening(page, `Opening #${archived.number}…`);
+    release();
+    await expectCardOpen(page, archived);
+    await expect(spoken(page)).toHaveText("");
+  });
+
+  test("ends when another page is chosen instead", async ({ userAPage: page }) => {
+    await onOwnBoard(page);
+    await choose(page, live);
+    await expectOpening(page, `Opening #${live.number}…`);
+    const menu = page.getByRole("button", { name: "Open navigation menu" });
+    if (await menu.isVisible()) await menu.click();
+    await page.locator('a[href="/ideas"]').filter({ visible: true }).first().click();
+    await expect(page.getByPlaceholder("Search ideas...").filter({ visible: true })).toBeVisible({
+      timeout: EXPECT_TIMEOUT,
+    });
+    await expectIdle(page);
+  });
+
+  test("ends when the reply is lost", async ({ userAPage: page }) => {
+    await page.goto(`/ideas/${mine}/board`);
+    await expect(page.getByRole("main").getByText(live.title)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await page.waitForLoadState("networkidle");
+    await page.route(
+      (url) => url.pathname === `/ideas/${mine}/board`,
+      (route) => (route.request().headers()["rsc"] ? route.abort() : route.continue())
+    );
+    await choose(page, live);
+    // Next.js asks for the whole page instead.
+    await expectCardOpen(page, live);
+    await expect(spoken(page)).toHaveText("");
+    await expect(spinner(page)).toHaveCount(0);
+  });
+});
+
+test.describe("Search public ideas", () => {
+  // The Ideas page leaves out titles starting [E2E], so these go without it.
+  const word = `${TOKEN}feed`;
+  const [open, own, joined, other] = ["open", "own private", "joined private", "stranger private"].map(
+    (name) => `${word} ${name}`
+  );
+  let made: string[] = [];
+
+  test.beforeAll(async () => {
+    const [userA, userB] = await Promise.all([getTestUserId("userA"), getTestUserId("userB")]);
+    const idea = async (owner: string, title: string, visibility: "public" | "private") =>
+      (await createTestIdea(owner, { title, visibility, tags: [title.replaceAll(" ", "-")] })).id;
+    made = [
+      await idea(userB, open, "public"),
+      await idea(userA, own, "private"),
+      await idea(userB, joined, "private"),
+      await idea(userB, other, "private"),
+    ];
+    await addCollaborator(made[2], userA);
+  });
+  test.afterAll(async () => {
+    await cleanupIdeas(made);
+  });
+
+  const listed = (page: Page) => page.getByTestId(/^idea-card-/).filter({ hasText: word });
+  const label = (page: Page) => page.getByRole("main").getByText("Public only");
+
+  async function publicSearch(page: Page) {
+    await page.goto("/dashboard");
+    await openSearch(page);
+    await searchFor(page, word);
+    await results(page).filter({ hasText: "Search public ideas" }).click();
+    await expect(label(page)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+  }
+
+  test("lists public ideas only, and the cross brings mine back", async ({ userAPage: page }) => {
+    await publicSearch(page);
+    await expect(listed(page)).toHaveCount(1);
+    await expect(listed(page)).toContainText(open);
+
+    // Still limited after a reload, and after typing on.
+    await page.reload();
+    await expect(label(page)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(listed(page)).toHaveCount(1);
+    const box = page.getByPlaceholder("Search ideas...").filter({ visible: true });
+    await box.fill(own);
+    await expect(page.getByText("No ideas match your filters.")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page).toHaveURL(/own/);
+    await expect(label(page)).toBeVisible();
+    await box.fill(word);
+    await expect(listed(page)).toHaveCount(1, { timeout: EXPECT_TIMEOUT });
+
+    await page.getByRole("button", { name: "Show private ideas too" }).click();
+    await expect(listed(page)).toHaveCount(3, { timeout: EXPECT_TIMEOUT });
+    await expect(label(page)).toHaveCount(0);
+    await expect(box).toHaveValue(word);
+  });
+
+  test("an admin is not shown other people's private ideas", async ({ adminPage: page }) => {
+    await publicSearch(page);
+    await expect(listed(page)).toHaveCount(1);
+    // Everything this admin can see is still one press away.
+    await page.getByRole("button", { name: "Show private ideas too" }).click();
+    await expect(listed(page)).toHaveCount(4, { timeout: EXPECT_TIMEOUT });
+  });
+});

@@ -1,0 +1,8 @@
+{
+  "title": "Clearer, safer searching",
+  "items": [
+    { "type": "feature", "description": "When you choose something in search, the search box in the top bar now shows that it is opening until the page is ready. On phones and smaller windows the magnifying glass turns into a spinner." },
+    { "type": "fix", "description": "\"Search public ideas\" now lists public ideas only. The Ideas page says \"Public only\", and its cross brings back everything you can see." },
+    { "type": "fix", "description": "Commas, brackets and percent signs now work when you search for members, add a collaborator, or ask an agent to find an idea." }
+  ]
+}

@@ -200,7 +200,9 @@ export default function GettingStartedPage() {
           <p className="mt-4 text-muted-foreground">
             To look through everyone&apos;s public ideas instead, choose{" "}
             <strong className="text-foreground">Search public ideas</strong> at
-            the bottom of the results.
+            the bottom of the results. The Ideas page then says{" "}
+            <strong className="text-foreground">Public only</strong>: press its
+            cross to show everything you can see again.
           </p>
         </section>
 
