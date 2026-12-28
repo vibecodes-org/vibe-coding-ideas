@@ -99,13 +99,25 @@ async function launch(t, w, link, env = {}, { started = true, ipc = false } = {}
   const session = `sep-${Math.random().toString(36).slice(2, 8)}`;
   const tokens = await mintSessionTokens({ sub: "user-S", idea: "idea-S", sid: session, secret: SECRET });
   const relay = await startStandinRelay({ port: 0, secret: SECRET });
+  let browser;
+  let bridge;
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    browser?.terminate();
+    if (bridge) killBridge(bridge);
+    await relay.close();
+  };
+  // Before anything that can fail: a relay left open keeps the whole file running.
+  t.after(close);
   let stream = "";
-  const browser = new WebSocket(`${relay.url}/?session=${session}&role=browser&token=${encodeURIComponent(tokens.browser)}`);
+  browser = new WebSocket(`${relay.url}/?session=${session}&role=browser&token=${encodeURIComponent(tokens.browser)}`);
   browser.on("message", (data) => (stream += String(data)));
   await once(browser, "open");
   const url = buildLaunchDeepLink({ relay: relay.url, session, token: tokens.bridge, ...link });
   let log = "";
-  const bridge = spawn(process.execPath, [BRIDGE_ENTRY, "--launch-url", url], {
+  bridge = spawn(process.execPath, [BRIDGE_ENTRY, "--launch-url", url], {
     env: {
       ...winEnv(w.home),
       PATH: [w.bin, process.env.PATH].join(path.delimiter),
@@ -120,15 +132,6 @@ async function launch(t, w, link, env = {}, { started = true, ipc = false } = {}
   });
   bridge.stdout.on("data", (d) => (log += d));
   bridge.stderr.on("data", (d) => (log += d));
-  let closed = false;
-  const close = async () => {
-    if (closed) return;
-    closed = true;
-    browser.terminate();
-    killBridge(bridge);
-    await relay.close();
-  };
-  t.after(close);
   // An encrypted session's screen can't be read here: only its control frames can.
   if (!started) return { stream: () => stream, log: () => log };
   const run = await waitFor(() => stream.match(/RUN_BEGIN(.*?)RUN_END/s), "the program to start", () => log);
