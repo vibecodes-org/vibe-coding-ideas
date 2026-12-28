@@ -67,4 +67,21 @@ describe("useHiddenLinkedTaskNotice", () => {
     opts.action.onClick();
     expect(onClear).toHaveBeenCalledWith("t1");
   });
+
+  it("shows the message again when the same hidden card is asked for a second time", () => {
+    const onShown = vi.fn();
+    const base = {
+      columns: col(["t1"]),
+      filteredColumns: col([]),
+      onShown,
+      onClearFilters: vi.fn(),
+    };
+    const { rerender } = renderHook((p) => useHiddenLinkedTaskNotice(p), {
+      initialProps: { ...base, autoOpenTaskId: "t1" as string | undefined },
+    });
+    rerender({ ...base, autoOpenTaskId: undefined }); // the board drops the link
+    rerender({ ...base, autoOpenTaskId: "t1" }); // chosen again
+    expect(toast.info).toHaveBeenCalledTimes(2);
+    expect(onShown).toHaveBeenCalledTimes(2);
+  });
 });

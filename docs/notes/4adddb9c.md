@@ -53,3 +53,31 @@ Full plan: the Plan step's write-up on the card. Mock: `docs/universal-search-mo
 
 ## How it was run
 - No Docker on this machine, so the app ran against a local stand-in: Postgres with every migration applied, PostgREST and a small sign-in gateway, with made-up data. It has no live updates or file storage. The browser tests in `e2e/search/` pass against it; the online browser tests run the same ones on real local Supabase.
+
+## Round 2: two faults found by the live check (28 Dec 2026)
+PR 653 is merged. These fixes are a second PR from `master`.
+
+Faults: (C7) "Search public ideas" used from the Ideas page showed the results, then went back to the old search; (C5) a filter-hidden card chosen a second time gave no card and no message, and opened by itself once the filter was cleared.
+
+The kind behind both: screen state copied once from the address or the link, and never brought up to date. Fixed the same way everywhere it was reproduced:
+
+| Where | What happened | Fix |
+| --- | --- | --- |
+| Ideas page search box | Put its old words back over an outside search, Back and the Ideas link | `use-search-box.ts`: takes what arrives from outside, ignores late answers to its own searches |
+| Members page search box | Kept old words after Back | Same hook |
+| Agents page tab | Stayed on Community after the Agents link | Follows the address |
+| Board tabs | Choosing this board in search from Workflows showed nothing | Search result asks for the Board tab; the tabs follow an address that names one |
+| Hidden-card message | Shown once per page | Forgets the card when the link is dropped |
+| Card links to a hidden or missing card | Stayed in the address, so the same link did nothing the second time | Dropped links leave the address |
+| "Open to review" on a hidden card | Step window opened later, unasked | The step is dropped with the card |
+| Same step asked for twice, card window open | Nothing | Resets once the step is used up |
+| Step link to an archived card | Card and step windows closed themselves at once | Opening the step uses up the step only, not the card |
+
+Choices worth knowing:
+- Late answers: the box remembers what it sent. An address value it sent is its own answer and is ignored; anything else is outside and wins. The list empties when nothing is pending, so an abandoned search cannot swallow a later outside one. Checked in the running app with replies held back 1.5 s (Playwright needs `serviceWorkers: "block"` for the hold to apply).
+- A card link that names no tab leaves the board's tabs alone: the card opens over whichever tab is showing, as before.
+- After the hidden-card message the address no longer names the card, so reloading or copying the address no longer carries it. "Clear filters" still opens it.
+
+How checked: each fault reproduced in the running stand-in app before the fix and rerun after. `e2e/search/` covers them; the new tests fail on the old code. Six other browser tests (chat mention bell, idea cards, and two phone-width board tests) fail on the stand-in both with and without this change.
+
+The online run failed one new test (desktop, all three tries): a card link followed as soon as the board appeared did nothing. Cause is in Next.js 16.1.6, not this change: a move made while a first-load server call is still out, followed by a second server call, is overwritten by the old screen. Reproduced on a build of `master` by holding those calls back (link lost twice; opens normally when not held). Left alone here (out of scope). The test now marks its board as already visited, so the second call (the chat's read mark) is not made. Waiting for a quiet network, or counting the calls, did not work (the page is quiet before it wakes up; the background worker hides the calls from the test tool). Holding the calls back in the test brought the online failure back on an unvisited board; on a visited one it passes.
