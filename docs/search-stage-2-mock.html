@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Search, stage 2: design mock</title>
+<style>
+:root{--bg:oklch(0.141 0.005 285.823);--fg:oklch(0.985 0 0);--card:oklch(0.21 0.006 285.885);--muted:oklch(0.274 0.006 286.033);--soft:oklch(0.274 0.006 286.033/30%);--mfg:oklch(0.705 0.015 286.067);--bd:oklch(1 0 0/10%);--pri:oklch(0.92 0.004 286.32);--prifg:oklch(0.21 0.006 285.885)}
+.light{--bg:oklch(1 0 0);--fg:oklch(0.141 0.005 285.823);--card:oklch(1 0 0);--muted:oklch(0.967 0.001 286.375);--soft:oklch(0.967 0.001 286.375/30%);--mfg:oklch(0.552 0.016 285.938);--bd:oklch(0.92 0.004 286.32);--pri:oklch(0.21 0.006 285.885);--prifg:oklch(0.985 0 0)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 Geist,ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.spin{animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+main{max-width:1240px;margin:0 auto;padding:32px 24px 80px}h1{font-size:24px;margin:0 0 6px}h2{font-size:18px;margin:48px 0 4px}h3{font-size:13px;font-weight:500;color:var(--mfg);margin:18px 0 8px}main>p{color:var(--mfg);margin:0 0 14px;max-width:760px}
+.btn{border:1px solid var(--bd);border-radius:8px;height:32px;padding:0 12px;font-size:14px;font-weight:500}
+.app{border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--bg);position:relative}
+.scroll{overflow-x:auto}
+.nav{border-bottom:1px solid var(--bd);height:65px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;gap:12px}
+.left{display:flex;align-items:center;gap:12px;flex:none}.logo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:20px}.logo svg{width:24px;height:24px}
+.chip{border:1px solid var(--bd);border-radius:8px;background:var(--soft);height:33px;display:flex;align-items:center;padding:0 10px;font-weight:600;white-space:nowrap}
+.mid{flex:1;min-width:0;display:flex;justify-content:center;padding:0 16px}
+.field{width:100%;max-width:448px;height:36px;border:1px solid var(--bd);border-radius:8px;background:var(--soft);display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;color:var(--mfg);text-align:left}.field b{font-weight:400;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+kbd{font:500 11px/1 inherit;font-family:inherit;border:1px solid var(--bd);border-radius:4px;background:var(--muted);padding:4px 6px;color:var(--mfg)}
+.links{display:flex;align-items:center;gap:4px;flex:none}.ic{width:36px;height:36px;display:inline-grid;place-items:center;border-radius:8px}.ic svg{width:20px;height:20px}.ic.sm svg{width:16px;height:16px}
+.b{height:36px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;gap:8px;font-weight:500;white-space:nowrap}.b.p{background:var(--pri);color:var(--prifg)}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:18px 24px;height:300px}
+.col{border:1px solid var(--bd);border-radius:10px;background:var(--soft);padding:12px}.col h4{margin:0 0 10px;font-size:13px}
+.c{border:1px solid var(--bd);border-radius:8px;background:var(--card);padding:10px;margin-bottom:8px;font-size:13px}.c small{display:block;color:var(--mfg);margin-top:4px;font-size:11px}
+.ov{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:flex-start;padding:44px 14px 0;z-index:3}
+.dlg{width:100%;max-width:576px;background:var(--card);border:1px solid var(--bd);border-radius:10px;box-shadow:0 25px 50px -12px rgba(0,0,0,.6);overflow:hidden}
+.inp{display:flex;align-items:center;gap:8px;height:48px;padding:0 12px;border-bottom:1px solid var(--bd);font-size:16px}.inp svg{opacity:.5}.inp span{flex:1}
+.h{padding:10px 12px 4px;font-size:12px;font-weight:500;color:var(--mfg)}
+.r{display:flex;align-items:center;gap:10px;padding:8px;margin:0 4px 4px;border-radius:6px;min-height:44px;width:calc(100% - 8px);text-align:left}.r.on,.r:hover{background:var(--muted)}.r small{display:block;color:var(--mfg);font-size:12px}.r .n{color:var(--mfg);font-size:12px;min-width:38px}.r.off{opacity:.45}
+.big{padding:20px}.big h4{margin:0 0 8px;font-size:18px}.big p{color:var(--mfg);margin:0}
+.phone{width:375px;max-width:100%;height:330px}.phone .nav{padding:0 16px}.phone .board{grid-template-columns:1fr;padding:16px}
+.row{display:flex;gap:24px;flex-wrap:wrap}.row>div{min-width:0;max-width:100%}
+.feed{max-width:736px;margin:0 auto;padding:28px 16px}.feed .t{font-size:24px;font-weight:700;margin:0}
+.fh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:24px}.sel{border:1px solid var(--bd);border-radius:8px;height:36px;padding:0 12px;display:inline-flex;align-items:center;justify-content:space-between;width:150px}.sel svg{opacity:.5}
+.tabs{display:flex;gap:4px;border:1px solid var(--bd);border-radius:10px;background:var(--soft);padding:4px;margin-bottom:16px}.tabs button{flex:1;border-radius:6px;padding:6px 8px;font-weight:500;color:var(--mfg)}.tabs .on{background:var(--bg);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.in{position:relative;border:1px solid var(--bd);border-radius:8px;height:36px;display:flex;align-items:center;padding:0 12px;gap:8px;margin-bottom:16px}.in span{flex:1}.in svg{color:var(--mfg)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:24px}.bg{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--bd);border-radius:99px;padding:2px 8px;font-size:12px;font-weight:500}.bg.d{background:var(--pri);color:var(--prifg);border-color:transparent}.bg.s{background:var(--muted);color:var(--fg);border-color:transparent}.bg svg{width:12px;height:12px}
+.act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--mfg);margin-bottom:16px}
+.idea{border:1px solid var(--bd);border-radius:12px;background:var(--card);padding:20px 24px;margin-bottom:16px}.idea h4{margin:0;font-size:18px;display:flex;align-items:center;gap:6px}.idea p{margin:4px 0 0;color:var(--mfg)}
+.empty{text-align:center;padding:56px 0}.empty p{font-size:18px;color:var(--mfg);margin:0 0 16px}
+.note{border-left:2px solid #8b5cf6;padding:2px 0 2px 12px;color:var(--mfg);max-width:760px;margin:12px 0}
+</style></head><body><main>
+<div style="display:flex;justify-content:space-between;gap:12px;align-items:start"><h1>Search, stage 2</h1><button class="btn" id="theme">Light / dark</button></div>
+<p>Two things change on screen. All names here are made up. The third fix (commas and brackets) changes what is found, not how anything looks.</p>
+
+<h2>1. A sign that your result is opening</h2>
+<p><b>Try it:</b> click the search box below and choose a card. It takes about 3 seconds, the same as the real site today. The search box shows what is opening until the page is ready.</p>
+<div class="scroll"><div class="app" id="demo" style="min-width:980px"></div></div>
+<div class="note">Boards, ideas and the public search say "Opening…" with no number. You can still click the box and choose something else while you wait.</div>
+<h3>Medium windows and phones: the magnifying glass turns into the spinner</h3>
+<div class="row" id="small"></div>
+
+<h2>The other way it could work (not recommended)</h2>
+<p>The search window stays open with the spinner on the row you chose, then closes when the page is ready.</p>
+<div class="app" id="alt" style="max-width:760px;height:310px"></div>
+<div class="note">Easier to notice, but it covers the page for the whole wait, and the window would be closing at the same moment the card is opening.</div>
+
+<h2>2. "Search public ideas" shows public ideas only</h2>
+<p><b>Try it:</b> press the cross on "Public only", or click My Ideas. The padlock marks a private idea.</p>
+<div class="app" id="feed"></div>
+<h3>When no public idea matches</h3>
+<div class="app" id="none"></div>
+</main>
+<script>
+const I={"load":"<path d=\"M21 12a9 9 0 1 1-6.219-8.56\"/>","lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","sparkles":"<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>","bulb":"<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\"/><path d=\"M9 18h6\"/><path d=\"M10 22h4\"/>","bot":"<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>","shield":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/>","book":"<path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","menu":"<path d=\"M4 5h16\"/><path d=\"M4 12h16\"/><path d=\"M4 19h16\"/>","board":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M8 7v7\"/><path d=\"M12 7v4\"/><path d=\"M16 7v9\"/>","chev":"<path d=\"m6 9 6 6 6-6\"/>","arrow":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"};const ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+const $=id=>document.getElementById(id),spin=ic('load').replace('<svg','<svg class="spin"');
+$('theme').onclick=()=>document.documentElement.classList.toggle('light');
+const board=`<div class="board"><div class="col"><h4>To Do</h4><div class="c">Send a receipt after each billing run<small>#41</small></div><div class="c">Remember me on the login page<small>#39</small></div></div><div class="col"><h4>In Progress</h4><div class="c">Billing page shows the wrong month<small>#42</small></div></div><div class="col"><h4>Done</h4><div class="c">Add a photo to a recipe<small>#37</small></div></div></div>`;
+const col={bulb:'#fbbf24',bot:'#34d399',book:'#22d3ee'};
+const nav=(busy)=>`<div class="nav"><div class="left"><span class="logo">${ic('sparkles')}VibeCodes</span><span class="chip">Recipe Planner</span></div><div class="mid"><button class="field" data-open>${busy?spin:ic('search')}<b>${busy||'Search…'}</b><kbd>⌘K</kbd></button></div><div class="links">${[['bulb','Ideas'],['bot','Agents'],['book','Guide']].map(([k,n])=>`<span class="b"><span style="color:${col[k]};display:flex">${ic(k)}</span>${n}</span>`).join('')}<span class="b p">${ic('plus')}New Idea</span><span class="ic">${ic('bell')}</span></div></div>`;
+const rows=[['42','Billing page shows the wrong month'],['41','Send a receipt after each billing run']];
+const win=(busy)=>`<div class="ov"><div class="dlg"><div class="inp">${ic('search')}<span>billing</span><kbd>Esc</kbd></div><div class="h">Cards</div>${rows.map((r,i)=>`<button class="r ${busy?(i?'off':'on'):(i?'':'on')}" data-card="${i}"><span class="n">#${r[0]}</span><span style="flex:1">${r[1]}<small>Recipe Planner</small></span>${busy&&!i?spin:''}</button>`).join('')}<button class="r ${busy?'off':''}" data-card="2"><span style="color:var(--mfg);display:flex">${ic('search')}</span><span style="flex:1;color:var(--mfg)">Search public ideas for “billing”</span></button></div></div>`;
+let timer;const draw=(busy,over='')=>{$('demo').innerHTML=nav(busy)+board+over};draw();
+$('demo').onclick=e=>{const c=e.target.closest('[data-card]');if(c){const i=+c.dataset.card;clearTimeout(timer);draw(i<2?`Opening #${rows[i][0]}…`:'Opening…');timer=setTimeout(()=>draw('',i<2?`<div class="ov"><div class="dlg big"><h4>${rows[i][1]}</h4><p>#${rows[i][0]} in Recipe Planner. The card is open and the search box is back to normal. Click anywhere to close.</p></div></div>`:''),2800)}
+ else if(e.target.closest('[data-open]')){const b=$('demo').querySelector('.field b').textContent;draw(b=='Search…'?'':b,win())}
+ else if(e.target.closest('.ov'))draw()};
+const sm=(busy)=>`<div class="nav"><div class="left"><span class="logo">${ic('sparkles')}VibeCodes</span><span class="chip">Recipe Planner</span></div><div class="links">${['bulb','bot','book'].map(k=>`<span class="ic sm" style="color:${col[k]}">${ic(k)}</span>`).join('')}<span class="b p">${ic('plus')}</span><span class="ic">${busy?spin:ic('search')}</span><span class="ic">${ic('bell')}</span></div></div>`;
+const ph=(busy)=>`<div class="nav"><span class="logo">${ic('sparkles')}VibeCodes</span><span class="links"><span class="ic">${busy?spin:ic('search')}</span><span class="ic">${ic('bell')}</span><span class="ic">${ic('menu')}</span></span></div>`;
+$('small').innerHTML=`<div><h3>Medium window, opening</h3><div class="scroll"><div class="app" style="width:768px">${sm(1)}</div></div></div><div><h3>Phone, normal</h3><div class="app phone" style="height:auto">${ph(0)}</div></div><div><h3>Phone, opening</h3><div class="app phone" style="height:auto">${ph(1)}</div></div>`;
+$('alt').innerHTML=board+win(1);
+const ideas=[['Recipe Planner','Weekly meal plans, shopping lists and billing for families.',0,1],['Billing Portal','Invoices and payments for small clubs.',0,0],['Club Accounts','Private notes on billing for our club.',1,1]];
+const fd=(el,st)=>{const l=st.none?[]:ideas.filter(i=>(!st.pub||!i[2])&&(st.tab!=1||i[3])&&st.tab!=2);
+el.innerHTML=`<div class="feed"><div class="fh"><div class="t">Idea Feed</div><div style="display:flex;gap:8px"><span class="sel">All statuses${ic('chev')}</span><span class="sel">Newest${ic('chev')}</span></div></div><div class="tabs">${['All Ideas','My Ideas','Collaborating'].map((t,i)=>`<button data-tab="${i}" class="${st.tab==i?'on':''}">${t}</button>`).join('')}</div><div class="in">${ic('search')}<span>${st.none?'zebra':'billing'}</span>${ic('x')}</div><div class="tags"><span class="bg d">All</span><span class="bg">clubs</span><span class="bg">food</span><span class="bg">payments</span></div><div class="act"><span>Showing results for:</span><span class="bg s">"${st.none?'zebra':'billing'}" ${ic('x')}</span>${st.pub?`<span class="bg s">Public only <button data-x aria-label="Show private ideas too" style="display:flex">${ic('x')}</button></span>`:''}</div>${l.length?l.map(i=>`<div class="idea"><h4>${i[0]} ${i[2]?`<span style="color:var(--mfg);display:flex">${ic('lock')}</span>`:''}</h4><p>${i[1]}</p></div>`).join(''):`<div class="empty"><p>${st.tab==2?"You're not collaborating on any ideas yet.":'No ideas match your filters.'}</p>${st.tab==2?'':'<button class="btn">Clear filters</button>'}</div>`}</div>`;
+el.onclick=e=>{const t=e.target.closest('[data-tab]');if(t)fd(el,{...st,tab:+t.dataset.tab,pub:0});else if(e.target.closest('[data-x]'))fd(el,{...st,pub:0})}};
+fd($('feed'),{tab:0,pub:1});fd($('none'),{tab:0,pub:1,none:1});
+</script></body></html>

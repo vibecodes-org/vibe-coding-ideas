@@ -21,10 +21,10 @@ import {
 import { NotificationBell } from "./notification-bell";
 import { FeedbackDialog } from "./feedback-dialog";
 import { BoardSwitcher } from "./board-switcher";
-import { GlobalSearch, GlobalSearchBox, GlobalSearchIconButton } from "./global-search";
+import { GlobalSearch, GlobalSearchBox, GlobalSearchIconButton, type OpenResult } from "./global-search";
 import { useUser } from "@/hooks/use-user";
 import { createClient } from "@/lib/supabase/client";
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useTransition, type ReactNode } from "react";
 import { getInitials } from "@/lib/utils";
 
 /**
@@ -68,6 +68,15 @@ export function Navbar() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // The bar stays on screen through page changes, so it can show the wait.
+  const [isOpening, startOpening] = useTransition();
+  const [openingLabel, setOpeningLabel] = useState("");
+  const opening = isOpening ? openingLabel : null;
+
+  const openResult: OpenResult = (href, label) => {
+    setOpeningLabel(label);
+    startOpening(() => router.push(href));
+  };
 
   const isActive = (href: string) =>
     pathname === href || pathname.startsWith(href + "/");
@@ -123,7 +132,7 @@ export function Navbar() {
 
           {user && (
             <div className="hidden min-w-0 flex-1 justify-center px-4 xl:flex">
-              <GlobalSearchBox onClick={() => setSearchOpen(true)} />
+              <GlobalSearchBox opening={opening} onClick={() => setSearchOpen(true)} />
             </div>
           )}
 
@@ -162,6 +171,7 @@ export function Navbar() {
                 <NavLink href="/ideas/new" label="New Idea" icon={<Plus className="h-4 w-4" />} />
                 <GlobalSearchIconButton
                   showHint
+                  opening={opening}
                   className="hidden md:inline-flex xl:hidden"
                   onClick={() => setSearchOpen(true)}
                 />
@@ -287,7 +297,7 @@ export function Navbar() {
 
           {/* Mobile menu button */}
           <div className="flex items-center gap-2 md:hidden">
-            {user && <GlobalSearchIconButton onClick={() => setSearchOpen(true)} />}
+            {user && <GlobalSearchIconButton opening={opening} onClick={() => setSearchOpen(true)} />}
             {user && <NotificationBell />}
             <Tooltip>
               <TooltipTrigger asChild>
@@ -467,7 +477,19 @@ export function Navbar() {
 
       {/* Feedback dialog (controlled from dropdown/mobile menu) */}
       {user && <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />}
-      {user && <GlobalSearch userId={user.id} open={searchOpen} onOpenChange={setSearchOpen} />}
+      {user && (
+        <>
+          <span role="status" className="sr-only">
+            {opening}
+          </span>
+          <GlobalSearch
+            userId={user.id}
+            open={searchOpen}
+            onOpenChange={setSearchOpen}
+            onOpenResult={openResult}
+          />
+        </>
+      )}
     </nav>
   );
 }

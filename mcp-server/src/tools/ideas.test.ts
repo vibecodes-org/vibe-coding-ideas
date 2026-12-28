@@ -1,6 +1,15 @@
 import { describe, it, expect, vi } from "vitest";
 import type { McpContext } from "../context";
-import { createIdea, createIdeaSchema, updateIdeaDescription, updateIdeaDescriptionSchema } from "./ideas";
+import { fakeSupabase } from "../../../src/test/fake-supabase";
+import { AWKWARD_TEXTS, readOrFilter } from "../../../src/test/read-or-filter";
+import {
+  createIdea,
+  createIdeaSchema,
+  listIdeas,
+  listIdeasSchema,
+  updateIdeaDescription,
+  updateIdeaDescriptionSchema,
+} from "./ideas";
 import { applyKitToIdea } from "./kits";
 
 const AUTHOR_ID = "00000000-0000-4000-a000-000000000001";
@@ -11,6 +20,28 @@ const KIT_ID = "00000000-0000-4000-a000-000000000099";
 vi.mock("./kits", () => ({
   applyKitToIdea: vi.fn(),
 }));
+
+describe("listIdeas — search", () => {
+  const orFilters = async (search?: string) => {
+    const db = fakeSupabase({ tables: { ideas: () => ({ data: [] }) } });
+    const ctx: McpContext = { supabase: db.client, userId: AUTHOR_ID };
+    await listIdeas(ctx, listIdeasSchema.parse({ search }));
+    return db.calls[0].filters.filter(([name]) => name === "or").map(([, value]) => value as string);
+  };
+
+  it.each(["billing page", ...AWKWARD_TEXTS])("looks for %j as plain text", async (typed) => {
+    const [or, ...rest] = await orFilters(typed);
+    expect(rest).toEqual([]);
+    expect(readOrFilter(or)).toEqual([
+      { column: "title", typed },
+      { column: "description", typed },
+    ]);
+  });
+
+  it("adds no text filter when nothing is searched for", async () => {
+    expect(await orFilters()).toEqual([]);
+  });
+});
 
 describe("updateIdeaDescription — author check (Condition 3)", () => {
   it("rejects a non-author and never issues the update", async () => {

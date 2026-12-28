@@ -6,10 +6,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { SearchResults } from "@/lib/global-search";
 import { GlobalSearch, GlobalSearchBox, GlobalSearchIconButton } from "./global-search";
 
-const push = vi.fn();
+const openResult = vi.fn();
 let pathname = "/dashboard";
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push }),
   usePathname: () => pathname,
 }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
@@ -43,7 +42,7 @@ function Harness() {
       <GlobalSearchBox onClick={() => setOpen(true)} />
       <GlobalSearchIconButton onClick={() => setOpen(true)} />
       <input aria-label="Some other field" />
-      <GlobalSearch userId="me" open={open} onOpenChange={setOpen} />
+      <GlobalSearch userId="me" open={open} onOpenChange={setOpen} onOpenResult={openResult} />
     </TooltipProvider>
   );
 }
@@ -205,7 +204,7 @@ describe("searching", () => {
     press("Enter");
     await settle(300);
     press("Enter");
-    expect(push).not.toHaveBeenCalled();
+    expect(openResult).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
@@ -298,17 +297,17 @@ describe("results", () => {
     await type(input, "bill");
     vi.setSystemTime(5678);
     fireEvent.click(screen.getAllByRole("option")[0]);
-    expect(push).toHaveBeenCalledWith("/ideas/idea-1/board?tab=board&open=5678");
+    expect(openResult).toHaveBeenCalledWith("/ideas/idea-1/board?tab=board&open=5678", "Opening…");
   });
 
   it.each([
     [1, "/ideas/idea-1"],
-    [4, "/ideas?view=all&q=bill"],
+    [4, "/ideas?view=all&visibility=public&q=bill"],
   ])("goes to the right page for row %i", async (row, href) => {
     const input = await openSearch();
     await type(input, "bill");
     fireEvent.click(screen.getAllByRole("option")[row]);
-    expect(push).toHaveBeenCalledWith(href);
+    expect(openResult).toHaveBeenCalledWith(href, "Opening…");
     await settle(300);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -321,7 +320,7 @@ describe("results", () => {
     press("ArrowDown");
     vi.setSystemTime(5678);
     press("Enter");
-    expect(push).toHaveBeenCalledWith("/ideas/idea-1/board?taskId=c1&open=5678");
+    expect(openResult).toHaveBeenCalledWith("/ideas/idea-1/board?taskId=c1&open=5678", "Opening #42…");
   });
 
   it("keeps commas and brackets in the public search address", async () => {
@@ -329,6 +328,9 @@ describe("results", () => {
     const input = await openSearch();
     await type(input, "a, (b) & c");
     fireEvent.click(screen.getByRole("option"));
-    expect(push).toHaveBeenCalledWith(`/ideas?view=all&q=${encodeURIComponent("a, (b) & c")}`);
+    expect(openResult).toHaveBeenCalledWith(
+      `/ideas?view=all&visibility=public&q=${encodeURIComponent("a, (b) & c")}`,
+      "Opening…"
+    );
   });
 });
