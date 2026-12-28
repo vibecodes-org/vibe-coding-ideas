@@ -81,3 +81,28 @@ Choices worth knowing:
 How checked: each fault reproduced in the running stand-in app before the fix and rerun after. `e2e/search/` covers them; the new tests fail on the old code. Six other browser tests (chat mention bell, idea cards, and two phone-width board tests) fail on the stand-in both with and without this change.
 
 The online run failed one new test (desktop, all three tries): a card link followed as soon as the board appeared did nothing. Cause is in Next.js 16.1.6, not this change: a move made while a first-load server call is still out, followed by a second server call, is overwritten by the old screen. Reproduced on a build of `master` by holding those calls back (link lost twice; opens normally when not held). Left alone here (out of scope). The test now marks its board as already visited, so the second call (the chat's read mark) is not made. Waiting for a quiet network, or counting the calls, did not work (the page is quiet before it wakes up; the background worker hides the calls from the test tool). Holding the calls back in the test brought the online failure back on an unvisited board; on a visited one it passes.
+
+## Stage 2: three small fixes (planned 28 Dec 2026, waiting for Nick's approval of the plan and mock)
+Branch `feat/4adddb9c-search-stage-2`, from `master` at a12ec7ba. Mock: `docs/search-stage-2-mock.html` (attached to the card, names made up). Full plan: the stage 2 Plan step's write-up on the card.
+
+Plan:
+1. Loading sign: the top-bar box's magnifying glass becomes the spinner and reads "Opening #42…" ("Opening…" for boards, ideas, public search) until the page changes. Icon buttons swap to the spinner. Same pattern as the Ideas page's own search box. The transition lives in `navbar.tsx`, which stays on screen.
+2. `visibility=public` on the "Search public ideas" link. The Ideas page limits results and tag chips only when the view is All; removable "Public only" label; any tab click drops it; never saved to preferences.
+3. `src/lib/text-filter.ts` (no imports, so `mcp-server` can use it): `likePattern` moved there, plus `orContains(columns, text)`. Used by the members page, add-collaborator and `mcp-server/src/tools/ideas.ts`.
+
+Measured live, 28 Dec 2026 (click to card open):
+- From another page or board: grey board within 0.3 s, card at 1.7 to 3.2 s.
+- Same board: nothing at all for 2.7 s; archived card 3.0 s. This is the real gap.
+- Board to its own idea page 1.3 s, public search from the Ideas page 1.2 s: also nothing shown.
+- The Ideas page's own spinner lasts until its page changes, and also ends when a second search overtakes the first. So the pattern holds for moves within one page.
+
+Reproduced live: members `?q=nick, (x` says "No members found"; `?q=%` lists everybody; the agents' `list_ideas` search with `website, (x` fails with "failed to parse logic tree". Add-collaborator has the same query shape but was read, not run.
+
+Ruled out:
+- Keeping the search window open with the spinner on the row: covers the page for the whole wait and closes as the card opens, so two windows compete for focus. Shown in the mock as the alternative.
+- A corner message (toast): no loading toasts exist in the app.
+- Opening a card on the same board without asking the server: faster, but a different and larger change.
+- Limiting the Ideas page to public ideas always: people find their own private ideas there.
+
+Left alone: `mcp-server/src/tools/bots.ts` drops `.,()` from its search text rather than breaking; a fourth place, outside what was agreed.
+Live checks that cannot be done safely: pressing Cmd+K inside a running terminal (counts as typing into it); a completed project (none exists on production).
