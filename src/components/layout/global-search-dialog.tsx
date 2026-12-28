@@ -248,7 +248,7 @@ function SearchPanel({
                   <Row
                     key={board.ideaId}
                     value={`board:${board.ideaId}`}
-                    onSelect={() => go(`/ideas/${board.ideaId}/board`)}
+                    onSelect={() => go(`/ideas/${board.ideaId}/board?tab=board&open=${Date.now()}`)}
                   >
                     <SquareKanban />
                     <Title title={board.title} words={words} />

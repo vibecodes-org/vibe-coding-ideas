@@ -1,0 +1,9 @@
+{
+  "title": "Fixes for searching and card links",
+  "items": [
+    { "type": "fix", "description": "Using \"Search public ideas\" while already on the Ideas page now keeps your new search. The browser's Back button and the Ideas link work there too, and so does Back on the Members page." },
+    { "type": "fix", "description": "If your filters hide a card you choose, you're now told every time, and the card no longer pops open by itself later." },
+    { "type": "fix", "description": "Choosing a board or the Agents link now shows the right tab, even when you're already on that page." },
+    { "type": "fix", "description": "Links to a step on an archived card now stay open, and \"Open to review\" works again after you close the step." }
+  ]
+}

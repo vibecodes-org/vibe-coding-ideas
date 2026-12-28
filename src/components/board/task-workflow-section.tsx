@@ -298,7 +298,7 @@ export function TaskWorkflowSection({
   const rematchAttemptedRef = useRef(false);
 
   // Auto-open a specific step when arriving via ?stepId= deep link
-  const { autoOpenStepId, onAutoOpenConsumed } = useContext(TaskAutoOpenContext);
+  const { autoOpenStepId, onStepAutoOpened } = useContext(TaskAutoOpenContext);
   const autoOpenStepHandledRef = useRef(false);
 
   const supabaseRef = useRef(createClient());
@@ -428,14 +428,19 @@ export function TaskWorkflowSection({
   // dashboard My Agents panel. Only fire once per mount to avoid re-opening
   // after the user manually closes the dialog.
   useEffect(() => {
-    if (!autoOpenStepId || !steps || autoOpenStepHandledRef.current) return;
+    if (!autoOpenStepId) {
+      // Used up: asking for the step again, with this window still open, opens it again.
+      autoOpenStepHandledRef.current = false;
+      return;
+    }
+    if (!steps || autoOpenStepHandledRef.current) return;
     const target = steps.find((s) => s.id === autoOpenStepId);
     if (!target) return;
     autoOpenStepHandledRef.current = true;
     if ((target.run_id ?? null) !== liveKey) setShowEarlier(true);
     setSelectedStepId(target.id);
-    onAutoOpenConsumed();
-  }, [autoOpenStepId, steps, liveKey, onAutoOpenConsumed]);
+    onStepAutoOpened();
+  }, [autoOpenStepId, steps, liveKey, onStepAutoOpened]);
 
   // Load templates when user opens apply UI
   useEffect(() => {

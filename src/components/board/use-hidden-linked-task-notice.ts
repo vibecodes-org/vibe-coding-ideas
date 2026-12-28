@@ -30,7 +30,11 @@ export function useHiddenLinkedTaskNotice({
   const notifiedForRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!autoOpenTaskId) return;
+    if (!autoOpenTaskId) {
+      // The link has been dropped: asking for the same card again is a new request.
+      notifiedForRef.current = undefined;
+      return;
+    }
     if (notifiedForRef.current === autoOpenTaskId) return;
     if (!hasTask(columns, autoOpenTaskId)) return; // not on this board at all
     if (hasTask(filteredColumns, autoOpenTaskId)) return; // visible: opens normally

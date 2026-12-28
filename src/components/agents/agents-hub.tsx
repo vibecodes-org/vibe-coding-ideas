@@ -42,6 +42,12 @@ export function AgentsHub({
   initialTab = "my-agents",
 }: AgentsHubProps) {
   const [activeTab, setActiveTab] = useState<Tab>(initialTab);
+  // The Agents link can drop ?tab= while this page is already showing.
+  const [addressTab, setAddressTab] = useState<Tab>(initialTab);
+  if (initialTab !== addressTab) {
+    setAddressTab(initialTab);
+    setActiveTab(initialTab);
+  }
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(true);

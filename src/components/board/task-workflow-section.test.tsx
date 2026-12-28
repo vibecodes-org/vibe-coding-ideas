@@ -60,18 +60,41 @@ vi.mock("@/actions/workflow-templates", () => ({
 }));
 vi.mock("./workflow-suggestion-panel", () => ({ WorkflowSuggestionPanel: () => null }));
 vi.mock("./step-detail-dialog", () => ({
-  StepDetailDialog: (p: { step: { title: string }; isReadOnly?: boolean; allSteps?: unknown[] }) => (
-    <div data-testid="dialog" data-readonly={String(!!p.isReadOnly)} data-count={p.allSteps?.length}>{p.step.title}</div>
+  StepDetailDialog: (p: { step: { title: string }; isReadOnly?: boolean; allSteps?: unknown[]; onOpenChange: (open: boolean) => void }) => (
+    <div data-testid="dialog" data-readonly={String(!!p.isReadOnly)} data-count={p.allSteps?.length}>
+      {p.step.title}
+      <button onClick={() => p.onOpenChange(false)}>close step</button>
+    </div>
   ),
 }));
 vi.mock("./kanban-board", async () => {
   const { createContext } = await import("react");
   return {
-    TaskAutoOpenContext: createContext({ autoOpenTaskId: undefined, autoOpenStepId: undefined, onAutoOpenConsumed: () => {} }),
+    TaskAutoOpenContext: createContext({ autoOpenTaskId: undefined, autoOpenStepId: undefined, onAutoOpenConsumed: () => {}, onStepAutoOpened: () => {} }),
   };
 });
 
+import { useState } from "react";
 import { TaskWorkflowSection } from "./task-workflow-section";
+import { TaskAutoOpenContext } from "./kanban-board";
+
+/** The board's side of a step link: asked for by a button, dropped once used. */
+function BoardWithStepLink({ stepId, onCardUsed = () => {} }: { stepId: string; onCardUsed?: () => void }) {
+  const [asked, setAsked] = useState<string | undefined>(stepId);
+  return (
+    <TaskAutoOpenContext.Provider
+      value={{
+        autoOpenTaskId: undefined,
+        autoOpenStepId: asked,
+        onAutoOpenConsumed: onCardUsed,
+        onStepAutoOpened: () => setAsked(undefined),
+      }}
+    >
+      <button onClick={() => setAsked(stepId)}>open to review</button>
+      <TaskWorkflowSection taskId="task-1" ideaId="idea-1" />
+    </TaskAutoOpenContext.Provider>
+  );
+}
 
 describe("TaskWorkflowSection - current run only", () => {
   beforeEach(() => {
@@ -144,5 +167,22 @@ describe("TaskWorkflowSection - current run only", () => {
     await waitFor(() =>
       expect(screen.getByText(/including 1 earlier run\. You can apply/)).toBeInTheDocument()
     );
+  });
+
+  it("opens a step asked for again while the card window is still open", async () => {
+    render(<BoardWithStepLink stepId="n2" />);
+    expect(await screen.findByTestId("dialog")).toHaveTextContent("New build");
+    fireEvent.click(screen.getByRole("button", { name: "close step" }));
+    expect(screen.queryByTestId("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "open to review" }));
+    expect(await screen.findByTestId("dialog")).toHaveTextContent("New build");
+  });
+
+  // Marking the whole link used up takes a fetched archived card off the board, window and all.
+  it("uses up the step only, not the card the link asked for", async () => {
+    const onCardUsed = vi.fn();
+    render(<BoardWithStepLink stepId="n2" onCardUsed={onCardUsed} />);
+    expect(await screen.findByTestId("dialog")).toHaveTextContent("New build");
+    expect(onCardUsed).not.toHaveBeenCalled();
   });
 });

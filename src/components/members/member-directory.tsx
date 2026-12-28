@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, X, ChevronLeft, ChevronRight, Users } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { MemberCard } from "./member-card";
+import { useSearchBox } from "@/hooks/use-search-box";
 
 export interface MemberWithCounts {
   id: string;
@@ -56,7 +57,8 @@ export function MemberDirectory({
 }: MemberDirectoryProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [searchInput, setSearchInput] = useState(currentSearch);
+  const [isPending, startTransition] = useTransition();
+  const { text: searchInput, setText: setSearchInput, noteSent } = useSearchBox(currentSearch, isPending);
 
   const updateParams = (updates: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -70,7 +72,10 @@ export function MemberDirectory({
     if (!("page" in updates)) {
       params.delete("page");
     }
-    router.push(`/members?${params.toString()}`);
+    if ("q" in updates) noteSent(updates.q);
+    startTransition(() => {
+      router.push(`/members?${params.toString()}`);
+    });
   };
 
   const handleSearch = (e: React.FormEvent) => {

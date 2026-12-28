@@ -293,8 +293,15 @@ describe("results", () => {
     expect(text()).toContain("Showing the first 20 cards. Add a word to narrow it down.");
   });
 
+  it("asks for the Board tab when a board is chosen, with a fresh address each time", async () => {
+    const input = await openSearch();
+    await type(input, "bill");
+    vi.setSystemTime(5678);
+    fireEvent.click(screen.getAllByRole("option")[0]);
+    expect(push).toHaveBeenCalledWith("/ideas/idea-1/board?tab=board&open=5678");
+  });
+
   it.each([
-    [0, "/ideas/idea-1/board"],
     [1, "/ideas/idea-1"],
     [4, "/ideas?view=all&q=bill"],
   ])("goes to the right page for row %i", async (row, href) => {

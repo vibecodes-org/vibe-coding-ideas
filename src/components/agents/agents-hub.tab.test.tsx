@@ -35,4 +35,12 @@ describe("AgentsHub initial tab", () => {
       screen.getByRole("tab", { name: /my agents/i }).getAttribute("aria-selected")
     ).toBe("true");
   });
+
+  it("follows the address when the Agents link drops ?tab=community on this page", () => {
+    const { rerender } = render(<AgentsHub {...base} initialTab="community" />);
+    rerender(<AgentsHub {...base} initialTab="my-agents" />);
+    expect(
+      screen.getByRole("tab", { name: /my agents/i }).getAttribute("aria-selected")
+    ).toBe("true");
+  });
 });

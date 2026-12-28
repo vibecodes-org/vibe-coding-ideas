@@ -88,7 +88,13 @@ export const TaskAutoOpenContext = createContext<{
   autoOpenTaskId: string | undefined;
   autoOpenStepId: string | undefined;
   onAutoOpenConsumed: () => void;
-}>({ autoOpenTaskId: undefined, autoOpenStepId: undefined, onAutoOpenConsumed: () => {} });
+  onStepAutoOpened: () => void;
+}>({
+  autoOpenTaskId: undefined,
+  autoOpenStepId: undefined,
+  onAutoOpenConsumed: () => {},
+  onStepAutoOpened: () => {},
+});
 
 // Custom collision detection: pointerWithin finds the column, closestCenter bridges gaps
 const multiContainerCollision: CollisionDetection = (args) => {
@@ -609,6 +615,17 @@ export function KanbanBoard({
     }
   }, []);
 
+  // A link the board gives up on (hidden by filters, or no such card) is taken
+  // out of the address too, so that following it again is a new request.
+  const dropCardLink = useCallback(() => {
+    setAutoOpenTaskId(undefined);
+    setAutoOpenStepId(undefined);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("taskId");
+    url.searchParams.delete("stepId");
+    window.history.replaceState(null, "", url.toString());
+  }, []);
+
   // The card a link asks for (long id or number). An archived one is fetched on
   // its own and shown in its column while its window is open.
   const { resolvedAutoOpenTaskId, linkedArchivedTask, setLinkedArchivedTask } = useLinkedCard({
@@ -623,7 +640,7 @@ export function KanbanBoard({
       if (patch.archivedCount !== null) setArchivedCount(patch.archivedCount);
     },
     onLiveCard: (taskId) => void refreshBoard(ideaId, [taskId]),
-    onGone: () => setAutoOpenTaskId(undefined),
+    onGone: dropCardLink,
   });
   const linkedArchivedTaskRef = useRef(linkedArchivedTask);
   linkedArchivedTaskRef.current = linkedArchivedTask;
@@ -647,13 +664,18 @@ export function KanbanBoard({
     setLinkedArchivedTask(null);
   }, [setLinkedArchivedTask]);
 
+  // The step window opening uses up the step only. The card stays asked for until
+  // its window closes, or a fetched archived card would leave the board under it.
+  const handleStepAutoOpened = useCallback(() => setAutoOpenStepId(undefined), []);
+
   const autoOpenCtx = useMemo(
     () => ({
       autoOpenTaskId: resolvedAutoOpenTaskId,
       autoOpenStepId,
       onAutoOpenConsumed: handleAutoOpenConsumed,
+      onStepAutoOpened: handleStepAutoOpened,
     }),
-    [resolvedAutoOpenTaskId, autoOpenStepId, handleAutoOpenConsumed]
+    [resolvedAutoOpenTaskId, autoOpenStepId, handleAutoOpenConsumed, handleStepAutoOpened]
   );
 
   const loadArchived = useCallback(async () => {
@@ -1352,9 +1374,6 @@ export function KanbanBoard({
 
   // Tell the user once when the linked task is hidden by filters, then stop
   // trying to open it (otherwise every board change re-showed the message).
-  const handleHiddenNoticeShown = useCallback(() => {
-    setAutoOpenTaskId(undefined);
-  }, []);
   const handleClearFiltersForLink = useCallback((taskId: string) => {
     setSearchQuery("");
     setAssigneeFilter("all");
@@ -1363,12 +1382,13 @@ export function KanbanBoard({
     setShowArchived(true);
     // The link was dropped when the message showed; restore it so the card opens now it is visible.
     setAutoOpenTaskId(taskId);
-  }, []);
+    setAutoOpenStepId(urlStepId);
+  }, [urlStepId]);
   useHiddenLinkedTaskNotice({
     autoOpenTaskId: resolvedAutoOpenTaskId,
     columns: columnsWithArchived,
     filteredColumns,
-    onShown: handleHiddenNoticeShown,
+    onShown: dropCardLink,
     onClearFilters: handleClearFiltersForLink,
   });
 
