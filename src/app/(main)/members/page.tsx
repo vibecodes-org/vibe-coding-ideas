@@ -1,4 +1,5 @@
 import { requireAuth } from "@/lib/auth";
+import { orContains } from "@/lib/text-filter";
 import { MemberDirectory } from "@/components/members/member-directory";
 import type { Metadata } from "next";
 
@@ -46,7 +47,7 @@ export default async function MembersPage({
 
   // Search filter
   if (search) {
-    query = query.or(`full_name.ilike.%${search}%,email.ilike.%${search}%`);
+    query = query.or(orContains(["full_name", "email"], search));
   }
 
   // Sort — "newest" is always the DB sort; count-based sorts happen client-side

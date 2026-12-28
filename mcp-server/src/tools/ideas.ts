@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { fetchAllRows } from "../../../src/lib/db-helpers";
+import { orContains } from "../../../src/lib/text-filter";
 import type { McpContext } from "../context";
 import { applyKitToIdea } from "./kits";
 
@@ -29,9 +30,7 @@ export async function listIdeas(ctx: McpContext, params: z.infer<typeof listIdea
   }
 
   if (params.search) {
-    query = query.or(
-      `title.ilike.%${params.search}%,description.ilike.%${params.search}%`
-    );
+    query = query.or(orContains(["title", "description"], params.search));
   }
 
   const { data, error } = await query;

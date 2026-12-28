@@ -2,13 +2,13 @@ import { describe, it, expect } from "vitest";
 import { fakeSupabase, type FakeCall } from "@/test/fake-supabase";
 import {
   parseGlobalQuery,
-  likePattern,
   orTitleDescription,
   titleHasEvery,
   loadMyProjects,
   searchEverything,
   type MyProject,
 } from "./global-search";
+import { likePattern } from "./text-filter";
 
 const text = (raw: string) => {
   const q = parseGlobalQuery(raw);
