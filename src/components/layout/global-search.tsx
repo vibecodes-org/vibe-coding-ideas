@@ -1,0 +1,101 @@
+"use client";
+
+// The search control in the top bar: the box, the magnifying-glass buttons and
+// the Cmd/Ctrl+K shortcut. All of them open the same window.
+
+import { useCallback, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
+import { Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
+import { cn } from "@/lib/utils";
+
+const GlobalSearchDialog = dynamic(
+  () => import("./global-search-dialog").then((m) => m.GlobalSearchDialog),
+  { ssr: false }
+);
+
+// Another window on screen. The team chat picture viewer only says "modal".
+const OPEN_DIALOG = [
+  '[role="dialog"][data-state="open"]',
+  '[role="alertdialog"][data-state="open"]',
+  '[aria-modal="true"]',
+].join(",");
+
+const noChange = () => () => {};
+
+/** "⌘K" or "Ctrl K". Null until the page is in the browser, which knows which. */
+function useShortcutHint(): string | null {
+  return useSyncExternalStore(
+    noChange,
+    () => (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"),
+    () => null
+  );
+}
+
+export function GlobalSearchBox({ onClick }: { onClick: () => void }) {
+  const hint = useShortcutHint();
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="@container flex h-9 w-full max-w-md items-center gap-2 overflow-hidden rounded-lg border border-border bg-muted/30 pl-3 pr-2 text-left text-sm text-muted-foreground outline-none transition-colors hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    >
+      <Search className="h-4 w-4 shrink-0" />
+      <span className="flex-1 truncate">Search…</span>
+      {hint && (
+        // Dropped when the box is squeezed, so "Search…" is never cut short.
+        <kbd className="hidden @min-[8.5rem]:block whitespace-nowrap rounded border border-border bg-muted px-1.5 py-1 font-sans text-[11px] font-medium leading-none">
+          {hint}
+        </kbd>
+      )}
+    </button>
+  );
+}
+
+export function GlobalSearchIconButton({
+  onClick,
+  className,
+  showHint = false,
+}: {
+  onClick: () => void;
+  className?: string;
+  showHint?: boolean;
+}) {
+  const hint = useShortcutHint();
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label="Search" className={cn(className)} onClick={onClick}>
+          <Search className="h-5 w-5" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{showHint && hint ? `Search (${hint})` : "Search"}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+export function GlobalSearch({
+  userId,
+  open,
+  onOpenChange,
+}: {
+  userId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  useKeyboardShortcut(
+    "mod+k",
+    useCallback(() => {
+      if (document.querySelector(OPEN_DIALOG)) return;
+      onOpenChange(true);
+    }, [onOpenChange])
+  );
+
+  // The window's code is fetched the first time it is opened.
+  const [opened, setOpened] = useState(false);
+  if (open && !opened) setOpened(true);
+
+  return opened ? <GlobalSearchDialog userId={userId} open={open} onOpenChange={onOpenChange} /> : null;
+}

@@ -23,11 +23,16 @@ export const STALE_VERSION_TOAST_ID = "stale-version";
 export const STALE_VERSION_MESSAGE =
   "VibeCodes has been updated — refresh to keep saving your changes";
 
-/** One persistent toast (fixed id, so repeats don't stack). */
+/**
+ * One persistent toast (fixed id, so repeats don't stack). A warning, not an
+ * error: the error icon is a cross in an octagon and was mistaken for a dead
+ * close button. It never times out, so it needs a real one.
+ */
 export function showStaleVersionToast() {
-  toast.error(STALE_VERSION_MESSAGE, {
+  toast.warning(STALE_VERSION_MESSAGE, {
     id: STALE_VERSION_TOAST_ID,
     duration: Infinity,
+    closeButton: true,
     action: {
       label: "Refresh",
       onClick: () => window.location.reload(),

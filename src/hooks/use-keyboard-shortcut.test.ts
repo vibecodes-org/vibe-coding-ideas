@@ -122,4 +122,40 @@ describe("useKeyboardShortcut", () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["Cmd", { metaKey: true }],
+    ["Ctrl", { ctrlKey: true }],
+  ])("fires a mod+k handler on %s+K and ignores B", (_name, mod) => {
+    const handler = vi.fn();
+    renderHook(() => useKeyboardShortcut("mod+k", handler));
+
+    fireKeydown({ key: "b", ...mod });
+    expect(handler).not.toHaveBeenCalled();
+
+    const event = fireKeydown({ key: "K", ...mod });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("does NOT fire mod+b on K", () => {
+    const handler = vi.fn();
+    renderHook(() => useKeyboardShortcut("mod+b", handler));
+
+    fireKeydown({ key: "k", metaKey: true });
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each(["input", "textarea"])("does NOT fire mod+k while typing in a %s", (tag) => {
+    const handler = vi.fn();
+    renderHook(() => useKeyboardShortcut("mod+k", handler));
+
+    const field = document.createElement(tag);
+    document.body.appendChild(field);
+    const event = fireKeydown({ key: "k", ctrlKey: true, target: field });
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
 });

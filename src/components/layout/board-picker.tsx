@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LayoutGrid, Search } from "lucide-react";
+import { HighlightMatch } from "@/components/layout/highlight-match";
 import { Input } from "@/components/ui/input";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import type { RecentBoard } from "@/actions/board";
@@ -122,7 +123,7 @@ export function BoardPicker({ boards, currentIdeaId, onSelect }: BoardPickerProp
                     )}
                   />
                   <span className="flex-1 truncate font-medium">
-                    {trimmed ? <HighlightMatch text={board.title} query={trimmed} /> : board.title}
+                    {trimmed ? <HighlightMatch text={board.title} words={[trimmed]} /> : board.title}
                   </span>
                   <span className="shrink-0 text-[10px] text-muted-foreground/60">
                     {isCurrent ? "Current" : formatRelativeTime(board.lastActivity)}
@@ -145,20 +146,5 @@ export function BoardPicker({ boards, currentIdeaId, onSelect }: BoardPickerProp
         </Link>
       </div>
     </div>
-  );
-}
-
-function HighlightMatch({ text, query }: { text: string; query: string }) {
-  const lower = text.toLowerCase();
-  const idx = lower.indexOf(query);
-  if (idx === -1) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, idx)}
-      <mark className="rounded-sm bg-violet-500/25 text-foreground">
-        {text.slice(idx, idx + query.length)}
-      </mark>
-      {text.slice(idx + query.length)}
-    </>
   );
 }

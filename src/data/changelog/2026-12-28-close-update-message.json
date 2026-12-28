@@ -1,0 +1,9 @@
+{
+  "title": "The \"VibeCodes has been updated\" message can be closed",
+  "items": [
+    {
+      "type": "fix",
+      "description": "The message asking you to refresh after an update showed a cross that looked like a close button but did nothing. It now shows a warning triangle and has a real close button. If you close it and a later save fails because the tab is out of date, the message comes back."
+    }
+  ]
+}

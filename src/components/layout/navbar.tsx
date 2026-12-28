@@ -21,10 +21,43 @@ import {
 import { NotificationBell } from "./notification-bell";
 import { FeedbackDialog } from "./feedback-dialog";
 import { BoardSwitcher } from "./board-switcher";
+import { GlobalSearch, GlobalSearchBox, GlobalSearchIconButton } from "./global-search";
 import { useUser } from "@/hooks/use-user";
 import { createClient } from "@/lib/supabase/client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { getInitials } from "@/lib/utils";
+
+/**
+ * A top-bar link for signed-in users. Below 1024px only its icon shows, and the
+ * name appears on hover, so the bell and picture stay on screen.
+ */
+function NavLink({
+  href,
+  label,
+  icon,
+  variant,
+  prefetch,
+}: {
+  href: string;
+  label: string;
+  icon: ReactNode;
+  variant?: "default" | "secondary" | "ghost";
+  prefetch?: boolean;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Link href={href} prefetch={prefetch}>
+          <Button variant={variant} className="gap-2" aria-label={label}>
+            {icon}
+            <span className="hidden lg:inline">{label}</span>
+          </Button>
+        </Link>
+      </TooltipTrigger>
+      <TooltipContent className="lg:hidden">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 export function Navbar() {
   const { user, loading } = useUser();
@@ -34,6 +67,7 @@ export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const isActive = (href: string) =>
     pathname === href || pathname.startsWith(href + "/");
@@ -87,43 +121,56 @@ export function Navbar() {
             {user && <BoardSwitcher />}
           </div>
 
+          {user && (
+            <div className="hidden min-w-0 flex-1 justify-center px-4 xl:flex">
+              <GlobalSearchBox onClick={() => setSearchOpen(true)} />
+            </div>
+          )}
+
           {/* Desktop nav */}
-          <div className="hidden items-center gap-4 md:flex">
-            {user && (
+          <div className={`hidden items-center md:flex ${user ? "gap-1 xl:gap-4" : "gap-4"}`}>
+            {user ? (
               <>
-                <Link href="/ideas">
-                  <Button variant={isActive("/ideas") ? "secondary" : "ghost"} className="gap-2">
-                    <Lightbulb className="h-4 w-4 text-amber-400" />
-                    Ideas
-                  </Button>
-                </Link>
-                <Link href="/agents">
-                  <Button variant={isActive("/agents") ? "secondary" : "ghost"} className="gap-2">
-                    <Bot className="h-4 w-4 text-emerald-400" />
-                    Agents
-                  </Button>
-                </Link>
+                <NavLink
+                  href="/ideas"
+                  label="Ideas"
+                  icon={<Lightbulb className="h-4 w-4 text-amber-400" />}
+                  variant={isActive("/ideas") ? "secondary" : "ghost"}
+                />
+                <NavLink
+                  href="/agents"
+                  label="Agents"
+                  icon={<Bot className="h-4 w-4 text-emerald-400" />}
+                  variant={isActive("/agents") ? "secondary" : "ghost"}
+                />
                 {isAdmin && (
-                  <Link href="/admin" prefetch={false}>
-                    <Button variant={isActive("/admin") ? "secondary" : "ghost"} className="gap-2">
-                      <Shield className="h-4 w-4 text-violet-400" />
-                      Admin
-                    </Button>
-                  </Link>
+                  <NavLink
+                    href="/admin"
+                    prefetch={false}
+                    label="Admin"
+                    icon={<Shield className="h-4 w-4 text-violet-400" />}
+                    variant={isActive("/admin") ? "secondary" : "ghost"}
+                  />
                 )}
+                <NavLink
+                  href="/guide"
+                  prefetch={false}
+                  label="Guide"
+                  icon={<BookOpen className="h-4 w-4 text-cyan-400" />}
+                  variant={isActive("/guide") ? "secondary" : "ghost"}
+                />
+                <NavLink href="/ideas/new" label="New Idea" icon={<Plus className="h-4 w-4" />} />
+                <GlobalSearchIconButton
+                  showHint
+                  className="hidden md:inline-flex xl:hidden"
+                  onClick={() => setSearchOpen(true)}
+                />
               </>
-            )}
-            <Link href="/guide" prefetch={false}>
-              <Button variant={isActive("/guide") ? "secondary" : "ghost"} className="gap-2">
-                <BookOpen className="h-4 w-4 text-cyan-400" />
-                Guide
-              </Button>
-            </Link>
-            {user && (
-              <Link href="/ideas/new">
-                <Button className="gap-2">
-                  <Plus className="h-4 w-4" />
-                  New Idea
+            ) : (
+              <Link href="/guide" prefetch={false}>
+                <Button variant={isActive("/guide") ? "secondary" : "ghost"} className="gap-2">
+                  <BookOpen className="h-4 w-4 text-cyan-400" />
+                  Guide
                 </Button>
               </Link>
             )}
@@ -240,6 +287,7 @@ export function Navbar() {
 
           {/* Mobile menu button */}
           <div className="flex items-center gap-2 md:hidden">
+            {user && <GlobalSearchIconButton onClick={() => setSearchOpen(true)} />}
             {user && <NotificationBell />}
             <Tooltip>
               <TooltipTrigger asChild>
@@ -419,6 +467,7 @@ export function Navbar() {
 
       {/* Feedback dialog (controlled from dropdown/mobile menu) */}
       {user && <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />}
+      {user && <GlobalSearch userId={user.id} open={searchOpen} onOpenChange={setSearchOpen} />}
     </nav>
   );
 }

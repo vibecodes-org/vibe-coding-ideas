@@ -1,0 +1,55 @@
+# Card 1186 (4adddb9c): search everything from the top bar
+
+Full plan: the Plan step's write-up on the card. Mock: `docs/universal-search-mock.html` (also attached to the card; all names in it are made up). Status on 28 Dec 2026: Nick approved the plan and mock in chat. Built on branch `feat/4adddb9c-universal-search`.
+
+## Approved (Nick, 28 Dec 2026)
+1. Search box in the top bar, magnifying glass when small.
+2. Only boards and ideas Nick owns or was added to, plus a link to public idea search.
+3. Archived cards included, marked, below live ones.
+4. Boards and ideas listed separately.
+5. Top-bar links become icons at 768-1023px, gaps closed at 1024-1279px, first name hidden and long board names shortened at both.
+6. Comments, write-ups, discussions, agents, members, team chat and misspelt words left out for now.
+
+## Plan
+- One search window, opened from a box in the top bar's empty middle (icon below 1280px and on phones) or Cmd/Ctrl+K. Signed-in only.
+- Three groups: Boards, Ideas, Cards. Cards open their board with the card window up.
+- Scope: ideas the person owns or collaborates on, any status. Bottom link goes to the existing public ideas search.
+- Every word must appear, any order. "#42" means card number only. Archived cards included and marked.
+- One stage, no database change, no new package (`cmdk` is already used by the role picker and the workflows tab).
+
+## Why
+- Scoping is explicit because admins can read everyone's private ideas in the database rules. An unscoped search would show them.
+- Over half the owner's cards are archived (2,403 of 4,054 on 28 Dec 2026), so leaving them out would look broken.
+- Browser query, not a server action: actions run one at a time and can't be cancelled as you type.
+- Idle state is a hint, not recent boards: Cmd/Ctrl+B already does recents, and card 71f71404 cut how often that list is fetched to save database traffic.
+- Shortcut is ignored in text boxes, which also protects typing in the in-app terminal (its input is a textarea).
+
+## Ruled out
+- Text index or migration: a two-word search over 4,054 cards took 191 ms, one word 94 ms (28 Dec 2026, read-only).
+- `CommandDialog`: it doesn't pass `shouldFilter`, so cmdk would re-filter server results. Compose `Dialog` + `Command`.
+- Comments, step write-ups, discussions, agents, members, team chat, typo tolerance.
+
+## Facts checked 28 Dec 2026
+- Live: a link to an archived card opens nothing. By long id: silent. By number: "No card #N on this board". A live card's link opens. Cause: `resolvedAutoOpenTaskId` and the column list in `kanban-board.tsx` hold live cards only. Must be fixed here or archived results do nothing.
+- Live: for an admin on a board the top bar needs about 975px, so the bell and picture are already cut off in windows from 768 to about 975px. Adding an icon without tightening would make it worse.
+- Live, 13 search terms: `.or()` repeated is ANDed; `%`, `_`, `\`, quotes, commas and brackets match exactly once escaped and quoted. `*` acts as "anything", so after escaping swap it for a bare `_` (tested: then it matches exactly one character).
+- Live: `/ideas?q=` sends unescaped text; "a,b (c" gets a 400 from the database.
+- Terminal bar (z-40) and chat panel (z-40 from 768px) sit under a dialog (z-50). Phone chat (z-60) covers the top bar, so search can't be opened over it by tapping.
+
+## Where things are
+- `src/components/layout/navbar.tsx`, `board-switcher.tsx`, `board-picker.tsx` (`HighlightMatch`), `src/hooks/use-keyboard-shortcut.ts`
+- `src/lib/card-number.ts`, `src/lib/board-refetch.ts` (`fetchBoardTaskRows` returns archived cards too), `src/lib/db-helpers.ts` (`chunkIds`)
+- `src/components/board/kanban-board.tsx`, `use-hidden-linked-task-notice.ts`
+
+## Built: decisions and why
+- Card links now go through `use-linked-card.ts`. It fetches the one card asked for, never the whole archive, shows it in its column while its window is open, and says so when the card is gone. It resolves once per link, so the board's own changes do not fetch it again.
+- The "hidden by filters" notice skips the archived rule only for the linked card, keyed on the link's resolved id. Keying it on the fetched copy flashed a false notice.
+- A full board refresh refetches the linked archived card too; a full refresh does not return archived cards.
+- Restoring a card from its window relies on the board's live updates to move it, the same as archiving does today. No new refresh path was added.
+- The shortcut hint in the search box is dropped when the box is narrower than 8.5rem. At exactly 1280px with admin links and a very long board name the box is 135px and cut "Search…" short.
+- The signed-out top bar is unchanged.
+- Words are escaped for the public ideas search (`/ideas?q=`). Other places that put typed text into `.or()` without escaping were found and left alone: `members/page.tsx`, `ideas/add-collaborator-popover.tsx`, `mcp-server/src/tools/ideas.ts`, `mcp-server/src/tools/bots.ts`.
+- Already broken before this work, not changed: at 375px the board banner about agents and workflows (`setup-completeness-banner.tsx`) squashes its text into a narrow column.
+
+## How it was run
+- No Docker on this machine, so the app ran against a local stand-in: Postgres with every migration applied, PostgREST and a small sign-in gateway, with made-up data. It has no live updates or file storage. The browser tests in `e2e/search/` pass against it; the online browser tests run the same ones on real local Supabase.
