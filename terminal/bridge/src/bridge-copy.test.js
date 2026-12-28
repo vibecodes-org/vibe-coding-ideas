@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  local,
   displayPath,
   progressLine,
   failureLines,
@@ -158,7 +159,7 @@ test("card 1187: an option that can't be given is said, naming the right agent",
   assert.match(strip(optionLeftOutLine("remote-control", { agent: "antigravity" })), /version of Antigravity doesn't have Remote Control/);
   assert.equal(
     strip(optionLeftOutLine("model", { agent: "antigravity", model: "Gemini Neon", effort: "X-High" })),
-    "Note: Antigravity doesn't offer Gemini Neon at X-High on this Mac, so it started on its own default model. You can pick another in Settings → Model Tiers.\r\n",
+    local("Note: Antigravity doesn't offer Gemini Neon at X-High on this Mac, so it started on its own default model. You can pick another in Settings → Model Tiers.\r\n"),
   );
-  assert.match(strip(optionLeftOutLine("model", { agent: "antigravity", model: "Orchestrator (Neon)" })), /offer Orchestrator \(Neon\) on this Mac/);
+  assert.match(strip(optionLeftOutLine("model", { agent: "antigravity", model: "Orchestrator (Neon)" })), /offer Orchestrator \(Neon\) on this (Mac|PC)/);
 });

@@ -476,7 +476,10 @@ test("codex: hooks as settings on one conversation name that session's own confi
   assert.ok(command.startsWith("curl -K '"), command);
   assert.ok(!command.includes(`$${CODEX_HOOK_ENV}`), "the shared server has none of the session's environment");
   const quoted = command.slice("curl -K ".length, command.indexOf(" -s -m "));
-  assert.equal(execFileSync("/bin/sh", ["-c", `printf %s ${quoted}`], { encoding: "utf8" }), file);
+  // Read back with a real shell. Windows has none, and no shared Codex server either.
+  if (process.platform !== "win32") {
+    assert.equal(execFileSync("/bin/sh", ["-c", `printf %s ${quoted}`], { encoding: "utf8" }), file);
+  }
   for (const [event, label] of [
     ["UserPromptSubmit", "user_prompt_submit"],
     ["Stop", "stop"],
