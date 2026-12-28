@@ -3,7 +3,7 @@
 // The search window: my boards, ideas and cards, as I type.
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Command as CommandPrimitive } from "cmdk";
 import { Archive, ArrowRight, Lightbulb, Search, SquareKanban, X } from "lucide-react";
 import { Command, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
@@ -18,6 +18,7 @@ import {
 } from "@/lib/global-search";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/client";
+import type { OpenResult } from "./global-search";
 import { HighlightMatch } from "./highlight-match";
 
 const DELAY_MS = 200;
@@ -40,10 +41,12 @@ export function GlobalSearchDialog({
   userId,
   open,
   onOpenChange,
+  onOpenResult,
 }: {
   userId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpenResult: OpenResult;
 }) {
   // Each opening starts empty, even if the last one is still fading out.
   const [opening, setOpening] = useState({ open, count: 0 });
@@ -76,6 +79,7 @@ export function GlobalSearchDialog({
           onLeave={() => {
             leaving.current = true;
           }}
+          onOpenResult={onOpenResult}
         />
       </DialogContent>
     </Dialog>
@@ -86,12 +90,13 @@ function SearchPanel({
   userId,
   close,
   onLeave,
+  onOpenResult,
 }: {
   userId: string;
   close: () => void;
   onLeave: () => void;
+  onOpenResult: OpenResult;
 }) {
-  const router = useRouter();
   const currentIdeaId = usePathname().match(/^\/ideas\/([^/]+)\/board/)?.[1] ?? null;
   const supabase = useMemo(() => createClient(), []);
   const projects = useRef<Promise<MyProject[]> | null>(null);
@@ -153,10 +158,10 @@ function SearchPanel({
   const answered = results ? parseGlobalQuery(outcome!.text) : null;
   const words = answered?.kind === "text" ? answered.words : [];
 
-  function go(href: string) {
+  function go(href: string, label = "Opening…") {
     onLeave();
     close();
-    router.push(href);
+    onOpenResult(href, label);
   }
 
   function retry() {
@@ -281,7 +286,9 @@ function SearchPanel({
                     key={card.id}
                     value={`card:${card.id}`}
                     // `open` changes every time, so the same card opens again.
-                    onSelect={() => go(`/ideas/${card.ideaId}/board?taskId=${card.id}&open=${Date.now()}`)}
+                    onSelect={() =>
+                      go(`/ideas/${card.ideaId}/board?taskId=${card.id}&open=${Date.now()}`, `Opening #${card.number}…`)
+                    }
                   >
                     <span className="min-w-[38px] shrink-0 text-xs tabular-nums text-muted-foreground">
                       #{card.number}

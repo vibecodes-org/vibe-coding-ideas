@@ -5,7 +5,7 @@
 
 import { useCallback, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { Search } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
@@ -34,7 +34,21 @@ function useShortcutHint(): string | null {
   );
 }
 
-export function GlobalSearchBox({ onClick }: { onClick: () => void }) {
+/** Opens a result. The label is what the search controls say until its page arrives. */
+export type OpenResult = (href: string, label: string) => void;
+
+/** The magnifying glass, or a spinner of the same size while a result opens. */
+function SearchIcon({ opening, className }: { opening: string | null; className: string }) {
+  return opening ? <Loader2 className={cn(className, "animate-spin")} /> : <Search className={className} />;
+}
+
+export function GlobalSearchBox({
+  onClick,
+  opening = null,
+}: {
+  onClick: () => void;
+  opening?: string | null;
+}) {
   const hint = useShortcutHint();
   return (
     <button
@@ -42,8 +56,8 @@ export function GlobalSearchBox({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       className="@container flex h-9 w-full max-w-md items-center gap-2 overflow-hidden rounded-lg border border-border bg-muted/30 pl-3 pr-2 text-left text-sm text-muted-foreground outline-none transition-colors hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
     >
-      <Search className="h-4 w-4 shrink-0" />
-      <span className="flex-1 truncate">Search…</span>
+      <SearchIcon opening={opening} className="h-4 w-4 shrink-0" />
+      <span className="flex-1 truncate">{opening ?? "Search…"}</span>
       {hint && (
         // Dropped when the box is squeezed, so "Search…" is never cut short.
         <kbd className="hidden @min-[8.5rem]:block whitespace-nowrap rounded border border-border bg-muted px-1.5 py-1 font-sans text-[11px] font-medium leading-none">
@@ -56,10 +70,12 @@ export function GlobalSearchBox({ onClick }: { onClick: () => void }) {
 
 export function GlobalSearchIconButton({
   onClick,
+  opening = null,
   className,
   showHint = false,
 }: {
   onClick: () => void;
+  opening?: string | null;
   className?: string;
   showHint?: boolean;
 }) {
@@ -68,7 +84,7 @@ export function GlobalSearchIconButton({
     <Tooltip>
       <TooltipTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="Search" className={cn(className)} onClick={onClick}>
-          <Search className="h-5 w-5" />
+          <SearchIcon opening={opening} className="h-5 w-5" />
         </Button>
       </TooltipTrigger>
       <TooltipContent>{showHint && hint ? `Search (${hint})` : "Search"}</TooltipContent>
@@ -80,10 +96,12 @@ export function GlobalSearch({
   userId,
   open,
   onOpenChange,
+  onOpenResult,
 }: {
   userId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpenResult: OpenResult;
 }) {
   useKeyboardShortcut(
     "mod+k",
@@ -97,5 +115,7 @@ export function GlobalSearch({
   const [opened, setOpened] = useState(false);
   if (open && !opened) setOpened(true);
 
-  return opened ? <GlobalSearchDialog userId={userId} open={open} onOpenChange={onOpenChange} /> : null;
+  return opened ? (
+    <GlobalSearchDialog userId={userId} open={open} onOpenChange={onOpenChange} onOpenResult={onOpenResult} />
+  ) : null;
 }
