@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { mockToast } = vi.hoisted(() => {
-  const fn = vi.fn() as ReturnType<typeof vi.fn> & { error: ReturnType<typeof vi.fn> };
+  const fn = vi.fn() as ReturnType<typeof vi.fn> & {
+    error: ReturnType<typeof vi.fn>;
+    warning: ReturnType<typeof vi.fn>;
+  };
   fn.error = vi.fn();
+  fn.warning = vi.fn();
   return { mockToast: fn };
 });
 vi.mock("sonner", () => ({ toast: mockToast }));
@@ -36,15 +40,20 @@ describe("isStaleVersionError", () => {
 });
 
 describe("toastActionError", () => {
-  beforeEach(() => mockToast.error.mockReset());
+  beforeEach(() => {
+    mockToast.error.mockReset();
+    mockToast.warning.mockReset();
+  });
 
-  it("shows one persistent refresh toast for a stale tab", () => {
+  it("shows one persistent, closable refresh toast for a stale tab", () => {
     expect(toastActionError(new UnrecognizedActionError("x"), "Failed to move task")).toBe(true);
-    expect(mockToast.error).toHaveBeenCalledWith(
+    expect(mockToast.error).not.toHaveBeenCalled();
+    expect(mockToast.warning).toHaveBeenCalledWith(
       STALE_VERSION_MESSAGE,
       expect.objectContaining({
         id: STALE_VERSION_TOAST_ID,
         duration: Infinity,
+        closeButton: true,
         action: expect.objectContaining({ label: "Refresh" }),
       })
     );
