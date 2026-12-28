@@ -5,9 +5,10 @@ import type { McpContext } from "../context";
 import { mintClaimToken, mintWorkToken, hashClaimToken } from "../claim-token";
 import { getBotPrompt } from "./bots";
 import { sessionAgentClaimHint } from "../../../src/lib/terminal/session-agents";
+import { antigravityEffortWithin, antigravityHandOffName, type AntigravityEffort } from "../../../src/lib/antigravity-models";
 import { agentPersonaBody } from "../../../src/lib/agent-tool-access";
 import { TIER_ADHERENCE_DISCLOSURE } from "../../../src/lib/constants";
-import { modelMismatchComment, modelMismatchNotice } from "../lib/measured-model";
+import { antigravityMismatch, modelMismatchComment, modelMismatchNotice } from "../lib/measured-model";
 
 // AI role matching hits the network — stub it so applyWorkflowTemplate can run
 // against pure Supabase mocks. Only applyWorkflowTemplate uses it in this file.
@@ -6111,13 +6112,14 @@ describe("resolveModelTier", () => {
   it("threads a live agent-aware platformDefaults argument through — overrides the seed default", () => {
     const live = {
       defaults: {
-        frontier: { claude: { model: "fable", effort: "high" as const }, codex: { model: "gpt-5.1-codex", effort: "high" as const } },
-        standard: { claude: { model: "sonnet", effort: "medium" as const }, codex: { model: "gpt-5.1-codex-mini", effort: "medium" as const } },
-        cheap: { claude: { model: "haiku", effort: "low" as const }, codex: { model: "gpt-5.1-codex-mini", effort: "low" as const } },
+        frontier: { claude: { model: "fable", effort: "high" as const }, codex: { model: "gpt-5.1-codex", effort: "high" as const }, antigravity: { model: "gemini-4-neon", effort: "high" as const } },
+        standard: { claude: { model: "sonnet", effort: "medium" as const }, codex: { model: "gpt-5.1-codex-mini", effort: "medium" as const }, antigravity: { model: "gemini-helium", effort: "medium" as const } },
+        cheap: { claude: { model: "haiku", effort: "low" as const }, codex: { model: "gpt-5.1-codex-mini", effort: "low" as const }, antigravity: { model: "gemini-4-hydrogen", effort: "low" as const } },
       },
       fallback: {
         claude: { fable: "opus", opus: "fable", sonnet: "opus", haiku: "sonnet" },
         codex: { "gpt-5.1-codex": "gpt-5.1-codex-mini", "gpt-5.1-codex-mini": "gpt-5.1-codex" },
+        antigravity: {},
       },
     };
     expect(resolveModelTier("frontier", "claude", null, live)).toEqual({ resolved: "fable", effort: "high", fallback: "opus" });
@@ -6126,11 +6128,11 @@ describe("resolveModelTier", () => {
   it("precedence: a valid Claude user override wins over even a live (non-seed) platform default", () => {
     const live = {
       defaults: {
-        frontier: { claude: { model: "sonnet", effort: "medium" as const }, codex: { model: "gpt-5.1-codex", effort: "high" as const } },
-        standard: { claude: { model: "sonnet", effort: "medium" as const }, codex: { model: "gpt-5.1-codex-mini", effort: "medium" as const } },
-        cheap: { claude: { model: "haiku", effort: "low" as const }, codex: { model: "gpt-5.1-codex-mini", effort: "low" as const } },
+        frontier: { claude: { model: "sonnet", effort: "medium" as const }, codex: { model: "gpt-5.1-codex", effort: "high" as const }, antigravity: { model: "gemini-4-neon", effort: "high" as const } },
+        standard: { claude: { model: "sonnet", effort: "medium" as const }, codex: { model: "gpt-5.1-codex-mini", effort: "medium" as const }, antigravity: { model: "gemini-helium", effort: "medium" as const } },
+        cheap: { claude: { model: "haiku", effort: "low" as const }, codex: { model: "gpt-5.1-codex-mini", effort: "low" as const }, antigravity: { model: "gemini-4-hydrogen", effort: "low" as const } },
       },
-      fallback: { claude: {}, codex: {} },
+      fallback: { claude: {}, codex: {}, antigravity: {} },
     };
     expect(resolveModelTier("frontier", "claude", { frontier: { claude: { model: "opus" } } }, live)).toEqual({
       resolved: "opus", effort: "medium", fallback: "fable",
@@ -6231,6 +6233,41 @@ describe("modelTierClause", () => {
 // modelTierClause — auto-switch to the backup model (card 5d0665a2)
 // ---------------------------------------------------------------------------
 
+// Card ea6519ad: Antigravity tiers work like Claude's and Codex's — a named model and effort, and a backup.
+describe("modelTierClause — Antigravity", () => {
+  it("names the exact Model text for the step's helper, with the effort", () => {
+    const clause = modelTierClause("standard", "antigravity");
+    expect(clause).toContain('"Model" set to exactly "Gemini Helium (Medium)"');
+    expect(clause).toContain('agent: "antigravity"');
+    expect(clause).toContain('model_used = "gemini-helium"');
+    expect(clause).toContain('reasoning_effort_used = "medium"');
+    expect(clause).toContain('call fail_step with model_unavailable: true and name "gemini-helium"');
+    expect(clause).not.toContain("are not applied");
+  });
+
+  it("follows the step's own effort level and writes XHigh the way Antigravity does", () => {
+    const clause = modelTierClause("frontier", "antigravity", undefined, undefined, null, "xhigh");
+    expect(clause).toContain('"Gemini Neon (XHigh)"');
+    expect(clause).toContain('reasoning_effort_used = "xhigh"');
+  });
+
+  it("a switched step names the backup, at an effort that model has", () => {
+    const clause = modelTierClause("frontier", "antigravity", undefined, undefined, "gemini-4-neon", "xhigh");
+    expect(clause.startsWith('MODEL SWITCH: "gemini-4-neon"')).toBe(true);
+    expect(clause).toContain('"Gemini Carbon (High)"');
+    expect(clause).toContain('model_used = "gemini-4-carbon"');
+    expect(clause).toContain('reasoning_effort_used = "high"');
+    expect(clause).toContain("call fail_step as a plain failure");
+  });
+
+  it("a session on a Claude model runs the step on its own model and marks nothing unavailable", () => {
+    const clause = modelTierClause("frontier", "antigravity");
+    expect(clause).toContain("lists only inherit, flash_lite, flash and pro");
+    expect(clause).toContain('"Model" set to "inherit"');
+    expect(clause).toContain("don't pass model_unavailable");
+  });
+});
+
 describe("modelTierClause — auto-switch to the backup model", () => {
   it("is byte-for-byte unchanged when no model is marked unavailable, for both agents (AC-6)", () => {
     expect(modelTierClause("frontier", "claude", undefined, undefined, null)).toBe(modelTierClause("frontier"));
@@ -6316,6 +6353,67 @@ describe("modelTierClause — auto-switch to the backup model", () => {
 // agent-aware + effort-aware (Codex model-tier task), QA Bug-1 hardened:
 // a model match with UNREPORTED effort is NULL, never false.
 // ---------------------------------------------------------------------------
+
+describe("resolveTierAdherence for Antigravity", () => {
+  /** The seed: Frontier is Gemini Neon at High with Gemini Carbon as backup. */
+  const judge = (
+    ran: string | undefined,
+    measured = true,
+    extra: { tier?: "frontier" | "standard" | "cheap"; effort?: string; stepEffort?: string; directed?: { model: string; effort: string } } = {}
+  ) =>
+    resolveTierAdherence(extra.tier ?? "frontier", "antigravity", ran, extra.effort, null, undefined, extra.stepEffort, extra.directed, measured);
+
+  it("ticks the exact model and effort read from Antigravity's records", () => {
+    expect(judge("gemini-4-neon-high")).toEqual({
+      executedModel: "gemini-4-neon-high",
+      executedEffort: "high",
+      tierHonored: true,
+      viaFallback: false,
+    });
+  });
+
+  it("does not tick another model, or the right model at another effort", () => {
+    expect(judge("gemini-4-hydrogen-high").tierHonored).toBe(false);
+    expect(judge("gemini-4-neon-low").tierHonored).toBe(false);
+    expect(judge("claude-opus-5-5-high").tierHonored).toBe(false);
+  });
+
+  it("reads the effort from the id, not from what the orchestrator typed", () => {
+    expect(judge("gemini-4-neon-low", true, { effort: "high" }).tierHonored).toBe(false);
+  });
+
+  it("leaves an unchecked report unconfirmed, but still calls a wrong model wrong", () => {
+    expect(judge("gemini-4-neon-high", false).tierHonored).toBeNull();
+    // Stored without the effort, so no screen takes it for Antigravity's own record.
+    expect(judge("gemini-4-neon-high", false)).toMatchObject({ executedModel: "gemini-4-neon", executedEffort: "high" });
+    expect(judge("gemini-4-neon", false, { effort: "high" }).tierHonored).toBeNull();
+    expect(judge("gemini-4-hydrogen", false).tierHonored).toBe(false);
+  });
+
+  it("does not guess about a model it doesn't know", () => {
+    expect(judge("gemini-5-example").tierHonored).toBeNull();
+    expect(judge("gemini-5-example-high").tierHonored).toBeNull();
+    expect(judge("unknown").tierHonored).toBeNull();
+    expect(judge(undefined).tierHonored).toBeNull();
+  });
+
+  it("counts the backup, at the effort the backup can do", () => {
+    expect(judge("gemini-4-carbon-high")).toMatchObject({ tierHonored: true, viaFallback: true });
+    // X-High on the step is lowered to High on Carbon, which has no X-High.
+    expect(judge("gemini-4-carbon-high", true, { stepEffort: "xhigh" }).tierHonored).toBe(true);
+    expect(judge("gemini-4-neon-xhigh", true, { stepEffort: "max" }).tierHonored).toBe(true);
+  });
+
+  it("judges against what the claim asked for, without counting the live backup", () => {
+    const directed = { model: "gemini-4-carbon", effort: "high" };
+    expect(judge("gemini-4-carbon-high", true, { directed }).tierHonored).toBe(true);
+    expect(judge("gemini-4-neon-high", true, { directed }).tierHonored).toBe(false);
+  });
+
+  it("judges a saved effort the model can't do as the one it really runs at", () => {
+    expect(judge("gemini-4-carbon-high", true, { directed: { model: "gemini-4-carbon", effort: "xhigh" } }).tierHonored).toBe(true);
+  });
+});
 
 describe("resolveTierAdherence", () => {
   // Card 1553d11e: judged against what the claim directed, not the settings at completion.
@@ -8226,11 +8324,11 @@ describe("remember what was asked: claim -> settings change -> complete / fail (
     });
 
   /** Runs a real claim and returns what it saved on the step. */
-  async function claimAndCapture(tier: "frontier" | "standard", claimMap: Record<string, unknown> | null, unavailableModel?: string) {
+  async function claimAndCapture(tier: "frontier" | "standard", claimMap: Record<string, unknown> | null, unavailableModel?: string, as: { agent?: "antigravity"; stepEffort?: string } = {}) {
     const step = makeStepRow({ step_order: 1 });
     const ctx = makeClaimContext({
       pendingStep: step,
-      updatedStep: { ...step, status: "in_progress", claimed_by: USER_ID, model_tier: tier },
+      updatedStep: { ...step, status: "in_progress", claimed_by: USER_ID, model_tier: tier, effort_override: as.stepEffort ?? null },
       priorSteps: [],
       userModelTierMap: claimMap,
       unavailableModel,
@@ -8248,7 +8346,7 @@ describe("remember what was asked: claim -> settings change -> complete / fail (
       }
       return c;
     };
-    await claimNextStep(ctx, { task_id: TASK_ID });
+    await claimNextStep(ctx, { task_id: TASK_ID, agent: as.agent });
     return saved;
   }
 
@@ -8350,6 +8448,56 @@ describe("remember what was asked: claim -> settings change -> complete / fail (
     const result = (await failStep(ctx, { claim_token: TCT.token, step_id: STEP_ID, output: "broken", model_used: "opus", reasoning_effort_used: "medium", usage: usageOf("claude-opus-4-7") })) as Record<string, unknown>;
     expect(result.model_notice).toBe(modelMismatchNotice("opus", "sonnet"));
     expect(comments.some((c) => c.content === modelMismatchComment("opus", "sonnet"))).toBe(true);
+  });
+
+  // Card ea6519ad: Antigravity is judged on the exact model and effort its own records hold.
+  describe("Antigravity", () => {
+    const agy = { agent: "antigravity" as const };
+    const finish = (modelUsed: string, measured: string | null) => ({
+      claim_token: TCT.token, step_id: STEP_ID, output: "done", agent: "antigravity" as const, model_used: modelUsed,
+      ...(measured ? { usage: usageOf(measured) } : { usage_unavailable: "no records" }),
+    });
+    const written = (stepWrites: Record<string, unknown>[]) => stepWrites.find((w) => w && "executed_model" in w);
+
+    it("the claim saves the model and effort it directed", async () => {
+      expect(await claimAndCapture("frontier", null, undefined, agy)).toEqual([{ directed_model: "gemini-4-neon", directed_effort: "high" }]);
+    });
+
+    it("the claim saves the effort the backup really runs at, not the step's higher level", async () => {
+      const saved = await claimAndCapture("frontier", null, "gemini-4-neon", { ...agy, stepEffort: "xhigh" });
+      expect(saved).toEqual([{ directed_model: "gemini-4-carbon", directed_effort: "high" }]);
+    });
+
+    it("records the model and effort from Antigravity's records over the typed one, and ticks a match", async () => {
+      const saved = (await claimAndCapture("frontier", null, undefined, agy))[0];
+      const { ctx, comments, stepWrites } = finishCtx(saved, null, "frontier");
+      const result = (await completeStep(ctx, finish("gemini-4-hydrogen", "gemini-4-neon-high"))) as Record<string, unknown>;
+      expect(written(stepWrites)).toMatchObject({ executed_model: "gemini-4-neon-high", reasoning_effort_used: "high", tier_honored: true });
+      expect(result).not.toHaveProperty("model_notice");
+      expect(comments).toEqual([]);
+    });
+
+    it.each([
+      ["complete_step", completeStep],
+      ["fail_step", failStep],
+    ] as const)("%s flags another measured model with a note and a notice, and marks nothing unavailable", async (_name, finishStep) => {
+      const saved = (await claimAndCapture("frontier", null, undefined, agy))[0];
+      const { ctx, comments, stepWrites } = finishCtx(saved, null, "frontier");
+      const result = (await finishStep(ctx, finish("gemini-4-neon", "gemini-4-hydrogen-high"))) as Record<string, unknown>;
+      const expected = antigravityMismatch("gemini-4-hydrogen-high", "gemini-4-neon", "high")!;
+      expect(written(stepWrites)).toMatchObject({ executed_model: "gemini-4-hydrogen-high", tier_honored: false });
+      expect(result.model_notice).toBe(expected.notice);
+      expect(comments.map((c) => c.content)).toContain(expected.comment);
+      expect(stepWrites.some((w) => "model_unavailable_at" in w || "model_unavailable_model" in w)).toBe(false);
+    });
+
+    it("leaves a typed model with no records unconfirmed", async () => {
+      const saved = (await claimAndCapture("frontier", null, undefined, agy))[0];
+      const { ctx, comments, stepWrites } = finishCtx(saved, null, "frontier");
+      await completeStep(ctx, finish("gemini-4-neon", null));
+      expect(written(stepWrites)).toMatchObject({ executed_model: "gemini-4-neon", tier_honored: null });
+      expect(comments).toEqual([]);
+    });
   });
 });
 
@@ -8598,6 +8746,19 @@ describe("claimNextStep — no capital-letter labels or commands for Claude", ()
     const antigravity = await richClaim("antigravity");
     expect(antigravity.instruction).toContain("MANDATORY: run this workflow step");
     expect(antigravity.instruction).toContain("NATIVE SUBAGENT:");
+  });
+
+  // Card ea6519ad: Antigravity takes the model at hand-off, so a switch to the backup keeps the named helper.
+  it("a switched Antigravity claim keeps the named helper and hands it the backup", async () => {
+    const { resolved, fallback, effort } = resolveModelTier("frontier", "antigravity")!;
+    const r = await richClaim("antigravity", resolved);
+    expect(r.instruction.startsWith(`MODEL SWITCH: "${resolved}"`)).toBe(true);
+    expect(r.instruction).toContain("NATIVE SUBAGENT:");
+    expect(r.persona_prompt).toBeUndefined();
+    const backup = antigravityHandOffName(fallback!, antigravityEffortWithin(fallback!, effort as AntigravityEffort));
+    const hint = r.instruction.slice(r.instruction.indexOf("NATIVE SUBAGENT:"));
+    expect(hint).toContain(`"Model" set to exactly "${backup}"`);
+    expect(hint).toContain(`model_used "${fallback}"`);
   });
 
   it("the no-workflow and open-suggestion replies don't shout at Claude either", async () => {

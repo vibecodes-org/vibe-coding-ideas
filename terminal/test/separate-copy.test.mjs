@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,6 +48,11 @@ if (process.env.VC_FAKE === "codex" && !argv.includes("resume")) {
   fs.writeFileSync(path.join(dir, "rollout-1.jsonl"), JSON.stringify({ type: "session_meta", payload: { id: "11111111-2222-3333-4444-555555555555", cwd: process.cwd(), source: "cli" } }) + "\\n");
 }
 process.stdout.write("RUN_BEGIN" + JSON.stringify({ argv, cwd: process.cwd() }) + "RUN_END\\n");
+// Codex reports its conversation through its hooks: do what the hook command does.
+if (process.env.VC_FAKE === "codex" && process.env.VC_FAKE_HOOK_ID && process.env.VIBECODES_PEER_HOOK) {
+  const url = /url = "([^"]+)"/.exec(fs.readFileSync(process.env.VIBECODES_PEER_HOOK, "utf8"))[1];
+  await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hook_event_name: "SessionStart", session_id: process.env.VC_FAKE_HOOK_ID }) });
+}
 process.stdin.resume();
 `;
 const CODEX_ID = "11111111-2222-3333-4444-555555555555";
@@ -89,7 +95,7 @@ function waitFor(check, label, getLog = () => "") {
 }
 
 /** One launch through the bridge; resolves once the fake program has started. */
-async function launch(t, w, link) {
+async function launch(t, w, link, env = {}, { started = true, ipc = false } = {}) {
   const session = `sep-${Math.random().toString(36).slice(2, 8)}`;
   const tokens = await mintSessionTokens({ sub: "user-S", idea: "idea-S", sid: session, secret: SECRET });
   const relay = await startStandinRelay({ port: 0, secret: SECRET });
@@ -107,8 +113,10 @@ async function launch(t, w, link) {
       SHELL: "/usr/bin/false", // defeat the login-shell PATH capture so the fakes win
       BRIDGE_MAX_SECONDS: "60",
       TERMINAL_APP_URL: "http://127.0.0.1:1",
+      ...env,
     },
-    stdio: ["ignore", "pipe", "pipe"],
+    // With a channel the bridge believes the Mac app started it, which is when it sets up its hooks.
+    stdio: ["ignore", "pipe", "pipe", ...(ipc ? ["ipc"] : [])],
   });
   bridge.stdout.on("data", (d) => (log += d));
   bridge.stderr.on("data", (d) => (log += d));
@@ -121,6 +129,8 @@ async function launch(t, w, link) {
     await relay.close();
   };
   t.after(close);
+  // An encrypted session's screen can't be read here: only its control frames can.
+  if (!started) return { stream: () => stream, log: () => log };
   const run = await waitFor(() => stream.match(/RUN_BEGIN(.*?)RUN_END/s), "the program to start", () => log);
   const { argv, cwd } = JSON.parse(run[1]);
   return {
@@ -219,4 +229,28 @@ test("claude: the copy it makes is written down, and put back before it is resum
   const again = await launch(t, w, { cwd: w.project, resumeId: id });
   assert.equal(fs.existsSync(path.join(copy, "README")), true, "the copy is back");
   assert.match(again.stream(), /had been tidied away/);
+});
+
+/** The app, answering only the session key: the bridge sets up its hooks only for a session that has one. */
+async function fakeApp(t) {
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.setHeader("content-type", "application/json");
+      const key = req.url === "/api/terminal/session/key";
+      res.end(JSON.stringify(key ? { delivered: true, sessionKey: Buffer.alloc(32, 7).toString("base64") } : { delivered: false }));
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((r) => server.close(r)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+test("codex: the conversation id its hooks report is told to the page, so Resume can name it", { skip, timeout: 90000 }, async (t) => {
+  const w = world(t);
+  const id = "01999999-aaaa-7bbb-8ccc-dddddddddddd";
+  const env = { VC_FAKE_HOOK_ID: id, TERMINAL_APP_URL: await fakeApp(t) };
+  const s = await launch(t, w, { agent: "codex", cwd: w.project, prompt: "Do the thing" }, env, { started: false, ipc: true });
+  await waitFor(() => s.stream().includes(`"conv":"${id}"`), "the page to be told the conversation id", s.log);
 });

@@ -971,6 +971,28 @@ export function parseBridgeVersionConv(text: string): string | null {
   }
 }
 
+// ── options the Mac's program can't do (card ea6519ad) ───────────────────────
+//
+// The same frame's `dropped` list names what the bridge left out of the launch
+// because the installed Codex or Antigravity is too old for it, so the page
+// doesn't show a badge for something the session hasn't got.
+
+export type LeftOutOption = "auto" | "remote-control" | "model";
+const LEFT_OUT_OPTIONS: readonly LeftOutOption[] = ["auto", "remote-control", "model"];
+
+/** The options a bridge-version frame says were left out; empty when it says
+ *  nothing (every option applied, or an older bridge) or is malformed. */
+export function parseBridgeVersionDropped(text: string): LeftOutOption[] {
+  if (!isControlFrame(text, "bridge-version")) return [];
+  try {
+    const msg = JSON.parse(text) as { dropped?: unknown };
+    if (!Array.isArray(msg.dropped)) return [];
+    return LEFT_OUT_OPTIONS.filter((option) => (msg.dropped as unknown[]).includes(option));
+  } catch {
+    return [];
+  }
+}
+
 // ── E2EE capability negotiation (Terminal P2, FR-5) ───────────────────────────
 //
 // The SAME bridge-version frame gains an optional `e2ee` boolean — the bridge

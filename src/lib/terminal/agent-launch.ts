@@ -14,10 +14,14 @@
 // the prompt positionally and inherits its cwd from the spawning process —
 // identical mechanism to Claude's, which is why the bridge's existing
 // "prompt as one argv element" / "cwd via PTY spawn opts" plumbing needs no
-// change. What does NOT carry over: pre-assigned session ids, worktree
-// isolation, the auto-accept flag and Remote Control — none of those are ever safe to forward
-// to Codex (they're either meaningless or actively wrong), so this resolver
-// refuses to emit them regardless of what the caller passes in (AC-3).
+// change. What does NOT carry over: pre-assigned session ids and Claude's own
+// flags (`--model`, `--permission-mode`, `--worktree`, `--remote-control`) —
+// none of those is ever forwarded to Codex, whatever the caller passes (AC-3).
+// Card ea6519ad: Codex and Antigravity have their own auto mode flag
+// (`--approve-for-me`, `--mode auto`), added on a fresh session only. Separate
+// copies are made by the bridge (session-copy.js), and Codex's Remote Control
+// comes from the shared Codex server (codex-server.js), so neither is a flag in
+// the Codex command.
 //
 // MODEL (FR-4, agent-aware model tiers): a FRESH Codex launch MAY open on a
 // chosen Codex model + reasoning effort via `codex -m <model> -c
@@ -90,20 +94,24 @@ export interface AgentLaunchOptions {
    * one without the other emits neither.
    */
   codexEffort?: string | null;
-  /** Claude-only. Same posture as `model`. */
+  /**
+   * Auto mode, only the literal "auto", on a fresh session only: each agent gets
+   * its own flag (card ea6519ad). Never emitted on a resume.
+   */
   permissionMode?: string | null;
   /**
-   * Claude-only (native `--worktree`). Same posture as `model`. Codex has no
-   * isolation flag (FR-9) — a second concurrent session just shares the
-   * folder, warned about elsewhere, never enforced here.
+   * Claude-only (native `--worktree`). Same posture as `model`. Codex and
+   * Antigravity have no such flag: the bridge makes their copy and starts them
+   * in it (card ea6519ad).
    */
   worktree?: boolean;
   /**
-   * Claude-only; never emitted for Codex (task 5c8969cc). Inserts the fixed
-   * literal `--remote-control` immediately after `claude` on the fresh,
-   * `--resume` and `--continue` branches — the flag's name argument is
-   * optional, so anywhere later the bootstrap prompt would be read as the
-   * session name. Strict `=== true`.
+   * Claude and Antigravity (tasks 5c8969cc, ea6519ad); never in the Codex
+   * command. Claude: the fixed literal `--remote-control` immediately after
+   * `claude` on the fresh, `--resume` and `--continue` branches — the flag's
+   * name argument is optional, so anywhere later the bootstrap prompt would be
+   * read as the session name. Antigravity: the same literal as `tail`, after
+   * the starting prompt. Strict `=== true`.
    */
   remoteControl?: boolean;
   /**

@@ -129,11 +129,13 @@
 //             preference is on (resolved server-side at mint/reattach time).
 //             The ONLY legal value on the wire is the literal "1"
 //             (isRemoteControlFlagSafe below); a false value is omitted
-//             entirely. Never sent alongside `agent=codex`. Unlike
+//             entirely. Sent for every agent. Unlike
 //             model/permissionMode/worktree it MAY ride fresh AND resume
 //             links — the bridge adds `--remote-control` to every Claude and
 //             Antigravity launch: straight after `claude` on every Claude branch
-//             (terminal/bridge/src/resume-cmd.js). Not secret, so
+//             (terminal/bridge/src/resume-cmd.js), and last on Antigravity; a
+//             Codex session is shared through the bridge's own Codex server
+//             instead (codex-remote.js). Not secret, so
 //             redactDeepLinkToken leaves it alone. An old helper's bundled
 //             copy of this module simply never reads it — the session starts
 //             without Remote Control, no error surface.
@@ -323,9 +325,8 @@ export function buildLaunchDeepLink({ relay, session, token, helperToken, cwd, p
   // permissionMode — before `prompt`. Only ever the literal "1"; a falsy
   // value is omitted entirely (no version-skew risk for an old bridge).
   if (worktree) parts.push(`worktree=1`);
-  // Task 5c8969cc: only ever the literal "1"; never alongside agent=codex
-  // (Codex has no Remote Control option of its own).
-  if (remoteControl === true && agent !== "codex") parts.push(`remoteControl=1`);
+  // Task 5c8969cc: only ever the literal "1", for every agent (card 1187).
+  if (remoteControl === true) parts.push(`remoteControl=1`);
   // Codex support (FR-1): only ever the literal "codex" is put on the wire —
   // "claude" (the default) is OMITTED, not encoded, so an absent/"claude"
   // launch is byte-identical to before this field existed (AC-1).

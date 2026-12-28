@@ -24,6 +24,9 @@ vi.mock("@/lib/terminal/platform-terminal-auto-compact", () => ({
 vi.mock("@/lib/terminal/platform-terminal-codex-model", () => ({
   getPlatformTerminalCodexModelDefault: async () => null,
 }));
+vi.mock("@/lib/terminal/platform-terminal-antigravity-model", () => ({
+  getPlatformTerminalAntigravityModelDefault: async () => ({ model: "gemini-4-neon", effort: "high" }),
+}));
 
 import { getViewerTerminalSettings } from "./viewer-terminal-settings";
 
@@ -45,6 +48,10 @@ describe("getViewerTerminalSettings", () => {
         terminal_auto_accept: true,
         terminal_remote_control: null,
         terminal_agent: "codex",
+        terminal_codex_model: "gpt-6.1-terra",
+        terminal_codex_effort: "high",
+        terminal_antigravity_model: null,
+        terminal_antigravity_effort: null,
       },
       error: null,
     });
@@ -60,6 +67,11 @@ describe("getViewerTerminalSettings", () => {
     expect(s.viewerTierMap).toEqual({ ok: true, value: null });
     expect(s.platformModel).toEqual({ ok: true, value: "opus" });
     expect(s.platformAutoCompactCodex).toEqual({ ok: true, value: 200 });
+    expect(s.viewerPairs).toEqual({
+      ok: true,
+      value: { codex: { model: "gpt-6.1-terra", effort: "high" }, antigravity: { model: null, effort: null } },
+    });
+    expect(s.platformAntigravityModel).toEqual({ ok: true, value: { model: "gemini-4-neon", effort: "high" } });
   });
 
   it("marks only the viewer settings as failed when the user read fails", async () => {

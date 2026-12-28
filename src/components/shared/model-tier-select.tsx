@@ -16,7 +16,6 @@ import {
   MODEL_TIER_AUTO_GLOSS,
   modelTierLabel,
   modelTierGloss,
-  capitalizeModelName,
   tierMismatchSentence,
   tierResolutionLine,
   type ModelTierMap,
@@ -28,7 +27,10 @@ import {
   type AgentAwarePlatformModelDefaults,
   type AgentAwareUserModelTierMap,
   type AgentTierEntry,
+  type ReasoningEffort,
 } from "@/lib/platform-model-defaults";
+import { antigravityEffortWithin, type AntigravityEffort } from "@/lib/antigravity-models";
+import { executedModelLabel, inferExecutedAgent } from "@/lib/executed-model";
 import { EFFORT_LABELS } from "@/lib/terminal/claude-effort";
 
 // Radix Select can't use "" as an item value, so Auto (null) uses this sentinel.
@@ -42,7 +44,7 @@ const STEP_EFFORT_OPTIONS = [
   { value: "medium", gloss: "Everyday work with a clear scope" },
   { value: "high", gloss: "Where checking matters most" },
   { value: "xhigh", gloss: "Deeper thinking, more of your allowance" },
-  { value: "max", gloss: "Deepest. Codex runs this as X-High" },
+  { value: "max", gloss: "Deepest. Codex and Antigravity run this at their highest level" },
 ] as const;
 
 interface TierOption {
@@ -109,22 +111,23 @@ function TierItem({ value, label, gloss }: TierOption) {
 /** Auto's gloss, reworded for the agent-aware helper (design §3 note: "make
  *  clear no tier is promised on either agent, so a later 'model not
  *  reported' reads as expected rather than as a gap"). */
-const AUTO_HELPER_TEXT = "Auto — orchestrator picks freely on either agent. No tier is promised, so nothing is honoured or not.";
+const AUTO_HELPER_TEXT = "Auto — orchestrator picks freely on any agent. No tier is promised, so nothing is honoured or not.";
 
 /**
  * "<Tier> → <Claude model> (<effort>) on Claude · <codex model> (<effort>) on
- * Codex. Whichever agent claims this step runs it on that model." — the
+ * Codex · <Gemini model> (<effort>) on Antigravity. Whichever agent claims this
+ * step runs it on that model." — the
  * tier picker's helper text (design §3: format is fixed, viewer-resolved
  * first, then the live platform default, then seed). Reuses
  * tierResolutionLine (constants.ts) rather than inventing new copy logic.
  */
-/** Both agents' resolved model + effort for a tier, as the claim will resolve them. */
+/** Every agent's resolved model + effort for a tier, as the claim will resolve them. */
 function resolveTierEntries(
   tier: ModelTierValue,
   viewerMap: AgentAwareUserModelTierMap | undefined,
   platformDefaults: AgentAwarePlatformModelDefaults,
   stepEffort?: string | null
-): { claude: AgentTierEntry; codex: AgentTierEntry; tierClaude: AgentTierEntry; tierCodex: AgentTierEntry } {
+) {
   const platformEntry = platformDefaults.defaults[tier];
   const viewerEntry = viewerMap?.[tier];
   const tierClaude: AgentTierEntry = {
@@ -135,11 +138,20 @@ function resolveTierEntries(
     model: viewerEntry?.codex?.model ?? platformEntry.codex.model,
     effort: viewerEntry?.codex?.effort ?? platformEntry.codex.effort,
   };
+  // Not every Antigravity model offers every level, so its effort is the one the model really runs at.
+  const antigravityModel = viewerEntry?.antigravity?.model ?? platformEntry.antigravity.model;
+  const antigravityEntry = (effort: ReasoningEffort): AgentTierEntry => ({
+    model: antigravityModel,
+    effort: antigravityEffortWithin(antigravityModel, effort as AntigravityEffort),
+  });
+  const tierAntigravity = antigravityEntry(viewerEntry?.antigravity?.effort ?? platformEntry.antigravity.effort);
   return {
     tierClaude,
     tierCodex,
+    tierAntigravity,
     claude: { ...tierClaude, effort: stepEffortForAgent("claude", stepEffort) ?? tierClaude.effort },
     codex: { ...tierCodex, effort: stepEffortForAgent("codex", stepEffort) ?? tierCodex.effort },
+    antigravity: antigravityEntry(stepEffortForAgent("antigravity", stepEffort) ?? tierAntigravity.effort),
   };
 }
 
@@ -155,21 +167,21 @@ function buildTierHelperText(
   }
 
   const tier = tierValue as ModelTierValue;
-  const { claude, codex } = resolveTierEntries(tier, viewerMap, platformDefaults, stepEffort);
+  const { claude, codex, antigravity } = resolveTierEntries(tier, viewerMap, platformDefaults, stepEffort);
   const hasStepLevel = isStepEffort(stepEffort);
 
-  return `${tierResolutionLine(tier, claude, codex, hasStepLevel)}. Whichever agent claims this step runs it on that model. Live sessions pick up a tier change on their next step.`;
+  return `${tierResolutionLine(tier, claude, codex, antigravity, hasStepLevel)}. Whichever agent claims this step runs it on that model. Live sessions pick up a tier change on their next step.`;
 }
 
-/** "Medium on Claude · High on Codex, from your Model Tiers setting" - the "Tier's own" gloss. */
+/** "Medium on Claude · High on Codex · High on Antigravity, from your Model Tiers setting" - the "Tier's own" gloss. */
 function tierOwnGloss(
   tierValue: string | null,
   viewerMap: AgentAwareUserModelTierMap | undefined,
   platformDefaults: AgentAwarePlatformModelDefaults
 ): string {
   if (tierValue === null) return "Pick a tier first";
-  const { tierClaude, tierCodex } = resolveTierEntries(tierValue as ModelTierValue, viewerMap, platformDefaults);
-  return `${EFFORT_LABELS[tierClaude.effort]} on Claude · ${EFFORT_LABELS[tierCodex.effort]} on Codex, from your Model Tiers setting`;
+  const { tierClaude, tierCodex, tierAntigravity } = resolveTierEntries(tierValue as ModelTierValue, viewerMap, platformDefaults);
+  return `${EFFORT_LABELS[tierClaude.effort]} on Claude · ${EFFORT_LABELS[tierCodex.effort]} on Codex · ${EFFORT_LABELS[tierAntigravity.effort]} on Antigravity, from your Model Tiers setting`;
 }
 
 export interface ModelTierSelectProps {
@@ -400,13 +412,15 @@ export function ModelTierBadge({
 }) {
   // Called unconditionally (before the early `!tier` return) per the Rules of
   // Hooks — cheap no-op when the badge renders nothing anyway.
-  const platformDefaults = usePlatformModelDefaults();
+  const { defaults: platformDefaults } = usePlatformAgentAwareModelDefaults();
 
   if (!tier) return null;
   const tierName = modelTierLabel(tier);
   const label = isStepEffort(effort) ? `${tierName} · ${EFFORT_LABELS[effort]}` : tierName;
   const dishonored = tierHonored === false;
-  const executedLabel = capitalizeModelName(executedModel ?? "unknown");
+  const executedLabel = executedModelLabel(executedModel ?? "unknown");
+  // The sentence names the default for the agent that ran it, not always Claude's.
+  const executedAgent = inferExecutedAgent(executedModel) ?? "claude";
 
   const badge = (
     <Badge
@@ -439,7 +453,12 @@ export function ModelTierBadge({
     <Tooltip>
       <TooltipTrigger asChild>{badge}</TooltipTrigger>
       <TooltipContent className="max-w-72 text-xs">
-        {tierMismatchSentence(tier, executedModel ?? "unknown", platformDefaults.defaults[tier as ModelTierValue])}
+        {tierMismatchSentence(
+          tier,
+          executedModel ?? "unknown",
+          platformDefaults.defaults[tier as ModelTierValue]?.[executedAgent]?.model,
+          executedAgent
+        )}
       </TooltipContent>
     </Tooltip>
   );

@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  AUTO_ACCEPT_FRESH_ONLY_HELP,
+  AUTO_ACCEPT_ON_CONSEQUENCE,
   AUTO_PERMISSION_MODE,
+  autoAcceptBadgeTitle,
+  autoAcceptFreshOnlyReminder,
   isValidPermissionModeValue,
   terminalLaunchAutoAcceptChip,
 } from "./auto-accept-mode";
@@ -45,5 +50,29 @@ describe("terminalLaunchAutoAcceptChip", () => {
 
   it("returns null when off — nothing renders, byte-identical to today", () => {
     expect(terminalLaunchAutoAcceptChip(false)).toBeNull();
+  });
+});
+
+describe("auto mode wording covers all three agents (card 1187)", () => {
+  const mock = readFileSync("docs/codex-antigravity-extras-mock.html", "utf8").replace(/&#39;|&apos;/g, "'");
+
+  it("the settings help and the on-consequence line are the mock's words", () => {
+    expect(mock).toContain(AUTO_ACCEPT_FRESH_ONLY_HELP);
+    expect(mock).toContain(AUTO_ACCEPT_ON_CONSEQUENCE);
+  });
+
+  it("the badge's hover text names the agent running the session", () => {
+    expect(autoAcceptBadgeTitle("claude")).toContain("Claude Code approves");
+    expect(autoAcceptBadgeTitle(undefined)).toBe(autoAcceptBadgeTitle("claude"));
+    expect(autoAcceptBadgeTitle("codex")).toContain("Codex");
+    expect(autoAcceptBadgeTitle("codex")).not.toContain("Claude");
+    expect(autoAcceptBadgeTitle("antigravity")).toContain("Antigravity");
+    expect(autoAcceptBadgeTitle("antigravity")).not.toContain("Claude");
+  });
+
+  it("the launch reminder says what a resumed session really does, per agent", () => {
+    expect(autoAcceptFreshOnlyReminder("codex")).toContain("keeps the mode it last had");
+    expect(autoAcceptFreshOnlyReminder("antigravity")).toContain("follows Antigravity's own setting");
+    expect(autoAcceptFreshOnlyReminder("claude")).toContain("keeps asking");
   });
 });

@@ -18,6 +18,7 @@ import {
   REASONING_EFFORT_LEVELS,
   type ReasoningEffort,
 } from "@/lib/platform-model-defaults";
+import { MAX_MODEL_ID_LENGTH, SHELL_METACHARACTERS } from "@/lib/model-id-safety";
 
 export { CODEX_EFFORT_LEVELS, REASONING_EFFORT_LEVELS, type ReasoningEffort };
 
@@ -43,9 +44,6 @@ export function isKnownCodexModel(value: string): boolean {
 
 export type CodexModelValidation = { ok: true } | { ok: false; reason: string };
 
-/** Same cap as validateTerminalModelValue — generous headroom over any realistic model id. */
-const MAX_CODEX_MODEL_VALUE_LENGTH = 100;
-
 /**
  * Shell-safe structural validation for a Codex model id (FR-1). Reuses the
  * exact validation shape of `validateTerminalModelValue` in
@@ -58,16 +56,15 @@ export function validateCodexModelValue(value: string): CodexModelValidation {
   if (value.trim().length === 0) {
     return { ok: false, reason: "Enter a Codex model id." };
   }
-  if (value.trim().length > MAX_CODEX_MODEL_VALUE_LENGTH) {
+  if (value.trim().length > MAX_MODEL_ID_LENGTH) {
     return {
       ok: false,
-      reason: `Model ids can't be longer than ${MAX_CODEX_MODEL_VALUE_LENGTH} characters.`,
+      reason: `Model ids can't be longer than ${MAX_MODEL_ID_LENGTH} characters.`,
     };
   }
   if (/\s/.test(value)) {
     return { ok: false, reason: "Model ids can't contain spaces." };
   }
-  const SHELL_METACHARACTERS = /[\]`$(){}<>\\'"*?~#!;&|[]/;
   if (SHELL_METACHARACTERS.test(value)) {
     return {
       ok: false,

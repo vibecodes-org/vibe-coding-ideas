@@ -217,7 +217,11 @@
  *  session, and Codex posts in the chat under its own name.
  *  0.4.17 (card #1162, 19 Dec 2026): `vibecodes-msg picture` posts a picture from
  *  an app tab into the team chat without a permission stop, and Codex tabs open
- *  chat pictures without asking. */
+ *  chat pictures without asking.
+ *  0.4.19 (card ea6519ad): Codex and Antigravity get their own copy, auto mode,
+ *  Remote Control and (Antigravity) a chosen model and workflow tiers, and
+ *  copies are cleared once their session ends. An older helper ignores all of
+ *  it — see AGENT_EXTRAS_MIN_HELPER_VERSION for what the page says. */
 export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.18";
 
 /**
@@ -263,6 +267,13 @@ export function helperCanTakeChatHandover(raw: string | null | undefined): boole
   const min = parseHelperVersion(CHAT_HANDOVER_MIN_HELPER_VERSION);
   return have !== null && min !== null && compareHelperVersions(have, min) >= 0;
 }
+
+/**
+ * The first helper that gives Codex and Antigravity the extras Claude Code has
+ * (card ea6519ad). Below it the page says what was left out. The helper release
+ * that carries this change must have this exact number.
+ */
+export const AGENT_EXTRAS_MIN_HELPER_VERSION = "0.4.19";
 
 export type HelperVersionParts = readonly [number, number, number];
 

@@ -5,13 +5,12 @@ import { EFFORT_LABELS } from "@/lib/terminal/claude-effort";
 import { autoCompactShortLabel, AUTO_COMPACT_STEPS, type AutoCompactAgent } from "@/lib/terminal/auto-compact";
 import { EFFORT_LEVELS_BY_AGENT, type AgentKind, type ReasoningEffort } from "@/lib/platform-model-defaults";
 
-const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude", codex: "Codex" };
-
+const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 
 type SegmentedButtonsProps = {
   /** The group's accessible name. */
   groupLabel: string;
-  options: { key: string; label: string; pressed: boolean; onSelect: () => void }[];
+  options: { key: string; label: string; pressed: boolean; onSelect: () => void; disabled?: boolean }[];
   disabled: boolean;
   /** Disables only the option buttons, not the leading default segment. */
   levelsDisabled?: boolean;
@@ -36,7 +35,8 @@ type SegmentedButtonsProps = {
  * construction (classes unchanged from the original effort control).
  */
 function SegmentedButtons({ groupLabel, options, disabled, levelsDisabled, describedById, invalid, defaultOption }: SegmentedButtonsProps) {
-  const segmentPadding = defaultOption ? "px-0.5" : "px-1";
+  // On a phone each button sizes to its words, so none is cut off.
+  const segmentPadding = defaultOption ? "px-[3px] sm:px-0.5" : "px-[3px] sm:px-1";
   const defaultDisabled = disabled || !!defaultOption?.disabled;
   return (
     <div
@@ -57,7 +57,7 @@ function SegmentedButtons({ groupLabel, options, disabled, levelsDisabled, descr
           aria-label={defaultOption.ariaLabel}
           onClick={defaultOption.onSelect}
           className={cn(
-            "flex min-h-9 min-w-0 flex-[1.5_1_0%] flex-col items-center justify-center whitespace-nowrap border-r border-input py-[3px] text-[11px] font-medium leading-[1.15] transition-colors disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11",
+            "flex min-h-9 min-w-0 flex-[1.7_1_auto] sm:flex-[1.5_1_0%] flex-col items-center justify-center whitespace-nowrap border-r border-input py-[3px] text-[11px] font-medium leading-[1.15] transition-colors disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11",
             segmentPadding,
             !defaultDisabled && defaultOption.pressed ? "bg-foreground text-background" : "bg-transparent text-foreground hover:bg-accent"
           )}
@@ -79,11 +79,11 @@ function SegmentedButtons({ groupLabel, options, disabled, levelsDisabled, descr
         <button
           key={option.key}
           type="button"
-          disabled={disabled || levelsDisabled}
+          disabled={disabled || levelsDisabled || option.disabled}
           aria-pressed={option.pressed}
           onClick={option.onSelect}
           className={cn(
-            "min-h-9 min-w-0 flex-1 basis-0 whitespace-nowrap border-r border-input text-[11px] font-medium transition-colors last:border-r-0 disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11",
+            "min-h-9 min-w-0 flex-auto sm:flex-[1_1_0%] whitespace-nowrap border-r border-input text-[11px] font-medium transition-colors last:border-r-0 disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11",
             segmentPadding,
             option.pressed ? "bg-foreground text-background" : "bg-transparent text-foreground hover:bg-accent"
           )}
@@ -99,7 +99,7 @@ function SegmentedButtons({ groupLabel, options, disabled, levelsDisabled, descr
  * Reasoning-effort segmented control (Codex model-tier task FR-7 design,
  * docs/codex-model-tiers-ux-design.html §1: "fixed values, all visible,
  * one tap each — no menu to open"). Shows the given agent's own ladder —
- * Claude low…max, Codex minimal…xhigh (Nick, 8 Oct 2026: all levels, not
+ * Claude low…max, Codex minimal…xhigh, Antigravity low…xhigh (Nick, 8 Oct 2026: all levels, not
  * the original 3-level placeholder). Shared by the Profile "Model
  * tier mapping" dialog and the admin "Platform" tab's agent-aware grid, so
  * the control and its accessibility contract never drift between the two
@@ -116,8 +116,8 @@ function SegmentedButtons({ groupLabel, options, disabled, levelsDisabled, descr
  * two-line "Default" segment that says what it falls back to (`subLabel`, e.g.
  * "site: High" or "Claude's own"; null hides the second line while that is
  * loading). It is pressed when `value` is null and calls `onSelect`.
- * With it present every segment uses tighter side padding so all six fit on a
- * 375px phone. Without it the control renders exactly as before.
+ * With it present every segment uses tighter side padding. On a phone every
+ * segment sizes to its words, so all of them fit at 375px.
  */
 type EffortSegmentedControlProps = {
   agent: AgentKind;
@@ -138,6 +138,8 @@ type EffortSegmentedControlProps = {
    * the Codex rows, where the level follows the model.
    */
   levelsDisabled?: boolean;
+  /** The levels the chosen model has; the others are disabled. Omit for all. */
+  availableLevels?: readonly ReasoningEffort[];
 };
 
 export function EffortSegmentedControl({
@@ -151,6 +153,7 @@ export function EffortSegmentedControl({
   groupLabel,
   defaultOption,
   levelsDisabled,
+  availableLevels,
 }: EffortSegmentedControlProps) {
   const levelsOff = disabled || !!levelsDisabled;
   return (
@@ -175,6 +178,7 @@ export function EffortSegmentedControl({
         label: EFFORT_LABELS[level],
         pressed: levelsOff ? level === showDefaultPressed : level === value,
         onSelect: () => onChange(level),
+        disabled: availableLevels !== undefined && !availableLevels.includes(level),
       }))}
     />
   );

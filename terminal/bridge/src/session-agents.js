@@ -304,24 +304,70 @@ export function codexAgentConfigArgs(written) {
   return written.flatMap(({ name, path }) => ["-c", `agents.${name}.config_file=${tomlString(path)}`]);
 }
 
+// Card ea6519ad: with no "tools:" line a helper gets a small read-only set, and listing the
+// board's tools by name stops it starting (they're added for it).
+const ANTIGRAVITY_TOOLS = ["read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web"];
+const ANTIGRAVITY_EDITING_TOOLS = new Set(["edit_file", "write_file"]);
+
 /**
  * Antigravity: one Markdown agent file per board agent, read from
  * `<folder>/.agents/agents/<name>.md` once the folder is passed with
- * `--add-dir`. Stage 1 always writes `model: inherit` (the file accepts only
- * inherit, flash or pro), so every agent runs on the session's own model.
- * Name and description are written as quoted strings so a colon or newline in
- * them can't break the header.
+ * `--add-dir`. No `model:` line: any value there beats the model named when the
+ * work is handed over. Name and description are written as quoted strings so a
+ * colon or newline in them can't break the header.
  * @param {unknown} body
  * @returns {{ name: string, relPath: string, text: string }[] | null}
  */
 export function antigravityAgentFiles(body) {
   const clean = validateSessionAgents(body);
   if (!clean) return null;
-  return Object.entries(clean).map(([name, def]) => ({
-    name,
-    relPath: `.agents/agents/${name}.md`,
-    text: ["---", `name: ${JSON.stringify(name)}`, `description: ${JSON.stringify(def.description)}`, "model: inherit", "---", "", def.prompt, ""].join("\n"),
-  }));
+  return Object.entries(clean).map(([name, def]) => {
+    const readOnly = Boolean(def.disallowedTools?.some((t) => t === "Edit" || t === "Write"));
+    const tools = readOnly ? ANTIGRAVITY_TOOLS.filter((t) => !ANTIGRAVITY_EDITING_TOOLS.has(t)) : ANTIGRAVITY_TOOLS;
+    return {
+      name,
+      relPath: `.agents/agents/${name}.md`,
+      text: ["---", `name: ${JSON.stringify(name)}`, `description: ${JSON.stringify(def.description)}`, `tools: [${tools.join(", ")}]`, "---", "", def.prompt, ""].join("\n"),
+    };
+  });
+}
+
+/** The hand-off guard's file name, beside Antigravity's hooks.json. */
+export const ANTIGRAVITY_GUARD_FILE = "vc-model-guard.cjs";
+
+/**
+ * The guard (card ea6519ad): refuses a board helper handed no "Model", which
+ * would silently run on the session's model. It reads the hook's JSON and
+ * always prints a decision: Antigravity blocks the tool on an empty answer.
+ */
+export function antigravityGuardScript() {
+  const deny = { decision: "deny", reason: 'Pass Model exactly as the claim gives it ("inherit" if it gives none).' };
+  return [
+    'let text = "";',
+    'process.stdin.on("data", (chunk) => { text += chunk; });',
+    'process.stdin.on("end", () => {',
+    '  let answer = { decision: "allow" };',
+    "  try {",
+    "    const args = JSON.parse(text).toolCall.args;",
+    '    if (String(args.TypeName).startsWith("vc-") && !String(args.Model ?? "").trim()) {',
+    `      answer = ${JSON.stringify(deny)};`,
+    "    }",
+    "  } catch { /* unreadable input: let the hand-off through */ }",
+    "  process.stdout.write(JSON.stringify(answer));",
+    "});",
+    "",
+  ].join("\n");
+}
+
+/**
+ * The guard's `sh -c` command, run from the folder that holds hooks.json.
+ * `execPath` is the running program: inside the Mac app it is the app itself,
+ * which acts as Node with ELECTRON_RUN_AS_NODE.
+ * @param {string} execPath
+ */
+export function antigravityGuardCommand(execPath) {
+  const quoted = `'${execPath.replaceAll("'", `'\\''`)}'`;
+  return `ELECTRON_RUN_AS_NODE=1 ${quoted} ./${ANTIGRAVITY_GUARD_FILE} || echo '{"decision":"allow"}'`;
 }
 
 /**

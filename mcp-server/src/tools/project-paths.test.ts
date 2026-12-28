@@ -160,6 +160,8 @@ describe("recordProjectPath — a worktree pwd is stored as the MAIN project fol
 
     expect(result.normalized_from_worktree).toBe(WORKTREE);
     expect(result.note).toMatch(/do not cd into the main folder/i);
+    // Codex and Antigravity sessions get copies too, so the note names no one agent.
+    expect(result.note).not.toMatch(/claude/i);
   });
 
   it("scopes the stay-put rule to THIS repo's two copies — never a life sentence (Nick's field report, 9 Sep 2026)", async () => {

@@ -10,7 +10,7 @@ import { AdminTeamsDashboard } from "./admin-teams-dashboard";
 import { AdminTemplatesDashboard } from "./admin-templates-dashboard";
 import { AdminMcpToolsDashboard } from "./admin-mcp-tools-dashboard";
 import { StepPerformanceReportView } from "./step-performance-report";
-import { AdminPlatformDashboard, AdminClaudeTerminalCard, AdminCodexTerminalCard } from "./admin-platform-dashboard";
+import { AdminPlatformSettings } from "./admin-platform-dashboard";
 import type { McpToolLogWithUser, McpToolStatsRow } from "./admin-mcp-tools-dashboard";
 import type { UsageLogWithUser, FeedbackWithUser, UserCreditInfo, PlatformStatsEntry } from "@/app/(main)/admin/page";
 import type { BotProfile, FeaturedTeamWithAgents, WorkflowLibraryTemplate } from "@/types";
@@ -118,13 +118,11 @@ export function AdminTabs({
         <StepPerformanceReportView />
       </TabsContent>
       {/* No trigger renders this tab for non-super-admins, but a direct
-          ?tab=platform deep link still resolves this value — AdminPlatformDashboard
+          ?tab=platform deep link still resolves this value — AdminPlatformSettings
           itself renders the "denied" state in that case (defence in depth,
           the server action independently re-checks is_super_admin too). */}
       <TabsContent value="platform" className="mt-6 space-y-6">
-        <AdminPlatformDashboard isSuperAdmin={isSuperAdmin} />
-        <AdminClaudeTerminalCard isSuperAdmin={isSuperAdmin} />
-        <AdminCodexTerminalCard isSuperAdmin={isSuperAdmin} />
+        <AdminPlatformSettings isSuperAdmin={isSuperAdmin} />
       </TabsContent>
     </Tabs>
   );

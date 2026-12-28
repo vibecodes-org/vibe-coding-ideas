@@ -2,13 +2,14 @@
 -- (card 1187). Sessions start with `agy --model <model> --effort <effort>`.
 --
 -- Resolution order at launch: these columns -> the site default an admin sets
--- (platform_settings key terminal_antigravity_model_default) -> nothing
--- (Antigravity uses its own default).
+-- (platform_settings key terminal_antigravity_model_default) -> the Standard
+-- level's Antigravity model and effort.
 --
--- Both NULL                    -> use the site default, else send nothing.
--- model = 'machine'            -> send nothing, whatever the site default is.
--- model + effort               -> start on that pair, on fresh and resumed
---                                 Antigravity launches. Never Claude or Codex.
+-- Both NULL                    -> use the site default, else the Standard level's.
+-- model = '__machine_default__' -> send nothing, whatever the site default is.
+-- model + effort               -> start on that pair, on fresh Antigravity
+--                                 launches (a resumed conversation keeps its
+--                                 own). Never Claude or Codex.
 -- model, effort NULL           -> a model that sets its own effort.
 --
 -- No CHECK constraint, matching users.terminal_codex_model: validation lives in
@@ -22,7 +23,7 @@ ALTER TABLE public.users
   ADD COLUMN terminal_antigravity_effort text;
 
 COMMENT ON COLUMN public.users.terminal_antigravity_model IS
-  'Per-user Antigravity starting model for in-app terminal sessions. NULL = use the site default (platform_settings.terminal_antigravity_model_default), else send nothing; ''machine'' = always send nothing. Never Claude or Codex.';
+  'Per-user Antigravity starting model for in-app terminal sessions. NULL = use the site default (platform_settings.terminal_antigravity_model_default), else the Standard level''s Antigravity model; ''__machine_default__'' = always send nothing. Never Claude or Codex.';
 
 COMMENT ON COLUMN public.users.terminal_antigravity_effort IS
   'Reasoning effort that goes with terminal_antigravity_model (low|medium|high|xhigh). NULL when the model sets its own effort or no model is saved.';

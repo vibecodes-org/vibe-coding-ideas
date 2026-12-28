@@ -52,7 +52,7 @@ import { isWake, reconnectDelay, endCourtesyMs, WAKE_TICK_MS } from "./link-poli
 import { resolveAgentLaunch } from "./resume-cmd.js";
 import { autoCompactArgs, parseAutoCompactWindow } from "./auto-compact.js";
 import { parseStepUsageScript, saveStepUsageScript, stepUsageScriptDir } from "./step-usage-script.js";
-import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, antigravityMailboxAllowRule, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents, antigravityProjectNote } from "./session-agents.js";
+import { agentsForClaudeVersion, ANTIGRAVITY_GUARD_FILE, antigravityGuardCommand, antigravityGuardScript, antigravityAgentFiles, antigravityLaunchFlags, antigravityMailboxAllowRule, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents, antigravityProjectNote } from "./session-agents.js";
 import { antigravityConnectorArgs, antigravityConnectorDiffers, antigravityConnectorPlan, antigravityMcpUrl, ANTIGRAVITY_MCP_CONFIG_PARTS } from "./antigravity-connector.js";
 import { createPrivateFiles } from "./private-files.js";
 import { placeAntigravitySessionFolder } from "./agy-session-folder.js";
@@ -63,6 +63,7 @@ import { agentNotInstalledBanner } from "./agent-copy.js";
 import { setupCommand, setupIntroLines, setupOutroLines, checkSignedIn, setupEndReason } from "./agent-setup.js";
 import { resolveResumeFolder, resolveWorkspaceFolder, sanitizeWorkspace } from "./folder-resolve.js";
 import { cloneRepo } from "./git-clone.js";
+import { checkAgentOptions, programRunner } from "./agent-abilities.js";
 import { progressLine, failureLines, earlyExitLine, agentEndLine, promptFolderNote, freshInsteadOfResumeLine, optionLeftOutLine, codexRemoteStoppedLine, copyMadeLines, copyRestoredLine, copyGoneLine, ownCopyNote } from "./bridge-copy.js";
 import { antigravityTrusts, createSessionCopies } from "./copy-launch.js";
 import { createCodexRemote } from "./codex-remote.js";
@@ -356,6 +357,9 @@ let WORKTREE_FALLBACK_BANNER = null;
 // before the folder is known (for the relay URL's `conv`) and again after it
 // (prepareLaunch, which may add --worktree) — both must name the same id.
 const CONV_ID = crypto.randomUUID();
+// Options this Mac's Codex or Antigravity can't be given (see agent-abilities.js).
+let droppedOptions = [];
+const leftOut = (option) => droppedOptions.includes(option);
 /** @param {boolean} worktree */
 function computeLaunch(worktree) {
   return resolveAgentLaunch({
@@ -369,17 +373,21 @@ function computeLaunch(worktree) {
     // only one fires per AGENT, so passing MODEL to both is safe.
     codexModel: MODEL,
     codexEffort: EFFORT,
+    antigravityModel: leftOut("model") ? null : MODEL,
+    antigravityEffort: leftOut("model") ? null : EFFORT,
     // Task 18a37612: Claude's `--effort` (the claude branch re-whitelists it;
     // the codex branch never reads this one).
     effort: EFFORT,
-    permissionMode: PERMISSION_MODE,
+    permissionMode: leftOut("auto") ? null : PERMISSION_MODE,
     worktree,
-    remoteControl: REMOTE_CONTROL,
+    remoteControl: leftOut("remote-control") ? false : REMOTE_CONTROL,
     mintId: () => CONV_ID,
   });
 }
 const INITIAL_LAUNCH = computeLaunch(false);
 let CMD = INITIAL_LAUNCH.cmd;
+// What has to follow the starting prompt (Antigravity's `--remote-control`).
+let AFTER_PROMPT = SETUP ? [] : (INITIAL_LAUNCH.tail ?? []);
 const CONV = INITIAL_LAUNCH.conv;
 // Antigravity (card 377f98b6): a fresh session has no id up front (agy picks
 // it), so the bridge finds it once agy has written the conversation (see
@@ -665,6 +673,8 @@ let usageFinal = Promise.resolve();
 const privateFiles = createPrivateFiles();
 // The Codex role files by name, for the settings a shared-server conversation carries.
 let codexAgentsWritten = [];
+// The guard's hook command once its file is written; the message hooks file must keep it.
+let antigravityGuard = null;
 function removeAgentFiles() {
   privateFiles.remove();
 }
@@ -688,6 +698,13 @@ function sessionAgentArgs(body) {
     if (!files) return [];
     try {
       for (const f of files) privateFiles.writeNested(f.relPath, f.text);
+      // The hand-off guard (card ea6519ad), written here so it's there with or without messaging.
+      // Its command is for `sh`, so not on Windows.
+      if (process.platform !== "win32") {
+        privateFiles.writeNested(`.agents/${ANTIGRAVITY_GUARD_FILE}`, antigravityGuardScript());
+        antigravityGuard = antigravityGuardCommand(process.execPath);
+        privateFiles.writeNested(".agents/hooks.json", antigravityHooksJson({ guardCommand: antigravityGuard, messages: false }));
+      }
       // The folder itself is already passed by antigravityLaunchFlags.
       return [];
     } catch (e) {
@@ -876,7 +893,7 @@ function buildLaunchArgs() {
   }
   // A screen on the shared Codex server drops settings given here; codex-remote.js puts them on the conversation.
   if (codexScreen) return codexScreen(off.prompt);
-  return buildSpawnArgs(cmdArgs, [...launchFlags(), ...off.flags], off.prompt);
+  return [...buildSpawnArgs(cmdArgs, [...launchFlags(), ...off.flags], off.prompt), ...AFTER_PROMPT];
 }
 /**
  * Antigravity only (card 1107): it runs shell commands in the first workspace
@@ -1545,7 +1562,59 @@ async function main() {
   const codexSettings = { curlrcPath: null, note: null, autoCompactWindow: null, sessionVars: {} };
   // "no" until the first spawn; then "preparing", then "done".
   let codexPrepared = "no";
-  const wantsCodexRemote = () => AGENT === "codex" && REMOTE_CONTROL && !explicitCmd && !SETUP;
+  const wantsCodexRemote = () => AGENT === "codex" && REMOTE_CONTROL && !leftOut("remote-control") && !explicitCmd && !SETUP;
+  // "no" until the first spawn; then "checking", then "done".
+  let optionsChecked = "no";
+  /** What was asked for that this Mac's Codex or Antigravity may not be able to do; null when nothing was. */
+  function optionsToCheck() {
+    if ((AGENT !== "codex" && AGENT !== "antigravity") || explicitCmd || SETUP) return null;
+    // Only a fresh session is given auto mode or a model.
+    const fresh = !RESUME && !RESUME_ID;
+    const asked = {
+      auto: fresh && PERMISSION_MODE === "auto",
+      remoteControl: REMOTE_CONTROL,
+      model: fresh && AGENT === "antigravity" ? MODEL : null,
+      effort: EFFORT,
+    };
+    return asked.auto || asked.remoteControl || asked.model ? asked : null;
+  }
+  /** The version frame again, naming what was left out, so the page shows no false badge. */
+  function sendDroppedOptions() {
+    if (droppedOptions.length === 0 || !ws || ws.readyState !== WebSocket.OPEN) return;
+    try {
+      outputBatcher.sendControl(encodeBridgeVersionFrame(HELPER_VERSION, HOST, CONV ?? discoveredConv, !!E2EE_KEY, droppedOptions));
+    } catch { /* the next reconnect sends it */ }
+  }
+  /** Ask the program what it can do, leave the rest out and say so; then spawn. */
+  async function checkOptions(cwd, asked) {
+    optionsChecked = "checking";
+    try {
+      const run = programRunner({
+        execFile: require("node:child_process").execFile,
+        target: (args) => ptySpawnTarget(file, args, cachedSpawnEnv.PATH),
+        env: cachedSpawnEnv,
+      });
+      const can = await checkAgentOptions({ agent: AGENT, ...asked, run });
+      if (shuttingDown) return;
+      if (can.dropped.length > 0) {
+        droppedOptions = can.dropped;
+        log("warn", "options this program can't be given were left out", { agent: AGENT, dropped: can.dropped });
+        const launch = computeLaunch(false);
+        CMD = launch.cmd;
+        AFTER_PROMPT = launch.tail ?? [];
+        [file, ...cmdArgs] = shellSplit(CMD);
+        // Codex's full screen would hide the note, so this one time it starts inline.
+        if (can.inline) cmdArgs = [...cmdArgs, "--no-alt-screen"];
+        spawnArgs = buildLaunchArgs();
+        for (const option of can.dropped) writeLines(`${optionLeftOutLine(option, { agent: AGENT, model: MODEL, effort: EFFORT })}\r\n`);
+        sendDroppedOptions();
+      }
+    } catch (e) {
+      log("warn", "couldn't check what the program can do", { err: String(e?.message || e) });
+    }
+    optionsChecked = "done";
+    spawnPty(cwd);
+  }
   /** Whether something has to happen before Codex can start. */
   function codexNeedsPreparing() {
     if (AGENT !== "codex" || explicitCmd || SETUP) return false;
@@ -1578,7 +1647,7 @@ async function main() {
           codexRemote = null;
           log("warn", "codex remote control left out", { reason: started.reason });
           // Codex's full screen would hide the note, so this one time it starts inline.
-          cmdArgs = [...cmdArgs, "--no-alt-screen"];
+          if (!cmdArgs.includes("--no-alt-screen")) cmdArgs = [...cmdArgs, "--no-alt-screen"];
           spawnArgs = buildLaunchArgs();
           writeLines(`${optionLeftOutLine("remote-control", { agent: AGENT })}\r\n`);
         }
@@ -1622,7 +1691,13 @@ async function main() {
       if (open) shutdown(1, "agent-not-installed");
       return;
     }
-    if (codexPrepared === "preparing") return;
+    if (codexPrepared === "preparing" || optionsChecked === "checking") return;
+    const asked = optionsChecked === "no" ? optionsToCheck() : null;
+    if (asked) {
+      cachedSpawnEnv = cachedSpawnEnv || resolveSpawnEnv();
+      void checkOptions(cwd, asked);
+      return;
+    }
     if (codexPrepared === "no" && codexNeedsPreparing()) {
       void prepareCodex(cwd);
       return;
@@ -2013,7 +2088,7 @@ async function main() {
           const curlCfg = path.join(cfgDir, "peer-hook.curlrc");
           fs.writeFileSync(curlCfg, codexHookCurlConfig(hooks.port, secret), { mode: 0o600 });
           cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), [CODEX_HOOK_ENV]: curlCfg };
-          const hooksFile = privateFiles.writeNested(".agents/hooks.json", antigravityHooksJson());
+          const hooksFile = privateFiles.writeNested(".agents/hooks.json", antigravityHooksJson({ guardCommand: antigravityGuard }));
           const rule = mailbox ? antigravityMailboxAllowRule(mailbox.scriptPath) : null;
           antigravityExtraAllow = rule ? [rule] : [];
           log("info", "antigravity peer hooks file written", { exists: fs.existsSync(hooksFile) });
@@ -2617,6 +2692,8 @@ async function main() {
         // The browser is back (maybe a fresh page): resend the running count.
         if (messagesReached > 0) sendMessagesReached();
         peerBridge?.reannounceCarryOn();
+        // The relay's own replay of the hello doesn't carry what was left out.
+        sendDroppedOptions();
         return;
       }
       // An old-style session message frame (card f0a13bde). Messages now pass
@@ -2659,6 +2736,7 @@ async function main() {
       openedAtLeastOnce = true;
       clearTimeout(connectTimer);
       log("info", "relay connected (bridge leg)", { session: SESSION });
+      sendDroppedOptions();
       missedPongs = 0;
       pingTimer = setInterval(() => {
         if (!ws || ws.readyState !== WebSocket.OPEN) return;

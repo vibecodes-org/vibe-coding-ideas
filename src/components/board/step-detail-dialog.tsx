@@ -68,12 +68,12 @@ import {
 import { displayName, getInitials } from "@/lib/utils";
 import {
   modelTierLabel,
-  capitalizeModelName,
   tierMismatchSentence,
   TIER_ADHERENCE_DISCLOSURE,
-  MODEL_ALIASES,
   type ModelTierValue,
 } from "@/lib/constants";
+import { executedModelLabel, inferExecutedAgent } from "@/lib/executed-model";
+import { antigravityIdLabel, isKnownAntigravityModel, parseAntigravityModelId } from "@/lib/antigravity-models";
 import { usePlatformAgentAwareModelDefaults } from "@/hooks/use-platform-model-defaults";
 import type { AgentKind } from "@/lib/platform-model-defaults";
 import type { TaskWorkflowStep, WorkflowStepComment } from "@/types";
@@ -88,22 +88,12 @@ import { ApprovalLockIcon } from "./approval-lock-icon";
  * border, tint, AND words (never colour alone) so it can never read as a
  * failure — most legacy/non-reporting completions land here.
  */
-/** Best-effort agent inference for display only (Codex model-tier task, FR-8
- *  UI slice) — task_workflow_steps has no stored "which agent ran this"
- *  column (only executed_model), so the agent chip and Claude/Codex
- *  capitalisation rule are inferred from the reported model string's shape:
- *  a known Claude Task-tool alias (fable/opus/sonnet/haiku) reads as Claude;
- *  anything else (a Codex model id) reads as Codex. Returns null when
- *  there's nothing to infer from (no reported model). */
-function inferExecutedAgent(executedModel: string | null): AgentKind | null {
-  if (!executedModel) return null;
-  return (MODEL_ALIASES as readonly string[]).includes(executedModel.toLowerCase()) ? "claude" : "codex";
-}
+const AGENT_CHIP_LABEL: Record<AgentKind, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 
 function AgentChip({ agent }: { agent: AgentKind }) {
   return (
     <span className="ml-1.5 inline-flex items-center rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">
-      {agent === "claude" ? "Claude" : "Codex"}
+      {AGENT_CHIP_LABEL[agent]}
     </span>
   );
 }
@@ -126,7 +116,7 @@ function StepExecutionLine({ step }: { step: TaskWorkflowStep }) {
 
   if (step.tier_honored === true) {
     const rawModel = step.executed_model ?? "unknown";
-    const modelLabel = agent === "codex" ? rawModel : capitalizeModelName(rawModel);
+    const modelLabel = executedModelLabel(rawModel);
     return (
       <div
         className="flex items-start gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs"
@@ -145,7 +135,10 @@ function StepExecutionLine({ step }: { step: TaskWorkflowStep }) {
               <Info className="ml-1 inline h-3 w-3 cursor-help align-middle text-muted-foreground" />
             </TooltipTrigger>
             <TooltipContent className="max-w-72 text-xs">
-              {`The orchestrator reported running this step on ${modelLabel}${effortSuffix} — the model ${tierLabel} defaults to, or that tier's allowed fallback. ${TIER_ADHERENCE_DISCLOSURE}`}
+              {/* An Antigravity tick is only given on its own records; the others are what the orchestrator said. */}
+              {agent === "antigravity"
+                ? `Antigravity's records show this step ran on ${antigravityIdLabel(rawModel)} — the model ${tierLabel} defaults to, or that tier's allowed fallback.`
+                : `The orchestrator reported running this step on ${modelLabel}${effortSuffix} — the model ${tierLabel} defaults to, or that tier's allowed fallback. ${TIER_ADHERENCE_DISCLOSURE}`}
             </TooltipContent>
           </Tooltip>
         </span>
@@ -155,7 +148,7 @@ function StepExecutionLine({ step }: { step: TaskWorkflowStep }) {
 
   if (step.tier_honored === false) {
     const rawModel = step.executed_model ?? "unknown";
-    const modelLabel = agent === "codex" ? rawModel : capitalizeModelName(rawModel);
+    const modelLabel = executedModelLabel(rawModel);
     const platformEntry = platformDefaults.defaults[step.model_tier as ModelTierValue]?.[agent ?? "claude"];
     return (
       <div
@@ -175,6 +168,30 @@ function StepExecutionLine({ step }: { step: TaskWorkflowStep }) {
           {agent && <AgentChip agent={agent} />}
           <span className="block text-[11px] text-muted-foreground">
             {tierMismatchSentence(step.model_tier, rawModel, platformEntry?.model, agent ?? "claude")}
+          </span>
+        </span>
+      </div>
+    );
+  }
+
+  // Antigravity says which model ran but VibeCodes couldn't check it: not a failure either.
+  if (agent === "antigravity" && step.executed_model) {
+    const modelLabel = executedModelLabel(step.executed_model);
+    const known = isKnownAntigravityModel(parseAntigravityModelId(step.executed_model)?.model ?? step.executed_model);
+    return (
+      <div
+        className="flex items-start gap-2 rounded-md border border-dashed border-border px-3 py-2 text-xs"
+        aria-label={`Execution: ran on ${modelLabel}, tier not confirmed`}
+      >
+        <CircleHelp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <span className="min-w-0">
+          <span className="font-medium">Ran on {modelLabel}</span>{" "}
+          <span className="text-muted-foreground">· tier not confirmed</span>
+          <AgentChip agent={agent} />
+          <span className="block text-[11px] text-muted-foreground">
+            {known
+              ? "Not a failure — Antigravity's records didn't confirm which model ran."
+              : "Not a failure — VibeCodes doesn't know this model yet."}
           </span>
         </span>
       </div>

@@ -16,7 +16,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -42,17 +42,12 @@ import {
   claudeEffortHelp,
   isClaudeEffort,
 } from "@/lib/terminal/claude-effort";
-import {
-  MODEL_TIER_WHEN_TO_USE,
-  capitalizeModelName,
-  tierResolutionLine,
-  type ModelAlias,
-  type ModelTierValue,
-} from "@/lib/constants";
+import type { ModelTierValue } from "@/lib/constants";
 import {
   MACHINE_DEFAULT_TERMINAL_MODEL,
   KNOWN_TERMINAL_MODEL_ALIASES,
   isKnownTerminalModelAlias,
+  resolveEffectiveTerminalAntigravityModelWithSource,
   resolveEffectiveTerminalCodexModelWithSource,
   validateTerminalModelValue,
   capitalizeTerminalModelName,
@@ -60,21 +55,12 @@ import {
 import { AUTO_ACCEPT_FRESH_ONLY_HELP, AUTO_ACCEPT_ON_CONSEQUENCE } from "@/lib/terminal/auto-accept-mode";
 import { REMOTE_CONTROL_SWITCH_LABEL, terminalRemoteControlHelp } from "@/lib/terminal/remote-control-mode";
 import {
-  KNOWN_CODEX_MODELS,
-  isKnownCodexModel,
   validateReasoningEffort,
   validateCodexModelValue,
   type ReasoningEffort,
 } from "@/lib/codex-models";
 import { SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS, type AgentAwareUserModelTierMap, type AgentKind, type AgentTierEntry } from "@/lib/platform-model-defaults";
-import {
-  claudeModelHelp,
-  codexModelHelp,
-  codexEffortHelp,
-  codexEffortDefaultSubLabel,
-  codexPrefillEffort,
-  siteModelOptionLabel,
-} from "@/lib/terminal/terminal-settings-copy";
+import { claudeModelHelp, siteModelOptionLabel } from "@/lib/terminal/terminal-settings-copy";
 import { EffortSegmentedControl, AutoCompactSegmentedControl } from "@/components/shared/effort-segmented-control";
 import { usePlatformTerminalAutoCompactDefault } from "@/hooks/use-platform-terminal-auto-compact-default";
 import { setViewerTerminalAutoCompactCache } from "@/hooks/use-viewer-terminal-auto-compact";
@@ -85,35 +71,37 @@ import {
   isAutoCompactStep,
 } from "@/lib/terminal/auto-compact";
 
+import {
+  usePlatformTerminalAntigravityModelDefault,
+  setViewerTerminalPairsCache,
+} from "@/hooks/use-terminal-pair-starts";
+import { AGENT_LABELS, AgentTierGrid, CLAUDE_MODEL_OPTIONS, TIER_FIELDS } from "@/components/profile/agent-tier-grid";
+import { pairBlocked, PairStartRows, type PairValue } from "@/components/profile/pair-start-rows";
+
 // Radix Select can't use "" as an item value, so "follow the platform
 // default" uses this sentinel (unset key in the staged map).
 const PLATFORM_DEFAULT_VALUE = "__platform_default__";
-// Terminal sessions group only: swaps the Select for a free-text Input
-// (mirrors the admin platform card's TierModelField "Custom…" escape hatch —
-// design handoff note: a novel model family needs no code change here either).
+// Claude's starting model only: swaps the Select for a free-text Input (mirrors
+// the admin platform card's "Custom…" escape hatch — a novel model family
+// needs no code change here either).
 const TERMINAL_CUSTOM_VALUE = "__custom__";
-// Codex model column's own "Custom…" escape hatch (same pattern, own sentinel
-// so it never collides with the terminal group's).
-const CODEX_CUSTOM_VALUE = "__codex_custom__";
 
-const MODEL_OPTIONS: { value: ModelAlias; label: string; gloss: string }[] = [
-  { value: "fable", label: "Fable", gloss: "Most capable — frontier reasoning" },
-  { value: "opus", label: "Opus", gloss: "Deep reasoning — previous flagship" },
-  { value: "sonnet", label: "Sonnet", gloss: "Balanced speed & quality" },
-  { value: "haiku", label: "Haiku", gloss: "Fastest & lowest cost" },
-];
-
-const TERMINAL_MODEL_OPTIONS = MODEL_OPTIONS.filter((o) =>
+const TERMINAL_MODEL_OPTIONS = CLAUDE_MODEL_OPTIONS.filter((o) =>
   (KNOWN_TERMINAL_MODEL_ALIASES as readonly string[]).includes(o.value)
 );
 
-const TIER_FIELDS: { tier: ModelTierValue; label: string }[] = [
-  { tier: "frontier", label: "Frontier" },
-  { tier: "standard", label: "Standard" },
-  { tier: "cheap", label: "Cheap" },
+const AGENT_TABS: { agent: AgentKind; label: string }[] = [
+  { agent: "claude", label: "Claude Code" },
+  { agent: "codex", label: "Codex" },
+  { agent: "antigravity", label: "Antigravity" },
 ];
 
-const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude", codex: "Codex" };
+/** One agent's staged tiers, for telling whether its tab has unsaved changes. */
+function tiersOf(map: AgentAwareUserModelTierMap, agent: AgentKind): string {
+  return JSON.stringify(TIER_FIELDS.map(({ tier }) => map[tier]?.[agent] ?? null));
+}
+
+const GROUP_LABEL = "text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
 
 interface ModelTierSettingsProps {
   /** The signed-in user's agent-aware model_tier_map override, already
@@ -125,6 +113,9 @@ interface ModelTierSettingsProps {
   terminalModel: string | null;
   terminalCodexModel?: string | null;
   terminalCodexEffort?: string | null;
+  /** The signed-in user's Antigravity starting model (card 1187), null = Default. */
+  terminalAntigravityModel?: string | null;
+  terminalAntigravityEffort?: string | null;
   /** The signed-in user's terminal_effort (task 18a37612): Claude starting effort, null = Default. */
   terminalEffort?: string | null;
   /** The signed-in user's terminal_auto_compact (task 5e654dd1): Claude memory limit, null = Default. */
@@ -147,171 +138,6 @@ function isTerminalCustomValue(value: string | null): boolean {
 }
 
 /**
- * One agent's tier cell: model control (Select for Claude, Select+free-text
- * for Codex) stacked over the effort control (design §1: "every agent cell
- * is a vertical pair"). Choosing a model clears the effort to unset;
- * switching back to Platform default clears both (refines FR-7 — the pair is
- * atomic per agent).
- */
-function AgentTierCell({
-  tier,
-  agent,
-  staged,
-  platformEntry,
-  disabled,
-  customMode,
-  onToggleCustom,
-  onModelChange,
-  onEffortChange,
-}: {
-  tier: ModelTierValue;
-  agent: AgentKind;
-  staged: Partial<AgentTierEntry> | undefined;
-  platformEntry: AgentTierEntry;
-  disabled: boolean;
-  customMode: boolean;
-  onToggleCustom: (custom: boolean) => void;
-  onModelChange: (model: string | null) => void;
-  onEffortChange: (effort: ReasoningEffort) => void;
-}) {
-  const idBase = `model-tier-${tier}-${agent}`;
-  const errorId = `${idBase}-error`;
-  const codexErrorId = `${idBase}-codex-error`;
-  const codexNovelId = `${idBase}-codex-novel`;
-  const hasOverride = staged?.model !== undefined;
-  const missingEffort = hasOverride && staged?.effort === undefined;
-  const platformLabel =
-    agent === "claude" ? capitalizeModelName(platformEntry.model) : platformEntry.model;
-
-  const codexValidation =
-    agent === "codex" && customMode && staged?.model !== undefined
-      ? validateCodexModelValue(staged.model)
-      : { ok: true as const };
-  const codexBlocked = agent === "codex" && customMode && !codexValidation.ok;
-  const codexIsNovel =
-    agent === "codex" &&
-    customMode &&
-    codexValidation.ok &&
-    staged?.model !== undefined &&
-    staged.model.trim().length > 0 &&
-    !isKnownCodexModel(staged.model.trim());
-
-  const modelControl =
-    agent === "codex" && customMode ? (
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            id={idBase}
-            value={staged?.model ?? ""}
-            onChange={(e) => onModelChange(e.target.value)}
-            placeholder="e.g. gpt-6.2-astra"
-            disabled={disabled}
-            aria-invalid={codexBlocked || undefined}
-            aria-describedby={codexBlocked ? codexErrorId : codexIsNovel ? codexNovelId : undefined}
-            className={cn(
-              "min-w-0 flex-1",
-              codexBlocked && "border-rose-500 focus-visible:ring-rose-500/30",
-              !codexBlocked && codexIsNovel && "border-amber-500 focus-visible:ring-amber-500/30 dark:border-amber-500"
-            )}
-          />
-          <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onToggleCustom(false)}>
-            Choose known…
-          </Button>
-        </div>
-        {codexBlocked && !codexValidation.ok && (
-          <p id={codexErrorId} role="alert" className="flex items-center gap-1.5 text-[11px] text-rose-500">
-            <TriangleAlert className="h-3 w-3 shrink-0" />
-            {codexValidation.reason}
-          </p>
-        )}
-        {!codexBlocked && codexIsNovel && (
-          <p id={codexNovelId} className="flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-500">
-            <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-            Not a known Codex family — sent to Codex exactly as typed. If Codex rejects it, the step falls back at
-            claim time.
-          </p>
-        )}
-      </div>
-    ) : (
-      <Select
-        value={staged?.model ?? PLATFORM_DEFAULT_VALUE}
-        onValueChange={(v) => {
-          if (v === CODEX_CUSTOM_VALUE) {
-            onToggleCustom(true);
-            return;
-          }
-          onModelChange(v === PLATFORM_DEFAULT_VALUE ? null : v);
-        }}
-        disabled={disabled}
-      >
-        <SelectTrigger id={idBase} className="w-full" aria-label={`${AGENT_LABELS[agent]} model — ${tier}`}>
-          <SelectValue>
-            {hasOverride ? (
-              agent === "claude" ? (
-                MODEL_OPTIONS.find((m) => m.value === staged?.model)?.label ?? staged?.model
-              ) : (
-                staged?.model
-              )
-            ) : (
-              <span className="text-muted-foreground">{platformLabel} (default)</span>
-            )}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={PLATFORM_DEFAULT_VALUE}>Platform default ({platformLabel})</SelectItem>
-          <SelectSeparator />
-          {agent === "claude"
-            ? MODEL_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label} <span className="text-muted-foreground">— {opt.gloss}</span>
-                </SelectItem>
-              ))
-            : KNOWN_CODEX_MODELS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-          {agent === "codex" && (
-            <>
-              <SelectSeparator />
-              <SelectItem value={CODEX_CUSTOM_VALUE}>Custom… (type a model id)</SelectItem>
-            </>
-          )}
-        </SelectContent>
-      </Select>
-    );
-
-  return (
-    <div className="min-w-0 space-y-1.5" data-agent={AGENT_LABELS[agent]}>
-      {modelControl}
-      <div className="space-y-1">
-        <span className="block text-[10px] text-muted-foreground">Effort</span>
-        <EffortSegmentedControl
-          agent={agent}
-          value={staged?.effort}
-          showDefaultPressed={!hasOverride ? platformEntry.effort : undefined}
-          disabled={disabled || !hasOverride}
-          onChange={onEffortChange}
-          invalid={missingEffort}
-          describedById={missingEffort ? errorId : undefined}
-        />
-      </div>
-      {missingEffort && (
-        <p id={errorId} role="alert" className="flex items-start gap-1.5 text-[11px] text-rose-500">
-          <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-          <span>
-            <b>
-              Choose a reasoning effort for {agent === "claude" ? capitalizeModelName(staged!.model!) : staged!.model}.
-            </b>{" "}
-            A model needs an effort — pick Low, Medium or High, or switch the model back to Platform default.
-          </span>
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
  * "Model tier mapping" settings dialog (own-profile only, FR-13/14, now
  * agent-aware — Codex model-tier task FR-7). Modelled on api-key-settings.tsx:
  * outline trigger → dialog. Save is the only write path — Reset stages an
@@ -320,12 +146,17 @@ function AgentTierCell({
  * Also houses the "Terminal sessions" group (task c4ca2d95) — Nick's binding
  * approval-gate note: the setting lives HERE, inside this (unrenamed)
  * dialog, rather than a separate settings surface.
+ *
+ * One tab per agent (card 1187): its tiers above its session settings, with
+ * the two switches that cover all agents underneath.
  */
 export function ModelTierSettings({
   agentAwareMap,
   terminalModel,
   terminalCodexModel = null,
   terminalCodexEffort = null,
+  terminalAntigravityModel = null,
+  terminalAntigravityEffort = null,
   terminalEffort = null,
   terminalAutoCompact = null,
   terminalCodexAutoCompact = null,
@@ -339,11 +170,13 @@ export function ModelTierSettings({
   const open = isControlled ? controlledOpen : internalOpen;
   const setOpen = isControlled ? controlledOnOpenChange! : setInternalOpen;
   const [isPending, startTransition] = useTransition();
+  const [tab, setTab] = useState<AgentKind>("claude");
   const [staged, setStaged] = useState<AgentAwareUserModelTierMap>(agentAwareMap);
   const [codexCustomFields, setCodexCustomFields] = useState<Record<string, boolean>>({});
   const { defaults: platformDefaults, isLoading: platformLoading } = usePlatformAgentAwareModelDefaults();
   const platformTerminalDefault = usePlatformTerminalModelDefault();
   const platformTerminalCodexDefault = usePlatformTerminalCodexModelDefault();
+  const platformTerminalAntigravityDefault = usePlatformTerminalAntigravityModelDefault();
   const platformTerminalEffort = usePlatformTerminalEffortDefault();
   const platformTerminalAutoCompact = usePlatformTerminalAutoCompactDefault("claude");
   const platformTerminalCodexAutoCompact = usePlatformTerminalAutoCompactDefault("codex");
@@ -353,8 +186,11 @@ export function ModelTierSettings({
   // custom value (raw, possibly-invalid text while the user is typing).
   const [terminalStaged, setTerminalStaged] = useState<string | null>(terminalModel);
   const [terminalCustomMode, setTerminalCustomMode] = useState(() => isTerminalCustomValue(terminalModel));
-  const [terminalCodexStaged, setTerminalCodexStaged] = useState<string | null>(terminalCodexModel);
-  const [terminalCodexEffortStaged, setTerminalCodexEffortStaged] = useState<string | null>(terminalCodexEffort);
+  const [codexPair, setCodexPair] = useState<PairValue>({ model: terminalCodexModel, effort: terminalCodexEffort });
+  const [antigravityPair, setAntigravityPair] = useState<PairValue>({
+    model: terminalAntigravityModel,
+    effort: terminalAntigravityEffort,
+  });
   // Claude starting effort (task 18a37612) — null = Default (site level, else Claude's own).
   const [terminalEffortStaged, setTerminalEffortStaged] = useState<string | null>(terminalEffort);
   // Memory limits (task 5e654dd1) — null = Default (site level, else the agent's own).
@@ -371,6 +207,8 @@ export function ModelTierSettings({
     terminalModel,
     terminalCodexModel,
     terminalCodexEffort,
+    terminalAntigravityModel,
+    terminalAntigravityEffort,
     terminalEffort,
     terminalAutoCompact,
     terminalCodexAutoCompact,
@@ -386,8 +224,8 @@ export function ModelTierSettings({
       setCodexCustomFields({});
       setTerminalStaged(savedValues.terminalModel);
       setTerminalCustomMode(isTerminalCustomValue(savedValues.terminalModel));
-      setTerminalCodexStaged(savedValues.terminalCodexModel);
-      setTerminalCodexEffortStaged(savedValues.terminalCodexEffort);
+      setCodexPair({ model: savedValues.terminalCodexModel, effort: savedValues.terminalCodexEffort });
+      setAntigravityPair({ model: savedValues.terminalAntigravityModel, effort: savedValues.terminalAntigravityEffort });
       setTerminalEffortStaged(savedValues.terminalEffort);
       setAutoCompactStaged(savedValues.terminalAutoCompact);
       setCodexAutoCompactStaged(savedValues.terminalCodexAutoCompact);
@@ -401,15 +239,35 @@ export function ModelTierSettings({
   const isTerminalDirty = terminalStaged !== savedValues.terminalModel;
   const isAutoAcceptDirty = autoAcceptStaged !== savedValues.terminalAutoAccept;
   const isRemoteControlDirty = remoteControlStaged !== savedValues.terminalRemoteControl;
-  const isCodexTerminalDirty = terminalCodexStaged !== savedValues.terminalCodexModel || terminalCodexEffortStaged !== savedValues.terminalCodexEffort;
+  const isCodexTerminalDirty = codexPair.model !== savedValues.terminalCodexModel || codexPair.effort !== savedValues.terminalCodexEffort;
+  const isAntigravityTerminalDirty =
+    antigravityPair.model !== savedValues.terminalAntigravityModel ||
+    antigravityPair.effort !== savedValues.terminalAntigravityEffort;
   const isEffortDirty = terminalEffortStaged !== savedValues.terminalEffort;
   const isAutoCompactDirty =
     autoCompactStaged !== savedValues.terminalAutoCompact || codexAutoCompactStaged !== savedValues.terminalCodexAutoCompact;
-  const isDirty = isTierDirty || isTerminalDirty || isCodexTerminalDirty || isAutoAcceptDirty || isRemoteControlDirty || isEffortDirty || isAutoCompactDirty;
+  const isDirty =
+    isTierDirty ||
+    isTerminalDirty ||
+    isCodexTerminalDirty ||
+    isAntigravityTerminalDirty ||
+    isAutoAcceptDirty ||
+    isRemoteControlDirty ||
+    isEffortDirty ||
+    isAutoCompactDirty;
+  // The dot on a tab: that agent's own settings differ from the saved ones.
+  // The two shared switches sit under every tab, so they don't count.
+  const tiersChanged = (agent: AgentKind) => tiersOf(staged, agent) !== tiersOf(savedValues.agentAwareMap, agent);
+  const unsaved: Record<AgentKind, boolean> = {
+    claude: tiersChanged("claude") || isTerminalDirty || isEffortDirty || autoCompactStaged !== savedValues.terminalAutoCompact,
+    codex: tiersChanged("codex") || isCodexTerminalDirty || codexAutoCompactStaged !== savedValues.terminalCodexAutoCompact,
+    antigravity: tiersChanged("antigravity") || isAntigravityTerminalDirty,
+  };
   const hasAnyOverride =
     Object.keys(staged).length > 0 ||
     terminalStaged !== null ||
-    terminalCodexStaged !== null ||
+    codexPair.model !== null ||
+    antigravityPair.model !== null ||
     terminalEffortStaged !== null ||
     autoCompactStaged !== null ||
     codexAutoCompactStaged !== null ||
@@ -420,42 +278,37 @@ export function ModelTierSettings({
   const terminalIsNovel =
     terminalCustomMode && terminalValidation.ok && !isKnownTerminalModelAlias((terminalStaged ?? "").trim());
   const terminalBlocked = terminalCustomMode && !terminalValidation.ok;
-  const codexTerminalValidation = terminalCodexStaged && terminalCodexStaged !== MACHINE_DEFAULT_TERMINAL_MODEL
-    ? validateCodexModelValue(terminalCodexStaged)
-    : { ok: true as const };
-  const codexTerminalBlocked = !codexTerminalValidation.ok ||
-    (terminalCodexStaged !== null && terminalCodexStaged !== MACHINE_DEFAULT_TERMINAL_MODEL && terminalCodexEffortStaged === null) ||
-    (terminalCodexStaged === MACHINE_DEFAULT_TERMINAL_MODEL && terminalCodexEffortStaged !== null);
+  const codexTerminalBlocked = pairBlocked("codex", codexPair);
+  const antigravityTerminalBlocked = pairBlocked("antigravity", antigravityPair);
+  const codexFallback = platformDefaults.defaults.standard.codex;
+  const antigravityFallback = platformDefaults.defaults.standard.antigravity;
   const terminalCodexResolution = platformLoading || platformTerminalCodexDefault === undefined ? null : resolveEffectiveTerminalCodexModelWithSource({
-    userModel: terminalCodexStaged,
-    userEffort: terminalCodexEffortStaged,
+    userModel: codexPair.model,
+    userEffort: codexPair.effort,
     platformPair: platformTerminalCodexDefault,
-    fallbackPair: platformDefaults.defaults.standard.codex,
+    fallbackPair: codexFallback,
     isValidModel: (model) => validateCodexModelValue(model).ok,
     isValidEffort: (effort) => validateReasoningEffort(effort).ok,
   });
+  const terminalAntigravityResolution =
+    platformLoading || platformTerminalAntigravityDefault === undefined
+      ? null
+      : resolveEffectiveTerminalAntigravityModelWithSource({
+          userModel: antigravityPair.model,
+          userEffort: antigravityPair.effort,
+          platformPair: platformTerminalAntigravityDefault,
+          fallbackPair: antigravityFallback,
+        });
 
-  const codexOnDefault = terminalCodexStaged === null;
-  const codexMachine = terminalCodexStaged === MACHINE_DEFAULT_TERMINAL_MODEL;
-  const codexEffortValue: ReasoningEffort | null | undefined = codexOnDefault
-    ? null
-    : codexMachine
-      ? undefined
-      : ((terminalCodexEffortStaged ?? undefined) as ReasoningEffort | undefined);
   const claudeDefaultOptionLabel = siteModelOptionLabel(
     platformTerminalDefault ? capitalizeTerminalModelName(platformTerminalDefault) : null,
     "your machine decides"
   );
-  const codexSiteFallback = platformDefaults.defaults.standard.codex;
-  const codexDefaultOptionLabel = platformTerminalCodexDefault
-    ? siteModelOptionLabel(platformTerminalCodexDefault.model, "")
-    : `Default (Standard tier: ${codexSiteFallback.model})`;
-
   // AC-3: a tier entry with a model but no effort blocks Save — find the
   // first offender (tier + agent) to name in the Save hint.
   let missingEffortHint: string | null = null;
   for (const { tier, label } of TIER_FIELDS) {
-    for (const agent of ["claude", "codex"] as const) {
+    for (const { agent } of AGENT_TABS) {
       const entry = staged[tier]?.[agent];
       if (entry?.model !== undefined && entry?.effort === undefined) {
         missingEffortHint = `Set ${label}'s ${AGENT_LABELS[agent]} effort to enable Save.`;
@@ -525,31 +378,13 @@ export function ModelTierSettings({
     setTerminalStaged(value === PLATFORM_DEFAULT_VALUE ? null : value);
   }
 
-  function handleCodexModelChange(value: string) {
-    if (value === PLATFORM_DEFAULT_VALUE) {
-      setTerminalCodexStaged(null);
-      setTerminalCodexEffortStaged(null);
-    } else if (value === MACHINE_DEFAULT_TERMINAL_MODEL) {
-      setTerminalCodexStaged(value);
-      setTerminalCodexEffortStaged(null);
-    } else {
-      setTerminalCodexStaged(value);
-      if (!terminalCodexEffortStaged) {
-        // Pre-fill with the level the Default row was showing, so the pair a user sees doesn't jump.
-        setTerminalCodexEffortStaged(
-          codexPrefillEffort(platformTerminalCodexDefault, codexSiteFallback, (e) => validateReasoningEffort(e).ok)
-        );
-      }
-    }
-  }
-
   function handleReset() {
     setStaged({});
     setCodexCustomFields({});
     setTerminalStaged(null);
     setTerminalCustomMode(false);
-    setTerminalCodexStaged(null);
-    setTerminalCodexEffortStaged(null);
+    setCodexPair({ model: null, effort: null });
+    setAntigravityPair({ model: null, effort: null });
     setTerminalEffortStaged(null);
     setAutoCompactStaged(null);
     setCodexAutoCompactStaged(null);
@@ -558,15 +393,17 @@ export function ModelTierSettings({
   }
 
   function handleSave() {
-    if (tierBlocked || terminalBlocked || codexTerminalBlocked) return;
+    if (saveBlocked) return;
     startTransition(async () => {
       try {
         const terminalToSave = terminalCustomMode ? (terminalStaged ?? "").trim() : terminalStaged;
         const saved = await updateTerminalPreferences({
           agentAwareModelTierMap: staged,
           terminalModel: terminalToSave,
-          terminalCodexModel: terminalCodexStaged,
-          terminalCodexEffort: terminalCodexStaged === MACHINE_DEFAULT_TERMINAL_MODEL ? null : terminalCodexEffortStaged,
+          terminalCodexModel: codexPair.model,
+          terminalCodexEffort: codexPair.effort,
+          terminalAntigravityModel: antigravityPair.model,
+          terminalAntigravityEffort: antigravityPair.effort,
           terminalEffort: terminalEffortStaged,
           terminalAutoCompact: autoCompactStaged,
           terminalCodexAutoCompact: codexAutoCompactStaged,
@@ -579,11 +416,17 @@ export function ModelTierSettings({
         setViewerTerminalAutoCompactCache({ claude: saved.terminalAutoCompact, codex: saved.terminalCodexAutoCompact });
         setViewerTerminalAutoAcceptCache(saved.terminalAutoAccept);
         setViewerTerminalRemoteControlCache(saved.terminalRemoteControl);
+        setViewerTerminalPairsCache({
+          codex: { model: saved.terminalCodexModel, effort: saved.terminalCodexEffort },
+          antigravity: { model: saved.terminalAntigravityModel, effort: saved.terminalAntigravityEffort },
+        });
         setSavedValues({
           agentAwareMap: saved.agentAwareModelTierMap ?? {},
           terminalModel: saved.terminalModel,
           terminalCodexModel: saved.terminalCodexModel,
           terminalCodexEffort: saved.terminalCodexEffort,
+          terminalAntigravityModel: saved.terminalAntigravityModel,
+          terminalAntigravityEffort: saved.terminalAntigravityEffort,
           terminalEffort: saved.terminalEffort,
           terminalAutoCompact: saved.terminalAutoCompact,
           terminalCodexAutoCompact: saved.terminalCodexAutoCompact,
@@ -597,6 +440,19 @@ export function ModelTierSettings({
       }
     });
   }
+
+  const saveBlocked = tierBlocked || terminalBlocked || codexTerminalBlocked || antigravityTerminalBlocked;
+  const saveHint = tierBlocked
+    ? (missingEffortHint ?? codexInvalidHint)
+    : terminalBlocked
+      ? "Fix the Claude starting model to enable Save."
+      : codexTerminalBlocked
+        ? "Fix the Codex starting model to enable Save."
+        : antigravityTerminalBlocked
+          ? "Fix the Antigravity starting model to enable Save."
+          : !isDirty
+            ? "Save enables when you change a setting."
+            : null;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -615,128 +471,54 @@ export function ModelTierSettings({
             Model tier mapping
           </DialogTitle>
           <DialogDescription>
-            Choose which model and reasoning effort run each workflow tier — for Claude Code and for Codex. Tiers
-            you leave unset use the platform default.
+            Choose which model and reasoning effort run each workflow tier, and how terminal sessions start, for each
+            agent. Anything you leave unset uses the platform default.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 space-y-4 overflow-y-auto py-2 pr-1">
-          <div
-            className="grid grid-cols-[100px_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-3"
-            aria-busy={platformLoading || undefined}
-            aria-label={platformLoading ? "Loading model tiers" : undefined}
-          >
-            <div />
-            <div className="border-b pb-1 text-xs font-semibold text-muted-foreground">Claude</div>
-            <div className="border-b pb-1 text-xs font-semibold text-muted-foreground">Codex</div>
+        <Tabs value={tab} onValueChange={(value) => setTab(value as AgentKind)} className="min-h-0">
+          <TabsList aria-label="Agent" className="w-full">
+            {AGENT_TABS.map(({ agent, label }) => (
+              <TabsTrigger key={agent} value={agent}>
+                {label}
+                {unsaved[agent] && (
+                  <span
+                    role="img"
+                    aria-label="Unsaved changes"
+                    title="Unsaved changes"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                  />
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
 
-            {TIER_FIELDS.map(({ tier, label }) => {
-              const claudeStaged = staged[tier]?.claude;
-              const codexStaged = staged[tier]?.codex;
-              const claudePlatform = platformDefaults.defaults[tier].claude;
-              const codexPlatform = platformDefaults.defaults[tier].codex;
-              const claudeEffective: AgentTierEntry = {
-                model: claudeStaged?.model ?? claudePlatform.model,
-                effort: claudeStaged?.effort ?? claudePlatform.effort,
-              };
-              const codexEffective: AgentTierEntry = {
-                model: codexStaged?.model ?? codexPlatform.model,
-                effort: codexStaged?.effort ?? codexPlatform.effort,
-              };
-              const claudeIncomplete = claudeStaged?.model !== undefined && claudeStaged?.effort === undefined;
-              const codexIncomplete = codexStaged?.model !== undefined && codexStaged?.effort === undefined;
-
-              return (
-                <div key={tier} className="contents">
-                  <div className="pt-1.5">
-                    <p className="text-sm font-semibold">{label}</p>
-                    <p className="text-[11px] text-muted-foreground">{MODEL_TIER_WHEN_TO_USE[tier]}</p>
-                  </div>
-
-                  {platformLoading ? (
-                    <>
-                      <div className="space-y-1.5">
-                        <Skeleton className="h-9 w-full" />
-                        <Skeleton className="h-9 w-full" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Skeleton className="h-9 w-full" />
-                        <Skeleton className="h-9 w-full" />
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <AgentTierCell
-                        tier={tier}
-                        agent="claude"
-                        staged={claudeStaged}
-                        platformEntry={claudePlatform}
-                        disabled={isPending}
-                        customMode={false}
-                        onToggleCustom={() => {}}
-                        onModelChange={(m) => handleModelChange(tier, "claude", m)}
-                        onEffortChange={(e) => handleEffortChange(tier, "claude", e)}
-                      />
-                      <AgentTierCell
-                        tier={tier}
-                        agent="codex"
-                        staged={codexStaged}
-                        platformEntry={codexPlatform}
-                        disabled={isPending}
-                        customMode={codexCustomFields[tier] ?? false}
-                        onToggleCustom={(c) => setCodexCustomFields((prev) => ({ ...prev, [tier]: c }))}
-                        onModelChange={(m) => handleModelChange(tier, "codex", m)}
-                        onEffortChange={(e) => handleEffortChange(tier, "codex", e)}
-                      />
-                    </>
-                  )}
-
-                  <div className="col-span-3 border-b border-dashed pb-2 text-[11px] text-muted-foreground">
-                    {platformLoading ? (
-                      <Skeleton className="h-3 w-1/2" />
-                    ) : claudeIncomplete || codexIncomplete ? (
-                      <>
-                        {label} → {claudeIncomplete ? (
-                          <b className="text-muted-foreground">
-                            {capitalizeModelName(claudeStaged!.model!)} (effort not set)
-                          </b>
-                        ) : (
-                          <b className="text-foreground">
-                            {capitalizeModelName(claudeEffective.model)} ({claudeEffective.effort})
-                          </b>
-                        )}{" "}
-                        on Claude ·{" "}
-                        {codexIncomplete ? (
-                          <b className="text-muted-foreground">{codexStaged!.model} (effort not set)</b>
-                        ) : (
-                          <b className="text-foreground">
-                            {codexEffective.model} ({codexEffective.effort})
-                          </b>
-                        )}{" "}
-                        on Codex
-                      </>
-                    ) : (
-                      tierResolutionLine(tier, claudeEffective, codexEffective)
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Workflow steps with a tier run on that tier&apos;s model and effort for whichever agent claims the step.
-            Live sessions pick up a change on their next step — a step already running finishes on what it started
-            with. If a model can&apos;t be reached, the session reports it and the board re-runs the step on
-            that tier&apos;s fallback, then steers later steps there until midnight UTC.
-          </p>
+          <TabsContent value={tab} className="-mx-[3px] min-h-0 space-y-4 overflow-y-auto px-[3px] py-2 sm:mx-0 sm:pl-0 sm:pr-1">
+            <p className={GROUP_LABEL}>Workflow tiers</p>
+            <AgentTierGrid
+              agent={tab}
+              staged={staged}
+              platform={platformDefaults.defaults}
+              loading={platformLoading}
+              disabled={isPending}
+              customTiers={codexCustomFields}
+              onToggleCustom={(tier, custom) => setCodexCustomFields((prev) => ({ ...prev, [tier]: custom }))}
+              onModelChange={(tier, model) => handleModelChange(tier, tab, model)}
+              onEffortChange={(tier, effort) => handleEffortChange(tier, tab, effort)}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Workflow steps with a tier run on that tier&apos;s model and effort for whichever agent claims the step.
+              Live sessions pick up a change on their next step — a step already running finishes on what it started
+              with. If a model can&apos;t be reached, the session reports it and the board re-runs the step on
+              that tier&apos;s fallback, then steers later steps there until midnight UTC.
+            </p>
 
           {/* Terminal sessions group (task c4ca2d95) — the setting stays inside
               this dialog per Nick's binding approval-gate note (no rename, no
               separate settings surface). */}
-          <p className="pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Terminal sessions
-          </p>
-          <p className="border-b pb-1 text-[13px] font-semibold">Claude Code</p>
+          <p className={cn(GROUP_LABEL, "pt-1")}>Terminal sessions</p>
+          {tab === "claude" && (
+            <>
           <div className="space-y-1.5">
             <Label htmlFor="terminal-starting-model" className="text-sm">
               Starting model
@@ -778,7 +560,7 @@ export function ModelTierSettings({
               </div>
             ) : (
               <Select value={terminalStaged ?? PLATFORM_DEFAULT_VALUE} onValueChange={handleTerminalSelectChange} disabled={isPending}>
-                <SelectTrigger id="terminal-starting-model" aria-label="Claude starting model" aria-describedby="terminal-model-help" className="w-full">
+                <SelectTrigger id="terminal-starting-model" aria-label="Claude starting model" aria-describedby="terminal-model-help" className="w-full gap-1 sm:gap-2">
                   <SelectValue>
                     {terminalStaged === null ? (
                       <span className="text-muted-foreground">{claudeDefaultOptionLabel}</span>
@@ -867,56 +649,20 @@ export function ModelTierSettings({
             </p>
           </div>
 
-          <p className="border-b pb-1 pt-1 text-[13px] font-semibold">Codex</p>
-          <div className="space-y-1.5">
-            <Label htmlFor="terminal-codex-starting-model" className="text-sm">
-              Starting model
-            </Label>
-            <Select value={terminalCodexStaged ?? PLATFORM_DEFAULT_VALUE} onValueChange={handleCodexModelChange} disabled={isPending}>
-              <SelectTrigger
-                id="terminal-codex-starting-model"
-                aria-label="Codex starting model"
-                aria-describedby="terminal-codex-model-help"
-                className="w-full"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={PLATFORM_DEFAULT_VALUE}>{codexDefaultOptionLabel}</SelectItem>
-                <SelectItem value={MACHINE_DEFAULT_TERMINAL_MODEL}>My machine&apos;s default</SelectItem>
-                <SelectSeparator />
-                {KNOWN_CODEX_MODELS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            {codexTerminalBlocked && <p role="alert" className="flex items-center gap-1.5 text-xs text-rose-500"><TriangleAlert className="h-3.5 w-3.5 shrink-0" />Choose a valid Codex model and reasoning effort.</p>}
-            <p id="terminal-codex-model-help" className="text-[11px] text-muted-foreground">
-              {codexModelHelp(terminalCodexResolution)}
-            </p>
-          </div>
+            </>
+          )}
 
-          <div className="space-y-1.5">
-            <Label id="terminal-codex-effort-label" className="block text-sm leading-snug">
-              Starting effort
-            </Label>
-            <EffortSegmentedControl
-              agent="codex"
-              value={codexEffortValue}
-              showDefaultPressed={codexOnDefault ? (terminalCodexResolution?.pair?.effort as ReasoningEffort | undefined) : undefined}
-              levelsDisabled={codexOnDefault || codexMachine}
-              onChange={(effort) => setTerminalCodexEffortStaged(effort)}
-              disabled={isPending}
-              describedById="terminal-codex-effort-help"
-              groupLabel="Codex starting effort"
-              defaultOption={{
-                onSelect: () => { setTerminalCodexStaged(null); setTerminalCodexEffortStaged(null); },
-                subLabel: codexEffortDefaultSubLabel(platformTerminalCodexDefault, codexMachine),
-                disabled: codexMachine,
-              }}
-            />
-            <p id="terminal-codex-effort-help" className="text-[11px] text-muted-foreground">
-              {codexEffortHelp(terminalCodexResolution)}
-            </p>
-          </div>
+          {tab === "codex" && (
+            <>
+          <PairStartRows
+            agent="codex"
+            value={codexPair}
+            onChange={setCodexPair}
+            platformPair={platformTerminalCodexDefault}
+            fallbackPair={codexFallback}
+            resolution={terminalCodexResolution}
+            disabled={isPending}
+          />
 
           <div className="space-y-1.5">
             <Label id="terminal-codex-auto-compact-label" className="block text-sm leading-snug">
@@ -939,6 +685,23 @@ export function ModelTierSettings({
               {autoCompactHelp({ agent: "codex", userValue: codexAutoCompactStaged, platformValue: platformTerminalCodexAutoCompact })}
             </p>
           </div>
+
+            </>
+          )}
+
+          {tab === "antigravity" && (
+            <PairStartRows
+              agent="antigravity"
+              value={antigravityPair}
+              onChange={setAntigravityPair}
+              platformPair={platformTerminalAntigravityDefault}
+              fallbackPair={antigravityFallback}
+              resolution={terminalAntigravityResolution}
+              disabled={isPending}
+            />
+          )}
+
+          <p className={cn(GROUP_LABEL, "border-t pt-3")}>All agents</p>
 
           {/* Auto-accept toggle (task d3de150c "Terminal mode") — a two-state
               Switch, never a dropdown or free text: the only value this can
@@ -987,7 +750,8 @@ export function ModelTierSettings({
               {terminalRemoteControlHelp(remoteControlStaged)}
             </p>
           </div>
-        </div>
+          </TabsContent>
+        </Tabs>
 
         <DialogFooter className="gap-2 sm:gap-0">
           <Button
@@ -1005,29 +769,17 @@ export function ModelTierSettings({
             <Button
               size="sm"
               onClick={handleSave}
-              disabled={isPending || !isDirty || terminalBlocked || codexTerminalBlocked || tierBlocked}
-              aria-describedby={!isDirty || terminalBlocked || codexTerminalBlocked || tierBlocked ? "model-tier-save-why" : undefined}
+              disabled={isPending || !isDirty || saveBlocked}
+              aria-describedby={saveHint ? "model-tier-save-why" : undefined}
             >
               {isPending ? "Saving…" : "Save"}
             </Button>
           </div>
         </DialogFooter>
-        {tierBlocked ? (
+        {saveHint && (
           <p id="model-tier-save-why" className="-mt-2 text-right text-[11px] text-muted-foreground">
-            {missingEffortHint ?? codexInvalidHint}
+            {saveHint}
           </p>
-        ) : terminalBlocked ? (
-          <p id="model-tier-save-why" className="-mt-2 text-right text-[11px] text-muted-foreground">
-            Fix the starting model to enable Save.
-          </p>
-        ) : codexTerminalBlocked ? (
-          <p id="model-tier-save-why" className="-mt-2 text-right text-[11px] text-muted-foreground">Fix the Codex starting model to enable Save.</p>
-        ) : (
-          !isDirty && (
-            <p id="model-tier-save-why" className="-mt-2 text-right text-[11px] text-muted-foreground">
-              Save enables when you change a setting.
-            </p>
-          )
         )}
       </DialogContent>
     </Dialog>

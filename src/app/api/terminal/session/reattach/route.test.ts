@@ -205,11 +205,10 @@ describe("POST /api/terminal/session/reattach — remote control (task 5c8969cc)
     expect(body).not.toHaveProperty("remoteControl");
   });
 
-  it("omits it for a Codex row and never reads the user's preference", async () => {
-    tables(liveRow("codex"), { data: { terminal_remote_control: true }, error: null });
+  it.each(["codex", "antigravity"])("the one switch covers a %s row too (card ea6519ad)", async (agent) => {
+    tables(liveRow(agent), { data: { terminal_remote_control: true }, error: null });
     const body = await (await POST(req({ sid: SID }))).json();
-    expect(body).not.toHaveProperty("remoteControl");
-    expect(mockFrom).not.toHaveBeenCalledWith("users");
+    expect(body.remoteControl).toBe(true);
   });
 
   it("a users read error -> omitted, and the reattach still succeeds", async () => {
@@ -269,7 +268,7 @@ describe("POST /api/terminal/session/reattach — remote control (task 5c8969cc)
       expect((await res.json()).effort).toBe("low");
     });
 
-    it("a Codex row never reads or carries it", async () => {
+    it("a Codex row never carries it", async () => {
       setup({ agent: "codex", user: "max" });
       mockGetPlatformEffort.mockResolvedValue("high");
       const body = await (await POST(req({ sid: SID }))).json();

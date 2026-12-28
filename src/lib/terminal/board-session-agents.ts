@@ -9,6 +9,7 @@ import { BOARD_AGENT_AUTO_COMPACT_WINDOW } from "@/lib/terminal/auto-compact";
 import {
   buildSessionAgents,
   sessionAgentName,
+  sessionAgentNameFor,
   type ClaudeCodeAgentDefinition,
   type SessionAgentInput,
   type SessionAgentTier,
@@ -179,8 +180,8 @@ export async function loadBoardSessionAgents(
     ...(agent === "claude" ? { autoCompactWindow: BOARD_AGENT_AUTO_COMPACT_WINDOW } : {}),
   });
   const delivered = agents ? Object.keys(agents) : [];
-  const waitingDelivered = waitingInputs.filter((i) => delivered.includes(sessionAgentName(i.bot, i.tier, i.stepEffort))).length;
-  const optionalDelivered = optionalInputs.filter((i) => delivered.includes(sessionAgentName(i.bot, i.tier, i.stepEffort))).length;
+  const waitingDelivered = waitingInputs.filter((i) => delivered.includes(sessionAgentNameFor(agent, i.bot, i.tier, i.stepEffort))).length;
+  const optionalDelivered = optionalInputs.filter((i) => delivered.includes(sessionAgentNameFor(agent, i.bot, i.tier, i.stepEffort))).length;
   logger.info("Terminal session agents built", {
     ...logContext,
     agent,

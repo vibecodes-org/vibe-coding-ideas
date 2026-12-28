@@ -69,7 +69,7 @@ import { HelperUpdateButton, HelperUpdateFlowNotice } from "./terminal-helper-up
 import { useHeaderFit } from "./use-header-fit";
 import type { BrowserLaunchPayload } from "@/lib/terminal/launch-mode";
 import type { LaunchAgent } from "@/lib/terminal/agent-launch";
-import { AGENT_LABEL } from "@/lib/terminal/agent-copy";
+import { AGENT_LABEL, agentSessionTitle } from "@/lib/terminal/agent-copy";
 import { TerminalAgentPicker } from "./terminal-agent-picker";
 import { FIRST_RUN_COPY, firstRunCopyFor, type FirstRunCopy } from "@/lib/terminal/first-run-copy";
 import { type DockView, type LaunchPhase, resolveDockView } from "@/lib/terminal/first-run-flow";
@@ -95,7 +95,7 @@ import {
 } from "@/lib/terminal/hidden-sessions";
 import { TerminalSessionGroups } from "./terminal-session-row";
 import { E2EE_COPY, e2eeCopyFor, notEncryptedCopy } from "@/lib/terminal/e2ee-copy";
-import { REMOTE_CONTROL_EARLY_EXIT_HINT } from "@/lib/terminal/remote-control-mode";
+import { remoteControlEarlyExitHint } from "@/lib/terminal/remote-control-mode";
 import { endedCopy, endedReasonAllowsResume, type EndedCopy } from "@/lib/terminal/ended-copy";
 import { reconnectCopy } from "@/lib/terminal/reconnect-copy";
 import { parseRepoFromGithubUrl, slugifyIdeaTitle } from "@/lib/launch-claude-code";
@@ -435,6 +435,7 @@ export function TerminalSessionView({
     peerDegraded,
     longWait,
     helperVersion,
+    leftOutNotices,
     setupAction,
     notEncryptedYet,
     e2eeActive,
@@ -467,6 +468,9 @@ export function TerminalSessionView({
   // disappears the moment `notEncryptedYet` goes false (bridge confirms, or
   // the session ends), never lingering as a permanent status chip.
   const [dismissedE2eeNotice, setDismissedE2eeNotice] = useState(false);
+  // Card ea6519ad: the lines about what an older helper left out, each
+  // dismissible on its own.
+  const [dismissedLeftOut, setDismissedLeftOut] = useState<readonly string[]>([]);
   // Common foundations F2: a reconnect/instant-continue entry with no fresh
   // snapshot to restore — the dismissible "history isn't shown here" note.
   const [dismissedReconnectNote, setDismissedReconnectNote] = useState(false);
@@ -598,8 +602,17 @@ export function TerminalSessionView({
     state.status === "waiting-to-pair" ||
     state.status === "disconnected";
   const helperUpdate = useHelperUpdateFlow({ sessionCount: liveSessionCount ?? (thisTabLive ? 1 : 0) });
+  const shownLeftOut =
+    showStream && helperUpdate.phase === "idle"
+      ? (leftOutNotices ?? []).filter((text) => !dismissedLeftOut.includes(text))
+      : [];
+  // The general nudge would only repeat what these lines already say.
   const showHelperNudge =
-    showStream && !dismissedHelperNudge && helperUpdate.phase === "idle" && shouldShowHelperUpdateNudge(helperVersion);
+    showStream &&
+    !dismissedHelperNudge &&
+    shownLeftOut.length === 0 &&
+    helperUpdate.phase === "idle" &&
+    shouldShowHelperUpdateNudge(helperVersion);
   // Card f0a13bde follow-up: only blame the helper when it really is old.
   const notEncrypted = notEncryptedCopy(helperVersion, platform.os);
   const e2eeCopy = e2eeCopyFor(platform.os);
@@ -993,13 +1006,7 @@ export function TerminalSessionView({
               non-coder). */}
           <span
             className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] leading-[14px] font-semibold text-zinc-300"
-            title={
-              entry.agent === "antigravity"
-                ? "This session runs Antigravity (Google). Model and permissions are Antigravity's own settings; workflow steps run on the model the session started with."
-                : entry.agent === "codex"
-                ? "This session runs Codex (OpenAI). Permissions are Codex's own settings. The model and reasoning effort follow your Model Tiers for each workflow step; new sessions start on your Standard tier's Codex model."
-                : "This session runs Claude Code. The model follows your Model Tiers for each workflow step; permissions are Claude Code's own settings."
-            }
+            title={agentSessionTitle(entry.agent === "codex" || entry.agent === "antigravity" ? entry.agent : "claude")}
             tabIndex={0}
           >
             {AGENT_LABEL[(entry.agent === "codex" || entry.agent === "antigravity" ? entry.agent : "claude")]}
@@ -1126,6 +1133,25 @@ export function TerminalSessionView({
             </button>
           </div>
         )}
+        {shownLeftOut.map((text) => (
+          <div
+            key={text}
+            role="status"
+            className="flex flex-wrap items-center gap-2 border-b border-sky-500/30 bg-sky-500/5 px-3 py-1.5 text-[11px] text-sky-300"
+          >
+            <Info className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 basis-60">{text}</span>
+            <HelperUpdateButton onClick={helperUpdate.start} />
+            <button
+              type="button"
+              className="shrink-0 text-sky-400 hover:text-sky-200"
+              onClick={() => setDismissedLeftOut((prev) => [...prev, text])}
+              aria-label="Dismiss update notice"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        ))}
         <HelperUpdateFlowNotice
           phase={helperUpdate.phase}
           confirmSessionCount={helperUpdate.confirmSessionCount}
@@ -1504,7 +1530,7 @@ function StateOverlay({
   /** Codex support (docs/codex-terminal-ux-design.html §1b, implementation slice 2) — see TerminalSessionViewProps' same-named prop. */
   agent?: LaunchAgent;
   onAgentChange?: (agent: LaunchAgent) => void;
-  /** Task 5c8969cc (Nick, 10 Oct 2026): show REMOTE_CONTROL_EARLY_EXIT_HINT on
+  /** Task 5c8969cc (Nick, 10 Oct 2026): show remoteControlEarlyExitHint on
    *  the session-ended panel — a Remote Control launch stopped straight away.
    *  The caller passes false while popped out. */
   remoteControlEarlyExit?: boolean;
@@ -1615,7 +1641,7 @@ function StateOverlay({
               "unknown option" error is hidden under this panel (live check V3). */}
           {remoteControlEarlyExit && (
             <p className="max-w-md text-[13px] text-zinc-400" data-testid="remote-control-early-exit">
-              {REMOTE_CONTROL_EARLY_EXIT_HINT}
+              {remoteControlEarlyExitHint(setupAgent)}
             </p>
           )}
           {/* Card 6b2cb8ac (mock 2b/2c): the agent isn't installed on this Mac. */}

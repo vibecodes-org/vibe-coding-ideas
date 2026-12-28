@@ -436,10 +436,11 @@ test("remoteControl rides an antigravity link", () => {
   assert.equal(parseLaunchDeepLink(url).remoteControl, true);
 });
 
-test("never emits remoteControl with agent=codex", () => {
+test("remoteControl rides a codex link (card 1187: one switch for every agent)", () => {
   const url = buildLaunchDeepLink({ ...SAMPLE, agent: "codex", remoteControl: true });
   assert.ok(url.includes("agent=codex"));
-  assert.ok(!url.includes("remoteControl"));
+  assert.ok(url.includes("&remoteControl=1"));
+  assert.equal(parseLaunchDeepLink(url).remoteControl, true);
 });
 
 test("a wire value other than '1' ('true','0','yes','') is dropped", () => {

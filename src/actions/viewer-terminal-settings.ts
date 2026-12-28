@@ -19,6 +19,9 @@ import {
   getPlatformTerminalCodexModelDefault,
   type PlatformTerminalCodexModelDefault,
 } from "@/lib/terminal/platform-terminal-codex-model";
+import { getPlatformTerminalAntigravityModelDefault } from "@/lib/terminal/platform-terminal-antigravity-model";
+import type { ViewerTerminalPairs } from "@/lib/terminal/pair-start";
+import type { TerminalAntigravityModelPair } from "@/lib/terminal/model-resolution";
 
 /**
  * One read-only server action that returns every per-viewer and platform
@@ -48,6 +51,8 @@ export type ViewerTerminalSettings = {
   platformAutoCompactClaude: SettingResult<number | null>;
   platformAutoCompactCodex: SettingResult<number | null>;
   platformCodexModel: SettingResult<PlatformTerminalCodexModelDefault | null>;
+  viewerPairs: SettingResult<ViewerTerminalPairs>;
+  platformAntigravityModel: SettingResult<TerminalAntigravityModelPair | null>;
 };
 
 function ok<T>(value: T): SettingResult<T> {
@@ -69,7 +74,7 @@ async function settle<T>(name: string, run: () => Promise<T>): Promise<SettingRe
 export async function getViewerTerminalSettings(): Promise<ViewerTerminalSettings> {
   const supabase = await createClient();
 
-  // Viewer rows: one sign-in check and one users read for all seven settings.
+  // Viewer rows: one sign-in check and one users read for all the settings.
   const viewerRow = (async () => {
     const {
       data: { user },
@@ -79,7 +84,7 @@ export async function getViewerTerminalSettings(): Promise<ViewerTerminalSetting
     const { data, error } = await supabase
       .from("users")
       .select(
-        "model_tier_map, terminal_model, terminal_effort, terminal_auto_compact, terminal_codex_auto_compact, terminal_auto_accept, terminal_remote_control, terminal_agent"
+        "model_tier_map, terminal_model, terminal_effort, terminal_auto_compact, terminal_codex_auto_compact, terminal_auto_accept, terminal_remote_control, terminal_agent, terminal_codex_model, terminal_codex_effort, terminal_antigravity_model, terminal_antigravity_effort"
       )
       .eq("id", user.id)
       .maybeSingle();
@@ -104,6 +109,8 @@ export async function getViewerTerminalSettings(): Promise<ViewerTerminalSetting
     platformAutoCompactClaude,
     platformAutoCompactCodex,
     platformCodexModel,
+    viewerPairs,
+    platformAntigravityModel,
   ] = await Promise.all([
     settle("viewerAgentAwareTierMap", async () =>
       normalizeUserModelTierMap((await viewerRow)?.model_tier_map ?? null)
@@ -129,6 +136,17 @@ export async function getViewerTerminalSettings(): Promise<ViewerTerminalSetting
     settle("platformCodexModel", () =>
       getPlatformTerminalCodexModelDefault(supabase) as Promise<PlatformTerminalCodexModelDefault | null>
     ),
+    settle("viewerPairs", async () => {
+      const row = await viewerRow;
+      return {
+        codex: { model: row?.terminal_codex_model ?? null, effort: row?.terminal_codex_effort ?? null },
+        antigravity: {
+          model: row?.terminal_antigravity_model ?? null,
+          effort: row?.terminal_antigravity_effort ?? null,
+        },
+      };
+    }),
+    settle("platformAntigravityModel", () => getPlatformTerminalAntigravityModelDefault(supabase)),
   ]);
 
   // Same flattening as getModelTierMap() in profile.ts: Claude-only override per tier.
@@ -152,6 +170,8 @@ export async function getViewerTerminalSettings(): Promise<ViewerTerminalSetting
     platformAutoCompactClaude,
     platformAutoCompactCodex,
     platformCodexModel,
+    viewerPairs,
+    platformAntigravityModel,
   };
 }
 

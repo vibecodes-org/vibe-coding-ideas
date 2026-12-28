@@ -35,6 +35,8 @@ import {
   updatePlatformTerminalAutoCompactDefault,
   getPlatformTerminalCodexModelDefaultAction,
   updatePlatformTerminalCodexModelDefault,
+  getPlatformTerminalAntigravityModelDefaultAction,
+  updatePlatformTerminalAntigravityModelDefault,
   getAgentAwarePlatformModelDefaultsAction,
   getAgentAwarePlatformModelDefaultsForAdmin,
   updateAgentAwarePlatformModelDefaults,
@@ -446,6 +448,56 @@ describe("platform Codex terminal default", () => {
   });
 });
 
+describe("platform Antigravity terminal default", () => {
+  const asSuperAdmin = (platformSettings: unknown) => {
+    mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: SUPER_ADMIN_ID } }, error: null });
+    mockSupabase.from.mockImplementation((table: string) => table === "users"
+      ? { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { is_super_admin: true }, error: null }) }) }) }
+      : platformSettings);
+  };
+
+  it("reads a saved pair, and ignores one the model can't run", async () => {
+    const stored = (value: unknown) => mockSupabase.from.mockImplementation(() => ({
+      select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { value }, error: null }) }) }),
+    }));
+    stored({ model: "gemini-4-neon", effort: "xhigh" });
+    await expect(getPlatformTerminalAntigravityModelDefaultAction()).resolves.toEqual({ model: "gemini-4-neon", effort: "xhigh" });
+    stored({ model: "gemini-4-carbon", effort: "xhigh" });
+    await expect(getPlatformTerminalAntigravityModelDefaultAction()).resolves.toBeNull();
+  });
+
+  it("super-admin saves model and effort in one row, with no effort for a model that sets its own", async () => {
+    let row: unknown;
+    asSuperAdmin({ upsert: (value: unknown) => { row = value; return Promise.resolve({ error: null }); } });
+
+    await expect(updatePlatformTerminalAntigravityModelDefault({ model: " gemini-4-neon ", effort: "high" }))
+      .resolves.toEqual({ model: "gemini-4-neon", effort: "high" });
+    expect(row).toMatchObject({ key: "terminal_antigravity_model_default", value: { model: "gemini-4-neon", effort: "high" }, updated_by: SUPER_ADMIN_ID });
+
+    await updatePlatformTerminalAntigravityModelDefault({ model: "gemini-pro-orchestrator", effort: null });
+    expect(row).toMatchObject({ value: { model: "gemini-pro-orchestrator", effort: null } });
+  });
+
+  it("refuses a pair the model can't run, without writing", async () => {
+    let wrote = false;
+    asSuperAdmin({ upsert: () => { wrote = true; return Promise.resolve({ error: null }); } });
+    await expect(updatePlatformTerminalAntigravityModelDefault({ model: "gemini-4-carbon", effort: "xhigh" })).rejects.toThrow("Gemini Carbon has no X-High.");
+    await expect(updatePlatformTerminalAntigravityModelDefault({ model: "-flag", effort: "high" })).rejects.toThrow(/valid Antigravity model/);
+    expect(wrote).toBe(false);
+  });
+
+  it("clears the row when passed null, and never shows the database's own error", async () => {
+    let deleted: string | undefined;
+    asSuperAdmin({ delete: () => ({ eq: (_: string, key: string) => { deleted = key; return Promise.resolve({ error: null }); } }) });
+    await expect(updatePlatformTerminalAntigravityModelDefault(null)).resolves.toBeNull();
+    expect(deleted).toBe("terminal_antigravity_model_default");
+
+    asSuperAdmin({ upsert: () => Promise.resolve({ error: { message: "internal_column_xyz" } }) });
+    await expect(updatePlatformTerminalAntigravityModelDefault({ model: "gemini-4-neon", effort: "high" }))
+      .rejects.toThrow("Failed to save the Antigravity terminal starting model — try again");
+  });
+});
+
 describe("getAgentAwarePlatformModelDefaultsAction", () => {
   it("returns the agent-aware seed when no row is saved yet", async () => {
     mockSupabase.from.mockImplementation(() => ({
@@ -539,6 +591,21 @@ describe("updateAgentAwarePlatformModelDefaults — super-admin gate", () => {
     const result = await updateAgentAwarePlatformModelDefaults(validInput);
     expect(result).toEqual(validInput);
     expect(upsertedWith).toMatchObject({ key: "model_tier_defaults", value: validInput, updated_by: SUPER_ADMIN_ID });
+  });
+
+  it.each([
+    ["a model that can't run a helper", { model: "claude-opus-5-5", effort: "high" as const }],
+    ["an effort the model doesn't have", { model: "gemini-4-carbon", effort: "xhigh" as const }],
+    ["an effort Antigravity doesn't have", { model: "gemini-4-neon", effort: "max" as const }],
+  ])("rejects an Antigravity level with %s, before ever touching the DB", async (_name, antigravity) => {
+    mockSupabase.auth.getUser.mockResolvedValueOnce({ data: { user: { id: SUPER_ADMIN_ID } }, error: null });
+    const bad = {
+      ...validInput,
+      defaults: { ...validInput.defaults, frontier: { ...validInput.defaults.frontier, antigravity } },
+    };
+
+    await expect(updateAgentAwarePlatformModelDefaults(bad)).rejects.toThrow();
+    expect(mockSupabase.from).not.toHaveBeenCalled();
   });
 
   it("rejects a Codex model id with shell metacharacters, before ever touching the DB (FR-1)", async () => {

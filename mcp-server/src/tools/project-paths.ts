@@ -40,8 +40,8 @@ export async function recordProjectPath(
   params: z.infer<typeof recordProjectPathSchema>
 ) {
   const reportedPath = params.absolute_path.trim();
-  // A session started with `claude --worktree` (the in-app terminal's
-  // concurrent-session isolation) has its `pwd` inside
+  // A session with its own copy (the in-app terminal's concurrent-session
+  // isolation, for any of the three agents, or `claude --worktree`) has its `pwd` inside
   // `<repo>/.claude/worktrees/<name>`. The project folder is the repo the
   // worktree hangs off — store THAT, never the worktree, or every later launch
   // on this machine opens inside a throwaway copy (and a second `--worktree`
@@ -118,7 +118,7 @@ export async function recordProjectPath(
       ? {
           normalized_from_worktree: reportedPath,
           note:
-            "You are inside a Claude Code worktree (an isolated working copy) — this happens when another terminal session is already active on this board, so VibeCodes gave you your own branch to avoid colliding with it. The MAIN project folder was recorded instead of this worktree path — that's correct. The ONE thing this protects: do not cd into the main folder (or from the main folder into this worktree) FOR THIS SAME REPO — hopping between a repo's two copies is what poisons the recorded folder. That's the whole rule: it does NOT mean you're confined here. Moving to a different project/repo entirely for unrelated work is always fine, and once this session's work is merged (or you're done with it), this worktree has done its job and there's no reason to keep favoring it. Your commits here live on their own branch and will NOT reach main on their own. When your work is done, the natural finish is to merge your branch into main YOURSELF — e.g. `git -C <main repo path> merge <this branch>` — and resolve any conflicts, exactly as you would on any other repo; that's how the work actually comes home. Do not just push this branch somewhere as a \"backup\" and leave it unmerged — an unmerged branch never reaches main on its own.",
+            "You are inside a separate working copy (a git worktree) — this happens when another terminal session is already active on this board, so VibeCodes gave you your own branch to avoid colliding with it. The MAIN project folder was recorded instead of this worktree path — that's correct. The ONE thing this protects: do not cd into the main folder (or from the main folder into this worktree) FOR THIS SAME REPO — hopping between a repo's two copies is what poisons the recorded folder. That's the whole rule: it does NOT mean you're confined here. Moving to a different project/repo entirely for unrelated work is always fine, and once this session's work is merged (or you're done with it), this worktree has done its job and there's no reason to keep favoring it. Your commits here live on their own branch and will NOT reach main on their own. When your work is done, the natural finish is to merge your branch into main YOURSELF — e.g. `git -C <main repo path> merge <this branch>` — and resolve any conflicts, exactly as you would on any other repo; that's how the work actually comes home. Do not just push this branch somewhere as a \"backup\" and leave it unmerged — an unmerged branch never reaches main on its own.",
         }
       : {}),
   };

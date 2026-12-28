@@ -457,23 +457,56 @@ describe("tierResolutionLine", () => {
     const line = tierResolutionLine(
       "frontier",
       { model: "opus", effort: "high" },
-      { model: "gpt-5.1-codex", effort: "high" }
+      { model: "gpt-5.1-codex", effort: "high" },
+      { model: "gemini-4-neon", effort: "high" }
     );
-    expect(line).toBe("Frontier → Opus (high) on Claude · gpt-5.1-codex (high) on Codex");
+    expect(line).toBe("Frontier → Opus (high) on Claude · gpt-5.1-codex (high) on Codex · Gemini Neon (high) on Antigravity");
   });
 
   it("capitalises the Claude alias but keeps the Codex model id exactly as configured (lowercase)", () => {
     const line = tierResolutionLine(
       "standard",
       { model: "sonnet", effort: "medium" },
-      { model: "gpt-5.1-codex-mini", effort: "medium" }
+      { model: "gpt-5.1-codex-mini", effort: "medium" },
+      { model: "gemini-helium", effort: "medium" }
     );
     expect(line).toContain("Sonnet (medium) on Claude");
     expect(line).toContain("gpt-5.1-codex-mini (medium) on Codex");
   });
 
   it("uses the tier's human label, not the raw stored value", () => {
-    const line = tierResolutionLine("cheap", { model: "haiku", effort: "low" }, { model: "gpt-5.1-codex-mini", effort: "low" });
+    const line = tierResolutionLine(
+      "cheap",
+      { model: "haiku", effort: "low" },
+      { model: "gpt-5.1-codex-mini", effort: "low" },
+      { model: "gemini-4-hydrogen", effort: "low" }
+    );
     expect(line.startsWith("Cheap →")).toBe(true);
+  });
+});
+
+describe("tierMismatchSentence for Antigravity", () => {
+  it("states what Antigravity's records show, by model name", () => {
+    expect(tierMismatchSentence("frontier", "gemini-4-hydrogen-low", "gemini-4-neon", "antigravity")).toBe(
+      "Tier not honored — this Frontier step defaults to Gemini Neon, but Antigravity's records show it ran on Gemini Hydrogen."
+    );
+  });
+
+  it("names the effort when only the effort is wrong", () => {
+    expect(tierMismatchSentence("frontier", "gemini-4-neon-low", "gemini-4-neon", "antigravity")).toContain(
+      "records show it ran on Gemini Neon (Low)."
+    );
+  });
+
+  it("explains a session started on a Claude model", () => {
+    expect(tierMismatchSentence("frontier", "claude-opus-5-5-high", "gemini-4-neon", "antigravity")).toBe(
+      "Tier not honored — this Frontier step defaults to Gemini Neon, but this session was started on a Claude model, and Antigravity can't use your tiers from one."
+    );
+  });
+
+  it("keeps the disclosure when the name is only what the orchestrator said", () => {
+    const sentence = tierMismatchSentence("cheap", "gemini-helium", "gemini-4-hydrogen", "antigravity");
+    expect(sentence).toContain("orchestrator reported running on Gemini Helium");
+    expect(sentence).toContain(TIER_ADHERENCE_DISCLOSURE);
   });
 });

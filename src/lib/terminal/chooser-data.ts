@@ -318,8 +318,9 @@ export function deriveChooserSections(
   // deduped away. `recentCandidates` is already sorted newest-ended-first, so
   // "first row seen per folder" is "newest per folder" for the id-less
   // collapse.
-  // Keyed per agent (card 69f2535f): Codex never reports a conversation id, so
-  // a cwd-only key let a newer id-less Claude row swallow every Codex row.
+  // Keyed per agent (card 69f2535f): a cwd-only key let a newer id-less Claude
+  // row swallow every Codex row. Codex sessions now report a conversation id
+  // (card ea6519ad), but older rows and sessions that never had a turn don't.
   const seenIdlessCwd = new Set<string>();
   const selected: (ChooserRegistryRow & { endedAt: string })[] = [];
   for (const r of recentCandidates) {

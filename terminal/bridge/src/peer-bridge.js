@@ -191,18 +191,33 @@ export function codexHookCurlConfig(port, secret) {
 }
 
 // Antigravity: command hooks in `<session folder>/.agents/hooks.json`, the same
-// command as Codex. No PreToolUse: an empty answer makes Antigravity deny the tool call.
-/** The text of Antigravity's hooks file. It holds only the env-var reference, no secret. */
-export function antigravityHooksJson() {
+// command as Codex. No message hook on PreToolUse: an empty answer makes Antigravity deny the
+// tool call. The one PreToolUse hook is the hand-off guard, which always prints a decision.
+/**
+ * The text of Antigravity's hooks file. It holds only the env-var reference, no secret.
+ * @param {{ guardCommand?: string | null, messages?: boolean }} [opts]
+ */
+export function antigravityHooksJson({ guardCommand = null, messages = true } = {}) {
   const e = { type: "command", command: CODEX_HOOK_COMMAND, timeout: HOOK_TIMEOUT_SECONDS };
   return JSON.stringify({
-    "vibecodes-messages": {
-      SessionStart: [e],
-      PreInvocation: [e],
-      PostInvocation: [e],
-      Stop: [e],
-      PostToolUse: [{ matcher: "*", hooks: [e] }],
-    },
+    ...(messages
+      ? {
+          "vibecodes-messages": {
+            SessionStart: [e],
+            PreInvocation: [e],
+            PostInvocation: [e],
+            Stop: [e],
+            PostToolUse: [{ matcher: "*", hooks: [e] }],
+          },
+        }
+      : {}),
+    ...(guardCommand
+      ? {
+          "vibecodes-model": {
+            PreToolUse: [{ matcher: "invoke_subagent", hooks: [{ type: "command", command: guardCommand, timeout: 10 }] }],
+          },
+        }
+      : {}),
   });
 }
 

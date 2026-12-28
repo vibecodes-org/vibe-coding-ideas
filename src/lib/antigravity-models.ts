@@ -4,7 +4,8 @@
 // one list and one validator. The bridge checks the chosen pair against the
 // Mac's own `agy models` again before launch, and says so if it isn't offered.
 
-import { validateCodexModelValue, type CodexModelValidation } from "@/lib/codex-models";
+import type { CodexModelValidation } from "@/lib/codex-models";
+import { isShellSafeModelId } from "@/lib/model-id-safety";
 
 export const ANTIGRAVITY_EFFORT_LEVELS = ["low", "medium", "high", "xhigh"] as const;
 export type AntigravityEffort = (typeof ANTIGRAVITY_EFFORT_LEVELS)[number];
@@ -60,7 +61,7 @@ export function isAntigravityEffort(value: unknown): value is AntigravityEffort 
 export function validateAntigravityModelValue(value: string): CodexModelValidation {
   if (value.trim().length === 0) return { ok: false, reason: "Enter an Antigravity model name." };
   // The name is passed to `agy --model`, so it must not look like an option.
-  if (value.startsWith("-") || !validateCodexModelValue(value).ok) {
+  if (value.startsWith("-") || !isShellSafeModelId(value)) {
     return { ok: false, reason: "That isn't a valid Antigravity model name." };
   }
   return { ok: true };
@@ -95,4 +96,43 @@ export function nextAntigravityEffort(
   const wanted = current ?? site ?? "medium";
   // Only the top level is ever missing, so the highest offered is the nearest.
   return levels.includes(wanted) ? wanted : levels[levels.length - 1];
+}
+
+/** The models a workflow level can use. The Orchestrators and the Claude models
+ *  are for a session, not for a level's helper. */
+export const ANTIGRAVITY_TIER_MODELS = KNOWN_ANTIGRAVITY_MODELS.filter((m) => m.value.startsWith("gemini-") && m.efforts.length > 0).map(
+  (m) => m.value
+);
+
+/** `effort` if the model has it, else the highest it offers (only the top one is ever missing). */
+export function antigravityEffortWithin(model: string, effort: AntigravityEffort): AntigravityEffort {
+  const levels = antigravityEffortsFor(model);
+  return levels.length === 0 || levels.includes(effort) ? effort : levels[levels.length - 1];
+}
+
+/** The `Model` value Antigravity accepts when it hands work to a helper, e.g.
+ *  "Gemini Neon (XHigh)". It writes "XHigh", not the screen's "X-High". */
+export function antigravityHandOffName(model: string, effort: AntigravityEffort): string {
+  return `${antigravityModelLabel(model)} (${effort === "xhigh" ? "XHigh" : EFFORT_NAMES[effort]})`;
+}
+
+/** The id Antigravity records for a turn, effort included, e.g. "gemini-4-neon-xhigh". */
+export function antigravityModelId(model: string, effort: AntigravityEffort): string {
+  return `${model}-${effort}`;
+}
+
+/** A recorded id back into model and effort, or null for one this list doesn't know. */
+export function parseAntigravityModelId(id: string): { model: string; effort: AntigravityEffort } | null {
+  for (const effort of ANTIGRAVITY_EFFORT_LEVELS) {
+    if (!id.endsWith(`-${effort}`)) continue;
+    const model = id.slice(0, -(effort.length + 1));
+    if (known(model)?.efforts.includes(effort)) return { model, effort };
+  }
+  return null;
+}
+
+/** "Gemini Neon (X-High)" for a recorded id; a model name or unknown id as it is known. */
+export function antigravityIdLabel(id: string): string {
+  const parsed = parseAntigravityModelId(id);
+  return parsed ? `${antigravityModelLabel(parsed.model)} (${EFFORT_NAMES[parsed.effort]})` : antigravityModelLabel(id);
 }

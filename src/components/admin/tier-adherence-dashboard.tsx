@@ -31,8 +31,8 @@ import {
   TIER_ADHERENCE_DISCLOSURE,
   MODEL_TIERS,
   modelTierLabel,
-  capitalizeModelName,
 } from "@/lib/constants";
+import { executedModelLabel } from "@/lib/executed-model";
 import { formatRelativeTime } from "@/lib/utils";
 
 type LoadState = "loading" | "error" | "ready";
@@ -229,7 +229,7 @@ export function TierAdherenceDashboard() {
                   </TableCell>
                   <TableCell>
                     <span className="text-xs">
-                      {row.executed_model ? capitalizeModelName(row.executed_model) : "—"}
+                      {row.executed_model ? executedModelLabel(row.executed_model) : "—"}
                     </span>
                   </TableCell>
                   <TableCell>

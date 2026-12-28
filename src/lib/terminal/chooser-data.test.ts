@@ -1054,6 +1054,15 @@ describe("deriveChooserSections — per-agent recent rules (card 69f2535f)", () 
     expect(recent.map((r) => r.sid)).toEqual(["codex-new"]);
   });
 
+  it("keeps both Codex rows in one folder once each has its own conversation id (card ea6519ad)", () => {
+    const rows = [
+      row({ sid: "codex-new", status: "ended", endedAt: ended(1), cwd: "/p/a", agent: "codex", claudeSessionId: "0199aaaa-0000-7000-8000-000000000001" }),
+      row({ sid: "codex-old", status: "ended", endedAt: ended(5), cwd: "/p/a", agent: "codex", claudeSessionId: "0199aaaa-0000-7000-8000-000000000002" }),
+    ];
+    const { recent } = deriveChooserSections(rows, IDEA_A, NOW);
+    expect(recent.map((r) => r.sid)).toEqual(["codex-new", "codex-old"]);
+  });
+
   it("applies RECENT_MAX per agent so a burst of Claude rows cannot push out Codex", () => {
     const rows = [
       ...Array.from({ length: RECENT_MAX + 3 }, (_, i) =>

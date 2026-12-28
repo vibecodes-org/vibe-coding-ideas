@@ -73,6 +73,11 @@ export type Database = {
            * Standard Codex pair; '__machine_default__' omits both flags. */
           terminal_codex_model: string | null;
           terminal_codex_effort: string | null;
+          /** Antigravity starting model and effort. NULL inherits the site
+           *  default, else the Standard level; '__machine_default__' sends
+           *  neither. */
+          terminal_antigravity_model: string | null;
+          terminal_antigravity_effort: string | null;
           /** Task d3de150c ("Terminal mode") — opt-in: fresh in-app terminal
            *  sessions launch with `claude --permission-mode auto`
            *  when true. Default false. Never applies to a resumed session,
@@ -147,6 +152,8 @@ export type Database = {
           terminal_model?: string | null;
           terminal_codex_model?: string | null;
           terminal_codex_effort?: string | null;
+          terminal_antigravity_model?: string | null;
+          terminal_antigravity_effort?: string | null;
           terminal_auto_accept?: boolean;
           terminal_remote_control?: boolean;
           terminal_effort?: string | null;
@@ -195,6 +202,8 @@ export type Database = {
           terminal_model?: string | null;
           terminal_codex_model?: string | null;
           terminal_codex_effort?: string | null;
+          terminal_antigravity_model?: string | null;
+          terminal_antigravity_effort?: string | null;
           terminal_auto_accept?: boolean;
           terminal_remote_control?: boolean;
           terminal_effort?: string | null;

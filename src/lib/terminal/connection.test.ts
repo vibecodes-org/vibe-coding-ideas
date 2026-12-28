@@ -19,6 +19,7 @@ import {
   parseBridgeVersionFrame,
   parseBridgeVersionHost,
   parseBridgeVersionConv,
+  parseBridgeVersionDropped,
   parseBridgeVersionE2ee,
   shouldDeclareLinkSilent,
   shouldDeclareAfterProbe,
@@ -660,6 +661,16 @@ describe("silent-link watchdog (fix/terminal-dock-heartbeat)", () => {
     expect(parseBridgeVersionFrame(frame)).toBe("0.3.3");
     expect(parseBridgeVersionHost(frame)).toBe("Nicks-MacBook-Pro");
     expect(parseBridgeVersionConv(frame)).toBe(CONV_ID);
+  });
+
+  it("parseBridgeVersionDropped reads what the shared encoder wrote, and nothing else", () => {
+    const frame = encodeSharedBridgeVersionFrame("0.4.19", null, null, false, ["auto", "model"]);
+    expect(parseBridgeVersionDropped(frame)).toEqual(["auto", "model"]);
+    expect(parseBridgeVersionFrame(frame)).toBe("0.4.19");
+    expect(parseBridgeVersionDropped(encodeSharedBridgeVersionFrame("0.4.19"))).toEqual([]);
+    expect(parseBridgeVersionDropped('{"t":"bridge-version","dropped":"auto"}')).toEqual([]);
+    expect(parseBridgeVersionDropped('{"t":"bridge-version","dropped":["rm -rf",1]}')).toEqual([]);
+    expect(parseBridgeVersionDropped('{"t":"bridge-version"')).toEqual([]);
   });
 
   it("parseBridgeVersionConv returns null when `conv` is absent (old bridge — graceful degrade)", () => {

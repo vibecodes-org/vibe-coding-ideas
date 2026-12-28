@@ -433,6 +433,15 @@ test("antigravityHooksJson: the five events, no PreToolUse, no secret", () => {
   assert.ok(!antigravityHooksJson().includes("127.0.0.1"));
 });
 
+// Card ea6519ad: the hand-off guard sits beside the message hooks, or alone when messaging is off.
+test("antigravityHooksJson: the model guard is a PreToolUse hook on invoke_subagent only", () => {
+  const guard = { matcher: "invoke_subagent", hooks: [{ type: "command", command: "guard-cmd", timeout: 10 }] };
+  const both = JSON.parse(antigravityHooksJson({ guardCommand: "guard-cmd" }));
+  assert.deepEqual(both["vibecodes-model"], { PreToolUse: [guard] });
+  assert.equal(both["vibecodes-messages"].PreToolUse, undefined);
+  assert.deepEqual(JSON.parse(antigravityHooksJson({ guardCommand: "guard-cmd", messages: false })), { "vibecodes-model": { PreToolUse: [guard] } });
+});
+
 // Card 1139: a Codex helper (spawned subagent) keeps running tools after the
 // main turn ended. Its tool hooks must not flip the tab back to busy, or the
 // tab stays "busy" until the next real turn and messages wait for ever.

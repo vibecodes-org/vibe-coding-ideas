@@ -357,10 +357,11 @@ describe("buildLaunchDeepLink with remoteControl (task 5c8969cc)", () => {
     expect(base).not.toContain("remoteControl");
   });
 
-  it("is never emitted alongside agent=codex", () => {
+  it("rides a codex link too (card 1187: one switch for every agent)", () => {
     const url = buildLaunchDeepLink({ ...SAMPLE, agent: "codex", remoteControl: true });
     expect(url).toContain("agent=codex");
-    expect(url).not.toContain("remoteControl");
+    expect(url).toContain("&remoteControl=1");
+    expect(parseLaunchDeepLink(url)?.remoteControl).toBe(true);
   });
 
   it("TS and shared builders produce the identical string (every agent x on/off, every param set)", () => {
@@ -757,7 +758,6 @@ describe("antigravity deep link", () => {
       ideaTitle: "A reasonably long board title for a real project",
       mode: "existing",
       repoUrl: null,
-      newProject: null,
       taskId: "33333333-4444-5555-6666-777777777777",
     });
     const params = {

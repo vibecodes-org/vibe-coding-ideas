@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AGENT_LABEL, CODEX_SETTINGS_LINE, CODEX_SIGNIN_HINT, resumeConfirmLine, agentDedupeToast, hiddenRunningLine } from "./agent-copy";
+import { AGENT_LABEL, CODEX_SIGNIN_HINT, agentSessionTitle, resumeConfirmLine, agentDedupeToast, hiddenRunningLine } from "./agent-copy";
 
 describe("AGENT_LABEL", () => {
   it("names both agents exactly per the copy sheet (design §10)", () => {
@@ -8,10 +8,23 @@ describe("AGENT_LABEL", () => {
   });
 });
 
-describe("CODEX_SETTINGS_LINE / CODEX_SIGNIN_HINT", () => {
-  it("are non-empty, stable strings (byte-for-byte copy sheet values)", () => {
-    expect(CODEX_SETTINGS_LINE).toBe("Codex uses its own model and permission settings.");
+describe("CODEX_SIGNIN_HINT", () => {
+  it("says which account Codex signs in with", () => {
     expect(CODEX_SIGNIN_HINT).toMatch(/ChatGPT/);
+  });
+});
+
+describe("agentSessionTitle (card 1187)", () => {
+  it("says the same thing about each agent", () => {
+    expect(agentSessionTitle("claude")).toBe(
+      "This session runs Claude Code. The model follows your Model Tiers for each workflow step; permissions are Claude Code's own settings.",
+    );
+    expect(agentSessionTitle("codex")).toBe(
+      "This session runs Codex (OpenAI). The model and reasoning effort follow your Model Tiers for each workflow step; permissions are Codex's own settings.",
+    );
+    expect(agentSessionTitle("antigravity")).toBe(
+      "This session runs Antigravity (Google). The model and reasoning effort follow your Model Tiers for each workflow step; permissions are Antigravity's own settings.",
+    );
   });
 });
 

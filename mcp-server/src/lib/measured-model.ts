@@ -3,6 +3,7 @@
 // that differs from what the user's settings asked for.
 
 import type { StepUsage } from "../../../src/lib/step-cost/usage-schema";
+import { antigravityIdLabel, antigravityModelId, parseAntigravityModelId, type AntigravityEffort } from "../../../src/lib/antigravity-models";
 
 export type ModelFamily = "opus" | "sonnet" | "haiku" | "fable";
 
@@ -27,23 +28,66 @@ export function modelFamily(name: string | null | undefined): ModelFamily | null
  * step itself) or an older line without the field: every row counts.
  */
 export function mainMeasuredModel(usage: Pick<StepUsage, "models"> | null | undefined): ModelFamily | null {
+  return mostOutput(usage, modelFamily);
+}
+
+/**
+ * The same rule for an Antigravity step, keeping the exact recorded id: it
+ * carries the effort, so it is compared whole. "unknown" is a turn with no
+ * model on record.
+ */
+export function mainMeasuredAntigravityId(usage: Pick<StepUsage, "models"> | null | undefined): string | null {
+  return mostOutput(usage, (model) => (model === "unknown" ? null : model));
+}
+
+function mostOutput<K extends string>(
+  usage: Pick<StepUsage, "models"> | null | undefined,
+  keyOf: (model: string) => K | null
+): K | null {
   if (!usage?.models?.length) return null;
   const helperOnly = usage.models.some((m) => (m.helper_output_tokens ?? 0) > 0);
-  const totals = new Map<ModelFamily, number>();
+  const totals = new Map<K, number>();
   for (const m of usage.models) {
-    const fam = modelFamily(m.model);
-    if (!fam) continue;
-    totals.set(fam, (totals.get(fam) ?? 0) + (helperOnly ? (m.helper_output_tokens ?? 0) : m.output_tokens));
+    const key = keyOf(m.model);
+    if (!key) continue;
+    totals.set(key, (totals.get(key) ?? 0) + (helperOnly ? (m.helper_output_tokens ?? 0) : m.output_tokens));
   }
-  let best: ModelFamily | null = null;
+  let best: K | null = null;
   let bestTokens = -1;
-  for (const [fam, tokens] of totals) {
+  for (const [key, tokens] of totals) {
     if (tokens > bestTokens) {
-      best = fam;
+      best = key;
       bestTokens = tokens;
     }
   }
   return best;
+}
+
+/**
+ * The comment and session notice when an Antigravity step's recorded id is not
+ * the model and effort the claim asked for. Null when it is, or when the id is
+ * one we don't know (that shows as "not confirmed", not as a mismatch).
+ */
+export function antigravityMismatch(
+  measuredId: string | null,
+  askedModel: string,
+  askedEffort: AntigravityEffort
+): { comment: string; notice: string } | null {
+  const ran = measuredId ? parseAntigravityModelId(measuredId) : null;
+  if (!measuredId || !ran || (ran.model === askedModel && ran.effort === askedEffort)) return null;
+  const got = antigravityIdLabel(measuredId);
+  const wanted = antigravityIdLabel(antigravityModelId(askedModel, askedEffort));
+  const stated = `This step ran on ${got}, not ${wanted} as your settings ask.`;
+  if (ran.model.startsWith("claude-")) {
+    return {
+      comment: `${stated} Antigravity can use your level settings only in a session that runs on a Gemini model; start the next session on one.`,
+      notice: `This step ran on ${got}: this session is on a Claude model, so its helpers can't use Gemini models. Tell the user to start the next session on a Gemini model. Don't report ${wanted} as unavailable.`,
+    };
+  }
+  return {
+    comment: `${stated} Later steps will be told to use the model your settings ask for; if it happens again, update the VibeCodes Mac app and restart the session.`,
+    notice: `This step's helper ran on ${got} but your settings ask for ${wanted}. From now on, when you hand work to a board helper, pass the exact Model text the claim gives. If it still runs on another model, tell the user to update the VibeCodes Mac app and restart the session.`,
+  };
 }
 
 /**

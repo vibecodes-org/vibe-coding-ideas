@@ -240,8 +240,37 @@ export default function LaunchingClaudeCodePage() {
             </li>
           </ul>
           <p className="mt-4 text-muted-foreground">
-            Codex sessions never run in an isolated git worktree — they
-            always work directly in the recorded project folder.
+            A Codex session gets the same extras as a Claude Code one in the
+            browser terminal: its{" "}
+            <strong className="text-foreground">own copy of the files</strong>{" "}
+            when another session is already working in the project,{" "}
+            <strong className="text-foreground">auto mode</strong> (
+            <strong className="text-foreground">Start in auto mode</strong> in
+            Settings; a second Codex check approves or refuses anything beyond
+            editing the project&apos;s files, and you can change it in a
+            running session with{" "}
+            <code className="rounded bg-muted px-1.5 py-0.5 text-xs">/permissions</code>
+            ) and{" "}
+            <strong className="text-foreground">Remote Control</strong> (below).
+            A Terminal window launch has none of these. On a Windows PC, Codex
+            has no Remote Control yet.
+          </p>
+          <h3 className="mb-3 mt-6 text-lg font-medium">Codex on your phone</h3>
+          <p className="mb-4 text-muted-foreground">
+            Turn on{" "}
+            <strong className="text-foreground">Start with Remote Control on</strong>{" "}
+            in Settings and every Codex session you start on that Mac joins one
+            shared connection. You link your phone once: the first session
+            shows a code, and you open ChatGPT on your phone, choose Codex, add
+            a computer and enter it. After that each session just appears
+            there, with its own model, settings and messages.
+          </p>
+          <p className="text-muted-foreground">
+            When you stop a session its work stops too, and its conversations
+            are put away so your phone can&apos;t carry them on. Reopen it from
+            VibeCodes to bring them back. It needs Codex signed in with your
+            ChatGPT account. If Remote Control can&apos;t be turned on, the
+            session starts without it and says so.
           </p>
         </section>
 
@@ -278,15 +307,30 @@ export default function LaunchingClaudeCodePage() {
             </li>
           </ul>
           <p className="mt-4 text-muted-foreground">
-            What is different for now: Antigravity always works directly in
-            your project folder (no separate copy for a second session, like
-            Codex), has no Terminal window launch, and has no auto-accept,
-            Remote Control or memory-limit setting. New sessions start on
-            Antigravity&apos;s own default model; the model and effort
-            settings on this page do not apply to it. VibeCodes keeps
+            Antigravity gets the same extras as Claude Code: its{" "}
+            <strong className="text-foreground">own copy of the files</strong>{" "}
+            when another session is already working in the project,{" "}
+            <strong className="text-foreground">auto mode</strong> (it approves
+            routine edits and commands itself and still asks before anything it
+            can&apos;t undo),{" "}
+            <strong className="text-foreground">Remote Control</strong> (it
+            shows its own link in the terminal), a{" "}
+            <strong className="text-foreground">starting model and effort</strong>{" "}
+            and its own{" "}
+            <strong className="text-foreground">model for each workflow tier</strong>{" "}
+            (both under Settings → Model Tiers → Antigravity).
+          </p>
+          <p className="mt-4 text-muted-foreground">
+            What is still different: it has no Terminal window launch and no
+            memory-limit setting. Effort runs from Low to X-High. Tiers use the
+            Gemini models only, so a session started on a Claude model runs its
+            steps on that Claude model, and the card says so. Choosing a model
+            for each step needs a personal Google account, according to
+            Antigravity&apos;s own notes, and a helper&apos;s permission
+            request disappears after 60 seconds. VibeCodes keeps
             Antigravity&apos;s paid credits switched off for these sessions.
-            Its steps show &quot;not measured&quot; for cost, because
-            Antigravity does not report it.
+            Its steps show token counts but no money, because the price list
+            has no Antigravity models yet.
           </p>
         </section>
 
@@ -341,12 +385,9 @@ export default function LaunchingClaudeCodePage() {
               <strong className="text-foreground">
                 Automatic worktree isolation
               </strong>{" "}
-              — your second and later concurrent sessions on the same repo
-              each get their own private git worktree (Claude Code&apos;s own{" "}
-              <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                --worktree
-              </code>{" "}
-              mode: a full copy under{" "}
+              — your second and later concurrent sessions on the same repo,
+              whether Claude Code, Codex or Antigravity, each get their own
+              private git worktree (a full copy under{" "}
               <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
                 &lt;repo&gt;/.claude/worktrees/&lt;session-id&gt;
               </code>
@@ -354,8 +395,8 @@ export default function LaunchingClaudeCodePage() {
               same files. Your first/only session keeps working in the repo
               folder itself, unchanged — and the folder VibeCodes remembers
               for the project is always the repo itself, never one of those
-              copies. This also counts a Claude Code or Codex session you
-              started yourself, for example in Terminal: if one is already
+              copies. This also counts a Claude Code, Codex or Antigravity
+              session you started yourself, for example in Terminal: if one is already
               working in the project folder on that Mac when VibeCodes starts
               a session, the new session gets its own copy. A session you
               start by hand after an in-app one is not moved, so start it
@@ -388,6 +429,20 @@ export default function LaunchingClaudeCodePage() {
               once this session&apos;s changes are merged (or you&apos;re
               simply done with it), the worktree has done its job — there is
               nothing left to protect.
+            </li>
+            <li>
+              <strong className="text-foreground">Copies are tidied away</strong>{" "}
+              — when a session ends, its copy is removed straight away if
+              nothing in it could be lost. Anything not yet saved to GitHub is
+              kept, and so is a copy with a program still running in it or
+              with a file that exists only there, such as your own settings
+              file. A session that is still running, or has only lost its
+              connection, hasn&apos;t ended. Copies made by Claude Code&apos;s
+              helpers are cleared the same way once their session has ended.
+              Reopen a session whose copy was removed and the copy is set up
+              again, though installed packages may need installing again.
+              Copies you made yourself are never touched, and on a Windows PC
+              copies aren&apos;t tidied away yet.
             </li>
             <li>
               <strong className="text-foreground">My sessions</strong> — the
@@ -702,15 +757,15 @@ export default function LaunchingClaudeCodePage() {
           <div className="rounded-xl border border-border bg-muted/30 p-6">
             <p className="text-sm text-muted-foreground">
               Choose which model a new in-browser session starts on, and how
-              hard it thinks, for Claude Code and for Codex (not Antigravity) under{" "}
-              <strong className="text-foreground">
-                Settings → Model Tiers → Terminal sessions
-              </strong>
-              . <strong className="text-foreground">Default</strong> uses the
+              hard it thinks, for Claude Code, Codex and Antigravity under{" "}
+              <strong className="text-foreground">Settings → Model Tiers</strong>
+              , on each agent&apos;s own tab.{" "}
+              <strong className="text-foreground">Default</strong> uses the
               site&apos;s choice. For Claude Code the model applies to new
               sessions and the effort to new and resumed ones; resumed sessions
-              keep the model they were already on. Codex keeps its model and
-              effort together as one pair and applies them to new sessions.
+              keep the model they were already on. Codex and Antigravity keep
+              their model and effort together as one pair and apply them to new
+              sessions.
               In a Claude Code session you can change them any time by typing{" "}
               <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
                 /model
@@ -737,7 +792,7 @@ export default function LaunchingClaudeCodePage() {
               summarises the conversation so far and carries on. Pick the size
               for Claude Code and for Codex under{" "}
               <strong className="text-foreground">
-                Settings → Model Tiers → Terminal sessions
+                Settings → Model Tiers
               </strong>
               . <strong className="text-foreground">Default</strong> uses the
               site&apos;s choice, or the agent&apos;s own size if the site has

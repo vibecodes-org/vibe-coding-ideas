@@ -2,6 +2,9 @@
 // e16d69e8). Run: cd terminal/bridge && node --test   (or: npm test)
 import { test } from "node:test";
 import path from "node:path";
+import fs from "node:fs";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { expectedOwnAgentHooks } from "../../shared/own-agent-hook.mjs";
 import {
@@ -308,6 +311,7 @@ test("promptOffCommandLine leaves windows, explicit commands and empty prompts a
 });
 
 import { antigravityAgentFiles, antigravityLaunchFlags, antigravitySettingsJson, wantsSessionAgents as wantsAgentsAg } from "./session-agents.js";
+import { ANTIGRAVITY_GUARD_FILE, antigravityGuardCommand, antigravityGuardScript } from "./session-agents.js";
 
 test("antigravity: the prompt goes after -i as a pointer, and the folder is passed once by the launch flags", () => {
   const r = promptOffCommandLine({ ...OFF, agent: "antigravity" });
@@ -321,12 +325,63 @@ test("antigravity on Windows keeps the prompt inline after -i", () => {
   assert.deepEqual(r, { prompt: OFF.prompt, flags: ["-i"], fileText: null });
 });
 
-test("antigravity agent files: inherit the session model, quoted header, under .agents/agents", () => {
+test("antigravity agent files: no model line, the working tools, quoted header, under .agents/agents", () => {
   const files = antigravityAgentFiles({ agents: { "vc-reviewer": { description: 'Reviews: "code"\nfast', prompt: "Be careful." } } });
   assert.equal(files.length, 1);
   assert.equal(files[0].relPath, ".agents/agents/vc-reviewer.md");
-  assert.equal(files[0].text, '---\nname: "vc-reviewer"\ndescription: "Reviews: \\"code\\"\\nfast"\nmodel: inherit\n---\n\nBe careful.\n');
+  assert.equal(
+    files[0].text,
+    '---\nname: "vc-reviewer"\ndescription: "Reviews: \\"code\\"\\nfast"\ntools: [read_file, edit_file, write_file, run_command, manage_task, search_web]\n---\n\nBe careful.\n',
+  );
   assert.equal(antigravityAgentFiles(null), null);
+});
+
+// Card ea6519ad: a "model:" line beats the model named at hand-off, so none is ever written.
+test("antigravity agent files: never a model line, even when the definition carries one; read-only gets no editing tool", () => {
+  const files = antigravityAgentFiles({
+    agents: { "vc-reader": { description: "d", prompt: "p", model: "gemini-4-neon", disallowedTools: ["Edit", "Write", "NotebookEdit"] } },
+  });
+  assert.ok(!/^model:/m.test(files[0].text));
+  assert.match(files[0].text, /^tools: \[read_file, run_command, manage_task, search_web\]$/m);
+});
+
+// Card ea6519ad: a board helper handed no "Model" would silently run on the session's model.
+function runGuard(input) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vc-guard-it's "));
+  try {
+    fs.writeFileSync(path.join(dir, ANTIGRAVITY_GUARD_FILE), antigravityGuardScript());
+    // As Antigravity runs it: `sh -c`, from the folder holding hooks.json.
+    const out = execFileSync("sh", ["-c", antigravityGuardCommand(process.execPath)], { cwd: dir, input, encoding: "utf8" });
+    return JSON.parse(out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+const handOff = (args) => JSON.stringify({ hookEventName: "PreToolUse", toolCall: { name: "invoke_subagent", args } });
+
+test("antigravity guard: a board helper with no Model is refused with what to do", { skip: process.platform === "win32" }, () => {
+  for (const args of [{ TypeName: "vc-atlas-1", Prompt: "p" }, { TypeName: "vc-atlas-1", Model: "  " }, { TypeName: "vc-atlas-1", Prompt: 'say "Model": yes' }]) {
+    const answer = runGuard(handOff(args));
+    assert.equal(answer.decision, "deny");
+    assert.match(answer.reason, /Pass Model exactly as the claim gives it/);
+  }
+});
+
+test("antigravity guard: a Model (or inherit), another helper type and unreadable input are all allowed, never a blank answer", { skip: process.platform === "win32" }, () => {
+  for (const input of [
+    handOff({ TypeName: "vc-atlas-1", Model: "Gemini Neon (High)" }),
+    handOff({ TypeName: "vc-atlas-1", Model: "inherit" }),
+    handOff({ TypeName: "research", Prompt: 'use "TypeName":"vc-x"' }),
+    "not json",
+    "",
+  ]) {
+    assert.deepEqual(runGuard(input), { decision: "allow" });
+  }
+});
+
+test("antigravity guard: still answers when the program can't run", { skip: process.platform === "win32" }, () => {
+  const out = execFileSync("sh", ["-c", antigravityGuardCommand("/nonexistent/node")], { input: "{}", encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] });
+  assert.deepEqual(JSON.parse(out), { decision: "allow" });
 });
 
 test("antigravity settings: board tools allowed for this session, paid credits off, never skip-permissions", () => {

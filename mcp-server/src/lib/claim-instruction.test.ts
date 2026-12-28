@@ -220,6 +220,7 @@ describe("buildClaimInstruction", () => {
 
   // Card 1064, AC4.1: Codex and Antigravity text is unchanged (the Codex hashes were updated on purpose by cards 1132 and 1133). Checked against the
   // pre-change build over 192 input combinations; these hashes pin it from now on.
+  // The Antigravity hashes were updated on purpose by card ea6519ad (steps 3 and 5 now pass a model).
   it("pins the Codex and Antigravity instruction text with hashes", () => {
     const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
     const rich = {
@@ -240,8 +241,8 @@ describe("buildClaimInstruction", () => {
       [
         "46edc9fa8acbe1b5",
         "8140b50e79a8bb21",
-        "04ad62e791c5585a",
-        "d5e2e92bef312cc2",
+        "7aa0f95dde64bbd3",
+        "fa9a11daf6503958",
       ]
     `);
   });
@@ -262,11 +263,19 @@ describe("buildClaimInstruction", () => {
         "81d6e9386b65aaac",
         "8e3e9e2344f59d31",
         "adcd577fb3dbcc51",
-        "0778d49927406c5c",
-        "ff99f06f7161cbef",
-        "54097a3abbdbb069",
+        "d88439a8c6e29a5d",
+        "f073f97f47fdb4bd",
+        "bc718bffa603b4f1",
       ]
     `);
+  });
+
+  // Card ea6519ad: the model and effort are passed when the work is handed over.
+  it("has the Antigravity orchestrator set the helper's Model and report what it ran on", () => {
+    const text = build({ agent: "antigravity" });
+    expect(text).toContain('set its "Model" to exactly the text the MODEL line above gives, or "inherit" when there is none');
+    expect(text).toContain("Report the model the subagent actually ran on as model_used");
+    expect(text).not.toContain("the model the session is actually running on");
   });
 
   it("writes Claude's hand-off without capital-letter commands (card 1177)", () => {

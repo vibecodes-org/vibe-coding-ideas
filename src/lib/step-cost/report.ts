@@ -4,6 +4,7 @@
 // runs of its earlier versions. Pure: the server action fetches the rows, this
 // turns them into the report.
 
+import { parseAntigravityModelId } from "@/lib/antigravity-models";
 import { priceKey, usageCost, type ModelUsage } from "./pricing";
 
 export interface ReportStepRow {
@@ -306,6 +307,13 @@ export function stepCostsFor(
   return { stepCost, unpricedModels };
 }
 
+/** "opus · high". An Antigravity id already ends in its effort, so that comes off first. */
+function modelAndEffort(r: ReportStepRow): string {
+  const model = parseAntigravityModelId(r.executed_model!)?.model ?? r.executed_model!;
+  const effort = r.reasoning_effort_used;
+  return effort && effort !== "unknown" ? `${model} · ${effort}` : model;
+}
+
 export function buildStepPerformanceReport(input: ReportInput): StepPerformanceReport {
   const runs = new Map(input.runs.map((r) => [r.id, r]));
   const templates = new Map(input.templates.map((t) => [t.id, t]));
@@ -403,7 +411,7 @@ export function buildStepPerformanceReport(input: ReportInput): StepPerformanceR
         medianMinutes: median(rows.map(minutes).filter((m): m is number => m !== null)),
         medianCost: median(costs),
         costRuns: costs.length,
-        model: mode(rows.filter((r) => r.executed_model).map((r) => (r.reasoning_effort_used && r.reasoning_effort_used !== "unknown" ? `${r.executed_model} · ${r.reasoning_effort_used}` : r.executed_model!))),
+        model: mode(rows.filter((r) => r.executed_model).map(modelAndEffort)),
         chip,
       };
     };

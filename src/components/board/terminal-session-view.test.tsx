@@ -1827,3 +1827,34 @@ describe("TerminalSessionView - approval bar placement (card 688)", () => {
     expect(screen.queryByTestId("offer-x")).not.toBeInTheDocument();
   });
 });
+
+describe("TerminalSessionView — what an older helper left out (card ea6519ad)", () => {
+  const LINE =
+    "Your VibeCodes Mac app is too old to give Codex its own copy, so this session is sharing the project folder.";
+
+  function installOlderHelper(leftOutNotices: string[]) {
+    installMockSession();
+    const base = mockedUseTerminalSession.getMockImplementation()!;
+    mockedUseTerminalSession.mockImplementation((...args) => ({
+      ...base(...args),
+      helperVersion: "0.4.0",
+      leftOutNotices,
+    }));
+  }
+
+  it("shows the line above the terminal with the usual update button, instead of the general nudge", () => {
+    installOlderHelper([LINE]);
+    renderEndedView();
+    expect(screen.getByText(LINE)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Update now" })).toHaveLength(1);
+    expect(screen.queryByText(/Update your terminal helper/)).not.toBeInTheDocument();
+  });
+
+  it("can be dismissed, and the general nudge comes back", () => {
+    installOlderHelper([LINE]);
+    renderEndedView();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss update notice" }));
+    expect(screen.queryByText(LINE)).not.toBeInTheDocument();
+    expect(screen.getByText(/Update your terminal helper/)).toBeInTheDocument();
+  });
+});

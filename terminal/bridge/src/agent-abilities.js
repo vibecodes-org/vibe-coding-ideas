@@ -16,6 +16,31 @@ const AUTO_HELP = {
   antigravity: /^\s*--mode\s[^\n]*\bauto\b/m,
 };
 const REMOTE_HELP = { codex: flag("--remote"), antigravity: flag("--remote-control") };
+const CODEX_INLINE_HELP = flag("--no-alt-screen");
+
+/**
+ * Run the program for `checkAgentOptions`. `agy --help` prints to stderr, so
+ * both streams are read. Null when it couldn't be run or didn't finish in time.
+ * @param {{ execFile: Function, target: (args: string[]) => { file: string, args: string[] | string }, env: object }} how
+ * @returns {(args: string[], timeoutMs: number) => Promise<string | null>}
+ */
+export function programRunner({ execFile, target, env }) {
+  return (args, timeoutMs) =>
+    new Promise((resolve) => {
+      const t = target(args);
+      const verbatim = typeof t.args === "string";
+      const child = execFile(
+        t.file,
+        verbatim ? [t.args] : t.args,
+        { env, timeout: timeoutMs, maxBuffer: 1024 * 1024, windowsHide: true, windowsVerbatimArguments: verbatim },
+        (err, stdout, stderr) => {
+          const text = `${stdout ?? ""}\n${stderr ?? ""}`;
+          resolve(err && (err.killed || typeof err.code === "string") ? null : text);
+        },
+      );
+      child?.stdin?.end();
+    });
+}
 
 /** Whether `agy models` offers this model at this level (an Orchestrator has none). */
 export function antigravityModelOffered(listing, model, effort) {
@@ -29,7 +54,8 @@ export function antigravityModelOffered(listing, model, effort) {
  * @param {{ agent: string, auto?: boolean, remoteControl?: boolean, model?: string | null, effort?: string | null,
  *   run: (args: string[], timeoutMs: number) => Promise<string | null> }} p
  *   `run` answers what the program printed, or null when it couldn't be run.
- * @returns {Promise<{ auto: boolean, remoteControl: boolean, model: boolean, dropped: ("auto" | "remote-control" | "model")[] }>}
+ * @returns {Promise<{ auto: boolean, remoteControl: boolean, model: boolean, dropped: ("auto" | "remote-control" | "model")[], inline?: boolean }>}
+ *   `inline`: this Codex can start without its full screen, so a note above it stays visible.
  */
 export async function checkAgentOptions({ agent, auto = false, remoteControl = false, model = null, effort = null, run }) {
   const checked = agent === "codex" || agent === "antigravity";
@@ -49,5 +75,6 @@ export async function checkAgentOptions({ agent, auto = false, remoteControl = f
   if (auto && !result.auto) result.dropped.push("auto");
   if (remoteControl && !result.remoteControl) result.dropped.push("remote-control");
   if (model && !result.model) result.dropped.push("model");
+  if (agent === "codex" && result.dropped.length > 0) result.inline = CODEX_INLINE_HELP.test(help ?? "");
   return result;
 }

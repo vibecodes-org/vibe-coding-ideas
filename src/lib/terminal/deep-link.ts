@@ -199,12 +199,13 @@ export interface LaunchDeepLinkParams {
   /**
    * Task 5c8969cc ("Start with Remote Control on") — set only when the
    * launching user's terminal_remote_control preference is on. Only ever the
-   * literal `1` on the wire, omitted entirely when false, and never sent
-   * alongside `agent=codex`. Unlike `model`/`permissionMode`/`worktree` it
+   * literal `1` on the wire, omitted entirely when false, and sent for every
+   * agent. Unlike `model`/`permissionMode`/`worktree` it
    * may ride fresh AND resume links: the bridge inserts `--remote-control`
    * immediately after `claude` on every Claude branch, and puts it last on
-   * every Antigravity one (see terminal/bridge/src/resume-cmd.js). An old helper ignores it and starts
-   * without Remote Control. Not secret, so redactDeepLinkToken leaves it
+   * every Antigravity one (see terminal/bridge/src/resume-cmd.js); a Codex session
+   * is shared through the bridge's own Codex server. An old helper ignores it for
+   * Codex and starts without Remote Control. Not secret, so redactDeepLinkToken leaves it
    * alone.
    */
   remoteControl?: boolean;
@@ -303,8 +304,8 @@ export function buildLaunchDeepLink({
   // permissionMode. Only ever the literal "1"; omitted entirely when falsy
   // (no version-skew risk for an old bridge/helper).
   if (worktree) parts.push(`worktree=1`);
-  // Task 5c8969cc: only ever the literal "1"; never alongside agent=codex.
-  if (remoteControl === true && agent !== "codex") parts.push(`remoteControl=1`);
+  // Task 5c8969cc: only ever the literal "1", for every agent (card 1187).
+  if (remoteControl === true) parts.push(`remoteControl=1`);
   // Codex support (FR-1): only ever the literal "codex" is put on the wire —
   // "claude" (the default) is OMITTED, not encoded, so an absent/"claude"
   // launch is byte-identical to before this field existed (AC-1).

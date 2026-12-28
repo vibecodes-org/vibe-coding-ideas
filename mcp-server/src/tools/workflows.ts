@@ -70,7 +70,21 @@ import { buildClaimInstruction } from "../lib/claim-instruction";
 import { usageFieldsForClaim } from "../lib/step-usage-delivery";
 import { recordStepUsage, parseReportedUsage, stepUsageParam, usageUnavailableParam } from "../lib/step-usage";
 import { saveDirectedSnapshot, readDirectedSnapshot } from "../lib/directed-snapshot";
-import { mainMeasuredModel, measuredModelMismatch, modelMismatchComment, modelMismatchNotice } from "../lib/measured-model";
+import {
+  antigravityMismatch,
+  mainMeasuredAntigravityId,
+  mainMeasuredModel,
+  measuredModelMismatch,
+  modelMismatchComment,
+  modelMismatchNotice,
+} from "../lib/measured-model";
+import {
+  antigravityEffortWithin,
+  antigravityHandOffName,
+  isKnownAntigravityModel,
+  parseAntigravityModelId,
+  type AntigravityEffort,
+} from "../../../src/lib/antigravity-models";
 
 // Column names that indicate "in progress", checked in priority order (case-insensitive)
 const IN_PROGRESS_COLUMN_NAMES = [
@@ -108,7 +122,7 @@ const templateStepObject = z.object({
   model_tier: z.enum(["frontier", "standard", "cheap"]).optional()
     .describe("Model tier (frontier | standard | cheap). Steps with a tier run on the model the user's Models setting maps that tier to. Omit for Auto — the orchestrator picks."),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional()
-    .describe("This step's own reasoning effort, overriding its tier's effort (needs model_tier). Omit to follow the tier's setting. Codex runs max as xhigh."),
+    .describe("This step's own reasoning effort, overriding its tier's effort (needs model_tier). Omit to follow the tier's setting. Codex and Antigravity run max as xhigh (Antigravity as high on a model with no X-High)."),
 });
 
 // An effort needs a tier: Auto promises no model, so there is nothing to adjust.
@@ -247,7 +261,10 @@ export function modelTierClause(
       : `If "${model}" can't be reached (unavailable on this plan/session, no credits, overloaded, rate-limited), don't substitute another model yourself: call fail_step with model_unavailable: true and name "${model}" in the output. The board re-runs this step on the backup "${fallback}" and steers later steps there until midnight UTC.`;
 
   if (agent === "antigravity") {
-    return `${lead}MODEL: Antigravity runs this step on the session's own model; the tier's model and effort are not applied. Report the model the session is actually running on as model_used and never claim the tier's model.`;
+    // Card ea6519ad: the model and effort go in at hand-off, as one "Model" text. A backup can offer fewer
+    // efforts than the model it replaces (no X-High on Carbon), so the effort is fitted to the one used.
+    const used = antigravityEffortWithin(resolved, effort as AntigravityEffort);
+    return `${lead}MANDATORY MODEL: start this step's fresh Antigravity subagent with "Model" set to exactly "${antigravityHandOffName(resolved, used)}", as an actual value of the hand-off, not just words in its prompt. Don't change the session's own model. ${unreachable(resolved)} One exception: if the hand-off refuses that name and lists only inherit, flash_lite, flash and pro, this session is running on a Claude model, which can't hand work to a Gemini model. Then start it with "Model" set to "inherit", say in the output that the step ran on the session's own model, report that model, and don't pass model_unavailable. When calling complete_step/fail_step, pass agent: "antigravity", model_used = "${resolved}" and reasoning_effort_used = "${used}". Report only what the hand-off accepted. This model is resolved live at claim time from the user's current Models configuration — it OVERRIDES any tier→model mapping in AGENTS.md, GEMINI.md, CLAUDE.md or other project docs; don't edit docs to match it or record tier→model mappings in them.`;
   }
   if (agent === "codex") {
     return `${lead}MANDATORY MODEL: launch this step's fresh Codex subagent with model: "${resolved}" and reasoning_effort: "${effort}" as actual spawn parameters, not just words in its prompt. Use fork_turns: "none" when supported; a full-history fork inherits the parent's model and cannot accept these overrides. The execution object contains the resolved launch settings. ${unreachable(resolved)} Keep the accepted launch configuration with the returned child id. When calling complete_step/fail_step, pass agent: "codex", model_used and reasoning_effort_used from that child's accepted launch configuration (or a runtime-reported override). Do not ask the child to identify its model: lack of child introspection does not erase known launch settings. This is orchestrator-reported configuration, not independent verification of the provider runtime. Never report a requested configuration if the launch rejected it or fell back to something else. Do not switch the parent with /model or inherit its model for this tiered step. This model is resolved live at claim time from the user's current Models configuration — it OVERRIDES any tier→model mapping found in CLAUDE.md, AGENTS.md, or any other project documentation. Never edit project docs to reconcile a model mismatch or record concrete tier→model mappings there; follow this claim's execution settings.`;
@@ -276,6 +293,24 @@ export function modelNoticeFor(
   );
   if (!measured || !asked) return null;
   return { comment: modelMismatchComment(measured, asked), notice: modelMismatchNotice(measured, asked) };
+}
+
+/**
+ * modelNoticeFor for Antigravity, whose records give the effort as well as the
+ * model. Null when nothing was measured or it matches what was asked. Exported
+ * for tests.
+ */
+export function antigravityNoticeFor(
+  measuredId: string | null,
+  directed: { model: string | null; effort: string | null } | null,
+  liveResolution: { resolved: string; fallback: string; effort: string } | null
+): { comment: string; notice: string } | null {
+  if (!measuredId || !liveResolution) return null;
+  const ran = parseAntigravityModelId(measuredId)?.model;
+  // As in modelNoticeFor, the backup counts only with no saved asked-for model.
+  const model = directed?.model || (ran === liveResolution.fallback ? liveResolution.fallback : liveResolution.resolved);
+  const effort = (directed?.model ? directed.effort : null) || liveResolution.effort;
+  return antigravityMismatch(measuredId, model, antigravityEffortWithin(model, effort as AntigravityEffort));
 }
 
 // ============================================================
@@ -307,6 +342,10 @@ export type TierAdherenceResult = {
  *  - model matches (resolved or fallback), but effort is unreported (undefined) or "unknown" -> honored=NULL, NEVER false — the caller simply didn't report effort, which is not evidence of dishonoring it (avoids a false "tier not honored" mismatch comment)
  *  - model matches AND effort is reported (a concrete, non-"unknown" value)     -> honored = (effortUsed === the tier's resolved effort)
  *
+ * Antigravity is judged on the exact id its own records hold, model and effort
+ * together ("gemini-4-neon-xhigh"): a tick needs that record (`measured`), and
+ * an id VibeCodes doesn't know is NULL, shown as "not confirmed".
+ *
  * Compliance-drift note (accepted MVP behaviour, see docs/design-platform-model-defaults.html
  * §6): `platformDefaults` here is whatever is LIVE at complete/fail time, not
  * necessarily what was live when the step was claimed. If a super-admin edits
@@ -329,7 +368,9 @@ export function resolveTierAdherence(
    * made while the step runs can't flip the verdict. Null/absent (an older
    * step, or a database without the columns) keeps the live comparison.
    */
-  directed?: { model: string | null; effort: string | null } | null
+  directed?: { model: string | null; effort: string | null } | null,
+  /** True when modelUsed was read from the tool's own records, not typed by the orchestrator. */
+  measured = false
 ): TierAdherenceResult {
   const reportedEffort = effortUsed ?? null;
   if (modelUsed === undefined) return { executedModel: null, executedEffort: reportedEffort, tierHonored: null, viaFallback: false };
@@ -342,6 +383,15 @@ export function resolveTierAdherence(
   const { fallback } = resolution;
   const resolved = directed?.model || resolution.resolved;
   const effort = directed?.model ? directed.effort || resolution.effort : resolution.effort;
+  if (agent === "antigravity") {
+    return antigravityTierAdherence(modelUsed, reportedEffort, {
+      model: resolved,
+      fallback: directed?.model ? null : fallback,
+      effort: effort as AntigravityEffort,
+      measured,
+    });
+  }
+
   // With a saved asked-for model the backup never counts: a switch VibeCodes
   // made at claim is already saved as that model.
   const viaFallback = !directed?.model && modelUsed !== resolved && modelUsed === fallback;
@@ -362,6 +412,32 @@ export function resolveTierAdherence(
   }
 
   return { executedModel: modelUsed, executedEffort: reportedEffort, tierHonored: effortUsed === effort, viaFallback };
+}
+
+/**
+ * resolveTierAdherence for Antigravity. The id carries the effort, so it wins
+ * over anything typed; a level the model doesn't offer counts as the one it
+ * really runs at.
+ */
+function antigravityTierAdherence(
+  modelUsed: string,
+  reportedEffort: string | null,
+  asked: { model: string; fallback: string | null; effort: AntigravityEffort; measured: boolean }
+): TierAdherenceResult {
+  const ran = parseAntigravityModelId(modelUsed);
+  const model = ran?.model ?? modelUsed;
+  const ranEffort = ran?.effort ?? reportedEffort;
+  // A stored id with an effort on the end means "read from Antigravity's records":
+  // one the orchestrator only typed is stored as the bare model name.
+  const result = { executedModel: asked.measured ? modelUsed : model, executedEffort: ranEffort };
+  if (!ran && !isKnownAntigravityModel(modelUsed)) return { ...result, tierHonored: null, viaFallback: false };
+
+  const viaFallback = model !== asked.model && model === asked.fallback;
+  if (model !== asked.model && !viaFallback) return { ...result, tierHonored: false, viaFallback: false };
+  if (ranEffort && ranEffort !== "unknown" && ranEffort !== antigravityEffortWithin(model, asked.effort)) {
+    return { ...result, tierHonored: false, viaFallback };
+  }
+  return { ...result, tierHonored: asked.measured && ran ? true : null, viaFallback };
 }
 
 // ============================================================
@@ -431,7 +507,8 @@ export async function claimNamedNativeSubagent(
     ]);
     const unavailable = await readLiveUnavailableModel(ctx, step.idea_id);
     const base = resolveModelTier(tier, agent, userRow?.model_tier_map ?? null, platformDefaults, step.effort_override);
-    if (base && applyModelAvailability(base, unavailable).switched) return false;
+    // Antigravity takes the model at hand-off, so its helper stays named on the backup.
+    if (agent !== "antigravity" && base && applyModelAvailability(base, unavailable).switched) return false;
   }
   return true;
 }
@@ -1891,7 +1968,7 @@ export async function claimNextStep(
   // Codex's execution object must carry the same switched values the
   // directive above named — never the tier's normal, unswitched pair.
   const codexResolution = codexBaseResolution ? applyModelAvailability(codexBaseResolution, unavailableModel) : null;
-  // Is this claim directed at the backup? A native session subagent's
+  // Is this claim directed at the backup? A Claude or Codex native session subagent's
   // definition pins the tier's NORMAL model (it was built at launch, or by
   // sync_board_agents, from the unswitched resolution), so spawning it would
   // run the step on the very model reported unavailable. While a switch is
@@ -1912,7 +1989,12 @@ export async function claimNextStep(
     : null;
   if (claimResolution) {
     const appliedForSnapshot = applyModelAvailability(claimResolution, unavailableModel);
-    await saveDirectedSnapshot(ctx, updated.id, { model: appliedForSnapshot.directed, effort: claimResolution.effort });
+    // The effort saved is the one the model really runs at, which on Antigravity can be lower than the tier's.
+    const directedEffort =
+      (params.agent ?? "claude") === "antigravity"
+        ? antigravityEffortWithin(appliedForSnapshot.directed, claimResolution.effort as AntigravityEffort)
+        : claimResolution.effort;
+    await saveDirectedSnapshot(ctx, updated.id, { model: appliedForSnapshot.directed, effort: directedEffort });
   }
 
   // Tasks 59889027 / e16d69e8: an in-app terminal launch defines the board's
@@ -1922,13 +2004,17 @@ export async function claimNextStep(
   // definition) matches nothing and follows the steps above unchanged.
   const nativeSubagent =
     // The definitions only exist for a persona with text, so a skills-only
-    // persona has no native subagent to name.
-    personaEmbeddable && step.bot_id && matchedBot?.system_prompt && !modelSwitched
+    // persona has no native subagent to name. An Antigravity helper pins no
+    // model, so a switch to the backup only changes what it is handed.
+    personaEmbeddable && step.bot_id && matchedBot?.system_prompt && (claimingAgent === "antigravity" || !modelSwitched)
       ? (() => {
           const tier = updated.model_tier as SessionAgentTier | null;
-          const resolution = tier
+          let resolution = tier
             ? resolveModelTier(tier, claimingAgent, userModelTierMap, platformDefaults, updated.effort_override)
             : null;
+          if (resolution && claimingAgent === "antigravity") {
+            resolution = { ...resolution, resolved: applyModelAvailability(resolution, unavailableModel).directed };
+          }
           return sessionAgentClaimHint({
             bot: {
               id: step.bot_id,
@@ -2081,14 +2167,14 @@ export const completeStepSchema = z.object({
   // 40-char cap. Unlike model_used, effort is a fixed enum (Nick's
   // approval-gate note 2 / FR-6) — the union of both agents' ladders.
   reasoning_effort_used: z.enum([...REASONING_EFFORT_LEVELS, "unknown"]).optional()
-    .describe("Self-reported: the reasoning-effort level this step's subagent/session actually ran with (Claude: 'low'/'medium'/'high'/'xhigh'/'max'; Codex: 'minimal'/'low'/'medium'/'high'/'xhigh'; or \"unknown\"). Omit if you don't know. On a step with no model_tier, Claude omits it; Codex reports the effort the session actually ran with. VibeCodes records this to report tier adherence — it is not verified."),
+    .describe("Self-reported: the reasoning-effort level this step's subagent/session actually ran with (Claude: 'low'/'medium'/'high'/'xhigh'/'max'; Codex: 'minimal'/'low'/'medium'/'high'/'xhigh'; Antigravity: 'low'/'medium'/'high'/'xhigh', the effort named at hand-off; or \"unknown\"). Omit if you don't know. On a step with no model_tier, Claude omits it; Codex reports the effort the session actually ran with. VibeCodes records this to report tier adherence — it is not verified."),
   // Which CLI executed this step — mirrors claim_next_step's `agent`.
   // Defaults to "claude" when omitted, matching whichever agent claimed the
   // step by default. Used only to pick the right side of the tier's
   // agent-aware resolution for adherence — never persisted as its own
   // column (self-reported telemetry, same posture as model_used).
   agent: z.enum(["claude", "codex", "antigravity"]).optional()
-    .describe("Which CLI actually ran this step: 'claude' (default), 'codex' or 'antigravity'. Used to resolve tier adherence against the right agent's configured model/effort (Antigravity has none: it runs on the session's model). Omit for Claude."),
+    .describe("Which CLI actually ran this step: 'claude' (default), 'codex' or 'antigravity'. Used to resolve tier adherence against the right agent's configured model/effort. Omit for Claude."),
   persona_used: z.enum(["verbatim", "adapted", "none"]).optional()
     .describe(
       "Self-reported: how faithfully this step's subagent used the assigned persona_prompt from claim_next_step. " +
@@ -2236,10 +2322,12 @@ export async function completeStep(
   let userModelTierMap: unknown = null;
   let platformDefaults: AgentAwarePlatformModelDefaults = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS;
   // Card 1553d11e: the model that really ran, measured from the reported
-  // token rows, beats what the session says it used. Claude steps only: Codex
-  // reports no measured rows.
+  // token rows, beats what the session says it used. Claude and Antigravity
+  // only: Codex reports no measured rows.
   const measuredModel = completingAgent === "claude" ? mainMeasuredModel(parseReportedUsage(params.usage)) : null;
-  const modelForAdherence = measuredModel ?? params.model_used;
+  const measuredAntigravity =
+    completingAgent === "antigravity" ? mainMeasuredAntigravityId(parseReportedUsage(params.usage)) : null;
+  const modelForAdherence = measuredModel ?? measuredAntigravity ?? params.model_used;
   const directedSnapshot = step.model_tier && modelForAdherence ? await readDirectedSnapshot(ctx, params.step_id) : null;
   if (step.model_tier && modelForAdherence && modelForAdherence !== "unknown") {
     const [{ data: userRow }, resolvedPlatformDefaults] = await Promise.all([
@@ -2261,7 +2349,8 @@ export async function completeStep(
     userModelTierMap,
     platformDefaults,
     step.effort_override,
-    directedSnapshot
+    directedSnapshot,
+    measuredAntigravity !== null
   );
 
   // Persona attestation (design §A4/A6) — mirrors resolveTierAdherence: omitted
@@ -2326,8 +2415,13 @@ export async function completeStep(
   // blocked — a logger.warn for ops-side aggregation, AND an auto step comment
   // (plain 'comment' type, not 'failure') so the mismatch is visible in-product.
   // Honored/unknown completions post nothing.
+  const noticeResolution = tierHonored === false
+    ? resolveModelTier(step.model_tier as "frontier" | "standard" | "cheap", completingAgent, userModelTierMap, platformDefaults, step.effort_override)
+    : null;
   const modelNotice = tierHonored === false
-    ? modelNoticeFor(measuredModel, directedSnapshot, resolveModelTier(step.model_tier as "frontier" | "standard" | "cheap", completingAgent, userModelTierMap, platformDefaults, step.effort_override))
+    ? completingAgent === "antigravity"
+      ? antigravityNoticeFor(measuredAntigravity, directedSnapshot, noticeResolution)
+      : modelNoticeFor(measuredModel, directedSnapshot, noticeResolution)
     : null;
   if (tierHonored === false) {
     const resolution = resolveModelTier(step.model_tier as "frontier" | "standard" | "cheap", completingAgent, userModelTierMap, platformDefaults, step.effort_override);
@@ -2359,8 +2453,8 @@ export async function completeStep(
         : tierMismatchSentence(
             step.model_tier as string,
             executedModel as string,
-            directedSnapshot?.model || ((completingAgent === "antigravity" ? undefined : platformDefaults.defaults[step.model_tier as "frontier" | "standard" | "cheap"]?.[completingAgent]?.model)),
-            completingAgent === "antigravity" ? "claude" : completingAgent
+            directedSnapshot?.model || platformDefaults.defaults[step.model_tier as "frontier" | "standard" | "cheap"]?.[completingAgent]?.model,
+            completingAgent
           ),
     });
   }
@@ -2537,14 +2631,14 @@ export const failStepSchema = z.object({
   // 40-char cap. Unlike model_used, effort is a fixed enum (Nick's
   // approval-gate note 2 / FR-6) — the union of both agents' ladders.
   reasoning_effort_used: z.enum([...REASONING_EFFORT_LEVELS, "unknown"]).optional()
-    .describe("Self-reported: the reasoning-effort level this step's subagent/session actually ran with (Claude: 'low'/'medium'/'high'/'xhigh'/'max'; Codex: 'minimal'/'low'/'medium'/'high'/'xhigh'; or \"unknown\"). Omit if you don't know. On a step with no model_tier, Claude omits it; Codex reports the effort the session actually ran with. VibeCodes records this to report tier adherence — it is not verified."),
+    .describe("Self-reported: the reasoning-effort level this step's subagent/session actually ran with (Claude: 'low'/'medium'/'high'/'xhigh'/'max'; Codex: 'minimal'/'low'/'medium'/'high'/'xhigh'; Antigravity: 'low'/'medium'/'high'/'xhigh', the effort named at hand-off; or \"unknown\"). Omit if you don't know. On a step with no model_tier, Claude omits it; Codex reports the effort the session actually ran with. VibeCodes records this to report tier adherence — it is not verified."),
   // Which CLI executed this step — mirrors claim_next_step's `agent`.
   // Defaults to "claude" when omitted, matching whichever agent claimed the
   // step by default. Used only to pick the right side of the tier's
   // agent-aware resolution for adherence — never persisted as its own
   // column (self-reported telemetry, same posture as model_used).
   agent: z.enum(["claude", "codex", "antigravity"]).optional()
-    .describe("Which CLI actually ran this step: 'claude' (default), 'codex' or 'antigravity'. Used to resolve tier adherence against the right agent's configured model/effort (Antigravity has none: it runs on the session's model). Omit for Claude."),
+    .describe("Which CLI actually ran this step: 'claude' (default), 'codex' or 'antigravity'. Used to resolve tier adherence against the right agent's configured model/effort. Omit for Claude."),
   persona_used: z.enum(["verbatim", "adapted", "none"]).optional()
     .describe(
       "Self-reported: how faithfully this step's subagent used the assigned persona_prompt from claim_next_step. " +
@@ -2653,7 +2747,10 @@ export async function failStep(
   const measuredModel = failingAgent === "claude" && step.status === "in_progress"
     ? mainMeasuredModel(parseReportedUsage(params.usage))
     : null;
-  const modelForAdherence = measuredModel ?? params.model_used;
+  const measuredAntigravity = failingAgent === "antigravity" && step.status === "in_progress"
+    ? mainMeasuredAntigravityId(parseReportedUsage(params.usage))
+    : null;
+  const modelForAdherence = measuredModel ?? measuredAntigravity ?? params.model_used;
   const directedSnapshot = step.model_tier && modelForAdherence ? await readDirectedSnapshot(ctx, params.step_id) : null;
   if (step.model_tier && ((modelForAdherence && modelForAdherence !== "unknown") || modelUnavailableFlagged)) {
     const [{ data: userRow }, resolvedPlatformDefaults] = await Promise.all([
@@ -2675,7 +2772,8 @@ export async function failStep(
     userModelTierMap,
     platformDefaults,
     step.effort_override,
-    directedSnapshot
+    directedSnapshot,
+    measuredAntigravity !== null
   );
 
   // Persona attestation (design §A4/A6) — mirrors resolveTierAdherence: omitted
@@ -2925,8 +3023,13 @@ export async function failStep(
   // P2c FR-12 (Design-Review CONDITION 4): dishonored tiers are signalled, never
   // blocked — mirrors complete_step. Plain 'comment' type (not 'failure') so it
   // reads distinctly from the failure comment above. Honored/unknown post nothing.
+  const noticeResolution = tierHonored === false
+    ? resolveModelTier(step.model_tier as "frontier" | "standard" | "cheap", failingAgent, userModelTierMap, platformDefaults, step.effort_override)
+    : null;
   const modelNotice = tierHonored === false
-    ? modelNoticeFor(measuredModel, directedSnapshot, resolveModelTier(step.model_tier as "frontier" | "standard" | "cheap", failingAgent, userModelTierMap, platformDefaults, step.effort_override))
+    ? failingAgent === "antigravity"
+      ? antigravityNoticeFor(measuredAntigravity, directedSnapshot, noticeResolution)
+      : modelNoticeFor(measuredModel, directedSnapshot, noticeResolution)
     : null;
   if (tierHonored === false) {
     const resolution = resolveModelTier(step.model_tier as "frontier" | "standard" | "cheap", failingAgent, userModelTierMap, platformDefaults, step.effort_override);
@@ -2954,8 +3057,8 @@ export async function failStep(
         : tierMismatchSentence(
             step.model_tier as string,
             executedModel as string,
-            directedSnapshot?.model || ((failingAgent === "antigravity" ? undefined : platformDefaults.defaults[step.model_tier as "frontier" | "standard" | "cheap"]?.[failingAgent]?.model)),
-            failingAgent === "antigravity" ? "claude" : failingAgent
+            directedSnapshot?.model || platformDefaults.defaults[step.model_tier as "frontier" | "standard" | "cheap"]?.[failingAgent]?.model,
+            failingAgent
           ),
     });
   }
