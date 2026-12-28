@@ -282,11 +282,15 @@ test.describe("Universal search", () => {
         `/ideas/${target.id}/board?${query}`
       );
 
+    // Next.js can lose a move made while a board's first-load server calls are still out. A first
+    // visit makes a second call (the chat's read mark), which is what loses it, so mark it visited.
+    const { error } = await supabaseAdmin
+      .from("team_chat_reads")
+      .insert({ idea_id: target.id, user_id: await getTestUserId("userA") });
+    expect(error).toBeNull();
     await page.goto(`/ideas/${target.id}/board`);
     const onBoard = page.getByRole("main").getByText(reviewed.title);
     await expect(onBoard).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    // Next.js can lose a move made while the board's first-load calls are still out, so let them finish.
-    await page.waitForLoadState("networkidle");
     const filter = page.getByPlaceholder("Search tasks or #number...").filter({ visible: true });
     await filter.fill("nothing matches this");
     for (const query of [`taskId=${reviewed.id}`, `taskId=${reviewed.id}`, `taskId=${reviewed.id}&stepId=${stepId}&open=1`]) {
