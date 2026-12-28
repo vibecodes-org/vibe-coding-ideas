@@ -1,7 +1,7 @@
 "use client";
 
 import { useHiddenLinkedTaskNotice } from "./use-hidden-linked-task-notice";
-import { toast } from "sonner";
+import { useLinkedCard } from "./use-linked-card";
 import { useState, useCallback, useMemo, useRef, useEffect, createContext, type RefObject } from "react";
 import {
   DndContext,
@@ -55,7 +55,7 @@ import { toastActionError } from "@/lib/stale-version";
 import { moveBoardTask, reorderBoardColumns } from "@/actions/board";
 import { mergeTrustedState, TRUST_WINDOW_MS, type TrustedTaskState } from "./trusted-state";
 import { markLocalBoardMutation } from "./local-mutation-signal";
-import { registerBoardRefresh } from "./board-refresh-registry";
+import { registerBoardRefresh, refreshBoard } from "./board-refresh-registry";
 import {
   fetchBoardRefreshData,
   fetchBoardTaskRows,
@@ -71,7 +71,7 @@ import { resolveCoverUrls } from "@/lib/signed-url-cache";
 import { createClient } from "@/lib/supabase/client";
 import { POSITION_GAP } from "@/lib/constants";
 import { getDueDateStatus } from "@/lib/utils";
-import { matchesBoardSearch, parseCardNumber } from "@/lib/card-number";
+import { matchesBoardSearch } from "@/lib/card-number";
 import type {
   BoardColumnWithTasks,
   BoardTaskWithAssignee,
@@ -344,47 +344,9 @@ export function KanbanBoard({
     setAutoOpenStepId(urlStepId);
   }, [urlStepId, urlOpenNonce]);
 
-  // Clear auto-open state once the dialog has been opened and then closed
-  const handleAutoOpenConsumed = useCallback(() => {
-    setAutoOpenTaskId(undefined);
-    setAutoOpenStepId(undefined);
-  }, []);
-
   const [columns, setColumns] = useState(initialColumns);
   const columnsRef = useRef(columns);
   columnsRef.current = columns;
-
-  // A short card number in the link (?taskId=42) maps to that card's id.
-  // Long ids pass straight through.
-  const resolvedAutoOpenTaskId = useMemo(() => {
-    if (!autoOpenTaskId) return undefined;
-    const n = parseCardNumber(autoOpenTaskId);
-    if (n === null) return autoOpenTaskId;
-    for (const col of columns) {
-      const hit = col.tasks.find((t) => t.task_number === n);
-      if (hit) return hit.id;
-    }
-    return undefined;
-  }, [autoOpenTaskId, columns]);
-
-  // A number that matches no card: say so once, then forget it.
-  useEffect(() => {
-    if (!autoOpenTaskId) return;
-    const n = parseCardNumber(autoOpenTaskId);
-    if (n !== null && !resolvedAutoOpenTaskId) {
-      toast(`No card #${n} on this board`);
-      setAutoOpenTaskId(undefined);
-    }
-  }, [autoOpenTaskId, resolvedAutoOpenTaskId]);
-
-  const autoOpenCtx = useMemo(
-    () => ({
-      autoOpenTaskId: resolvedAutoOpenTaskId,
-      autoOpenStepId,
-      onAutoOpenConsumed: handleAutoOpenConsumed,
-    }),
-    [resolvedAutoOpenTaskId, autoOpenStepId, handleAutoOpenConsumed]
-  );
 
   // Latest known server snapshot the merge machinery below reconciles
   // against. Seeded from props (the RSC's initial render) and kept in sync
@@ -647,6 +609,53 @@ export function KanbanBoard({
     }
   }, []);
 
+  // The card a link asks for (long id or number). An archived one is fetched on
+  // its own and shown in its column while its window is open.
+  const { resolvedAutoOpenTaskId, linkedArchivedTask, setLinkedArchivedTask } = useLinkedCard({
+    ideaId,
+    autoOpenTaskId,
+    columns,
+    archivedTasks,
+    knownCoverPaths: freshCoverPaths,
+    onFetched: (patch, ids) => {
+      noteCoverUrls(patch.coverImageUrls);
+      setSuggestionsByTask((prev) => mergeSuggestionsForTasks(prev, ids, patch.suggestionsByTask));
+      if (patch.archivedCount !== null) setArchivedCount(patch.archivedCount);
+    },
+    onLiveCard: (taskId) => void refreshBoard(ideaId, [taskId]),
+    onGone: () => setAutoOpenTaskId(undefined),
+  });
+  const linkedArchivedTaskRef = useRef(linkedArchivedTask);
+  linkedArchivedTaskRef.current = linkedArchivedTask;
+
+  // Keep the linked card's own copy in step with a refetch that covered it.
+  const patchLinkedTask = useCallback(
+    (rows: BoardTaskWithAssignee[], missingIds: string[]) => {
+      setLinkedArchivedTask((prev) => {
+        if (!prev) return prev;
+        if (missingIds.includes(prev.id)) return null;
+        return rows.find((r) => r.id === prev.id) ?? prev;
+      });
+    },
+    [setLinkedArchivedTask]
+  );
+
+  // Clear auto-open state once the dialog has been opened and then closed
+  const handleAutoOpenConsumed = useCallback(() => {
+    setAutoOpenTaskId(undefined);
+    setAutoOpenStepId(undefined);
+    setLinkedArchivedTask(null);
+  }, [setLinkedArchivedTask]);
+
+  const autoOpenCtx = useMemo(
+    () => ({
+      autoOpenTaskId: resolvedAutoOpenTaskId,
+      autoOpenStepId,
+      onAutoOpenConsumed: handleAutoOpenConsumed,
+    }),
+    [resolvedAutoOpenTaskId, autoOpenStepId, handleAutoOpenConsumed]
+  );
+
   const loadArchived = useCallback(async () => {
     const supabase = createClient();
     const rows = await fetchArchivedTasks(
@@ -669,6 +678,7 @@ export function KanbanBoard({
         noteCoverUrls(patch.coverImageUrls);
         if (patch.archivedCount !== null) setArchivedCount(patch.archivedCount);
         setArchivedTasks((prev) => (prev ? patchArchivedTasks(prev, patch.rows, patch.missingIds) : prev));
+        patchLinkedTask(patch.rows, patch.missingIds);
         return;
       }
       const data = await fetchBoardRefreshData(supabase, ideaId, freshCoverPaths());
@@ -685,8 +695,13 @@ export function KanbanBoard({
       noteCoverUrls(data.coverImageUrls);
       // Archived cards are only kept fresh if the user has already loaded them.
       if (archivedTasksRef.current) await loadArchived();
+      const linkedId = linkedArchivedTaskRef.current?.id;
+      if (linkedId) {
+        const own = await fetchBoardTaskRows(supabase, ideaId, [linkedId], freshCoverPaths());
+        if (own) patchLinkedTask(own.rows, own.missingIds);
+      }
     },
-    [ideaId, freshCoverPaths, noteCoverUrls, loadArchived]
+    [ideaId, freshCoverPaths, noteCoverUrls, loadArchived, patchLinkedTask]
   );
 
   useEffect(() => {
@@ -704,10 +719,10 @@ export function KanbanBoard({
   }, [needsArchived, archivedTasks, archivedCount, loadArchived]);
 
   // Columns plus any loaded archived cards, for display and lookup only.
-  const columnsWithArchived = useMemo(
-    () => (needsArchived ? mergeArchivedIntoColumns(columns, archivedTasks) : columns),
-    [columns, archivedTasks, needsArchived]
-  );
+  const columnsWithArchived = useMemo(() => {
+    const shown = needsArchived ? mergeArchivedIntoColumns(columns, archivedTasks) : columns;
+    return linkedArchivedTask ? mergeArchivedIntoColumns(shown, [linkedArchivedTask]) : shown;
+  }, [columns, archivedTasks, needsArchived, linkedArchivedTask]);
 
   // ────────────────────────────────────────────────────
   // Optimistic operation callbacks (exposed via context)
@@ -789,8 +804,10 @@ export function KanbanBoard({
   const optimisticUnarchiveTask = useCallback((taskId: string, columnId: string) => {
     const prev = columnsRef.current;
     const prevArchived = archivedTasksRef.current;
-    // An archived card shown from the on-demand list is not in `columns`: move it in.
-    const fromList = prevArchived?.find((t) => t.id === taskId);
+    const prevLinked = linkedArchivedTaskRef.current;
+    // An archived card shown from the on-demand list, or opened by a link, is not in `columns`: move it in.
+    const fromList =
+      prevArchived?.find((t) => t.id === taskId) ?? (prevLinked?.id === taskId ? prevLinked : undefined);
     setColumns((cols) => {
       const inColumns = cols.some((col) => col.tasks.some((t) => t.id === taskId));
       const next = cols.map((col) => {
@@ -811,14 +828,16 @@ export function KanbanBoard({
       return next;
     });
     setArchivedTasks((a) => (a ? a.filter((t) => t.id !== taskId) : a));
+    setLinkedArchivedTask((t) => (t?.id === taskId ? null : t));
     setArchivedCount((c) => Math.max(0, c - 1));
     return () => {
       setColumns(prev);
       columnsRef.current = prev;
       setArchivedTasks(prevArchived);
+      setLinkedArchivedTask(prevLinked);
       setArchivedCount((c) => c + 1);
     };
-  }, []);
+  }, [setLinkedArchivedTask]);
 
   const optimisticMoveTaskWithinColumn = useCallback(
     (taskId: string, columnId: string, end: "top" | "bottom", newPosition: number) => {
@@ -989,8 +1008,9 @@ export function KanbanBoard({
           : { match: true, forceShowArchived: false };
         if (!search.match) return false;
 
-        // Archived filter
-        if (task.archived && !showArchived && !search.forceShowArchived) return false;
+        // Archived filter (the card a link is opening is let through; other filters still apply)
+        if (task.archived && !showArchived && !search.forceShowArchived && task.id !== resolvedAutoOpenTaskId)
+          return false;
 
         // Assignee filter
         if (assigneeFilter === "unassigned" && task.assignee_id) return false;
@@ -1024,6 +1044,7 @@ export function KanbanBoard({
     labelFilter,
     dueDateFilter,
     showArchived,
+    resolvedAutoOpenTaskId,
   ]);
 
   // Same test the toolbar uses to show "Clear filters"
@@ -1345,7 +1366,7 @@ export function KanbanBoard({
   }, []);
   useHiddenLinkedTaskNotice({
     autoOpenTaskId: resolvedAutoOpenTaskId,
-    columns,
+    columns: columnsWithArchived,
     filteredColumns,
     onShown: handleHiddenNoticeShown,
     onClearFilters: handleClearFiltersForLink,

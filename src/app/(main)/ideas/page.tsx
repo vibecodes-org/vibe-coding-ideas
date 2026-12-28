@@ -1,5 +1,6 @@
 import { fetchAllRows } from "@/lib/db-helpers";
 import { requireAuth } from "@/lib/auth";
+import { orTitleDescription } from "@/lib/global-search";
 import { IdeaFeed } from "@/components/ideas/idea-feed";
 import { CompleteProfileBanner } from "@/components/profile/complete-profile-banner";
 import type { SortOption, IdeaStatus, IdeaWithAuthor } from "@/types";
@@ -86,7 +87,7 @@ export default async function FeedPage({
 
   // Search filter
   if (search) {
-    query = query.or(`title.ilike.%${search}%,description.ilike.%${search}%`);
+    query = query.or(orTitleDescription(search));
   }
 
   // Tag filter

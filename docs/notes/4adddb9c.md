@@ -1,8 +1,16 @@
 # Card 1186 (4adddb9c): search everything from the top bar
 
-Full plan: the Plan step's write-up on the card. Mock: `docs/universal-search-mock.html` (also attached to the card; all names in it are made up). Status on 28 Dec 2026: waiting for Nick's approval. Nothing below is approved until he says so.
+Full plan: the Plan step's write-up on the card. Mock: `docs/universal-search-mock.html` (also attached to the card; all names in it are made up). Status on 28 Dec 2026: Nick approved the plan and mock in chat. Built on branch `feat/4adddb9c-universal-search`.
 
-## Proposed
+## Approved (Nick, 28 Dec 2026)
+1. Search box in the top bar, magnifying glass when small.
+2. Only boards and ideas Nick owns or was added to, plus a link to public idea search.
+3. Archived cards included, marked, below live ones.
+4. Boards and ideas listed separately.
+5. Top-bar links become icons at 768-1023px, gaps closed at 1024-1279px, first name hidden and long board names shortened at both.
+6. Comments, write-ups, discussions, agents, members, team chat and misspelt words left out for now.
+
+## Plan
 - One search window, opened from a box in the top bar's empty middle (icon below 1280px and on phones) or Cmd/Ctrl+K. Signed-in only.
 - Three groups: Boards, Ideas, Cards. Cards open their board with the card window up.
 - Scope: ideas the person owns or collaborates on, any status. Bottom link goes to the existing public ideas search.
@@ -32,3 +40,16 @@ Full plan: the Plan step's write-up on the card. Mock: `docs/universal-search-mo
 - `src/components/layout/navbar.tsx`, `board-switcher.tsx`, `board-picker.tsx` (`HighlightMatch`), `src/hooks/use-keyboard-shortcut.ts`
 - `src/lib/card-number.ts`, `src/lib/board-refetch.ts` (`fetchBoardTaskRows` returns archived cards too), `src/lib/db-helpers.ts` (`chunkIds`)
 - `src/components/board/kanban-board.tsx`, `use-hidden-linked-task-notice.ts`
+
+## Built: decisions and why
+- Card links now go through `use-linked-card.ts`. It fetches the one card asked for, never the whole archive, shows it in its column while its window is open, and says so when the card is gone. It resolves once per link, so the board's own changes do not fetch it again.
+- The "hidden by filters" notice skips the archived rule only for the linked card, keyed on the link's resolved id. Keying it on the fetched copy flashed a false notice.
+- A full board refresh refetches the linked archived card too; a full refresh does not return archived cards.
+- Restoring a card from its window relies on the board's live updates to move it, the same as archiving does today. No new refresh path was added.
+- The shortcut hint in the search box is dropped when the box is narrower than 8.5rem. At exactly 1280px with admin links and a very long board name the box is 135px and cut "Search…" short.
+- The signed-out top bar is unchanged.
+- Words are escaped for the public ideas search (`/ideas?q=`). Other places that put typed text into `.or()` without escaping were found and left alone: `members/page.tsx`, `ideas/add-collaborator-popover.tsx`, `mcp-server/src/tools/ideas.ts`, `mcp-server/src/tools/bots.ts`.
+- Already broken before this work, not changed: at 375px the board banner about agents and workflows (`setup-completeness-banner.tsx`) squashes its text into a narrow column.
+
+## How it was run
+- No Docker on this machine, so the app ran against a local stand-in: Postgres with every migration applied, PostgREST and a small sign-in gateway, with made-up data. It has no live updates or file storage. The browser tests in `e2e/search/` pass against it; the online browser tests run the same ones on real local Supabase.

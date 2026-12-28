@@ -1,0 +1,21 @@
+{
+  "title": "Search all your boards, ideas and cards from anywhere",
+  "items": [
+    {
+      "type": "feature",
+      "description": "There is now a search box in the top bar (a magnifying glass on smaller screens), also opened with ⌘K or Ctrl+K. It finds your own boards, ideas and cards, including archived cards, and you can jump straight to them. It also links on to the search of public ideas."
+    },
+    {
+      "type": "fix",
+      "description": "A link to an archived card now opens the card, not just its board."
+    },
+    {
+      "type": "fix",
+      "description": "On narrower windows the notification bell and your picture no longer run off the edge of the top bar."
+    },
+    {
+      "type": "fix",
+      "description": "Searching public ideas now works with commas, brackets, percent signs and other punctuation."
+    }
+  ]
+}

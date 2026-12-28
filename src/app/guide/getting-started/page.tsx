@@ -160,6 +160,51 @@ export default function GettingStartedPage() {
         </section>
 
         <section>
+          <h2 className="mb-4 text-2xl font-semibold">Search Your Boards, Ideas and Cards</h2>
+          <p className="mb-4 text-muted-foreground">
+            Once you&apos;re signed in, you can search from any page with the top
+            bar: use the <strong className="text-foreground">Search</strong> box
+            (a magnifying glass on smaller screens), or press{" "}
+            <strong className="text-foreground">⌘K</strong> on a Mac and{" "}
+            <strong className="text-foreground">Ctrl+K</strong> on Windows or
+            Linux when you&apos;re not typing in a box.
+          </p>
+          <ul className="list-inside list-disc space-y-2 text-muted-foreground">
+            <li>
+              It searches the boards and ideas you own or were added to
+            </li>
+            <li>
+              Type a few words, in any order. Boards are found by name; ideas and
+              cards by title or description
+            </li>
+            <li>
+              Type <strong className="text-foreground">#42</strong> to list the
+              cards numbered 42 on your boards. Plain{" "}
+              <strong className="text-foreground">42</strong> finds that number
+              and the text
+            </li>
+            <li>
+              Archived cards are included and marked{" "}
+              <strong className="text-foreground">Archived</strong>. Choosing one
+              opens it without turning on Show archived
+            </li>
+            <li>
+              The first 20 matching cards are listed: add a word to narrow them
+              down
+            </li>
+            <li>
+              Comments, step write-ups, discussions, agents, members and team
+              chat are not searched
+            </li>
+          </ul>
+          <p className="mt-4 text-muted-foreground">
+            To look through everyone&apos;s public ideas instead, choose{" "}
+            <strong className="text-foreground">Search public ideas</strong> at
+            the bottom of the results.
+          </p>
+        </section>
+
+        <section>
           <h2 className="mb-4 text-2xl font-semibold">Finding Other People&apos;s Ideas</h2>
           <p className="mb-4 text-muted-foreground">
             <strong className="text-foreground">Ideas</strong> (in the top bar,
