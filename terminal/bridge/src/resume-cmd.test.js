@@ -223,7 +223,8 @@ test("AC-3: a fresh codex launch with model/permissionMode/worktree emits NONE o
     worktree: true,
     mintId: () => MINTED,
   });
-  assert.equal(result.cmd, "codex");
+  // Auto mode is Codex's own flag for it, never Claude's.
+  assert.equal(result.cmd, "codex --approve-for-me");
   for (const flag of ["--model", "--permission-mode", "--session-id", "--worktree"]) {
     assert.ok(!result.cmd.includes(flag), `must not contain ${flag}`);
   }
@@ -449,8 +450,90 @@ test("a Codex launch never carries the Claude --effort, and keeps its own pair",
 
 test("antigravity: fresh, resume and exact resume use agy and never carry Claude or Codex flags", () => {
   const base = { agent: "antigravity", model: "opus", codexModel: "gpt-5", codexEffort: "high", permissionMode: "auto", worktree: true, remoteControl: true, effort: "high", mintId: () => MINTED };
-  assert.deepEqual(resolveAgentLaunch(base), { cmd: "agy", conv: null });
-  assert.deepEqual(resolveAgentLaunch({ ...base, resume: true }), { cmd: "agy -c", conv: null });
-  assert.deepEqual(resolveAgentLaunch({ ...base, resumeId: RESUME_ID }), { cmd: `agy --conversation ${RESUME_ID}`, conv: RESUME_ID });
+  const tail = ["--remote-control"];
+  // Auto mode and Remote Control are Antigravity's own flags; nothing of Claude's or Codex's.
+  assert.deepEqual(resolveAgentLaunch(base), { cmd: "agy --mode auto", conv: null, tail });
+  assert.deepEqual(resolveAgentLaunch({ ...base, resume: true }), { cmd: "agy -c", conv: null, tail });
+  assert.deepEqual(resolveAgentLaunch({ ...base, resumeId: RESUME_ID }), { cmd: `agy --conversation ${RESUME_ID}`, conv: RESUME_ID, tail });
   assert.deepEqual(resolveAgentLaunch({ ...base, explicitCmd: "bash" }), { cmd: "bash", conv: null });
+});
+
+// ── Auto mode, model and Remote Control for Codex and Antigravity (card ea6519ad) ──
+
+const NEVER = /dangerously|yolo|danger-full-access|always-proceed|bypass|--full-auto/;
+const launchFor = (opts) => resolveAgentLaunch({ ...opts, mintId: () => MINTED });
+
+test("fresh codex in auto mode adds --approve-for-me, after the model pair", () => {
+  assert.equal(
+    launchFor({ agent: "codex", permissionMode: "auto", codexModel: "gpt-6.1-terra", codexEffort: "medium" }).cmd,
+    "codex -m gpt-6.1-terra -c model_reasoning_effort=medium --approve-for-me"
+  );
+});
+
+test("codex gets no auto flag for any other permission mode", () => {
+  for (const permissionMode of [undefined, "acceptEdits", "bypassPermissions", "plan"]) {
+    assert.equal(launchFor({ agent: "codex", permissionMode }).cmd, "codex", String(permissionMode));
+  }
+});
+
+test("codex never gets a Remote Control flag (on hold)", () => {
+  for (const extra of [{}, { resume: true }, { resumeId: RESUME_ID }]) {
+    const result = launchFor({ agent: "codex", remoteControl: true, ...extra });
+    assert.ok(!result.cmd.includes("remote"), result.cmd);
+    assert.equal(result.tail, undefined);
+  }
+});
+
+test("fresh antigravity takes its model, effort and auto mode", () => {
+  assert.equal(
+    launchFor({ agent: "antigravity", antigravityModel: "gemini-4-neon", antigravityEffort: "xhigh", permissionMode: "auto" }).cmd,
+    "agy --model gemini-4-neon --effort xhigh --mode auto"
+  );
+});
+
+test("an Antigravity model with no effort levels goes without --effort", () => {
+  assert.equal(launchFor({ agent: "antigravity", antigravityModel: "gemini-pro-orchestrator" }).cmd, "agy --model gemini-pro-orchestrator");
+});
+
+test("an unsafe Antigravity model or effort is never put on the command line", () => {
+  for (const antigravityModel of ["two words", "x;rm", "--dangerously-skip-permissions", "$(x)", "a".repeat(101)]) {
+    assert.equal(launchFor({ agent: "antigravity", antigravityModel, antigravityEffort: "high" }).cmd, "agy", antigravityModel);
+  }
+  for (const antigravityEffort of ["max", "minimal", "ultra", "high --mode auto"]) {
+    assert.equal(launchFor({ agent: "antigravity", antigravityModel: "gemini-4-neon", antigravityEffort }).cmd, "agy", antigravityEffort);
+  }
+  assert.equal(launchFor({ agent: "antigravity", antigravityEffort: "high" }).cmd, "agy", "an effort alone is not sent");
+});
+
+test("antigravity never reads Claude's or Codex's model", () => {
+  assert.equal(launchFor({ agent: "antigravity", model: "opus", effort: "high", codexModel: "gpt-6.1-terra", codexEffort: "high", worktree: true }).cmd, "agy");
+});
+
+test("a resumed antigravity session keeps its model and mode", () => {
+  const extras = { antigravityModel: "gemini-4-neon", antigravityEffort: "high", permissionMode: "auto" };
+  assert.equal(launchFor({ agent: "antigravity", resumeId: RESUME_ID, ...extras }).cmd, `agy --conversation ${RESUME_ID}`);
+  assert.equal(launchFor({ agent: "antigravity", resume: true, ...extras }).cmd, "agy -c");
+});
+
+test("antigravity Remote Control rides fresh and resumed launches, as the very last argument", () => {
+  for (const extra of [{}, { resume: true }, { resumeId: RESUME_ID }]) {
+    const result = launchFor({ agent: "antigravity", remoteControl: true, ...extra });
+    assert.deepEqual(result.tail, ["--remote-control"]);
+    assert.ok(!result.cmd.includes("--remote-control"), "kept out of cmd, which the prompt is appended to");
+  }
+  assert.equal(launchFor({ agent: "antigravity", remoteControl: false }).tail, undefined);
+});
+
+test("no launch of any agent ever carries a bypass option", () => {
+  for (const agent of ["claude", "codex", "antigravity"]) {
+    for (const permissionMode of ["auto", "bypassPermissions", "dangerously-skip-permissions", "yolo"]) {
+      const result = launchFor({ agent, permissionMode, remoteControl: true, antigravityModel: "gemini-4-neon", antigravityEffort: "high" });
+      assert.ok(!NEVER.test([result.cmd, ...(result.tail ?? [])].join(" ")), `${agent} ${permissionMode}: ${result.cmd}`);
+    }
+  }
+});
+
+test("an explicit --cmd override gets none of the Antigravity options", () => {
+  const result = launchFor({ agent: "antigravity", explicitCmd: "bash", remoteControl: true, permissionMode: "auto", antigravityModel: "gemini-4-neon", antigravityEffort: "high" });
+  assert.deepEqual(result, { cmd: "bash", conv: null });
 });

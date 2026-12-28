@@ -5,6 +5,7 @@
 // launches `<name>.mjs` with node. That makes the bridge take its real
 // "npm shim -> node script" route, so the tests exercise the shipped code.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { killTree } from "../shared/reap-win.mjs";
@@ -31,6 +32,23 @@ export function writeFakeAgent(dir, name, script, opts = {}) {
     path.join(dir, `${name}.cmd`),
     `@ECHO off\r\nSETLOCAL\r\nSET "_prog=node"\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${name}.mjs" %*\r\n`,
   );
+}
+
+/**
+ * A throwaway home folder for a bridge under test. The bridge writes down what a
+ * session used under HOME (~/.vibecodes), so a test must never hand it the real one.
+ * Removed when the test process ends.
+ */
+export function testHome() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "vc-home-"));
+  process.on("exit", () => {
+    try {
+      fs.rmSync(home, { recursive: true, force: true });
+    } catch {
+      // a just-ended agent can still hold it on Windows
+    }
+  });
+  return home;
 }
 
 /**

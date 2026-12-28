@@ -430,6 +430,12 @@ test("omits remoteControl when false/absent; link byte-identical", () => {
   assert.ok(!("remoteControl" in parseLaunchDeepLink(base)));
 });
 
+test("remoteControl rides an antigravity link", () => {
+  const url = buildLaunchDeepLink({ ...SAMPLE, agent: "antigravity", remoteControl: true });
+  assert.ok(url.includes("&remoteControl=1"));
+  assert.equal(parseLaunchDeepLink(url).remoteControl, true);
+});
+
 test("never emits remoteControl with agent=codex", () => {
   const url = buildLaunchDeepLink({ ...SAMPLE, agent: "codex", remoteControl: true });
   assert.ok(url.includes("agent=codex"));

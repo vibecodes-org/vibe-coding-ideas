@@ -1,0 +1,323 @@
+// Run: cd terminal/bridge && node --test src/copy-tidy.test.js
+// Removing a session's copy once the session has ended (card 1187), against
+// real throwaway git repositories. Every reason to keep one has its own test.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { addHolder, createCopyStore, createGitRunner, createSessionCopy, restoreSessionCopy } from "./session-copy.js";
+import { createCwdScanner, tidyCopies } from "./copy-tidy.js";
+
+const ENV = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_SYSTEM: "/dev/null",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.invalid",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.invalid",
+};
+const skip = process.platform === "win32";
+const DEAD = { pid: 999999999, started: "long ago" };
+
+const sh = (cwd, ...args) => execFileSync("git", args, { cwd, env: ENV, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const write = (dir, rel, text) => {
+  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+  fs.writeFileSync(path.join(dir, rel), text);
+};
+const commit = (dir, rel, text) => {
+  write(dir, rel, text);
+  sh(dir, "add", "-f", rel);
+  sh(dir, "commit", "-qm", rel);
+};
+
+/** A clone of a "GitHub" repo with one session copy whose session has ended. */
+async function ended(t, { remote = true, id = "copy-1", agent = "codex" } = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vc tidy é-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const seed = path.join(root, "seed");
+  fs.mkdirSync(seed);
+  sh(seed, "init", "-q", "-b", "main");
+  write(seed, ".gitignore", ".env\nnode_modules/\n.local/\n*.log\n.DS_Store\n");
+  write(seed, "README.md", "one\n");
+  sh(seed, "add", ".");
+  sh(seed, "commit", "-qm", "first");
+  const project = path.join(root, "project");
+  let origin = null;
+  if (remote) {
+    origin = path.join(root, "origin.git");
+    sh(root, "clone", "-q", "--bare", seed, origin);
+    sh(root, "clone", "-q", origin, project);
+  } else fs.renameSync(seed, project);
+  const store = createCopyStore({ homedir: path.join(root, "home") });
+  const git = createGitRunner({ env: ENV });
+  const deps = { store, git, holderPid: process.pid };
+  const made = await createSessionCopy({ project, id, agent }, deps);
+  assert.equal(made.ok, true);
+  const endSession = () => store.update(id, (r) => ({ ...r, holders: [DEAD] }));
+  endSession();
+  const listCwds = () => new Map([[process.pid, root]]);
+  const tidy = async (over = {}) => (await tidyCopies({ ...deps, listCwds, ...over })).find((r) => r.id === id);
+  return { root, project, origin, store, git, deps, id, copy: made.copyRoot, made, endSession, tidy };
+}
+
+const keeps = async (w, reason, over) => {
+  const res = await w.tidy(over);
+  assert.deepEqual({ action: res?.action, reason: res?.reason }, { action: "kept", reason });
+  assert.ok(fs.existsSync(w.copy), "the copy must still be there");
+};
+const removes = async (w) => {
+  const res = await w.tidy();
+  assert.equal(res?.action, "removed", JSON.stringify(res));
+  assert.ok(!fs.existsSync(w.copy), "the copy must be gone");
+};
+
+test("an ended session's untouched copy is removed at once, with its merged branch", { skip }, async (t) => {
+  const w = await ended(t);
+  await removes(w);
+  assert.equal(sh(w.project, "branch", "--list", "worktree-copy-1"), "");
+  assert.ok(w.store.read("copy-1").removedAt > 0);
+  assert.equal(w.store.read("copy-1").lastCommit, w.made.base);
+});
+
+test("a copy whose bridge is still running is never touched", { skip }, async (t) => {
+  const w = await ended(t);
+  addHolder(w.store, w.id, { pid: process.pid, started: null });
+  await keeps(w, "in-use");
+});
+
+test("a program still running inside the copy keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: w.copy, stdio: "ignore" });
+  t.after(() => child.kill("SIGKILL"));
+  await new Promise((r) => setTimeout(r, 300));
+  const listCwds = createCwdScanner();
+  await keeps(w, "program-running", { listCwds });
+  child.kill("SIGKILL");
+  await new Promise((r) => child.on("exit", r));
+  assert.equal((await w.tidy({ listCwds })).action, "removed");
+});
+
+test("the scan sees a program in an accented folder even with no language set", { skip }, async (t) => {
+  const w = await ended(t);
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: w.copy, stdio: "ignore" });
+  t.after(() => child.kill("SIGKILL"));
+  await new Promise((r) => setTimeout(r, 300));
+  const saved = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, LC_CTYPE: process.env.LC_CTYPE };
+  for (const k of Object.keys(saved)) delete process.env[k];
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved)) if (v !== undefined) process.env[k] = v;
+  });
+  assert.equal(createCwdScanner()().get(child.pid), w.copy);
+});
+
+test("if the list of running programs can't be read, nothing is removed", { skip }, async (t) => {
+  const w = await ended(t);
+  await keeps(w, "scan-failed", { listCwds: () => null });
+  // A list that doesn't even contain this process is not a real list.
+  await keeps(w, "scan-failed", { listCwds: () => new Map() });
+});
+
+test("a program that starts between the checks and the removal keeps the copy", { skip }, async (t) => {
+  const w = await ended(t);
+  let calls = 0;
+  const listCwds = () => new Map([[process.pid, w.root], ...(++calls > 1 ? [[1, w.copy]] : [])]);
+  await keeps(w, "program-running", { listCwds });
+  assert.equal(w.store.read(w.id).removing, false);
+});
+
+test("an uncommitted change keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  write(w.copy, "README.md", "two\n");
+  await keeps(w, "changes");
+});
+
+test("a new file that isn't saved in git keeps it, even with status hiding new files", { skip }, async (t) => {
+  const w = await ended(t);
+  sh(w.project, "config", "status.showUntrackedFiles", "no");
+  write(w.copy, "note.txt", "x\n");
+  await keeps(w, "changes");
+});
+
+test("a change git was told to overlook keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  sh(w.copy, "update-index", "--assume-unchanged", "README.md");
+  write(w.copy, "README.md", "hidden\n");
+  await keeps(w, "hidden-changes");
+});
+
+test("an ignored .env that the main folder doesn't have keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  write(w.copy, ".env", "A=1\n");
+  await keeps(w, "ignored-files");
+});
+
+test("an ignored .env that differs from the main folder's keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  write(w.project, ".env", "A=1\n");
+  write(w.copy, ".env", "A=2\n");
+  await keeps(w, "ignored-files");
+});
+
+test("ignored files that are the same as the main folder's, or can be rebuilt, don't block removal", { skip }, async (t) => {
+  const w = await ended(t);
+  write(w.project, ".env", "A=1\n");
+  write(w.project, ".local/a/settings.json", "{}\n");
+  write(w.copy, ".env", "A=1\n");
+  write(w.copy, ".local/a/settings.json", "{}\n");
+  write(w.copy, "node_modules/x/index.js", "x\n");
+  write(w.copy, ".DS_Store", "x");
+  // The bridge hides Antigravity's session folder this way (agy-session-folder.js).
+  fs.appendFileSync(path.join(w.project, ".git", "info", "exclude"), ".vibecodes-agy-*\n");
+  write(w.copy, ".vibecodes-agy-abc/note", "x");
+  await removes(w);
+});
+
+test("one extra file deep in an ignored folder keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  write(w.copy, ".local/a/b/secret.txt", "s\n");
+  await keeps(w, "ignored-files");
+});
+
+test("an ignored link is not followed to make it look the same", { skip }, async (t) => {
+  const w = await ended(t);
+  write(w.project, ".env", "A=1\n");
+  fs.symlinkSync(path.join(w.project, ".env"), path.join(w.copy, ".env"));
+  await keeps(w, "ignored-files");
+});
+
+test("a commit that isn't on GitHub keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  commit(w.copy, "work.txt", "w\n");
+  await keeps(w, "not-pushed");
+});
+
+test("a commit left on the session's branch after switching to another keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  commit(w.copy, "work.txt", "w\n");
+  sh(w.copy, "switch", "-q", "-c", "other", "origin/main");
+  await keeps(w, "not-pushed");
+});
+
+test("a commit on no branch at all keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  sh(w.copy, "checkout", "-q", "--detach");
+  commit(w.copy, "work.txt", "w\n");
+  await keeps(w, "not-pushed");
+});
+
+test("work pushed to GitHub on a side branch is removed, and the branches not merged stay", { skip }, async (t) => {
+  const w = await ended(t);
+  commit(w.copy, "work.txt", "w\n");
+  sh(w.copy, "push", "-q", "origin", "HEAD:feature");
+  const tip = sh(w.copy, "rev-parse", "HEAD");
+  await removes(w);
+  assert.equal(sh(w.project, "rev-parse", "worktree-copy-1"), tip);
+});
+
+test("with no GitHub, a copy with new commits stays and one without goes", { skip }, async (t) => {
+  const w = await ended(t, { remote: false });
+  commit(w.copy, "work.txt", "w\n");
+  await keeps(w, "not-pushed");
+  const clean = await ended(t, { remote: false });
+  await removes(clean);
+});
+
+test("a locked copy stays", { skip }, async (t) => {
+  const w = await ended(t);
+  sh(w.project, "worktree", "lock", w.copy);
+  await keeps(w, "locked");
+});
+
+for (const marker of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"]) {
+  test(`a half-finished ${marker} keeps it`, { skip }, async (t) => {
+    const w = await ended(t);
+    const gitDir = sh(w.copy, "rev-parse", "--absolute-git-dir");
+    if (marker.startsWith("rebase")) fs.mkdirSync(path.join(gitDir, marker));
+    else fs.writeFileSync(path.join(gitDir, marker), `${w.made.base}\n`);
+    await keeps(w, "half-done");
+  });
+}
+
+test("a copy of its own made inside this copy keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  sh(w.copy, "worktree", "add", "-q", "--detach", path.join(w.copy, ".claude", "worktrees", "inner"));
+  await keeps(w, "nested-copy");
+});
+
+test("a folder that is no longer a git copy of its own is left alone", { skip }, async (t) => {
+  const w = await ended(t);
+  fs.rmSync(path.join(w.copy, ".git"));
+  await keeps(w, "unreadable");
+});
+
+test("a removal that was cut off is finished when only deletions are left", { skip }, async (t) => {
+  const w = await ended(t);
+  w.store.update(w.id, (r) => ({ ...r, removing: true, lastCommit: w.made.base }));
+  fs.rmSync(path.join(w.copy, "README.md"));
+  await removes(w);
+});
+
+test("a cut-off removal with anything else in the folder is dropped and the copy kept", { skip }, async (t) => {
+  const w = await ended(t);
+  w.store.update(w.id, (r) => ({ ...r, removing: true }));
+  fs.rmSync(path.join(w.copy, "README.md"));
+  write(w.copy, "new.txt", "n\n");
+  await keeps(w, "changes");
+  assert.equal(w.store.read(w.id).removing, false);
+});
+
+test("a copy being set up again is left alone, and comes back after removal", { skip }, async (t) => {
+  const w = await ended(t);
+  const release = await w.store.lock(w.id);
+  const res = await w.tidy();
+  assert.equal(res.action, "kept");
+  assert.equal(res.reason, "busy");
+  release();
+  await removes(w);
+  const back = await restoreSessionCopy(w.id, w.deps);
+  assert.equal(back.ok, true);
+  assert.equal(back.runDir, w.made.runDir);
+  assert.equal(sh(back.runDir, "rev-parse", "HEAD"), w.made.base);
+  assert.equal(sh(back.runDir, "branch", "--show-current"), "worktree-copy-1");
+  // The reopened session is using it again.
+  await keeps(w, "in-use");
+});
+
+test("copies with no record, Claude's helper copies included, are never touched", { skip }, async (t) => {
+  const w = await ended(t);
+  const helper = path.join(w.project, ".claude", "worktrees", "agent-a1b2");
+  const old = path.join(w.project, ".claude", "worktrees", "1111-2222");
+  sh(w.project, "worktree", "add", "-q", "-b", "worktree-agent-a1b2", helper);
+  sh(w.project, "worktree", "add", "-q", "-b", "worktree-1111-2222", old);
+  await removes(w);
+  assert.ok(fs.existsSync(helper));
+  assert.ok(fs.existsSync(old));
+});
+
+test("a record is forgotten 90 days after its copy went", { skip }, async (t) => {
+  const w = await ended(t);
+  await removes(w);
+  w.store.update(w.id, (r) => ({ ...r, removedAt: Date.now() - 89 * 86400_000 }));
+  await w.tidy();
+  assert.ok(w.store.read(w.id));
+  w.store.update(w.id, (r) => ({ ...r, removedAt: Date.now() - 91 * 86400_000 }));
+  assert.equal((await w.tidy()).action, "forgot");
+  assert.equal(w.store.read(w.id), null);
+});
+
+test("only one tidy runs at a time", { skip }, async (t) => {
+  const w = await ended(t);
+  const release = await w.store.lock("tidy");
+  assert.deepEqual(await tidyCopies({ ...w.deps, listCwds: () => new Map([[process.pid, w.root]]) }), []);
+  assert.ok(fs.existsSync(w.copy));
+  release();
+});
+
+test("the real scan of running programs includes this one", { skip }, () => {
+  assert.equal(spawnSync("lsof", ["-v"]).error, undefined);
+  const cwds = createCwdScanner()();
+  assert.equal(cwds.get(process.pid), fs.realpathSync(process.cwd()));
+});

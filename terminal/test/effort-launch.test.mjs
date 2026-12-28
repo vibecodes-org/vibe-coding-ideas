@@ -21,7 +21,7 @@ import { startStandinRelay } from "./standin-relay.mjs";
 import { mintSessionTokens } from "../shared/session-token.mjs";
 import { buildLaunchDeepLink } from "../shared/deep-link.mjs";
 
-import { writeFakeAgent, winEnv, killBridge, rmDir, withStartPromptRead } from "./fake-agent.mjs";
+import { writeFakeAgent, winEnv, killBridge, rmDir, withStartPromptRead, testHome } from "./fake-agent.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BRIDGE_ENTRY = path.resolve(__dirname, "../bridge/src/index.js");
 const ARGV_CMD = path.resolve(__dirname, "./argv-cmd.mjs");
@@ -53,7 +53,7 @@ function spawnBridge(argv, env = {}) {
     env: {
       ...winEnv(),
       PATH: process.env.PATH,
-      HOME: process.env.HOME,
+      HOME: testHome(),
       BRIDGE_MAX_SECONDS: "60",
       TERMINAL_APP_URL: "http://127.0.0.1:1",
       ...env,

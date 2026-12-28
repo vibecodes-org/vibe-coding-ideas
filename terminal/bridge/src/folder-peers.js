@@ -20,6 +20,15 @@ const path = nodePath.posix;
 
 const AGENT_NAMES = new Set(["claude", "codex", "agy"]);
 
+/**
+ * The environment to run `lsof` in. Without a UTF-8 locale (an app opened from
+ * Finder has none) it prints an accented folder name as `\\xc3\\xa9`, which then
+ * matches no folder.
+ */
+export function lsofEnv(env = process.env, platform = process.platform) {
+  return { ...env, LC_ALL: platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8" };
+}
+
 /** @param {string} stdout @returns {{ pid: number, comm: string }[]} lines of "pid comm" */
 export function parsePsList(stdout) {
   const out = [];

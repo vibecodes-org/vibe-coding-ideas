@@ -1,0 +1,222 @@
+// A session's own copy of the project (card 1187), end to end through the REAL
+// bridge: where each program is actually started, what it is told, what a
+// reopened session does, and what is written down for the tidy.
+//
+// Stand-in relay, fake `claude` / `codex` / `agy` on PATH (they report their
+// arguments and folder), real throwaway git repositories and a throwaway HOME,
+// so nothing on this machine's own records is read or written.
+//
+// Run: cd terminal/test && node --test separate-copy.test.mjs
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import WebSocket from "ws";
+import { startStandinRelay } from "./standin-relay.mjs";
+import { mintSessionTokens } from "../shared/session-token.mjs";
+import { buildLaunchDeepLink } from "../shared/deep-link.mjs";
+import { writeFakeAgent, winEnv, killBridge, rmDir, withStartPromptRead } from "./fake-agent.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BRIDGE_ENTRY = path.resolve(__dirname, "../bridge/src/index.js");
+const SECRET = "separate-copy-test-secret";
+const WAIT_MS = 20000;
+const skip = process.platform === "win32";
+
+// What each fake program does: say where it is and what it was given, do the
+// one thing the real program does that the bridge relies on, then wait.
+const FAKE = `
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+const argv = process.argv.slice(2);
+const at = (flag) => argv[argv.indexOf(flag) + 1];
+if (process.env.VC_FAKE === "claude" && argv.includes("--worktree")) {
+  const id = at("--worktree");
+  execFileSync("git", ["worktree", "add", "-q", "-b", "worktree-" + id, path.join(".claude", "worktrees", id)]);
+}
+if (process.env.VC_FAKE === "codex" && !argv.includes("resume")) {
+  const d = new Date(), two = (n) => String(n).padStart(2, "0");
+  const dir = path.join(process.env.HOME, ".codex", "sessions", String(d.getFullYear()), two(d.getMonth() + 1), two(d.getDate()));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "rollout-1.jsonl"), JSON.stringify({ type: "session_meta", payload: { id: "11111111-2222-3333-4444-555555555555", cwd: process.cwd(), source: "cli" } }) + "\\n");
+}
+process.stdout.write("RUN_BEGIN" + JSON.stringify({ argv, cwd: process.cwd() }) + "RUN_END\\n");
+process.stdin.resume();
+`;
+const CODEX_ID = "11111111-2222-3333-4444-555555555555";
+
+const sh = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+function world(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vc-sep-")));
+  t.after(() => rmDir(root));
+  const home = path.join(root, "home");
+  const bin = path.join(root, "bin");
+  const project = path.join(home, "projects", "demo");
+  for (const dir of [home, bin, project]) fs.mkdirSync(dir, { recursive: true });
+  sh(project, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(project, "README"), "hi\n");
+  sh(project, "add", "README");
+  sh(project, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init");
+  for (const [name, role] of [["claude", "claude"], ["codex", "codex"], ["agy", "antigravity"]]) {
+    const script = path.join(root, `fake-${name}.mjs`);
+    fs.writeFileSync(script, `process.env.VC_FAKE = ${JSON.stringify(role)};\n${FAKE}`);
+    writeFakeAgent(bin, name, script);
+  }
+  return { root, home, bin, project, copies: path.join(home, ".vibecodes", "copies") };
+}
+
+function waitFor(check, label, getLog = () => "") {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const iv = setInterval(() => {
+      const value = check();
+      if (value) {
+        clearInterval(iv);
+        resolve(value);
+      } else if (Date.now() - started > WAIT_MS) {
+        clearInterval(iv);
+        reject(new Error(`timed out waiting for ${label}\n${getLog().slice(-3000)}`));
+      }
+    }, 25);
+  });
+}
+
+/** One launch through the bridge; resolves once the fake program has started. */
+async function launch(t, w, link) {
+  const session = `sep-${Math.random().toString(36).slice(2, 8)}`;
+  const tokens = await mintSessionTokens({ sub: "user-S", idea: "idea-S", sid: session, secret: SECRET });
+  const relay = await startStandinRelay({ port: 0, secret: SECRET });
+  let stream = "";
+  const browser = new WebSocket(`${relay.url}/?session=${session}&role=browser&token=${encodeURIComponent(tokens.browser)}`);
+  browser.on("message", (data) => (stream += String(data)));
+  await once(browser, "open");
+  const url = buildLaunchDeepLink({ relay: relay.url, session, token: tokens.bridge, ...link });
+  let log = "";
+  const bridge = spawn(process.execPath, [BRIDGE_ENTRY, "--launch-url", url], {
+    env: {
+      ...winEnv(w.home),
+      PATH: [w.bin, process.env.PATH].join(path.delimiter),
+      HOME: w.home,
+      SHELL: "/usr/bin/false", // defeat the login-shell PATH capture so the fakes win
+      BRIDGE_MAX_SECONDS: "60",
+      TERMINAL_APP_URL: "http://127.0.0.1:1",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  bridge.stdout.on("data", (d) => (log += d));
+  bridge.stderr.on("data", (d) => (log += d));
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    browser.terminate();
+    killBridge(bridge);
+    await relay.close();
+  };
+  t.after(close);
+  const run = await waitFor(() => stream.match(/RUN_BEGIN(.*?)RUN_END/s), "the program to start", () => log);
+  const { argv, cwd } = JSON.parse(run[1]);
+  return {
+    argv: withStartPromptRead(argv),
+    rawArgv: argv,
+    cwd,
+    stream: () => stream,
+    log: () => log,
+    /** Ask the bridge to stop, as the helper does, and wait for it to finish. */
+    async stop() {
+      const gone = once(bridge, "exit");
+      bridge.kill("SIGTERM");
+      await gone;
+      await close();
+    },
+  };
+}
+
+const record = (w, id) => JSON.parse(fs.readFileSync(path.join(w.copies, `${id}.json`), "utf8"));
+const records = (w) => (fs.existsSync(w.copies) ? fs.readdirSync(w.copies).filter((n) => n.endsWith(".json")) : []);
+const onlyCopy = (w) => {
+  const names = fs.readdirSync(path.join(w.project, ".claude", "worktrees"));
+  assert.equal(names.length, 1, `one copy, got ${names}`);
+  return path.join(w.project, ".claude", "worktrees", names[0]);
+};
+
+for (const agent of ["codex", "antigravity"]) {
+  test(`${agent}: a second session is started inside its own copy and told so; the main folder is untouched`, { skip, timeout: 90000 }, async (t) => {
+    const w = world(t);
+    const s = await launch(t, w, { agent, cwd: w.project, worktree: true, prompt: "Do the thing" });
+    const copy = onlyCopy(w);
+    assert.equal(s.cwd, copy);
+    assert.match(s.stream(), /this one has its own copy of the files/);
+    const prompt = s.argv.find((a) => a.includes("Do the thing"));
+    assert.ok(prompt?.includes(`your own copy of its files on this Mac: ${copy}`), `the agent is told where it is: ${prompt}`);
+    assert.ok(!prompt.includes(`already in this board's project folder on this Mac: ${w.project}`), "not told it is in the main folder");
+    assert.equal(sh(w.project, "status", "--porcelain"), "", "nothing shows in the main folder");
+    await s.stop();
+    const [name] = records(w);
+    assert.equal(record(w, name.slice(0, -5)).runDir, copy);
+    assert.ok(record(w, name.slice(0, -5)).lastUsedAt, "when it was last used is written down");
+  });
+
+  test(`${agent}: a session on its own works in the main folder, with no copy`, { skip, timeout: 90000 }, async (t) => {
+    const w = world(t);
+    const s = await launch(t, w, { agent, cwd: w.project, prompt: "Do the thing" });
+    assert.equal(s.cwd, w.project);
+    assert.equal(fs.existsSync(path.join(w.project, ".claude", "worktrees")), false);
+    assert.deepEqual(records(w), []);
+  });
+}
+
+test("antigravity: a copy is only added to its folders when the main folder is already trusted", { skip, timeout: 90000 }, async (t) => {
+  const w = world(t);
+  const untrusted = await launch(t, w, { agent: "antigravity", cwd: w.project, worktree: true });
+  assert.ok(!untrusted.argv.includes(untrusted.cwd), "not trusted: it asks as usual");
+  await untrusted.stop();
+
+  const trusted = world(t);
+  const dir = path.join(trusted.home, ".gemini", "antigravity-cli");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ trustedWorkspaces: [trusted.project] }));
+  const s = await launch(t, trusted, { agent: "antigravity", cwd: trusted.project, worktree: true });
+  const i = s.argv.indexOf("--add-dir");
+  assert.equal(s.argv[i + 1], onlyCopy(trusted));
+});
+
+test("codex: resuming goes back into the copy it ran in, and sets the copy up again if it was removed", { skip, timeout: 120000 }, async (t) => {
+  const w = world(t);
+  const first = await launch(t, w, { agent: "codex", cwd: w.project, worktree: true });
+  const copy = onlyCopy(w);
+  await first.stop();
+
+  const again = await launch(t, w, { agent: "codex", cwd: w.project, resumeId: CODEX_ID });
+  assert.equal(again.cwd, copy);
+  assert.deepEqual(again.argv.slice(0, 2), ["resume", CODEX_ID]);
+  assert.doesNotMatch(again.stream(), /had been tidied away/);
+  await again.stop();
+
+  sh(w.project, "worktree", "remove", "--force", copy);
+  const rebuilt = await launch(t, w, { agent: "codex", cwd: w.project, resumeId: CODEX_ID });
+  assert.equal(rebuilt.cwd, copy);
+  assert.match(rebuilt.stream(), /had been tidied away, so it has been set up again/);
+});
+
+test("claude: the copy it makes is written down, and put back before it is resumed", { skip, timeout: 120000 }, async (t) => {
+  const w = world(t);
+  const first = await launch(t, w, { cwd: w.project, worktree: true });
+  const id = first.argv[first.argv.indexOf("--worktree") + 1];
+  const copy = path.join(w.project, ".claude", "worktrees", id);
+  await waitFor(() => fs.existsSync(path.join(w.copies, `${id}.json`)), "the copy to be recorded", first.log);
+  assert.equal(record(w, id).agent, "claude");
+  await first.stop();
+
+  sh(w.project, "worktree", "remove", "--force", copy);
+  const again = await launch(t, w, { cwd: w.project, resumeId: id });
+  assert.equal(fs.existsSync(path.join(copy, "README")), true, "the copy is back");
+  assert.match(again.stream(), /had been tidied away/);
+});

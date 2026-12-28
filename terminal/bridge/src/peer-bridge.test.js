@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 import {
   buildHookSettings,
@@ -10,6 +11,7 @@ import {
   CODEX_PRE_TOOL_MATCHER,
   codexHookHash,
   codexHookCurlConfig,
+  codexHookConfig,
   codexHookUrl,
   createPeerBridge,
   hookSettingsArgs,
@@ -456,4 +458,29 @@ test("card 1139: tool hooks from the main session busy again only from a new pro
   assert.equal(bridge.state.phase, "idle");
   hook(bridge, "UserPromptSubmit");
   assert.equal(bridge.state.phase, "busy");
+});
+
+test("codex: hooks as settings on one conversation name that session's own config file, pre-approved", () => {
+  const file = "/Users/me/it's here/peer-hook.curlrc";
+  const { hooks } = codexHookConfig(file);
+  const command = hooks.Stop[0].hooks[0].command;
+  assert.ok(command.startsWith("curl -K '"), command);
+  assert.ok(!command.includes(`$${CODEX_HOOK_ENV}`), "the shared server has none of the session's environment");
+  const quoted = command.slice("curl -K ".length, command.indexOf(" -s -m "));
+  assert.equal(execFileSync("/bin/sh", ["-c", `printf %s ${quoted}`], { encoding: "utf8" }), file);
+  for (const [event, label] of [
+    ["UserPromptSubmit", "user_prompt_submit"],
+    ["Stop", "stop"],
+    ["PostToolUse", "post_tool_use"],
+    ["PermissionRequest", "permission_request"],
+    ["SessionStart", "session_start"],
+    ["PreToolUse", "pre_tool_use"],
+  ]) {
+    const [entry] = hooks[event];
+    assert.equal(entry.hooks[0].command, command);
+    const matcher = event === "PreToolUse" ? CODEX_PRE_TOOL_MATCHER : null;
+    assert.equal(entry.matcher ?? null, matcher);
+    assert.equal(hooks.state[`/<session-flags>/config.toml:${label}:0:0`].trusted_hash, codexHookHash(label, matcher, command));
+  }
+  assert.equal(Object.keys(hooks.state).length, 6);
 });

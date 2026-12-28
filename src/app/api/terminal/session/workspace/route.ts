@@ -9,6 +9,7 @@
 //   - repoFolderName / newFolderName: the folder names the bridge would clone
 //     into or create under ~/projects (newFolderName is the same slug the page
 //     uses for a new project)
+//   - label: what to call the session in Codex's list on the phone
 //   - savedFolders: the folders saved for THIS Mac only (a row counts when its
 //     hostname is one of the names the Mac reports, case-insensitively). Never
 //     another Mac's folder: that is what made a Mac with no folder of its own
@@ -61,6 +62,8 @@ export interface Workspace {
   repo: WorkspaceRepo | null;
   repoFolderName: string | null;
   newFolderName: string;
+  /** The session's name for lists outside VibeCodes: its own name, else its card, else the board. */
+  label: string;
   savedFolders: string[];
   otherLiveSessionsOnThisMac: number;
 }
@@ -167,6 +170,7 @@ export async function POST(req: Request) {
       repo,
       repoFolderName: repo?.name ?? null,
       newFolderName: slugifyIdeaTitle(ideaRes.data.title ?? ""),
+      label: (auth.row.display_name?.trim() || auth.row.task_title?.trim() || ideaRes.data.title?.trim() || "").slice(0, 80),
       savedFolders,
       otherLiveSessionsOnThisMac,
     };

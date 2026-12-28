@@ -10,11 +10,12 @@
 
 const TAG = "\x1b[1;36mVibeCodes\x1b[0m";
 const YELLOW = "\x1b[33m";
+const GREY = "\x1b[90m";
 const RESET = "\x1b[0m";
 const NL = "\r\n";
 
 /** @type {Record<string, string>} */
-const AGENT_NAMES = { claude: "Claude Code", codex: "Codex" };
+const AGENT_NAMES = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
 
 /** @param {string} agent */
 function agentName(agent) {
@@ -219,4 +220,75 @@ export function freshInsteadOfResumeLine(agent) {
   return tagged(
     `Couldn't find your earlier conversation on this Mac, so this is a fresh ${agentName(agent)} session.`
   );
+}
+
+// Card 1187: a session's own copy of the files, and the options Codex and
+// Antigravity now have. Strings from docs/codex-antigravity-extras-mock.html,
+// section "What the terminal says".
+
+/** @param {string} text */
+function grey(text) {
+  return `${GREY}${local(text)}${RESET}${NL}`;
+}
+
+/** @param {{ id: string, branch: string }} copy */
+export function copyMadeLines({ id, branch }) {
+  return (
+    grey("Another session is working in this project, so this one has its own copy of the files:") +
+    grey(`.claude/worktrees/${id}  (branch ${branch})`)
+  );
+}
+
+/** A tidied copy was set up again for a reopened session. @param {{ lost: boolean }} copy */
+export function copyRestoredLine({ lost }) {
+  const work = lost ? "Its last saved work couldn't be brought back, so check what's there." : "Its saved work is all here.";
+  return grey(`This session's copy of the files had been tidied away, so it has been set up again. ${work} Installed packages may need installing again.`);
+}
+
+export function copyGoneLine() {
+  return yellow("Note: this session's own copy of the files is gone and couldn't be set up again, so it is running in the project folder.");
+}
+
+/** Put ahead of the start prompt (locally) for an agent working in its own copy. */
+export function ownCopyNote({ copy, branch, project }) {
+  return local(
+    `VibeCodes note: another session is working in this project, so you are in your own copy of its files on this Mac: ${copy} (branch ${branch}). ` +
+      `Work and commit here. Don't edit the main folder at ${project}, and don't cd elsewhere. Ignore any other folder or clone instruction below.`,
+  );
+}
+
+/**
+ * Codex Remote Control is on. A code is shown only while no phone is linked.
+ * @param {{ kind: "linked" | "code" | "no-code" | "unknown", code?: string }} link
+ */
+export function codexRemoteLine(link) {
+  if (link.kind === "code") {
+    return grey(`Remote Control is on. To link your phone: open ChatGPT on it, choose Codex, add a computer and enter ${link.code}.`);
+  }
+  if (link.kind === "no-code") {
+    return grey("Remote Control is on, but a code to link your phone couldn't be made. Start another session to try again.");
+  }
+  return grey("Remote Control is on. To carry on from your phone, open ChatGPT and choose Codex.");
+}
+
+/**
+ * An option that was asked for and couldn't be given: said, never silent.
+ * @param {"auto" | "remote-control" | "model"} option
+ * @param {{ agent: string, model?: string, effort?: string | null }} ctx
+ */
+export function optionLeftOutLine(option, { agent, model, effort }) {
+  const name = agentName(agent);
+  if (option === "model") {
+    const what = effort ? `${model} at ${effort}` : model;
+    return yellow(`Note: Antigravity doesn't offer ${what} on this Mac, so it started on its own default model. You can pick another in Settings → Model Tiers.`);
+  }
+  if (option === "auto") return yellow(`Note: this version of ${name} doesn't have auto mode, so this session started without it. Update ${name} to use it.`);
+  if (agent === "codex") {
+    return yellow("Note: Codex couldn't turn on Remote Control, so this session started without it. Check that Codex is signed in with your ChatGPT account.");
+  }
+  return yellow(`Note: this version of ${name} doesn't have Remote Control, so this session started without it. Update ${name} to use it.`);
+}
+
+export function codexRemoteStoppedLine() {
+  return yellow("Codex's Remote Control stopped, so this session has ended. Resume it to carry on.");
 }

@@ -103,7 +103,8 @@ export function hookSettingsArgs(settingsPath) {
 // secret to any account via `ps` (card 9b5336c1). Hook failures print nothing
 // and never block Codex.
 export const CODEX_HOOK_ENV = "VIBECODES_PEER_HOOK";
-export const CODEX_HOOK_COMMAND = `curl -K "$${CODEX_HOOK_ENV}" -s -m ${HOOK_TIMEOUT_SECONDS} -X POST -H 'content-type: application/json' --data-binary @- || true`;
+const hookCommand = (file) => `curl -K ${file} -s -m ${HOOK_TIMEOUT_SECONDS} -X POST -H 'content-type: application/json' --data-binary @- || true`;
+export const CODEX_HOOK_COMMAND = hookCommand(`"$${CODEX_HOOK_ENV}"`);
 const CODEX_HOOK_EVENTS = /** @type {const} */ ([
   ["UserPromptSubmit", "user_prompt_submit", null],
   ["Stop", "stop", null],
@@ -158,6 +159,25 @@ export function codexHookArgs() {
   // One table: Codex reads a dotted -c path with a quoted key wrongly.
   args.push("-c", `hooks.state={${state.join(",")}}`);
   return args;
+}
+
+/**
+ * The same hooks as settings on one conversation, for a session on the Mac's
+ * shared server (Remote Control). The server runs the hooks, with none of the
+ * session's environment, so the command names this session's curl config file.
+ * The address and its secret stay inside that file.
+ * @param {string} curlConfigPath
+ */
+export function codexHookConfig(curlConfigPath) {
+  // Single-quoted for the shell; a quote in the path closes, escapes and reopens.
+  const quoted = `'${String(curlConfigPath).split("'").join(`'\\''`)}'`;
+  const command = hookCommand(quoted);
+  const hooks = { state: {} };
+  for (const [event, label, matcher] of CODEX_HOOK_EVENTS) {
+    hooks[event] = [{ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command }] }];
+    hooks.state[`${CODEX_FLAG_HOOK_SOURCE}:${label}:0:0`] = { trusted_hash: codexHookHash(label, matcher, command) };
+  }
+  return { hooks };
 }
 
 /** The listener address Codex's hook command posts to. */

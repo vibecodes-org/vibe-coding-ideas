@@ -25,7 +25,7 @@ import { startStandinRelay } from "./standin-relay.mjs";
 import { mintSessionTokens } from "../shared/session-token.mjs";
 import { buildLaunchDeepLink } from "../shared/deep-link.mjs";
 
-import { writeFakeAgent, winEnv, killBridge, rmDir } from "./fake-agent.mjs";
+import { writeFakeAgent, winEnv, killBridge, rmDir, testHome } from "./fake-agent.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BRIDGE_ENTRY = path.resolve(__dirname, "../bridge/src/index.js");
 const SECRET = "resume-auth-gate-test-secret";
@@ -77,7 +77,7 @@ async function runResume(t, { tokenSecret, linkParams }) {
     env: {
       ...winEnv(),
       PATH: [bin, process.env.PATH].join(path.delimiter),
-      HOME: process.env.HOME,
+      HOME: testHome(),
       SHELL: "/usr/bin/false",
       TMPDIR: work,
       BRIDGE_MAX_SECONDS: "60",

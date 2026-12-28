@@ -131,8 +131,8 @@
 //             (isRemoteControlFlagSafe below); a false value is omitted
 //             entirely. Never sent alongside `agent=codex`. Unlike
 //             model/permissionMode/worktree it MAY ride fresh AND resume
-//             links — the bridge inserts `--remote-control` immediately
-//             after `claude` on every Claude branch
+//             links — the bridge adds `--remote-control` to every Claude and
+//             Antigravity launch: straight after `claude` on every Claude branch
 //             (terminal/bridge/src/resume-cmd.js). Not secret, so
 //             redactDeepLinkToken leaves it alone. An old helper's bundled
 //             copy of this module simply never reads it — the session starts
@@ -239,8 +239,8 @@ function isAgentSafe(v) {
 }
 
 /** The reasoning effort a launch opens on. Hard whitelist per agent: Codex's
- *  ladder (minimal...xhigh, `-c model_reasoning_effort=<effort>`) or Claude's
- *  (low...max, `--effort <level>`); see CODEX_EFFORT_LEVELS /
+ *  ladder (minimal...xhigh, `-c model_reasoning_effort=<effort>`), Antigravity's
+ *  (low...xhigh, `--effort <level>`) or Claude's (low...max, `--effort <level>`); see CODEX_EFFORT_LEVELS /
  *  CLAUDE_EFFORT_LEVELS in src/lib/platform-model-defaults.ts. Rechecked on
  *  build (per agent) and on parse (the union; the bridge re-whitelists per
  *  agent again before it builds a command).
@@ -248,6 +248,7 @@ function isAgentSafe(v) {
  *  @param {string | undefined} [agent] when given, only that agent's ladder passes
  *  @returns {boolean} */
 function isEffortSafe(v, agent) {
+  if (agent === "antigravity") return v === "low" || v === "medium" || v === "high" || v === "xhigh";
   const codex = v === "minimal" || v === "low" || v === "medium" || v === "high" || v === "xhigh";
   const claude = v === "low" || v === "medium" || v === "high" || v === "xhigh" || v === "max";
   if (agent === undefined) return codex || claude;
@@ -311,7 +312,7 @@ export function buildLaunchDeepLink({ relay, session, token, helperToken, cwd, p
   if (model) parts.push(`model=${encodeURIComponent(model)}`);
   // The reasoning effort, alongside `model` — same insertion point,
   // whitelist-checked here too (per agent) so a malformed value is never fired.
-  if (effort && agent !== "antigravity" && isEffortSafe(effort, agent === "codex" ? "codex" : "claude")) parts.push(`effort=${encodeURIComponent(effort)}`);
+  if (effort && isEffortSafe(effort, agent === "codex" || agent === "antigravity" ? agent : "claude")) parts.push(`effort=${encodeURIComponent(effort)}`);
   // Task d3de150c: same insertion point as `model` — before `prompt`.
   // Whitelist-checked here too (not just at parse time), so a malformed or
   // forbidden value can never even be fired in a link.
@@ -322,8 +323,9 @@ export function buildLaunchDeepLink({ relay, session, token, helperToken, cwd, p
   // permissionMode — before `prompt`. Only ever the literal "1"; a falsy
   // value is omitted entirely (no version-skew risk for an old bridge).
   if (worktree) parts.push(`worktree=1`);
-  // Task 5c8969cc: only ever the literal "1"; never alongside agent=codex.
-  if (remoteControl === true && !(agent && isAgentSafe(agent))) parts.push(`remoteControl=1`);
+  // Task 5c8969cc: only ever the literal "1"; never alongside agent=codex
+  // (Codex has no Remote Control option of its own).
+  if (remoteControl === true && agent !== "codex") parts.push(`remoteControl=1`);
   // Codex support (FR-1): only ever the literal "codex" is put on the wire —
   // "claude" (the default) is OMITTED, not encoded, so an absent/"claude"
   // launch is byte-identical to before this field existed (AC-1).

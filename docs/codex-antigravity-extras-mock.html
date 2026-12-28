@@ -1,192 +1,160 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Codex and Antigravity Extras</title>
-<!--
-  Design mock for card ea6519ad: separate copies, auto mode, Remote Control and
-  a starting model for Codex and Antigravity. Built from
-  docs/terminal-settings-consistency-mock.html, model-tier-settings.tsx,
-  admin-platform-dashboard.tsx, terminal-session-chooser.tsx and
-  terminal-agent-picker.tsx at dff217a0. Site values are the live ones on 28 Dec 2026.
--->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Codex and Antigravity work like Claude Code: design mock</title>
 <style>
   :root {
+    color-scheme: dark;
     --background: oklch(0.141 0.005 285.823); --foreground: oklch(0.985 0 0);
     --card: oklch(0.21 0.006 285.885); --muted: oklch(0.274 0.006 286.033);
     --muted-foreground: oklch(0.705 0.015 286.067); --primary: oklch(0.92 0.004 286.32);
     --primary-foreground: oklch(0.21 0.006 285.885); --accent: oklch(0.274 0.006 286.033);
     --destructive: oklch(0.704 0.191 22.216);
     --border: oklch(1 0 0 / 10%); --input: oklch(1 0 0 / 15%);
-    --zinc-500: #71717a; --new: #38bdf8; --new-bg: rgba(56,189,248,.07);
+    --new: #38bdf8; --amber: #f59e0b; --violet: #a78bfa; --rose: #fb7185;
     --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   :root[data-theme="light"] {
+    color-scheme: light;
     --background: #ffffff; --foreground: #09090b; --card: #ffffff; --muted: #f4f4f5;
-    --muted-foreground: #71717a; --primary: #18181b; --primary-foreground: #fafafa;
-    --accent: #f4f4f5; --destructive: #dc2626; --border: #e4e4e7; --input: #e4e4e7;
-    --new: #0284c7; --new-bg: rgba(2,132,199,.06);
+    --muted-foreground: #63636b; --primary: #18181b; --primary-foreground: #fafafa;
+    --accent: #f4f4f5; --destructive: #dc2626; --border: #e4e4e7; --input: #d4d4d8;
+    --new: #0284c7; --amber: #b45309; --violet: #7c3aed; --rose: #e11d48;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--background); color: var(--foreground); font-family: var(--sans); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--new); outline-offset: 2px; }
+
+  /* this page */
   .wrap { max-width: 1240px; margin: 0 auto; padding: 32px 16px 80px; }
   header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; border-bottom: 1px solid var(--border); padding-bottom: 18px; }
   .kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--new); font-weight: 600; }
-  h1 { font-size: 26px; margin: 6px 0 8px; letter-spacing: -.01em; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 6px 0 8px; letter-spacing: -.01em; }
   h2 { font-size: 19px; margin: 44px 0 6px; }
-  .lede, .note { color: var(--muted-foreground); max-width: 820px; }
+  h3.sub { font-size: 15px; margin: 24px 0 4px; }
+  .lede, .note { color: var(--muted-foreground); max-width: 820px; margin: 0; }
   .note { font-size: 13.5px; margin: 4px 0 16px; }
-  button.theme { background: var(--muted); color: var(--foreground); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .note b { color: var(--foreground); }
+  ul.note { padding-left: 20px; } ul.note li { margin-bottom: 7px; }
+  .cap { font-size: 13px; color: var(--muted-foreground); margin: 16px 0 4px; max-width: 820px; }
+  .theme { background: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: nowrap; }
   .row { display: flex; gap: 32px; flex-wrap: wrap; align-items: flex-start; }
-  .cap { font-size: 12px; color: var(--zinc-500); margin: 8px 2px 0; }
-  .frame { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-  .frame.phone { width: 375px; max-width: 100%; padding: 0 16px; border: 1px dashed var(--border); border-radius: 14px; padding-top: 16px; padding-bottom: 16px; }
-  .frame .lbl { font-size: 11px; color: var(--zinc-500); margin-bottom: 8px; }
-
-  /* Model Tiers dialog: sm:max-w-2xl = 672px */
-  .dialog { width: 672px; max-width: 100%; background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 24px; box-shadow: 0 16px 48px -20px rgba(0,0,0,.6); }
-  .phone .dialog { width: 100%; padding: 16px; }
-  .dtitle { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
-  .ddesc { font-size: 14px; color: var(--muted-foreground); margin: 0 0 16px; }
-  .elided { font-size: 12px; color: var(--zinc-500); border: 1px dashed var(--border); border-radius: 8px; padding: 10px; text-align: center; margin-bottom: 14px; }
-  .group { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-foreground); padding-top: 4px; margin: 0 0 10px; }
-  .agenthead { font-size: 13px; font-weight: 600; margin: 14px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
-  .field { margin: 0 0 16px; }
-  .field > * + * { margin-top: 6px; }
-  .label { font-size: 14px; font-weight: 500; line-height: 1.35; }
-  .select { display: flex; justify-content: space-between; align-items: center; min-height: 36px; border: 1px solid var(--input); border-radius: 6px; padding: 0 12px; font-size: 14px; position: relative; }
-  .select select { appearance: none; -webkit-appearance: none; background: transparent; color: var(--foreground); border: 0; font: inherit; width: 100%; height: 34px; cursor: pointer; outline: none; }
-  .select select option { background: var(--background); color: var(--foreground); }
-  .select::after { content: "\2304"; color: var(--muted-foreground); transform: translateY(-3px); pointer-events: none; position: absolute; right: 12px; }
-  .help { font-size: 11px; color: var(--muted-foreground); margin: 6px 0 0; }
-
-  /* Same classes as EffortSegmentedControl */
-  .seg { display: flex; overflow: hidden; border: 1px solid var(--input); border-radius: 6px; }
-  .seg span { flex: 1 1 0; min-width: 0; min-height: 36px; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 11px; font-weight: 500; border-right: 1px solid var(--input); padding: 0 2px; cursor: pointer; user-select: none; }
-  .seg span:last-child { border-right: 0; }
-  .seg span:hover { background: var(--accent); }
-  .seg span.on { background: var(--foreground); color: var(--background); }
-  .seg span.def { flex-grow: 1.5; flex-direction: column; line-height: 1.15; padding-top: 3px; padding-bottom: 3px; }
-  .seg span .sub { font-size: 10px; font-weight: 400; color: var(--muted-foreground); }
-  .seg span.on .sub { color: var(--background); opacity: .75; }
-  .seg span.off { opacity: .45; cursor: not-allowed; }
-  .seg span.off:hover { background: transparent; }
-  .seg span.ghost { background: color-mix(in oklab, var(--foreground) 35%, transparent); color: var(--background); }
-
-  .switchrow { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
-  .switch { width: 32px; height: 18px; border-radius: 99px; background: var(--muted); border: 1px solid var(--input); flex: none; }
-  .footer { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
-  .footer .r { display: flex; gap: 8px; }
-  .btn { height: 32px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; border: 1px solid var(--input); }
-  .btn.ghost { border-color: transparent; }
-  .btn.primary { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
-  .btn.off { opacity: .5; }
-  .why { font-size: 11px; color: var(--muted-foreground); text-align: right; margin: 6px 0 0; }
-
-  /* Admin Platform card: rounded-lg border p-6 space-y-6 */
-  .acard { width: 900px; max-width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 24px; background: var(--background); }
-  .phone .acard { width: 100%; padding: 16px; }
-  .acard + .acard { margin-top: 24px; }
-  .acard h3 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
-  .acard .desc { font-size: 14px; color: var(--muted-foreground); margin: 0 0 20px; }
-  .acard .xs { font-size: 12px; font-weight: 500; display: block; margin-bottom: 6px; }
-  .acard .ctl { max-width: 420px; margin-bottom: 18px; }
-  .acard .ctl .select { font-size: 14px; }
-  .audit { font-size: 11px; color: var(--muted-foreground); margin-top: 6px; }
-  .audit b { color: var(--foreground); font-weight: 500; }
-  .abar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--border); padding-top: 16px; margin-top: 6px; }
-  .abar .w { margin-right: auto; font-size: 12px; color: var(--muted-foreground); }
-  .toast { display: inline-flex; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; margin: 6px 0; }
-  .toast i { width: 8px; height: 8px; border-radius: 50%; background: #34d399; display: inline-block; flex: none; }
-
+  .frame { min-width: 0; max-width: 100%; }
+  .frame.big { width: 100%; }
+  .frame.phone { width: 375px; padding: 16px 15px; border: 1px dashed var(--border); border-radius: 14px; }
+  .vname { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+  .lbl { font-size: 12px; color: var(--muted-foreground); margin-bottom: 10px; }
+  .bignote { font-size: 14px; border: 1px solid var(--border); border-left: 3px solid var(--new); border-radius: 8px; padding: 12px 16px; margin: 20px 0 0; max-width: 860px; }
+  .bignote ul { margin: 6px 0 0; padding-left: 18px; } .bignote li { margin-bottom: 5px; }
+  ol.dec { padding-left: 22px; } ol.dec > li { margin-bottom: 16px; max-width: 820px; } .rec { color: var(--new); font-weight: 600; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 10px; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-foreground); }
+  th { font-size: 12px; color: var(--muted-foreground); }
   td.old { color: var(--muted-foreground); }
-  .tbl { overflow-x: auto; }
-  ol.dec li { margin-bottom: 10px; max-width: 860px; }
-  ol.dec .rec { color: var(--new); font-weight: 600; }
-  @media (max-width: 520px) { h1 { font-size: 22px; } header { flex-direction: column; } .frame.phone { border: 0; padding: 0; } }
+  table.small { max-width: 560px; }
 
-  .row > .frame { margin-bottom: 8px; }
-  h2 .rel { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--new); border: 1px solid var(--new); border-radius: 99px; padding: 2px 8px; margin-left: 8px; vertical-align: 3px; white-space: nowrap; }
-  h3.sub { font-size: 15px; margin: 24px 0 4px; }
-  .switch { position: relative; cursor: pointer; }
+  /* controls, as in the app */
+  .select { display: flex; align-items: center; min-height: 36px; border: 1px solid var(--input); border-radius: 6px; font-size: 14px; position: relative; }
+  .select:focus-within { outline: 2px solid var(--new); outline-offset: 1px; }
+  .select .v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 30px 0 12px; pointer-events: none; } .select .v.m { color: var(--muted-foreground); }
+  .select select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font: inherit; }
+  .select select option { background: var(--background); color: var(--foreground); }
+  .select::after { content: "\2304"; color: var(--muted-foreground); position: absolute; right: 12px; top: 3px; pointer-events: none; }
+  .custom { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+  .custom input { flex: 1 1 130px; min-width: 0; height: 36px; border: 1px solid var(--input); border-radius: 6px; background: transparent; color: var(--foreground); font: inherit; font-size: 14px; padding: 0 12px; }
+  .custom button { font-size: 12px; padding: 8px; color: var(--muted-foreground); white-space: nowrap; }
+  .seg { display: flex; overflow: hidden; border: 1px solid var(--input); border-radius: 6px; }
+  .seg button { flex: 1 1 0; min-width: 0; min-height: 34px; display: flex; flex-direction: column; align-items: center; justify-content: center; white-space: nowrap; font-size: 11px; line-height: 1.15; font-weight: 500; border-right: 1px solid var(--input); padding: 0 2px; }
+  .seg button:last-child { border-right: 0; }
+  .seg button:focus-visible { outline-offset: -2px; }
+  .seg button:not(:disabled):hover { background: var(--accent); }
+  .seg button.on, .seg button.on:not(:disabled):hover { background: var(--foreground); color: var(--background); }
+  .seg button.def { flex-grow: 1.7; }
+  .phone .seg button { flex: 1 1 auto; padding: 0 3px; }
+  .seg button small { font-size: 10px; font-weight: 400; color: var(--muted-foreground); }
+  .seg button.on small { color: var(--background); opacity: .75; }
+  .seg button:disabled { opacity: .45; cursor: not-allowed; } .seg button.on:disabled { opacity: .6; }
+  .switchrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; }
+  .switch { width: 32px; height: 18px; border-radius: 99px; background: var(--muted); border: 1px solid var(--input); flex: none; position: relative; }
   .switch i { position: absolute; width: 14px; height: 14px; border-radius: 50%; top: 1px; left: 1px; background: var(--foreground); transition: left .12s; }
-  .switch.on { background: var(--primary); } .switch.on i { left: 15px; background: var(--primary-foreground); }
-  .help.amber { color: #f59e0b; } .help.violet { color: #a78bfa; }
-  :root[data-theme="light"] .help.amber { color: #b45309; } :root[data-theme="light"] .help.violet { color: #7c3aed; }
-  .isnew { position: relative; } .isnew::before { content: ''; position: absolute; left: -11px; top: 0; bottom: 0; width: 3px; background: var(--new); }
-  .acard.isnew::before { left: -1px; }
-  .seg span .sub { min-height: 0; display: block; border: 0; }
-  .cap { margin-top: 12px; }
-  .key { font-size: 12.5px; color: var(--muted-foreground); } .key b { display:inline-block; width:3px; height:12px; background: var(--new); margin-right:6px; vertical-align:-1px; }
-  /* terminal panel: always dark, like the live one */
-  .panel { width: 560px; max-width: 100%; background: #0c0c0f; color: #e4e4e7; border: 1px solid #27272a; border-radius: 10px; padding: 16px; }
-  .phone .panel { width: 100%; padding: 14px; }
-  .start { display:inline-flex; align-items:center; height:32px; padding:0 14px; border-radius:6px; background:#10b981; color:#022c22; font-weight:600; font-size:13px; }
-  .pick { font-size: 11px; color:#a1a1aa; margin: 12px 0 5px; }
-  .agents { display:inline-flex; border:1px solid #3f3f46; background:#111114; border-radius:7px; overflow:hidden; max-width:100%; }
-  .agents span { min-width:104px; padding:6px 12px; font-size:12px; text-align:center; border-right:1px solid #3f3f46; cursor:pointer; color:#a1a1aa; }
-  .phone .agents span { min-width: 0; padding: 6px 9px; }
-  .agents span:last-child { border-right:0; }
-  .agents span.on { background: rgba(14,165,233,.15); color:#e4e4e7; font-weight:600; box-shadow: inset 0 -2px 0 #0ea5e9; }
-  .pline { font-size:11px; color:#71717a; margin:6px 0 0; } .pline .am { color:#fbbf24; font-weight:600; } .pline .vi { color:#a78bfa; font-weight:600; white-space:nowrap; }
-  .amberbox { margin-top:10px; border:1px solid rgba(245,158,11,.3); background:rgba(245,158,11,.05); color:#fde68a; border-radius:6px; padding:8px 12px; font-size:11.5px; }
-  .term { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; background:#0c0c0f; color:#d4d4d8; border:1px solid #27272a; border-radius:10px; padding:12px 14px; width:760px; max-width:100%; overflow-wrap:anywhere; margin: 6px 0 4px; }
-  .term .y { color:#facc15; } .term .d { color:#71717a; }
-  .badge { display:inline-flex; align-items:center; gap:6px; border:1px solid rgba(245,158,11,.55); background:rgba(245,158,11,.1); color:#fcd34d; border-radius:6px; padding:3px 8px; font-size:11px; font-weight:700; }
-  .notice { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+  .switch[aria-checked="true"] { background: var(--primary); } .switch[aria-checked="true"] i { left: 15px; background: var(--primary-foreground); }
+  .btn { min-height: 32px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--input); }
+  .btn.ghost { border-color: transparent; }
+  .btn.primary { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+  .btn.red { background: color-mix(in oklab, var(--destructive) 60%, transparent); color: #fff; border: 0; }
+  :root[data-theme="light"] .btn.red { background: var(--destructive); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .help { font-size: 11px; line-height: 1.5; color: var(--muted-foreground); margin: 6px 0 0; } .help b { color: var(--foreground); }
+  .amber { color: var(--amber); } .violet { color: var(--violet); } .rose, .rose b { color: var(--rose); }
+  .tabs { display: flex; background: var(--muted); border-radius: 8px; padding: 3px; min-height: 36px; color: var(--muted-foreground); font-size: 14px; font-weight: 500; }
+  .tabs button, .tabs span { flex: 1; min-height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 6px; white-space: nowrap; border: 1px solid transparent; } .tabs .on { background: var(--background); color: var(--foreground); border-color: var(--input); }
+  .tabs .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-left: 6px; }
+  .tabs.top { display: inline-flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; } .tabs.top span { flex: none; padding: 0 8px; }
 
-  /* whole screens */
-  .wide { width: min(calc(100vw - 32px), 2320px); margin-left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 28px 32px; justify-content: safe center; align-items: flex-start; }
-  .wide .frame { flex: none; } .wide.adm { gap: 28px 10px; } @media (max-width: 1160px) { .wide { overflow-x: auto; } }
-  .glance { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; margin: 14px 0 6px; }
-  .glance .z { zoom: .4; }
-  .glance .frame { flex: none; max-width: 100%; }
-  .vname { font-size: 13px; font-weight: 600; margin-bottom: 2px; } .frame .lbl { margin-bottom: 10px; }
-  .verdict { border: 1px solid var(--border); border-left: 3px solid var(--new); border-radius: 8px; padding: 14px 18px; margin: 20px 0 0; max-width: 960px; }
-  .verdict p { margin: 0 0 8px; } .verdict p:last-child { margin: 0; }
-  .dialog, .apage { line-height: 1.5; }
-  .dialog { background: var(--card); padding: 24px; position: relative; display: flex; flex-direction: column; gap: 16px; }
-  .phone .dialog { padding: 24px; width: 343px; }
-  .frame.phone { width: 375px; max-width: 100%; padding: 16px 0; display: flex; flex-direction: column; align-items: center; } .frame.phone .cap2 { padding: 0 8px; width: 100%; }
+  /* Settings window */
+  .dialog { width: 672px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 24px; position: relative; display: flex; flex-direction: column; gap: 16px; line-height: 1.5; box-shadow: 0 16px 48px -20px rgba(0,0,0,.6); }
+  .phone .dialog { width: 343px; }
   .dhead { display: flex; flex-direction: column; gap: 8px; } .phone .dhead { text-align: center; }
-  .dtitle { margin: 0; line-height: 1; } .ddesc { margin: 0; line-height: 20px; }
+  .dtitle { font-size: 18px; font-weight: 600; margin: 0; line-height: 1; } .ddesc { font-size: 14px; color: var(--muted-foreground); margin: 0; line-height: 20px; }
   .dx { position: absolute; top: 14px; right: 16px; opacity: .7; font-size: 16px; line-height: 1; }
-  .body { position: relative; padding: 8px 4px 8px 0; display: flex; flex-direction: column; gap: 16px; }
-  .fold { position: absolute; left: -24px; right: -20px; border-top: 2px dashed #f59e0b; pointer-events: none; z-index: 2; }
-  .fold em { position: absolute; right: 0; bottom: 0; background: #f59e0b; color: #1c1300; font-style: normal; font-weight: 600; font-size: 11px; padding: 1px 8px; border-radius: 6px 0 0 0; white-space: nowrap; }
-  .glance .fold { border-top-width: 5px; } .glance .fold em { font-size: 25px; padding: 3px 14px; }
-  .glance { overflow-x: auto; max-width: 100%; } .apage { width: 1120px; position: relative; } .phone .apage { width: 343px; } .apage .fold { left: 0; right: 0; }
-  .grid { display: grid; grid-template-columns: 100px minmax(0,1fr) minmax(0,1fr); gap: 12px; }
-  .grid.adm { grid-template-columns: 110px minmax(0,1fr) minmax(0,1fr); }
-  .gh { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted-foreground); border-bottom: 1px solid var(--border); padding-bottom: 4px; }
-  .tn { padding-top: 6px; } .tn b { display: block; font-size: 14px; line-height: 20px; font-weight: 600; } .tn span { display: block; font-size: 11px; color: var(--muted-foreground); }
-  .cell { min-width: 0; } .cell > * + * { margin-top: 6px; } .cell .ef { display: block; font-size: 10px; line-height: 15px; color: var(--muted-foreground); margin-bottom: 4px; } .cell .xs, .fb .xs { display: block; font-size: 12px; font-weight: 500; line-height: 12px; margin-bottom: 6px; white-space: nowrap; }
-  .res { grid-column: 1 / -1; border-bottom: 1px dashed var(--border); padding-bottom: 8px; font-size: 11px; color: var(--muted-foreground); } .res b { color: var(--foreground); font-weight: 600; }
-  .stack { display: flex; flex-direction: column; gap: 12px; } .stack .tn { padding: 0; } .stack .who { display: block; font-size: 12px; font-weight: 600; color: var(--muted-foreground); margin-bottom: 4px; }
-  .select > .v { overflow: hidden; white-space: nowrap; padding-right: 22px; } .select > .v.m { color: var(--muted-foreground); }
-  .seg span.dis { opacity: .6; cursor: default; }
+  .body { padding: 8px 0; display: flex; flex-direction: column; gap: 16px; }
+  .group { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-foreground); margin: 0; padding-top: 4px; }
+  .label { font-size: 14px; font-weight: 500; line-height: 20px; margin-bottom: 6px; }
   .p11 { font-size: 11px; color: var(--muted-foreground); margin: 0; }
-  .body .group { margin: 0; padding-top: 4px; } .body .agenthead { margin: 0; line-height: 19.5px; } .body .field { margin: 0; } .body .help { margin: 6px 0 0; } .body .label { line-height: 20px; }
-  .stackgap { display: flex; flex-direction: column; gap: 16px; }
+  .all { border-top: 1px solid var(--border); padding-top: 14px; display: flex; flex-direction: column; gap: 16px; }
   .dfoot { display: flex; justify-content: space-between; gap: 8px; align-items: center; } .dfoot .r { display: flex; gap: 8px; }
-  .phone .dfoot { flex-direction: column-reverse; align-items: stretch; } .phone .dfoot .r { justify-content: flex-end; } .phone .dfoot .btn.ghost { justify-content: center; }
-  .dialog .btn { height: 36px; padding: 0 16px; font-size: 14px; } .dialog .why { margin: -8px 0 0; }
-  .tabs { display: flex; background: var(--muted); border-radius: 8px; padding: 3px; height: 36px; color: var(--muted-foreground); font-size: 14px; font-weight: 500; }
-  .tabs span { flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 6px; cursor: pointer; white-space: nowrap; } .tabs span.on { background: var(--background); color: var(--foreground); border: 1px solid var(--input); }
-  .tabs.fit { display: inline-flex; max-width: 100%; overflow: hidden; } .tabs.fit span { flex: none; padding: 0 8px; cursor: default; }
+  .dialog .btn { min-height: 36px; padding: 0 16px; font-size: 14px; } .why { font-size: 11px; color: var(--muted-foreground); text-align: right; margin: -8px 0 0; }
+  .phone .dfoot { flex-direction: column-reverse; align-items: stretch; } .phone .dfoot .r { justify-content: flex-end; }
+
+  /* tier rows */
+  .tiers { display: grid; grid-template-columns: 100px minmax(0,1fr) minmax(0,1.15fr); gap: 12px; align-items: start; }
+  .apage .tiers { grid-template-columns: 110px minmax(0,340px) minmax(0,420px); }
+  .gh { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted-foreground); border-bottom: 1px solid var(--border); padding-bottom: 4px; align-self: stretch; }
+  .tn b { display: block; font-size: 14px; line-height: 20px; font-weight: 600; } .tn span { display: block; font-size: 11px; color: var(--muted-foreground); }
+  .ef { display: none; }
+  .phone .tiers { grid-template-columns: minmax(0,1fr); gap: 6px; } .phone .gh { display: none; } .phone .tn:not(:first-child) { margin-top: 10px; }
+  .phone .ef { display: block; font-size: 10px; line-height: 15px; color: var(--muted-foreground); margin-bottom: 4px; }
+
+  /* Admin page */
+  .apage { width: 1120px; line-height: 1.5; } .phone .apage { width: 343px; }
   .ah1 { font-size: 24px; line-height: 32px; font-weight: 700; margin: 0 0 24px; }
-  .apanel { margin-top: 32px; display: flex; flex-direction: column; gap: 24px; }
-  .apage .acard { width: 100%; padding: 24px; margin: 0; display: flex; flex-direction: column; gap: 24px; } .phone .apage .acard { padding: 16px; } .phone .apage .acard.tiers { padding: 24px; }
-  .apage .acard h3 { line-height: 24px; margin: 0; } .apage .acard .desc { margin: 0; line-height: 20px; } .apage .acard .desc b { color: var(--foreground); }
-  .apage .acard .ctl { width: 100%; margin: 0; } .apage .acard .ctl .xs { line-height: 16px; } .apage .audit { margin: 6px 0 0; } .apage .abar { margin: 0; }
-  .sec { display: flex; flex-direction: column; gap: 16px; min-width: 0; } .plab { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .025em; color: var(--muted-foreground); margin: 0; } .plab span { font-weight: 400; }
-  .halves { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; } .phone .halves { grid-template-columns: minmax(0,1fr); }
+  .apanel { margin-top: 32px; display: flex; flex-direction: column; gap: 24px; } .apanel > .tabs { max-width: 480px; }
+  .acard { border: 1px solid var(--border); border-radius: 10px; padding: 24px; display: flex; flex-direction: column; gap: 24px; } .phone .acard { padding: 16px; }
+  .acard h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0; } .desc { font-size: 14px; line-height: 20px; color: var(--muted-foreground); margin: 0; } .desc b { color: var(--foreground); }
+  .sec { display: flex; flex-direction: column; gap: 16px; } .plab { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .025em; color: var(--muted-foreground); margin: 0; } .plab span { font-weight: 400; letter-spacing: 0; }
+  .quart { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; } .phone .quart { grid-template-columns: minmax(0,1fr); }
+  .xs { display: block; font-size: 12px; line-height: 16px; font-weight: 500; margin-bottom: 6px; }
   .abox { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; font-size: 12px; line-height: 16px; color: var(--muted-foreground); } .abox b { color: var(--foreground); }
-  .abar .btn.red { background: color-mix(in oklab, var(--destructive) 60%, transparent); color: #fff; border: 0; }
+  .abox.warn { border-color: rgba(245,158,11,.4); background: rgba(245,158,11,.08); } .abox label { display: flex; gap: 8px; align-items: center; margin-top: 8px; color: var(--foreground); }
+  .abar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--border); padding-top: 16px; } .abar .w { margin-right: auto; font-size: 12px; color: var(--muted-foreground); }
+
+  /* start panel and terminal: always dark, like the live ones */
+  .panel { width: 560px; max-width: 100%; background: #0c0c0f; color: #e4e4e7; border: 1px solid #27272a; border-radius: 10px; padding: 16px; } .phone .panel { padding: 14px; }
+  .start { display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px; border-radius: 6px; background: #10b981; color: #022c22; font-weight: 600; font-size: 13px; }
+  .pick { font-size: 11px; color: #a1a1aa; margin: 12px 0 5px; }
+  .agents { display: inline-flex; border: 1px solid #3f3f46; background: #111114; border-radius: 7px; overflow: hidden; max-width: 100%; }
+  .agents button { min-width: 104px; padding: 6px 12px; font-size: 12px; border-right: 1px solid #3f3f46; color: #a1a1aa; white-space: nowrap; } .phone .agents button { min-width: 0; padding: 6px 9px; }
+  .agents button:last-child { border-right: 0; } .agents .on { background: rgba(14,165,233,.15); color: #e4e4e7; font-weight: 600; box-shadow: inset 0 -2px 0 #0ea5e9; }
+  .pline { font-size: 11px; color: #a1a1aa; margin: 6px 0 0; } .am { color: #fbbf24; font-weight: 600; } .vi { color: #a78bfa; font-weight: 600; white-space: nowrap; }
+  .term { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; background: #0c0c0f; color: #d4d4d8; border: 1px solid #27272a; border-radius: 10px; padding: 12px 14px; max-width: 760px; overflow-wrap: anywhere; margin: 6px 0; } .term .y { color: #facc15; } .term .d { color: #a1a1aa; }
+  .notice { width: 760px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 12.5px; margin-top: 8px; } .notice > span:first-child { flex: 1 1 260px; }
+  .badge { display: inline-flex; border: 1px solid var(--amber); background: rgba(245,158,11,.1); color: var(--amber); border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 700; }
+  .line { display: flex; gap: 8px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; font-size: 12px; line-height: 18px; margin: 6px 0; max-width: 640px; } .line i { font-style: normal; color: var(--muted-foreground); } .line small { display: block; font-size: 11px; color: var(--muted-foreground); }
+  .chip { border: 1px solid var(--border); border-radius: 99px; padding: 0 7px; font-size: 10px; margin-left: 4px; white-space: nowrap; }
+  .line.ok { border-color: rgba(16,185,129,.4); background: rgba(16,185,129,.05); } .line.bad { border-color: rgba(245,158,11,.4); background: rgba(245,158,11,.1); }
+  .plist { width: 343px; max-width: 100%; border: 1px solid var(--border); border-radius: 14px; background: var(--card); padding: 14px; font-size: 13px; } .plist p { margin: 0; padding: 10px 0; border-top: 1px solid var(--border); } .plist small { display: block; color: var(--muted-foreground); }
+  .toast { position: fixed; right: 16px; bottom: 16px; max-width: min(420px, calc(100vw - 32px)); z-index: 9; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 13px; box-shadow: 0 8px 30px rgba(0,0,0,.35); } .toast[hidden] { display: none; } .toast::before { content: "✓ "; color: #10b981; font-weight: 700; }
+
+  @media (max-width: 700px) {
+    h1 { font-size: 22px; } header { flex-direction: column; } .frame.phone { border: 0; padding: 0; }
+    table.words, table.words tbody, table.words tr, table.words td { display: block; } table.words tr:first-child { display: none; }
+    table.words tr { border-bottom: 1px solid var(--border); padding: 8px 0; } table.words td { border: 0; padding: 3px 0; } table.words td:first-child { font-weight: 600; }
+    table.words td[data-l]::before { content: attr(data-l) ": "; font-weight: 600; }
+  }
 </style>
 </head>
 <body>
@@ -194,165 +162,207 @@
   <header>
     <div>
       <div class="kicker">Design mock · for approval</div>
-      <h1>Codex and Antigravity get the extras Claude already has</h1>
-      <p class="lede">Separate copies when two sessions share a project, auto mode, Remote Control, and a starting model and effort for Antigravity. It uses the controls you already have, so there is only one new group in Settings and one new card in Admin. You can click the new controls to try them.</p>
+      <h1>Codex and Antigravity work like Claude Code</h1>
+      <p class="lede">One tab each for Claude Code, Codex and Antigravity, on both Settings and Admin. Every tab works here: change models, press the effort buttons, and try Save. Nothing you do here is really saved.</p>
     </div>
     <button class="theme" id="themeBtn" type="button">Light theme</button>
   </header>
-
-  <div class="verdict">
-    <p><b>Are the two screens crowded?</b></p>
-    <p><b>Settings: yes.</b> It is already 1.7 windows tall on your screen today. With the new controls it is 2 windows tall, and you scroll past two agents to reach the third. I suggest the less crowded layout below, where nothing needs scrolling on your screen.</p>
-    <p><b>Admin: no.</b> It is long, and gets longer, but each card is separate and has plenty of space around it. I would leave its layout alone.</p>
-    <p><b>On a phone, both screens already have a fault.</b> The effort buttons in the tier table are too narrow, so their names are cut off. This work didn't cause it. I suggest fixing it at the same time.</p>
+  <div class="bignote"><b>What's new since you last saw this</b>
+    <ul>
+      <li>Antigravity's tiers now use the real Gemini models, with effort buttons and a backup, exactly like Codex.</li>
+      <li>If you start an Antigravity session on a Claude model, you're warned that your tiers won't apply.</li>
+      <li>All your Codex sessions share one phone connection, so more than one can be on your phone. That still has to be tested on your phone.</li>
+    </ul>
   </div>
 
   <h2>1. The whole Settings screen</h2>
-  <p class="note">Settings → Model Tiers, with every control on it and the values you have now. The dashed amber line marks where your window ends, so everything below it needs scrolling. In the real screen the title and the Save buttons stay in view. <span class="key"><b></b>marks what is new or reworded.</span></p>
-  <h3 class="sub">At a glance (shrunk, all to the same scale)</h3>
-  <div class="glance">
-    <div class="frame"><div class="vname">Today</div><div class="lbl">1.7 windows tall</div><div class="z"><div data-view="set:today"></div></div></div>
-    <div class="frame"><div class="vname">With the new controls</div><div class="lbl">2 windows tall</div><div class="z"><div data-view="set:after"></div></div></div>
-    <div class="frame"><div class="vname">Less crowded, first tab</div><div class="lbl">No scrolling</div><div class="z"><div data-view="set:less:tiers"></div></div></div>
-    <div class="frame"><div class="vname">Less crowded, second tab</div><div class="lbl">No scrolling</div><div class="z"><div data-view="set:less:terminal"></div></div></div>
-  </div>
-  <p class="note"><b>What the less crowded layout changes:</b> the two halves of the screen become two tabs. In the second tab you pick an agent and see only its rows. The two switches cover every agent, so they stay in view underneath. No control is removed or renamed, and one Save still covers everything. The cost: you see one agent's settings at a time, not all three together. You approved today's single list, so this is your call.</p>
-  <h3 class="sub">Full size</h3>
-  <p class="note">On the last one, click the tabs and the agent names. Controls that already exist are drawn but don't open.</p>
-  <div class="wide">
-    <div class="frame"><div class="vname">Today</div><div class="lbl">Real width, 672px</div><div data-view="set:today"></div></div>
-    <div class="frame"><div class="vname">With the new controls</div><div class="lbl">Real width, 672px</div><div data-view="set:after"></div></div>
-    <div class="frame"><div class="vname">Less crowded (recommended)</div><div class="lbl">Real width, 672px. Click the tabs.</div><div data-view="set:less"></div></div>
-  </div>
-  <h3 class="sub">On a phone (375px)</h3>
-  <p class="note">Look at the effort buttons in the first two: their names are cut off in the tier table, as they are on the live site now. The less crowded layout gives each agent its own full-width row there.</p>
-  <div class="wide">
-    <div class="frame phone"><div class="cap2"><div class="vname">Today</div><div class="lbl">3.8 windows tall</div></div><div data-view="set:today:phone"></div></div>
-    <div class="frame phone"><div class="cap2"><div class="vname">With the new controls</div><div class="lbl">4.5 windows tall</div></div><div data-view="set:after:phone"></div></div>
-    <div class="frame phone"><div class="cap2"><div class="vname">Less crowded, first tab</div><div class="lbl">2.8 windows tall, with readable buttons</div></div><div data-view="set:less:tiers:phone"></div></div>
-    <div class="frame phone"><div class="cap2"><div class="vname">Less crowded, second tab</div><div class="lbl">1.5 windows tall</div></div><div data-view="set:less:terminal:phone"></div></div>
+  <p class="note">Settings → Model Tiers. Claude Code and Codex show the values you have now. Antigravity shows the recommended starting choices, greyed with "(default)" because you haven't changed them.</p>
+  <div class="row">
+    <div class="frame"><div class="vname">On a computer</div><div class="lbl" data-size="672">Real width, 672px</div><div class="fit" data-w="672" data-view="set"></div></div>
+    <div class="frame phone"><div class="vname">On a phone</div><div class="lbl">375px wide</div><div data-view="set:phone"></div></div>
   </div>
 
   <h2>2. The whole Admin screen</h2>
-  <p class="note">Admin → Platform, with every control and today's live values. One new card goes at the bottom, with the same layout and Save as the Codex card. It starts as "Not set", so nothing changes for anyone until you pick a model.</p>
-  <h3 class="sub">At a glance (shrunk, both to the same scale)</h3>
-  <div class="glance">
-    <div class="frame"><div class="vname">Today</div><div class="lbl">2.1 windows tall</div><div class="z"><div data-view="adm:today"></div></div></div>
-    <div class="frame"><div class="vname">With the new card</div><div class="lbl">2.4 windows tall</div><div class="z"><div data-view="adm:after"></div></div></div>
-  </div>
-  <p class="note">Long, but not crowded: each card is on its own subject, has its own Save, and has empty space to its right.</p>
-  <h3 class="sub">Full size</h3>
-  <div class="wide adm">
-    <div class="frame"><div class="vname">Today</div><div class="lbl">Real width, 1,120px</div><div data-view="adm:today"></div></div>
-    <div class="frame"><div class="vname">With the new card (recommended)</div><div class="lbl">Real width, 1,120px. The new card is at the bottom.</div><div data-view="adm:after"></div></div>
-  </div>
-  <h3 class="sub">On a phone (375px)</h3>
-  <div class="wide">
-    <div class="frame phone"><div class="cap2"><div class="vname">Today</div><div class="lbl">Effort names cut off</div></div><div data-view="adm:today:phone"></div></div>
-    <div class="frame phone"><div class="cap2"><div class="vname">With the new card</div><div class="lbl">Effort names still cut off</div></div><div data-view="adm:after:phone"></div></div>
-    <div class="frame phone"><div class="cap2"><div class="vname">New card and phone fix (recommended)</div><div class="lbl">Longer, but readable</div></div><div data-view="adm:fixed:phone"></div></div>
-  </div>
-  <p class="note" style="margin-top:14px">What Save says for the new card:</p>
-  <div class="toast"><i></i>Antigravity site defaults saved · model Gemini Neon, effort High</div><br>
-  <div class="toast"><i></i>Antigravity site defaults saved · model and effort not set (Antigravity's own default)</div>
+  <p class="note">Admin → Platform. The same three tabs. The tiers and the session settings each keep their own Save, as now. A default you save here shows up in the Settings screen above.</p>
+  <div class="frame big"><div class="vname">On a computer</div><div class="lbl" data-size="1120">Real width, 1,120px</div><div class="fit" data-w="1120" data-view="adm"></div></div>
+  <div class="row" style="margin-top:28px"><div class="frame phone"><div class="vname">On a phone</div><div class="lbl">375px wide</div><div data-view="adm:phone"></div></div></div>
 
-  <h2>3. Starting a second session on a project</h2>
-  <p class="note">Today Codex and Antigravity show an amber warning, because the second session edits the same files as the first. After this it gets its own copy, as Claude does, so the warning goes. Claude shows nothing here either.</p>
+  <h2>3. Starting a session</h2>
+  <p class="note">The line under the picker says what the session will really start with. It follows what you save in part 1. Pick each agent to compare.</p>
   <div class="row">
-    <div class="frame"><div class="lbl">Today</div><div class="panel">
-      <span class="start">Start new session</span><div class="pick">Run it with</div>
-      <div class="agents"><span>Claude Code</span><span class="on">✓ Codex</span><span>Antigravity</span></div>
-      <div class="amberbox"><b>⚠ This one will share the project folder.</b> A session is already running on this board. Claude Code can work in a separate copy of the folder; Codex can't — so both sessions will be editing the same files…</div>
-      <p class="pline">Codex uses its own model and permission settings.</p></div></div>
-    <div class="frame"><div class="lbl">After</div><div class="panel">
-      <span class="start">Start new session</span><div class="pick">Run it with</div>
-      <div class="agents"><span>Claude Code</span><span class="on">✓ Codex</span><span>Antigravity</span></div>
-      <p class="pline">New sessions start on gpt-6.1-terra · your setting · Medium effort. <span class="am">· ⚡ auto mode on</span> <span class="vi">· 📱 remote control on</span></p></div></div>
+    <div class="frame"><div class="vname">On a computer</div><div class="panel chooser" data-c="d"></div></div>
+    <div class="frame phone"><div class="vname">On a phone</div><div class="panel chooser" data-c="p"></div></div>
   </div>
-  <h3 class="sub">What the terminal says</h3>
-  <p class="cap">The second session starts in its own copy:</p>
-  <div class="term"><span class="d">Another session is working in this project, so this one has its own copy of the files:<br>.claude/worktrees/7c1e…  (branch worktree-7c1e…)</span><br>&gt;_ OpenAI Codex</div>
-  <p class="cap">You close it. A day later, if nothing in the copy could be lost, it is removed. You see no message. Anything not yet saved to GitHub is always kept.</p>
-  <p class="cap">You reopen a session whose copy was removed. This is the same for all three agents:</p>
-  <div class="term"><span class="d">This session's copy of the files had been tidied away, so it has been set up again. Its saved work is all here. Installed packages may need installing again.</span></div>
-  <p class="cap">You reopen it, and the copy can't be set up again:</p>
-  <div class="term"><span class="y">Note: this session's own copy of the files is gone and couldn't be set up again, so it is running in the project folder.</span></div>
-  <p class="cap">A copy can't be made, for example because the project has no git history. This is the note Claude sessions already show:</p>
-  <div class="term"><span class="y">Note: this folder isn't a git repository, so this session couldn't get its own separate working copy. It's running directly in the project folder, shared with your other live session on this board.</span></div>
-
-  <h2>4. What you see when you start and run a session</h2>
-  <p class="note">The line under the picker tells you what the session will really start with. Pick each agent to compare. It follows the switches and models you set in part 1.</p>
-  <div class="row">
-    <div class="frame"><div class="lbl">Desktop</div><div class="panel chooser"></div></div>
-    <div class="frame phone"><div class="lbl">Phone (375px)</div><div class="panel chooser"></div></div>
-  </div>
-  <p class="cap">Codex with Remote Control on. The code shows only until your phone is linked, which you do once:</p>
-  <div class="term"><span class="d">Remote Control is on. To link your phone: open ChatGPT on it, choose Codex, add a computer and enter ABCD-EFGH.</span><br>&gt;_ OpenAI Codex</div>
-  <p class="cap">Every time after that:</p>
-  <div class="term"><span class="d">Remote Control is on. To carry on from your phone, open ChatGPT and choose Codex.</span><br>&gt;_ OpenAI Codex</div>
-  <p class="cap">Claude Code and Antigravity show their own link here, so they need no extra line.</p>
-  <p class="cap">The badge on a running session is the same for every agent, and shows on new sessions only, as it does for Claude today. Only its hover text changes:</p>
-  <p><span class="badge">⚡ Auto mode</span></p>
-  <div class="tbl"><table>
+  <p class="cap">The badge on a running session is the same for every agent. It shows on new sessions only, as it does for Claude Code today. Only the text you see when you hover over it differs:</p>
+  <p style="margin:8px 0"><span class="badge">⚡ Auto mode</span></p>
+  <table class="words">
     <tr><th>Agent</th><th>Hover text</th></tr>
     <tr><td>Claude Code</td><td>Unchanged</td></tr>
     <tr><td>Codex</td><td>Launched in auto mode — Codex edits the project's files itself, and a second Codex check approves or refuses anything beyond that. Type /permissions in the terminal to change it.</td></tr>
     <tr><td>Antigravity</td><td>Launched in auto mode — Antigravity approves routine edits and commands itself and still asks before anything it can't undo. Shift+Tab in the terminal changes the live mode.</td></tr>
-  </table></div>
+  </table>
 
-  <h2>5. When something isn't available</h2>
+  <h2>4. A second session on the same project</h2>
+  <p class="note">Codex and Antigravity now get their own copy of the files, as Claude Code does. So the amber "This one will share the project folder" warning goes.</p>
+  <p class="cap">The second session starts in its own copy:</p>
+  <div class="term"><span class="d">Another session is working in this project, so this one has its own copy of the files:<br>.claude/worktrees/7c1e…  (branch worktree-7c1e…)</span><br>&gt;_ OpenAI Codex</div>
+  <p class="cap">When the session ends, its copy is removed straight away if nothing in it could be lost. You see no message. Anything not yet saved to GitHub is always kept. A session that is still running, or has only lost its connection, hasn't ended, so its copy stays.</p>
+  <p class="cap">You reopen a session whose copy was removed. This is the same for all three agents:</p>
+  <div class="term"><span class="d">This session's copy of the files had been tidied away, so it has been set up again. Its saved work is all here. Installed packages may need installing again.</span></div>
+  <p class="cap">You reopen it, and the copy can't be set up again:</p>
+  <div class="term"><span class="y">Note: this session's own copy of the files is gone and couldn't be set up again, so it is running in the project folder.</span></div>
+  <p class="cap">A copy can't be made. This is the note Claude Code sessions already show:</p>
+  <div class="term"><span class="y">Note: this folder isn't a git repository, so this session couldn't get its own separate working copy. It's running directly in the project folder, shared with your other live session on this board.</span></div>
+
+  <h2>5. What a card shows</h2>
+  <p class="note">The line under a step's tier names all three agents. Afterwards the step shows what really ran, taken from Antigravity's own records, not from what the agent says.</p>
+  <p class="cap">Under the tier picker, with your settings now:</p>
+  <p class="help" style="max-width:640px">Frontier → Opus (high) on Claude · gpt-6.2-astra (high) on Codex · Gemini Neon (high) on Antigravity. Whichever agent claims this step runs it on that model. Live sessions pick up a tier change on their next step.</p>
+  <p class="cap">When the step has its own effort, all three follow it. Antigravity has no Max, so Max runs at its highest level:</p>
+  <p class="help" style="max-width:640px">Frontier → Opus (max, set on this step) on Claude · gpt-6.2-astra (xhigh, set on this step) on Codex · Gemini Neon (xhigh, set on this step) on Antigravity.</p>
+  <p class="cap">It ran on the tier's model:</p>
+  <div class="line ok"><span>✓</span><span><b>Ran on Gemini Neon</b> <i>· tier honored</i> <span class="chip">Antigravity</span></span></div>
+  <p class="cap">That model wasn't available, so it ran on the backup:</p>
+  <div class="line ok"><span>✓</span><span><b>Ran on Gemini Carbon</b> <i>· tier honored</i> <span class="chip">Antigravity</span></span></div>
+  <p class="cap">The session was started on a Claude model:</p>
+  <div class="line bad"><span>⚠</span><span><b>Ran on Claude Opus 5.5</b> <i>· tier not honored</i> <span class="chip">Antigravity</span><small>Tier not honored — this Frontier step defaults to Gemini Neon, but this session was started on a Claude model, and Antigravity can't use your tiers from one.</small></span></div>
+  <p class="cap">It ran on something else:</p>
+  <div class="line bad"><span>⚠</span><span><b>Ran on Gemini Hydrogen</b> <i>· tier not honored</i> <span class="chip">Antigravity</span><small>Tier not honored — this Frontier step defaults to Gemini Neon, but Antigravity's records show it ran on Gemini Hydrogen.</small></span></div>
+  <p class="cap">Google has added a model VibeCodes doesn't know yet:</p>
+  <div class="line"><span>?</span><span><b>Ran on gemini-5-example</b> <i>· tier not confirmed</i> <span class="chip">Antigravity</span><small>Not a failure — VibeCodes doesn't know this model yet.</small></span></div>
+
+  <h2>6. Codex on your phone</h2>
+  <p class="note">Only one Codex connection per Mac can be on your phone at a time. That's why your second session was refused. So VibeCodes will run <b>one shared connection</b>, and every Codex session with Remote Control on will join it.</p>
+  <div class="row">
+    <div class="frame" style="flex:1 1 420px">
+      <p class="cap" style="margin-top:0">You link your phone once. The code shows only until then:</p>
+      <div class="term"><span class="d">Remote Control is on. To link your phone: open ChatGPT on it, choose Codex, add a computer and enter ABCD-EFGH.</span><br>&gt;_ OpenAI Codex</div>
+      <p class="cap">Every session after that:</p>
+      <div class="term"><span class="d">Remote Control is on. To carry on from your phone, open ChatGPT and choose Codex.</span><br>&gt;_ OpenAI Codex</div>
+      <ul class="note" style="margin-top:14px">
+        <li><b>You stop a session:</b> its work stops too, and it's put away so your phone can't carry on with it. You can reopen it from VibeCodes.</li>
+        <li><b>The connection crashes:</b> your sessions come back by themselves.</li>
+        <li><b>Remote Control is off:</b> Codex starts exactly as it does today.</li>
+      </ul>
+    </div>
+    <div class="frame"><div class="vname">What your phone should list</div><div class="lbl">A sketch. OpenAI's app decides how it looks.</div>
+      <div class="plist"><p style="border:0;padding-top:0"><b>Fix the sign-in page</b><small>my-project</small></p><p><b>Add dark mode</b><small>my-project, its own copy</small></p></div></div>
+  </div>
+  <h3 class="sub">Tested on this Mac, without your phone</h3>
+  <p class="note">Two sessions ran side by side on one connection, each with its own model, settings and messages. Stopping one left the other running. Both came back after a crash.</p>
+  <h3 class="sub">Still to test on your phone</h3>
+  <ol class="note" style="padding-left:20px">
+    <li>Two sessions show at once, and you can use both.</li>
+    <li>Their names are clear.</li>
+    <li>A stopped session is gone, and your phone can't bring it back.</li>
+    <li>Your phone still connects when the sessions join first and Remote Control is turned on after.</li>
+    <li>Both sessions come back on your phone after a crash.</li>
+    <li>Linking once is enough, even after a restart.</li>
+  </ol>
+  <p class="note">Claude Code and Antigravity each show their own link in the terminal, so there's no code to enter.</p>
+
+  <h2>7. When something isn't available</h2>
   <p class="note">The session always starts. You are told what it started without.</p>
-  <p class="cap">Your VibeCodes Mac app is too old (shown above the terminal, with the usual update button):</p>
-  <div class="panel notice" style="width:760px"><span style="font-size:12.5px">Your VibeCodes Mac app is too old to give Codex its own copy, so this session is sharing the project folder.</span><span class="start" style="height:28px;font-size:12px">Update the app</span></div>
+  <p class="cap">Your VibeCodes Mac app is too old. This shows above the terminal, with the usual update button:</p>
+  <div class="panel notice"><span>Your VibeCodes Mac app is too old to use Antigravity's workflow tiers, so its steps run on this session's own model.</span><span class="start">Update the app</span></div>
+  <div class="panel notice"><span>Your VibeCodes Mac app is too old to give Codex its own copy, so this session is sharing the project folder.</span><span class="start">Update the app</span></div>
   <p class="cap">In the terminal, when your Codex or Antigravity is too old or doesn't offer the model:</p>
   <div class="term"><span class="y">Note: this version of Codex doesn't have auto mode, so this session started without it. Update Codex to use it.</span></div>
   <div class="term"><span class="y">Note: Codex couldn't turn on Remote Control, so this session started without it. Check that Codex is signed in with your ChatGPT account.</span></div>
   <div class="term"><span class="y">Note: this version of Antigravity doesn't have Remote Control, so this session started without it. Update Antigravity to use it.</span></div>
   <div class="term"><span class="y">Note: Antigravity doesn't offer Gemini Neon at X-High on this Mac, so it started on its own default model. You can pick another in Settings → Model Tiers.</span></div>
 
-  <h2>6. Every wording change to existing text</h2>
-  <div class="tbl"><table>
+  <h2>8. Every change to existing wording</h2>
+  <table class="words">
     <tr><th>Where</th><th>Today</th><th>After</th></tr>
-    <tr><td>Start panel, second session</td><td class="old">Amber box: "This one will share the project folder…"</td><td>Removed</td></tr>
-    <tr><td>Start panel, Codex line</td><td class="old">Codex uses its own model and permission settings.</td><td>New sessions start on gpt-6.1-terra · your setting · Medium effort. (plus the auto mode label when it's on)</td></tr>
-    <tr><td>Start panel, Antigravity line</td><td class="old">Antigravity uses its own model and permission settings.</td><td>New sessions start on Gemini Neon · your setting · High effort. Or, with nothing set: New sessions use Antigravity's own default model.</td></tr>
-    <tr><td>Start panel, auto mode reminder</td><td class="old">Only a fresh session starts in auto-accept mode — reconnecting or resuming keeps asking.</td><td>Unchanged for Claude Code. Codex: "Only a fresh session is started in auto mode — a resumed one keeps the mode it last had." Antigravity: "Only a fresh session is started in auto mode — a resumed one follows Antigravity's own setting."</td></tr>
-    <tr><td>Settings, auto mode, off</td><td class="old">Off = Claude Code asks before each action (recommended). Applies to fresh sessions only — resumed sessions keep asking, and you can switch any session live with Shift+Tab in the terminal.</td><td id="t-auto-off"></td></tr>
-    <tr><td>Settings, auto mode, on</td><td class="old">⚡ New sessions run in auto mode — Claude Code edits files and runs routine commands on your machine without confirming each one. The session header shows an Auto mode badge whenever this is active.</td><td id="t-auto-on"></td></tr>
-    <tr><td>Settings, Remote Control, off</td><td class="old">Lets you carry on a Claude Code session from the Claude app on your phone or at claude.ai/code. … Codex isn't affected.</td><td id="t-rc-off"></td></tr>
-    <tr><td>Settings, Remote Control, on</td><td class="old">📱 New and resumed Claude Code sessions can be carried on from the Claude app or claude.ai/code. … Codex isn't affected.</td><td id="t-rc-on"></td></tr>
-    <tr><td>Help guide</td><td class="old">Codex never uses a separate copy. Antigravity has no separate copy, auto-accept, Remote Control or model setting.</td><td>Each of these is explained for all three agents, including linking your phone to Codex once, and when unused copies are removed</td></tr>
-  </table></div>
+    <tr><td>Start panel, second session</td><td class="old" data-l="Today">Amber box: "This one will share the project folder…"</td><td data-l="After">Removed</td></tr>
+    <tr><td>Start panel, Codex line</td><td class="old" data-l="Today">Codex uses its own model and permission settings.</td><td data-l="After">New sessions start on gpt-6.1-terra · your setting · Medium effort.</td></tr>
+    <tr><td>Start panel, Antigravity line</td><td class="old" data-l="Today">Antigravity uses its own model and permission settings.</td><td data-l="After">New sessions start on Gemini Helium · platform default · Medium effort.</td></tr>
+    <tr><td>Start panel, auto mode reminder</td><td class="old" data-l="Today">Only a fresh session starts in auto-accept mode — reconnecting or resuming keeps asking.</td><td data-l="After">Unchanged for Claude Code. Codex: "Only a fresh session is started in auto mode — a resumed one keeps the mode it last had." Antigravity: "Only a fresh session is started in auto mode — a resumed one follows Antigravity's own setting."</td></tr>
+    <tr><td>Settings, auto mode, off</td><td class="old" data-l="Today">Off = Claude Code asks before each action (recommended). Applies to fresh sessions only — resumed sessions keep asking, and you can switch any session live with Shift+Tab in the terminal.</td><td data-l="After" id="t-auto-off"></td></tr>
+    <tr><td>Settings, auto mode, on</td><td class="old" data-l="Today">⚡ New sessions run in auto mode — Claude Code edits files and runs routine commands on your machine without confirming each one. The session header shows an Auto mode badge whenever this is active.</td><td data-l="After" id="t-auto-on"></td></tr>
+    <tr><td>Settings, Remote Control, off</td><td class="old" data-l="Today">Lets you carry on a Claude Code session from the Claude app on your phone or at claude.ai/code. … Codex isn't affected.</td><td data-l="After" id="t-rc-off"></td></tr>
+    <tr><td>Settings, Remote Control, on</td><td class="old" data-l="Today">📱 New and resumed Claude Code sessions can be carried on from the Claude app or claude.ai/code. … Codex isn't affected.</td><td data-l="After" id="t-rc-on"></td></tr>
+    <tr><td>Settings, under the title</td><td class="old" data-l="Today">Choose which model and reasoning effort run each workflow tier — for Claude Code and for Codex. Tiers you leave unset use the platform default.</td><td data-l="After">Choose which model and reasoning effort run each workflow tier, and how terminal sessions start, for each agent. Anything you leave unset uses the platform default.</td></tr>
+    <tr><td>Admin, tier card</td><td class="old" data-l="Today">…platform-wide, for Claude Code and for Codex. …</td><td data-l="After">…platform-wide, for Claude Code. … (or the agent on the tab)</td></tr>
+    <tr><td>Admin, red button</td><td class="old" data-l="Today">Reset to seed (both agents)</td><td data-l="After">Reset to seed (Claude Code), and so on for each tab. It resets only that agent.</td></tr>
+    <tr><td>Admin, last line of the tier card</td><td class="old" data-l="Today">Claude and Codex blocks are saved together as one row.</td><td data-l="After">Last changed by Nick · 5d ago (any agent). Save covers only the agent on the tab.</td></tr>
+    <tr><td>Admin, Codex starting model</td><td class="old" data-l="Today">Not set — the Standard tier's Codex model</td><td data-l="After">Not set — the Standard tier's model. Same on both tabs, so Antigravity's fits on a phone.</td></tr>
+    <tr><td>Step editor, Auto</td><td class="old" data-l="Today">Auto — orchestrator picks freely on either agent. …</td><td data-l="After">Auto — orchestrator picks freely on any agent. …</td></tr>
+    <tr><td>Step editor, "Tier's own" effort</td><td class="old" data-l="Today">High on Claude · High on Codex, from your Model Tiers setting</td><td data-l="After">High on Claude · High on Codex · High on Antigravity, from your Model Tiers setting</td></tr>
+    <tr><td>Help guide, tiers</td><td class="old" data-l="Today">Model Tiers are set separately for Claude and for Codex.</td><td data-l="After">Model Tiers are set separately for Claude Code, Codex and Antigravity, on one tab each.</td></tr>
+    <tr><td>Help guide, the rest</td><td class="old" data-l="Today">Codex never uses a separate copy. Antigravity has no separate copy, auto-accept, Remote Control or model setting.</td><td data-l="After">Each of these is explained for all three agents, including linking your phone to Codex once, and that a finished copy is removed straight away.</td></tr>
+  </table>
 
-  <h2>7. Your decisions on these screens</h2>
+  <h2>9. Your decisions</h2>
   <ol class="dec">
-    <li><b>Split Settings into two tabs, showing one agent at a time?</b> It changes the single list you approved. <span class="rec">Recommended.</span> The other way: keep one list, which gets longer.</li>
-    <li><b>Fix the cut-off effort buttons on phones, on both screens?</b> On a phone, Claude and Codex would sit one above the other in the tier table instead of side by side. Computers stay the same. <span class="rec">Recommended.</span></li>
+    <li><b>Are these the right starting choices for Antigravity?</b> <span class="rec">Recommended.</span> You can change them all in Settings or Admin.
+      <table class="small"><tr><th>Tier</th><th>Model</th><th>Effort</th><th>Backup</th></tr><tr><td>Frontier</td><td>Gemini Neon</td><td>High</td><td>Gemini Carbon</td></tr><tr><td>Standard</td><td>Gemini Helium</td><td>Medium</td><td>Gemini Neon</td></tr><tr><td>Cheap</td><td>Gemini Hydrogen</td><td>Low</td><td>Gemini Helium</td></tr></table></li>
+    <li><b>If nobody has picked a starting model, should Antigravity sessions start on the Standard tier's model?</b> <span class="rec">Recommended: yes.</span> That's what Codex does. It means new sessions start on Gemini Helium at Medium. Today they start on whatever Antigravity itself is set to. "My machine's default" keeps that.</li>
+    <li><b>If you start an Antigravity session on a Claude model, should its steps run on that Claude model?</b> <span class="rec">Recommended: yes, with a warning and an honest note on the card.</span> Antigravity won't let that session use your Gemini tiers. The other way is to refuse to run the step.</li>
+    <li><b>Use one shared phone connection for Codex?</b> <span class="rec">Recommended: yes.</span> It's the only way I found to have two sessions on your phone after linking it once. It depends on the phone tests in part 6.</li>
+    <li><b>Leave the old folders on your phone's Codex list?</b> <span class="rec">Recommended: yes, for now.</span> They're the folders of past Codex sessions on this Mac, which is why you didn't recognise them. Clearing them probably means putting those old sessions away, and I haven't tested whether that empties the list.</li>
   </ol>
-  <p class="note">The write-up on the card has three more decisions that don't affect these screens.</p>
-  <h3 class="sub">Small differences I kept, because the programs differ</h3>
-  <ul class="note">
-    <li>To use a phone with Codex you enter a code once. Claude and Antigravity show a link instead.</li>
-    <li>Antigravity has no memory limit row: it has no such setting.</li>
-    <li>Some Antigravity models have no X-High, and the Orchestrator models have no effort choice. Those buttons grey out.</li>
-    <li>Antigravity shows model names ("Gemini Neon"), where Codex shows codes, because Antigravity's own menu does.</li>
-    <li>In Admin, "Not set" means Antigravity's own default. Codex falls back to the Standard tier's model, but Antigravity isn't part of the tiers.</li>
-  </ul>
-</div>
 
+  <h2>10. Where Antigravity still differs</h2>
+  <p class="note">The layout, labels, help lines and Save are the same on all three tabs. These differences are left because Antigravity itself works differently:</p>
+  <ul class="note">
+    <li><b>Effort goes from Low to X-High.</b> There's no Max (Claude Code has it) and no Minimal (Codex has it). Gemini Carbon and the Claude models stop at High, so X-High is greyed out. The two Orchestrator models have no effort choice.</li>
+    <li><b>No memory limit row.</b> Antigravity has no such setting.</li>
+    <li><b>Tiers offer the four Gemini models only.</b> The starting model also offers the Orchestrator and Claude models. Antigravity doesn't let a tier use a Claude model, and tiers with an Orchestrator are untested.</li>
+    <li><b>The Claude-model warning</b> appears only on Antigravity.</li>
+    <li><b>A backup can't help when your Gemini allowance runs out,</b> because all the Gemini models share one allowance. It helps when one model isn't available.</li>
+    <li><b>Choosing a model for each step needs a personal Google account,</b> according to Antigravity's own notes.</li>
+    <li><b>If a helper working on a step needs your permission,</b> the request disappears after 60 seconds, according to Antigravity's own guide.</li>
+  </ul>
+  <p class="note"><b>Still to check:</b> I tested Antigravity's tiers outside VibeCodes' own terminal, and they ran on the right models. The build must repeat that in a normal session before release.</p>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
 <script>
 (function () {
-  var btn = document.getElementById("themeBtn");
-  btn.addEventListener("click", function () {
-    var light = document.documentElement.getAttribute("data-theme") === "light";
-    document.documentElement.setAttribute("data-theme", light ? "dark" : "light");
-    btn.textContent = light ? "Light theme" : "Dark theme";
-  });
-  var LEVELS = ["Low", "Medium", "High", "X-High"];
-  var MODELS = { "Gemini Neon": 4, "Gemini Carbon": 3, "Gemini Helium": 4, "Gemini Hydrogen": 4, "Orchestrator (Neon)": 0, "Orchestrator (Carbon)": 0, "Claude Opus 5.5": 3, "Claude Sonnet 5.5": 3 };
-  var u = { model: null, effort: null, auto: true, rc: true };
-  var a = { model: null, effort: null };
-  var pick = "antigravity";
+  "use strict";
+  /* One set of code draws all three agents, so a control can only differ where this table says so. */
+  var AG = {
+    claude: { name: "Claude Code", short: "Claude", levels: ["Low", "Medium", "High", "X-High", "Max"],
+      tier: [["Opus", "Deep reasoning — previous flagship"], ["Sonnet", "Balanced speed & quality"], ["Haiku", "Fastest & lowest cost"], ["Fable", "Most capable — frontier reasoning"]],
+      order: ["Fable", "Opus", "Sonnet", "Haiku"], hint: "e.g. opus", mem: ["150k", "200k", "300k", "400k", "1M"], memOwn: "Claude's own" },
+    codex: { name: "Codex", short: "Codex", levels: ["Minimal", "Low", "Medium", "High", "X-High"], pair: true,
+      tier: [["gpt-6.2-astra"], ["gpt-6.2-sol"], ["gpt-6.1-terra"], ["gpt-6-luna"]],
+      order: ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"], hint: "e.g. gpt-6.2-astra", mem: ["100k", "150k", "200k"], memOwn: "Codex's own" },
+    antigravity: { name: "Antigravity", short: "Antigravity", levels: ["Low", "Medium", "High", "X-High"], pair: true,
+      tier: [["Gemini Neon"], ["Gemini Carbon"], ["Gemini Helium"], ["Gemini Hydrogen"]],
+      order: ["Gemini Neon", "Gemini Carbon", "Gemini Helium", "Gemini Hydrogen"], hint: "e.g. gemini-5-example",
+      extra: ["Orchestrator (Neon)", "Orchestrator (Carbon)", "Claude Opus 5.5", "Claude Sonnet 5.5"],
+      top: { "Gemini Carbon": 3, "Claude Opus 5.5": 3, "Claude Sonnet 5.5": 3, "Orchestrator (Neon)": 0, "Orchestrator (Carbon)": 0 } }
+  };
+  AG.claude.tier.sort(function (a, b) { return AG.claude.order.indexOf(a[0]) - AG.claude.order.indexOf(b[0]); });
+  var KEYS = ["claude", "codex", "antigravity"];
+  var TIERS = [["Frontier", "decisions &amp; design"], ["Standard", "most build steps"], ["Cheap", "mechanical steps"]];
+  var SEED = {
+    claude: { t: [["Opus", "Medium"], ["Sonnet", "Medium"], ["Haiku", "Medium"]], b: { Fable: "Opus", Opus: "Fable", Sonnet: "Opus", Haiku: "Sonnet" } },
+    codex: { t: [["gpt-6.2-astra", "High"], ["gpt-6.1-terra", "Medium"], ["gpt-6-luna", "Low"]], b: { "gpt-6.2-astra": "gpt-6.2-sol", "gpt-6.2-sol": "gpt-6.2-astra", "gpt-6.1-terra": "gpt-6.2-sol", "gpt-6-luna": "gpt-6.2-sol" } },
+    antigravity: { t: [["Gemini Neon", "High"], ["Gemini Helium", "Medium"], ["Gemini Hydrogen", "Low"]], b: { "Gemini Neon": "Gemini Carbon", "Gemini Carbon": "Gemini Neon", "Gemini Helium": "Gemini Neon", "Gemini Hydrogen": "Gemini Helium" } }
+  };
+  function copy(o) { return JSON.parse(JSON.stringify(o)); }
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  /* m = model, e = effort, c = typing a custom name */
+  function ent(m, e) { return { m: m || null, e: e || null, c: false }; }
+  function none3() { return [ent(), ent(), ent()]; }
+  function seedT(k) { return { t: SEED[k].t.map(function (x) { return ent(x[0], x[1]); }), b: copy(SEED[k].b), bc: {} }; }
+
+  /* values on the live site, 28 Dec 2026 */
+  var uSaved = {
+    claude: { t: [ent("Opus", "High"), ent("Sonnet", "High"), ent("Sonnet", "Medium")], s: ent("Opus", "Medium"), mem: null },
+    codex: { t: none3(), s: ent("gpt-6.1-terra", "Medium"), mem: null },
+    antigravity: { t: none3(), s: ent(), mem: null }, auto: true, rc: true
+  };
+  var aSaved = {
+    claude: { tiers: seedT("claude"), term: { s: ent("Opus", "Medium"), mem: "200k" } },
+    codex: { tiers: seedT("codex"), term: { s: ent("gpt-6.1-terra", "Medium"), mem: null } },
+    antigravity: { tiers: seedT("antigravity"), term: { s: ent(), mem: null } }
+  };
+  var u = copy(uSaved), a = copy(aSaved), when = { claude: { tiers: "5d ago", term: "2mo ago" }, codex: { tiers: "5d ago", term: "17d ago" }, antigravity: { tiers: "5d ago", term: "" } };
+  var ok = {}, tab = { set: "antigravity", adm: "antigravity" }, pick = "antigravity";
 
   var TXT = {
     autoOff: "Off = no auto mode: each agent follows its own permission settings, and Claude Code asks before each action (recommended). Applies to fresh sessions only — resumed sessions keep their own settings. To change a running session, press Shift+Tab in the terminal (in Codex, type /permissions).",
@@ -361,182 +371,233 @@
     rcOn: "📱 New and resumed sessions can be carried on from another device: Claude Code in the Claude app or at claude.ai/code, Codex in the ChatGPT app, Antigravity from the link it shows. Anyone signed in to your account for that agent can see and continue them there. A session that's already running isn't changed. Needs each agent signed in with your own account (not an API key)."
   };
 
-  function strip(key, lead, value, enabledCount) {
-    var h = '<div class="seg" role="group"><span class="def' + (lead.on ? " on" : "") + (lead.off ? " off" : "") + '" data-k="' + key + '" data-v="">' + lead.label + '<span class="sub">' + lead.sub + "</span></span>";
-    LEVELS.forEach(function (it, i) {
-      var off = i >= enabledCount;
-      h += '<span class="' + (off ? "off" : value === it ? "on" : "") + '" data-k="' + key + '" data-v="' + it + '">' + it + "</span>";
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function known(k, m) { return AG[k].order.indexOf(m) >= 0 || (AG[k].extra || []).indexOf(m) >= 0; }
+  function top(k, m) { var t = AG[k].top; return t && m in t ? t[m] : AG[k].levels.length; }
+  function clamp(k, m, e) { var n = top(k, m), L = AG[k].levels; return !n ? null : L.indexOf(e) >= n ? L[n - 1] : e; }
+  function isClaudeModel(k, m) { return k === "antigravity" && /^claude/i.test(m || ""); }
+  function warnText(m) { return "Your workflow tiers won't apply in these sessions: Antigravity can't use them from a Claude model. Steps run on " + esc(m) + " instead, and the card says so. Pick a Gemini model to use your tiers."; }
+
+  /* ---- controls ---- */
+  function select(id, label, shown, muted, opts, value) {
+    return '<div class="select"><span class="v' + (muted ? " m" : "") + '">' + esc(shown) + '</span><select data-id="' + id + '" aria-label="' + esc(label) + '">' + opts.map(function (o) {
+      return o === "-" ? "<hr>" : '<option value="' + esc(o[0]) + '"' + (o[0] === (value || "") ? " selected" : "") + ">" + esc(o[1]) + "</option>";
+    }).join("") + "</select></div>";
+  }
+  function custom(id, label, hint, value) { return '<div class="custom"><input data-id="' + id + '" aria-label="' + esc(label) + ', custom" placeholder="' + esc(hint) + '" value="' + esc(value || "") + '"><button type="button" data-id="' + id + '.known">Choose known…</button></div>'; }
+  function seg(id, label, levels, on, n, lead, frozen) {
+    function b(v, t, cls, off) { return '<button type="button" data-id="' + id + "=" + v + '" aria-pressed="' + /on/.test(cls) + '" class="' + cls + '"' + (off ? " disabled" : "") + ">" + t + "</button>"; }
+    return '<div class="seg" role="group" aria-label="' + esc(label) + '">' + (lead ? b("", lead.t + "<small>" + esc(lead.sub) + "</small>", "def" + (lead.on ? " on" : ""), lead.off) : "") +
+      levels.map(function (l, i) { return b(l, l, l === on ? "on" : "", frozen || i >= n); }).join("") + "</div>";
+  }
+  function models(k, all) { return AG[k].tier.map(function (m) { return [m[0], m[0] + (m[1] ? " — " + m[1] : "")]; }).concat(all ? (AG[k].extra || []).map(function (m) { return [m, m]; }) : []); }
+  function tabs(where, dirty) {
+    return '<div class="tabs" role="tablist" aria-label="Agent">' + KEYS.map(function (k) {
+      var on = tab[where] === k;
+      return '<button type="button" role="tab" data-id="tab.' + where + "." + k + '" aria-selected="' + on + '" class="' + (on ? "on" : "") + '">' + AG[k].name + (dirty(k) ? '<b class="dot" title="Unsaved changes"></b>' : "") + "</button>";
+    }).join("") + "</div>";
+  }
+
+  /* ---- workflow tiers, both screens ---- */
+  function tiers(where, k) {
+    var adm = where === "adm", list = adm ? a[k].tiers.t : u[k].t;
+    var h = '<div class="tiers"><div class="gh"></div><div class="gh">Model</div><div class="gh">Effort</div>';
+    TIERS.forEach(function (t, i) {
+      var v = list[i], d = aSaved[k].tiers.t[i], id = where + "." + k + ".t." + i, def = !adm && !v.m && !v.c, lab = t[0] + " model for " + AG[k].name;
+      var opts = (adm ? [] : [["", "Platform default (" + d.m + ")"], "-"]).concat(models(k), ["-", ["*", adm ? "Custom… (type a new family)" : "Custom… (type a model id)"]]);
+      if (!adm && k === "claude") opts.splice(-2);
+      h += '<div class="tn"><b>' + t[0] + "</b><span>" + t[1] + "</span></div><div>" +
+        (v.c ? custom(id, lab, AG[k].hint, v.m) : select(id, lab, def ? d.m + " (default)" : v.m, def, opts, v.m)) +
+        (!adm && v.c && v.m && !known(k, v.m) ? '<p class="help amber">Not a known ' + AG[k].name + (k === "codex" ? " family" : " model") + " — sent to " + AG[k].name + " exactly as typed. If " + AG[k].name + " rejects it, the step falls back at claim time.</p>" : "") +
+        '</div><div><span class="ef">Effort</span>' + seg(id, t[0] + " effort for " + AG[k].name, AG[k].levels, def ? d.e : v.e, v.m ? top(k, v.m) : def ? 9 : 0, null, def) +
+        (!adm && v.m && !v.e ? '<p class="help rose"><b>Choose a reasoning effort for ' + esc(v.m) + ".</b> A model needs an effort — pick Low, Medium or High, or switch the model back to Platform default.</p>" : "") + "</div>";
     });
     return h + "</div>";
   }
-  function select(key, value, first) {
-    var h = '<div class="select"><select aria-label="Starting model" data-sel="' + key + '">';
-    first.concat(Object.keys(MODELS).map(function (m) { return [m, m]; })).forEach(function (o) {
-      h += '<option value="' + o[0] + '"' + (o[0] === (value || "") ? " selected" : "") + ">" + o[1] + "</option>";
-    });
-    return h + "</select></div>";
-  }
-  function siteText() { return a.model ? a.model : null; }
-  function modelHelp() {
-    var tail = " Resumed sessions keep their model. Change it any time by typing /model in the terminal.";
-    if (u.model === "machine") return "Your machine decides the Antigravity model and effort. Resumed sessions keep their model.";
-    if (u.model) return "New Antigravity sessions start on " + u.model + " (your setting)." + tail;
-    if (siteText()) return "Uses the site default: new Antigravity sessions start on " + siteText() + "." + tail;
-    return "Antigravity decides: new sessions start on its own default model." + tail;
-  }
-  function effortHelp() {
-    if (u.model === "machine") return "Your machine decides the Antigravity model and effort.";
-    if (u.model && MODELS[u.model] === 0) return u.model + " sets its own effort.";
-    if (u.model) return "New Antigravity sessions start at " + u.effort + " (your setting). Resumed sessions keep theirs. Antigravity saves the model and effort together." + (MODELS[u.model] === 3 ? " " + u.model + " has no X-High." : "");
-    if (siteText()) return "Uses the site default" + (a.effort ? ": new Antigravity sessions start at " + a.effort + ", with the site's model." : ".") + " Pick a model above to choose your own effort.";
-    return "Antigravity decides. Pick a model above to choose your own effort.";
-  }
-  function sw(k, on) { return '<span class="switch' + (on ? " on" : "") + '" role="switch" tabindex="0" aria-checked="' + on + '" data-sw="' + k + '"><i></i></span>'; }
 
-  var lay = { tab: "terminal", agent: "antigravity" };
-  var CL = ["Low", "Medium", "High", "X-High", "Max"], CO = ["Minimal", "Low", "Medium", "High", "X-High"];
-  var TIERS = [["Frontier", "decisions &amp; design"], ["Standard", "most build steps"], ["Cheap", "mechanical steps"]];
-  /* live values, 28 Dec 2026: [model, effort, on default?] */
-  var MINE = [[["Opus", "High"], ["gpt-6.2-astra", "High", 1]], [["Sonnet", "High"], ["gpt-6.1-terra", "Medium", 1]], [["Sonnet", "Medium"], ["gpt-6-luna", "Low", 1]]];
-  var SITE = [[["Opus", "Medium"], ["gpt-6.2-astra", "High"]], [["Sonnet", "Medium"], ["gpt-6.1-terra", "Medium"]], [["Haiku", "Medium"], ["gpt-6-luna", "Low"]]];
+  /* ---- what a new session really starts on ---- */
+  function site(k) {
+    var s = aSaved[k].term.s, d = aSaved[k].tiers.t[1];
+    if (s.m) return { m: s.m, e: s.e, src: "site" };
+    return AG[k].pair ? { m: d.m, e: d.e, src: "std" } : { m: null, e: s.e, src: "none" };
+  }
+  function start(k, from) {
+    var s = from[k].s, d = site(k);
+    if (s.m === "machine") return { m: null, e: AG[k].pair ? null : s.e || d.e, src: "machine" };
+    if (AG[k].pair) return s.m ? { m: s.m, e: s.e, src: "user" } : d;
+    return { m: s.m || d.m, e: s.e || d.e, src: s.m ? "user" : d.src };
+  }
 
-  /* an existing control, drawn only */
-  function still(items, on, lead, dis) {
-    var s = '<div class="seg">';
-    if (lead) s += '<span class="def' + (lead[2] || "") + '">' + lead[0] + '<span class="sub">' + lead[1] + "</span></span>";
-    items.forEach(function (t) { s += '<span class="' + (t === on ? "on " : "") + (dis ? "dis" : "") + '">' + t + "</span>"; });
-    return s + "</div>";
-  }
-  function box(t, muted) { return '<div class="select"><span class="v' + (muted ? " m" : "") + '">' + t + "</span></div>"; }
-  function fld(label, control, help) { return '<div class="field"><div class="label">' + label + "</div>" + control + '<p class="help">' + help + "</p></div>"; }
-  function cell(v, codex, admin) {
-    return '<div class="cell">' + (admin ? '<span class="xs">' + (codex ? "Codex" : "Claude") + " model</span>" : "") + box(v[0] + (v[2] ? " (default)" : ""), v[2]) + '<div><span class="ef">Effort</span>' + still(codex ? CO : CL, v[1], null, v[2]) + "</div></div>";
-  }
-  function tierGrid(vals, admin, stacked) {
-    var s = stacked ? '<div class="stack">' : '<div class="grid' + (admin ? " adm" : "") + '"><div></div><div class="gh">Claude</div><div class="gh">Codex</div>';
-    TIERS.forEach(function (t, i) {
-      var c = vals[i][0], x = vals[i][1];
-      s += '<div class="tn"><b>' + t[0] + "</b><span>" + t[1] + "</span></div>";
-      if (stacked) s += "<div>" + (admin ? "" : '<span class="who">Claude</span>') + cell(c, 0, admin) + "</div><div>" + (admin ? "" : '<span class="who">Codex</span>') + cell(x, 1, admin) + "</div>";
-      else s += cell(c, 0, admin) + cell(x, 1, admin);
-      s += '<div class="res">' + t[0] + " → <b>" + c[0] + " (" + c[1].toLowerCase() + ")</b> on Claude · <b>" + x[0] + " (" + x[1].toLowerCase() + ")</b> on Codex</div>";
-    });
-    return s + "</div>";
-  }
-  var PARA = '<p class="p11">Workflow steps with a tier run on that tier\'s model and effort for whichever agent claims the step. Live sessions pick up a change on their next step — a step already running finishes on what it started with. If a model can\'t be reached, the session reports it and the board re-runs the step on that tier\'s fallback, then steers later steps there until midnight UTC.</p>';
-  function claudeRows() {
-    return fld("Starting model", box("Opus"), "New Claude Code sessions start on Opus (your setting). Resumed sessions keep their model. Change it any time by typing /model in the terminal.") +
-      fld("Starting effort", still(CL, "Medium", ["Default", "site: Medium"]), "New and resumed Claude Code sessions start at Medium (your setting). Workflow steps keep their own tier's effort. Change it any time by typing /effort in the terminal.") +
-      fld("Memory limit", still(["150k", "200k", "300k", "400k", "1M"], "", ["Default", "site: 200k", " on"]), "Uses the site default: new and resumed Claude Code sessions tidy up their memory when it reaches 200,000 tokens. Board agents tidy up at 400,000 tokens, or sooner if your memory limit is lower. Change it any time by typing /autocompact in the terminal.");
-  }
-  function codexRows() {
-    return fld("Starting model", box("gpt-6.1-terra"), "New Codex sessions start on gpt-6.1-terra (your setting). Resumed sessions keep their model. Change it any time by typing /model in the terminal.") +
-      fld("Starting effort", still(CO, "Medium", ["Default", "site: Medium"]), "New Codex sessions start at Medium (your setting). Resumed sessions keep theirs. Codex saves the model and effort together.") +
-      fld("Memory limit", still(["100k", "150k", "200k"], "", ["Default", "Codex's own", " on"]), "Codex decides: about 245,000 tokens on today's Codex models. Applies to new and resumed sessions.");
-  }
-  function agyRows() {
-    var machine = u.model === "machine", onDef = !u.model, sub = machine ? "your machine" : a.effort ? "site: " + a.effort : "its own";
-    return fld("Starting model", select("u", u.model, [["", siteText() ? "Default (site: " + siteText() + ")" : "Default (Antigravity's own)"], ["machine", "My machine's default"]]), modelHelp()) +
-      fld("Starting effort", strip("u", { label: "Default", sub: sub, on: onDef, off: machine }, u.effort, onDef || machine ? 0 : MODELS[u.model]), effortHelp());
-  }
-  var OLD = {
-    auto: "⚡ New sessions run in auto mode — Claude Code edits files and runs routine commands on your machine without confirming each one. The session header shows an Auto mode badge whenever this is active.",
-    rc: "📱 New and resumed Claude Code sessions can be carried on from the Claude app or claude.ai/code. Anyone signed in to your Claude account can see and continue them there. A session that's already running isn't changed. Codex isn't affected. Needs Claude Code signed in with your claude.ai account (not an API key)."
-  };
-  function switches(today) {
-    function one(label, k, col, oldT, on, off) {
-      var v = today ? true : u[k];
-      return '<div class="field"><div class="switchrow"><span>' + label + "</span>" + (today ? '<span class="switch on"><i></i></span>' : sw(k, v)) + '</div><p class="help ' + (today ? "" : "isnew ") + (v ? col : "") + '">' + (today ? oldT : v ? on : off) + "</p></div>";
-    }
-    return one("Start in auto mode", "auto", "amber", OLD.auto, TXT.autoOn, TXT.autoOff) + one("Start with Remote Control on", "rc", "violet", OLD.rc, TXT.rcOn, TXT.rcOff);
-  }
-  function head(t) { return '<div class="agenthead">' + t + "</div>"; }
-  function fold(px, t) { return '<div class="fold" style="top:' + px + 'px"><em>' + t + "</em></div>"; }
-  function settings(kind, tab, phone) {
-    var s = '<div class="dialog"><span class="dx">×</span><div class="dhead"><p class="dtitle">Model tier mapping</p><p class="ddesc">Choose which model and reasoning effort run each workflow tier — for Claude Code and for Codex. Tiers you leave unset use the platform default.</p></div>', T = tab || lay.tab;
-    if (kind === "less") {
-      s += '<div class="tabs" role="tablist">' + [["tiers", "Workflow tiers"], ["terminal", "Terminal sessions"]].map(function (t) { return '<span role="tab" aria-selected="' + (T === t[0]) + '" class="' + (T === t[0] ? "on" : "") + '"' + (tab ? "" : ' data-tab="' + t[0] + '"') + ">" + t[1] + "</span>"; }).join("") + '</div><div class="body">';
-      if (T === "tiers") s += tierGrid(MINE, 0, phone) + PARA;
-      else {
-        s += '<div class="seg" role="radiogroup" aria-label="Agent">' + [["claude", "Claude Code"], ["codex", "Codex"], ["antigravity", "Antigravity"]].map(function (t) { return '<span role="radio" aria-checked="' + (lay.agent === t[0]) + '" class="' + (lay.agent === t[0] ? "on" : "") + '" data-ag="' + t[0] + '">' + t[1] + "</span>"; }).join("") + "</div>";
-        s += lay.agent === "claude" ? claudeRows() : lay.agent === "codex" ? codexRows() : agyRows();
-        s += head("All agents") + switches(false);
-      }
+  /* ---- Settings: terminal sessions ---- */
+  function field(label, control, help, extra) { return '<div><div class="label">' + label + "</div>" + control + '<p class="help">' + help + "</p>" + (extra || "") + "</div>"; }
+  function tokens(t) { return t === "1M" ? "1,000,000" : t.replace("k", ",000"); }
+  function sessionRows(k) {
+    var g = AG[k], s = u[k].s, d = site(k), id = "set." + k + ".s", N = g.name, mach = s.m === "machine";
+    var stay = " Resumed sessions keep their model.", tail = stay + " Change it any time by typing /model in the terminal.";
+    var defText = d.src === "std" ? "Default (Standard tier: " + d.m + ")" : d.m ? "Default (site: " + d.m + ")" : "Default (your machine's)";
+    var opts = [["", defText], ["machine", "My machine's default"], "-"].concat(models(k, true));
+    if (k === "claude") opts.push("-", ["*", "Custom… (type an alias or model id)"]);
+    var eff = start(k, u), mh;
+    if (mach) mh = g.pair ? "Your machine decides the " + N + " model and effort." + stay : "Your machine decides which model new " + N + " sessions start on." + tail;
+    else if (s.m) mh = "New " + N + " sessions start on " + esc(s.m) + " (your setting)." + tail;
+    else if (d.src === "std") mh = "Uses the Standard tier: new " + N + " sessions start on " + d.m + "." + stay;
+    else if (d.m) mh = "Uses the site default: new " + N + " sessions start on " + esc(d.m) + "." + tail;
+    else mh = "Your machine decides which model new " + N + " sessions start on." + tail;
+    var h = field("Starting model", s.c ? custom(id, "Starting model for " + N, g.hint, s.m) : select(id, "Starting model for " + N, mach ? "My machine's default" : s.m || defText, !s.m, opts, s.m), mh,
+      isClaudeModel(k, eff.m) ? '<p class="help amber">⚠ ' + warnText(eff.m) + "</p>" : "");
+    var eh, n;
+    if (g.pair) {
+      n = s.m && !mach ? top(k, s.m) : 0;
+      if (mach) eh = "Your machine decides the " + N + " model and effort.";
+      else if (s.m && !n) eh = esc(s.m) + " sets its own effort.";
+      else if (s.m) eh = "New " + N + " sessions start at " + s.e + " (your setting). Resumed sessions keep theirs. " + N + " saves the model and effort together.";
+      else eh = "Uses " + (d.src === "std" ? "the Standard tier" : "the site default") + ": " + (d.e ? "new " + N + " sessions start at " + d.e : "new " + N + " sessions start") + ", with " + (d.src === "std" ? "the Standard tier's model" : "the site's model") + ". Pick a model above to choose your own effort.";
+      h += field("Starting effort", seg(id, "Starting effort for " + N, g.levels, s.m ? s.e : null, n, { t: "Default", sub: mach ? "your machine" : d.src === "std" ? "Standard tier" : d.e ? "site: " + d.e : "site", on: !s.m, off: mach }), eh);
     } else {
-      s += '<div class="body">' + tierGrid(MINE, 0, false) + PARA + '<p class="group">Terminal sessions</p>' + head("Claude Code") + claudeRows() + head("Codex") + codexRows();
-      if (kind === "after") s += '<div class="isnew stackgap">' + head("Antigravity") + agyRows() + "</div>";
-      s += switches(kind === "today") + fold(phone ? 495 : 905, phone ? "Phone window ends here" : "Your window ends here");
+      eh = s.e ? "New and resumed " + N + " sessions start at " + s.e + " (your setting). Workflow steps keep their own tier's effort. Change it any time by typing /effort in the terminal."
+        : "Uses the site default: new and resumed " + N + " sessions start at " + (d.e || "Claude's own level") + ". Workflow steps keep their own tier's effort. Change it any time by typing /effort in the terminal.";
+      h += field("Starting effort", seg(id, "Starting effort for " + N, g.levels, s.e, 9, { t: "Default", sub: d.e ? "site: " + d.e : g.memOwn, on: !s.e }), eh);
     }
-    return s + '</div><div class="dfoot"><span class="btn ghost">Reset to defaults</span><span class="r"><span class="btn">Cancel</span><span class="btn primary off">Save</span></span></div><p class="why">Save enables when you change a setting.</p></div>';
-  }
-  function bar(changed, reset) { return '<div class="abar"><span class="w">' + (changed ? "" : "Save enables when you change a value.") + "</span>" + (reset ? '<span class="btn red">Reset to seed (both agents)</span>' : "") + '<span class="btn' + (changed ? "" : " off") + '">Cancel</span><span class="btn primary' + (changed ? "" : " off") + '">Save</span></div>'; }
-  function ctl(label, control, note) { return '<div class="ctl"><span class="xs">' + label + "</span>" + control + '<p class="audit">' + note + "</p></div>"; }
-  function by(t) { return "Last changed by <b>Nick</b> · " + t + " ago"; }
-  function tcard(name, when, rows, changed, isnew) {
-    return '<div class="acard' + (isnew ? " isnew" : "") + '"><div><h3>' + name + ' terminal sessions</h3><p class="desc">What new in-browser ' + name + " sessions start with, site-wide. Takes effect on the <b>next</b> session " + when + ", with no deploy, and running sessions untouched. Users can choose their own in Settings → Model Tiers, and theirs wins.</p></div>" + rows + bar(changed) + "</div>";
-  }
-  function admin(kind, phone) {
-    var fb = [[["Fable", "Opus"], ["Opus", "Fable"], ["Sonnet", "Opus"], ["Haiku", "Sonnet"]], [["gpt-6.2-astra", "gpt-6.2-sol"], ["gpt-6.2-sol", "gpt-6.2-astra"], ["gpt-6.1-terra", "gpt-6.2-sol"], ["gpt-6-luna", "gpt-6.2-sol"]]];
-    var s = '<div class="apage"><h1 class="ah1">Admin</h1><div class="tabs fit">' + ["In-app AI", "Feedback", "Agents", "Teams", "Workflows", "MCP Tools", "Token usage", "Platform"].map(function (t) { return '<span class="' + (t === "Platform" ? "on" : "") + '">' + t + "</span>"; }).join("") + '</div><div class="apanel">';
-    s += '<div class="acard tiers"><div><h3>Model tier defaults</h3><p class="desc">The model and reasoning effort each workflow tier runs on platform-wide, for Claude Code and for Codex. Changing a value takes effect on the <b>next</b> claim — no deploy. Per-user overrides in Profile → Model Tiers are unaffected.</p></div>';
-    s += '<div class="sec"><p class="plab">PANEL A · TIER DEFAULTS</p>' + tierGrid(SITE, 1, kind === "fixed") + "</div>";
-    s += '<div class="sec"><p class="plab">PANEL B · FALLBACK CHAIN <span>— used when a resolved model isn\'t on the caller\'s plan (model only — the tier defaults above carry the effort)</span></p><div class="halves">' + fb.map(function (l, i) { return '<div class="sec"><p class="p11" style="font-weight:500">' + (i ? "Codex" : "Claude") + '</p><div class="halves">' + l.map(function (f) { return '<div class="fb"><span class="xs">' + f[0] + " falls back to</span>" + box(f[1]) + "</div>"; }).join("") + "</div></div>"; }).join("") + "</div></div>";
-    s += '<div class="abox">Last changed by <b>Nick</b> · 5d ago · Claude and Codex blocks are saved together as one row.</div>' + bar(false, true) + "</div>";
-    s += tcard("Claude Code", "launched or resumed", ctl("Starting model", box("Opus"), by("2mo")) + ctl("Starting effort", still(CL, "Medium", ["Not set", "Claude's own"]), by("2mo")) + ctl("Memory limit", still(["150k", "200k", "300k", "400k", "1M"], "200k", ["Not set", "Claude's own"]), by("1mo")));
-    s += tcard("Codex", "launched (memory limit: launched or resumed)", ctl("Starting model", box("gpt-6.1-terra"), by("17d")) + ctl("Starting effort", still(CO, "Medium", ["Not set", "with model", " off"]), "Saved together with the model.") + ctl("Memory limit", still(["100k", "150k", "200k"], "", ["Not set", "Codex's own", " on"]), "Not set: Codex decides (about 245,000 tokens on today's Codex models)."));
-    if (kind !== "today") s += tcard("Antigravity", "launched", ctl("Starting model", select("a", a.model, [["", "Not set — Antigravity's own default"]]), a.model ? "Not saved yet." : "Not set: Antigravity decides.") + ctl("Starting effort", strip("a", { label: "Not set", sub: "with model", on: !a.model, off: !!a.model }, a.effort, a.model ? MODELS[a.model] : 0), "Saved together with the model" + (a.model ? (MODELS[a.model] === 0 ? ". " + a.model + " sets its own effort." : ".") : ": pick a model to choose an effort.")), !!a.model, true);
-    return s + "</div>" + (phone ? "" : fold(1078, "Your window ends here")) + "</div>";
-  }
-  function chooser() {
-    var names = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
-    var h = '<span class="start">Start new session</span><div class="pick">Run it with</div><div class="agents" role="radiogroup">';
-    Object.keys(names).forEach(function (k) { h += '<span role="radio" aria-checked="' + (k === pick) + '" data-pick="' + k + '" class="' + (k === pick ? "on" : "") + '">' + (k === pick ? "✓ " : "") + names[k] + "</span>"; });
-    h += "</div>";
-    var line;
-    if (pick === "claude") line = "New sessions start on Opus · your setting · Medium effort.";
-    else if (pick === "codex") line = "New sessions start on gpt-6.1-terra · your setting · Medium effort.";
-    else if (u.model === "machine") line = "New sessions use your machine's default model.";
-    else if (u.model || a.model) {
-      var m = u.model || a.model, e = u.model ? u.effort : a.effort;
-      line = "New sessions start on " + m + " · " + (u.model ? "your setting" : "platform default") + (e ? " · " + e + " effort" : "") + ".";
-    } else line = "New sessions use Antigravity's own default model.";
-    h += '<p class="pline">' + line + (u.auto ? ' <span class="am">· ⚡ auto mode on</span>' : "") + (u.rc ? ' <span class="vi">· 📱 remote control on</span>' : "") + "</p>";
-    if (u.auto) h += '<p class="pline">' + { claude: "Only a fresh session starts in auto-accept mode — reconnecting or resuming keeps asking.", codex: "Only a fresh session is started in auto mode — a resumed one keeps the mode it last had.", antigravity: "Only a fresh session is started in auto mode — a resumed one follows Antigravity's own setting." }[pick] + '</p>';
+    if (g.mem) {
+      var m = u[k].mem, sm = aSaved[k].term.mem, x = m || sm, src = m ? " (your setting)." : ".", mhelp;
+      if (!x) mhelp = "Codex decides: about 245,000 tokens on today's Codex models. Applies to new and resumed sessions.";
+      else mhelp = (m ? "New" : "Uses the site default: new") + " and resumed " + N + " sessions tidy up their memory when it reaches " + tokens(x) + " tokens" + src + (k === "claude" ? " Board agents tidy up at 400,000 tokens, or sooner if your memory limit is lower. Change it any time by typing /autocompact in the terminal." : " Takes effect from your next launch or resume.");
+      if (!x && k === "claude") mhelp = "Claude Code decides. Applies to new and resumed sessions.";
+      h += field("Memory limit", seg("set." + k + ".mem", "Memory limit for " + N, g.mem, m, 9, { t: "Default", sub: sm ? "site: " + sm : g.memOwn, on: !m }), mhelp);
+    }
     return h;
   }
-  function render() {
-    document.querySelectorAll("[data-view]").forEach(function (n) {
-      var p = n.dataset.view.split(":"), phone = p.indexOf("phone") > 0;
-      n.innerHTML = p[0] === "set" ? settings(p[1], p[1] === "less" ? p[2] : null, phone) : admin(p[1], phone);
+  function sw(label, key, col, on, off) { return '<div><div class="switchrow"><span>' + label + '</span><button type="button" class="switch" role="switch" aria-checked="' + u[key] + '" aria-label="' + label + '" data-id="sw.' + key + '"><i></i></button></div><p class="help ' + (u[key] ? col : "") + '">' + (u[key] ? on : off) + "</p></div>"; }
+  function gap() { /* first thing that stops Save */
+    for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) { var v = u[KEYS[i]].t[j]; if (v.m && !v.e) return "Set " + TIERS[j][0] + "'s " + AG[KEYS[i]].short + " effort to enable Save."; }
+    return "";
+  }
+  function changed(k) { var x = copy(u[k]), y = copy(uSaved[k]); x.t.concat(y.t, x.s, y.s).forEach(function (v) { delete v.c; }); return !same(x, y); }
+  function settings() {
+    var k = tab.set, dirty = KEYS.some(changed) || u.auto !== uSaved.auto || u.rc !== uSaved.rc, g = gap(), over = KEYS.some(function (x) { return u[x].t.some(function (v) { return v.m; }) || u[x].s.m || u[x].s.e || u[x].mem; });
+    return '<div class="dialog"><span class="dx" aria-hidden="true">×</span><div class="dhead"><p class="dtitle">Model tier mapping</p><p class="ddesc">Choose which model and reasoning effort run each workflow tier, and how terminal sessions start, for each agent. Anything you leave unset uses the platform default.</p></div>' +
+      tabs("set", changed) + '<div class="body"><p class="group">Workflow tiers</p>' + tiers("set", k) +
+      '<p class="p11">Workflow steps with a tier run on that tier\'s model and effort for whichever agent claims the step. Live sessions pick up a change on their next step — a step already running finishes on what it started with. If a model can\'t be reached, the session reports it and the board re-runs the step on that tier\'s fallback, then steers later steps there until midnight UTC.</p>' +
+      '<p class="group">Terminal sessions</p>' + sessionRows(k) +
+      '<div class="all"><p class="group">All agents</p>' + sw("Start in auto mode", "auto", "amber", TXT.autoOn, TXT.autoOff) + sw("Start with Remote Control on", "rc", "violet", TXT.rcOn, TXT.rcOff) + "</div></div>" +
+      '<div class="dfoot"><button type="button" class="btn ghost" data-id="set.reset"' + (over ? "" : " disabled") + '>Reset to defaults</button><span class="r"><button type="button" class="btn" data-id="set.cancel">Cancel</button><button type="button" class="btn primary" data-id="set.save"' + (dirty && !g ? "" : " disabled") + ">Save</button></span></div>" +
+      (g ? '<p class="why">' + g + "</p>" : dirty ? "" : '<p class="why">Save enables when you change a setting.</p>') + "</div>";
+  }
+
+  /* ---- Admin ---- */
+  function strip(o) { var x = copy(o); if (x.t) { x.t.forEach(function (v) { delete v.c; }); delete x.bc; } if (x.s) delete x.s.c; return x; }
+  function aDirty(k, part) { return !same(strip(a[k][part]), strip(aSaved[k][part])); }
+  function novel(k, part) {
+    var o = a[k][part], l = part === "tiers" ? o.t.map(function (v) { return v.m; }).concat(AG[k].order.map(function (m) { return o.b[m]; })) : [o.s.m];
+    return l.filter(function (m, i) { return m && !known(k, m) && l.indexOf(m) === i; });
+  }
+  function bar(k, part, reset) {
+    var d = aDirty(k, part), nv = novel(k, part), key = k + part + nv.join("|"), miss = part === "tiers" && (a[k].tiers.t.some(function (v) { return !v.m; }) || AG[k].order.some(function (m) { return !a[k].tiers.b[m]; }));
+    var id = "adm." + k + "." + part, h = "";
+    if (nv.length) h += '<div class="abox warn"><b>' + nv.map(esc).join(", ") + "</b> isn't a model VibeCodes knows. Check it before you save, because it applies to everyone.<label><input type=\"checkbox\" data-id=\"ok." + esc(key) + '"' + (ok[key] ? " checked" : "") + "> I've verified this value is valid</label></div>";
+    return h + '<div class="abar"><span class="w">' + (!d ? "Save enables when you change a value." : nv.length && !ok[key] ? "Confirm the checkbox above to enable Save." : "") + "</span>" + (reset ? '<button type="button" class="btn red" data-id="' + id + '.reset">Reset to seed (' + AG[k].name + ")</button>" : "") +
+      '<button type="button" class="btn" data-id="' + id + '.cancel"' + (d ? "" : " disabled") + '>Cancel</button><button type="button" class="btn primary" data-id="' + id + '.save"' + (d && !miss && (!nv.length || ok[key]) ? "" : " disabled") + ">Save</button></div>";
+  }
+  function by(t) { return "Last changed by <b>Nick</b> · " + t; }
+  function ctl(label, control, note, extra) { return '<div><span class="xs">' + label + "</span>" + control + (extra || "") + '<p class="help">' + note + "</p></div>"; }
+  function admin() {
+    var k = tab.adm, g = AG[k], N = g.name, t = a[k].tiers, s = a[k].term.s, w = when[k];
+    var h = '<div class="apage"><p class="ah1">Admin</p><div class="tabs top">' + ["In-app AI", "Feedback", "Agents", "Teams", "Workflows", "MCP Tools", "Token usage", "Platform"].map(function (x) { return '<span class="' + (x === "Platform" ? "on" : "") + '">' + x + "</span>"; }).join("") + '</div><div class="apanel">' + tabs("adm", function (x) { return aDirty(x, "tiers") || aDirty(x, "term"); });
+    h += '<div class="acard"><div><h3>Model tier defaults</h3><p class="desc">The model and reasoning effort each workflow tier runs on platform-wide, for ' + N + '. Changing a value takes effect on the <b>next</b> claim — no deploy. Per-user overrides in Profile → Model Tiers are unaffected.</p></div><div class="sec"><p class="plab">PANEL A · TIER DEFAULTS</p>' + tiers("adm", k) + "</div>";
+    h += '<div class="sec"><p class="plab">PANEL B · FALLBACK CHAIN <span>— used when a resolved model isn\'t on the caller\'s plan (model only — the tier defaults above carry the effort)</span></p><div class="quart">' + g.order.map(function (m, i) {
+      var id = "adm." + k + ".b." + i, lab = m + " falls back to";
+      return '<div><span class="xs">' + lab + "</span>" + (t.bc[m] ? custom(id, lab, g.hint, t.b[m]) : select(id, lab, t.b[m], false, models(k).filter(function (o) { return o[0] !== m; }).concat(["-", ["*", "Custom… (type a new family)"]]), t.b[m])) + "</div>";
+    }).join("") + '</div></div><div class="abox">' + by(w.tiers) + " (any agent)</div>" + bar(k, "tiers", true) + "</div>";
+    var none = g.pair ? "Not set — the Standard tier's model" : "Not set — each user's machine decides", id = "adm." + k + ".s";
+    h += '<div class="acard"><div><h3>' + N + ' terminal sessions</h3><p class="desc">What new in-browser ' + N + " sessions start with, site-wide. Takes effect on the <b>next</b> session " + (k === "claude" ? "launched or resumed" : k === "codex" ? "launched (memory limit: launched or resumed)" : "launched") + ", with no deploy, and running sessions untouched. Users can choose their own in Settings → Model Tiers, and theirs wins.</p></div>";
+    h += ctl("Starting model", s.c ? custom(id, "Site starting model for " + N, g.hint, s.m) : select(id, "Site starting model for " + N, s.m || none, !s.m, [["", none], "-"].concat(models(k, true), ["-", ["*", "Custom…"]]), s.m), s.m ? (w.term ? by(w.term) : "Not saved yet.") : g.pair ? "Not set: using the Standard tier's " + N + " model." : "Not set: each user's machine decides.",
+      isClaudeModel(k, s.m) ? '<p class="help amber">⚠ ' + warnText(s.m) + "</p>" : "");
+    if (g.pair) h += ctl("Starting effort", seg(id, "Site starting effort for " + N, g.levels, s.e, s.m ? top(k, s.m) : 0, { t: "Not set", sub: "with model", on: !s.m, off: !!s.m }), s.m ? (top(k, s.m) ? "Saved together with the model." : esc(s.m) + " sets its own effort.") : "Saved together with the model: pick a model to choose an effort.");
+    else h += ctl("Starting effort", seg(id, "Site starting effort for " + N, g.levels, s.e, 9, { t: "Not set", sub: g.memOwn, on: !s.e }), s.e ? by(w.term) : "Not set: Claude Code decides.");
+    if (g.mem) { var m = a[k].term.mem; h += ctl("Memory limit", seg("adm." + k + ".mem", "Site memory limit for " + N, g.mem, m, 9, { t: "Not set", sub: g.memOwn, on: !m }), m ? by(k === "claude" ? "1mo ago" : "just now") : k === "codex" ? "Not set: Codex decides (about 245,000 tokens on today's Codex models)." : "Not set: Claude Code decides."); }
+    return h + bar(k, "term") + "</div></div></div>";
+  }
+
+  /* ---- start panel ---- */
+  function chooser(c) {
+    var x = start(pick, uSaved), h = '<span class="start">Start new session</span><div class="pick">Run it with</div><div class="agents" role="group" aria-label="Agent">' + KEYS.map(function (k) { return '<button type="button" data-id="pick.' + k + '" aria-pressed="' + (k === pick) + '" class="' + (k === pick ? "on" : "") + '">' + (k === pick ? "✓ " : "") + AG[k].name + "</button>"; }).join("") + "</div>";
+    var e = x.e ? " · " + x.e + " effort" : "";
+    h += '<p class="pline">' + (x.m ? "New sessions start on " + esc(x.m) + " · " + (x.src === "user" ? "your setting" : "platform default") + e : "New sessions use your machine's default model" + e) + "." + (uSaved.auto ? ' <span class="am">· ⚡ auto mode on</span>' : "") + (uSaved.rc ? ' <span class="vi">· 📱 remote control on</span>' : "") + "</p>";
+    if (isClaudeModel(pick, x.m)) h += '<p class="pline am" style="font-weight:400">⚠ ' + warnText(x.m) + "</p>";
+    if (uSaved.auto) h += '<p class="pline">' + { claude: "Only a fresh session starts in auto-accept mode — reconnecting or resuming keeps asking.", codex: "Only a fresh session is started in auto mode — a resumed one keeps the mode it last had.", antigravity: "Only a fresh session is started in auto mode — a resumed one follows Antigravity's own setting." }[pick] + "</p>";
+    return h;
+  }
+
+  /* ---- drawing and actions ---- */
+  function fit() {
+    document.querySelectorAll(".fit").forEach(function (n) {
+      var w = +n.dataset.w, room = document.querySelector(".wrap").clientWidth - 32, z = Math.min(1, room / w), l = document.querySelector('[data-size="' + w + '"]');
+      n.style.zoom = z; n.style.width = w + "px";
+      l.textContent = z < 1 ? "Shrunk to fit this window. The phone version is full size." : "Real width, " + w.toLocaleString("en-GB") + "px";
     });
-    document.querySelectorAll(".chooser").forEach(function (n) { n.innerHTML = chooser(); });
   }
-  function fix(o) {
-    if (!o.model || o.model === "machine") { o.effort = null; return; }
-    var n = MODELS[o.model];
-    if (n === 0) o.effort = null;
-    else if (!o.effort) o.effort = "Medium";
-    else if (LEVELS.indexOf(o.effort) >= n) o.effort = "High";
+  function render() {
+    var act = document.activeElement, box = act && act.closest && act.closest("[data-view],[data-c]"), id = act && act.dataset ? act.dataset.id : null;
+    document.querySelectorAll("[data-view]").forEach(function (n) { n.innerHTML = n.dataset.view.indexOf("set") === 0 ? settings() : admin(); });
+    document.querySelectorAll("[data-c]").forEach(function (n) { n.innerHTML = chooser(n.dataset.c); });
+    document.querySelectorAll(".phone .tabs.top").forEach(function (n) { n.scrollLeft = n.scrollWidth; });
+    if (box && id) { var f = Array.prototype.find.call(box.querySelectorAll("[data-id]"), function (e) { return e.dataset.id === id; }); if (f && !f.disabled) f.focus({ preventScroll: true }); }
   }
+  var timer;
+  function toast(t) { var n = document.getElementById("toast"); n.textContent = t; n.hidden = false; clearTimeout(timer); timer = setTimeout(function () { n.hidden = true; }, 6000); }
+  function setModel(where, k, part, i, v) {
+    var adm = where === "adm";
+    if (part === "b") { var m = AG[k].order[i], T = a[k].tiers; if (v === "*") { T.bc[m] = true; T.b[m] = ""; } else T.b[m] = v; return; }
+    var o = part === "t" ? (adm ? a[k].tiers.t : u[k].t)[i] : adm ? a[k].term.s : u[k].s;
+    if (v === "*") { o.c = true; o.m = null; if (!adm || (part === "s" && AG[k].pair)) { if (part === "t" || AG[k].pair) o.e = null; } return; }
+    var before = o.e, d = site(k); o.m = v || null;
+    if (part === "t") o.e = !o.m ? null : adm ? clamp(k, o.m, before) : o.c && before ? clamp(k, o.m, before) : null;
+    else if (AG[k].pair) o.e = !o.m || o.m === "machine" ? null : clamp(k, o.m, before || (adm ? null : d.e) || "Medium");
+  }
+  document.addEventListener("change", function (e) {
+    var id = e.target.dataset.id; if (!id) return;
+    if (id.indexOf("ok.") === 0) { ok[id.slice(3)] = e.target.checked; render(); return; }
+    var p = id.split("."); setModel(p[0], p[1], p[2], +p[3], e.target.value.trim()); render();
+  });
   document.addEventListener("click", function (e) {
-    var s = e.target.closest(".seg span[data-k]"), w = e.target.closest("[data-sw]"), p = e.target.closest("[data-pick]");
-    if (s && !s.classList.contains("off")) { var o = s.dataset.k === "u" ? u : a; if (s.dataset.v) o.effort = s.dataset.v; else { o.model = null; o.effort = null; } }
-    else if (w) u[w.dataset.sw] = !u[w.dataset.sw];
-    else if (p) pick = p.dataset.pick;
-    else if (e.target.closest("[data-tab]")) lay.tab = e.target.closest("[data-tab]").dataset.tab;
-    else if (e.target.closest("[data-ag]")) lay.agent = e.target.closest("[data-ag]").dataset.ag;
-    else return;
+    var b = e.target.closest("button[data-id]"); if (!b || b.disabled) return;
+    var id = b.dataset.id, p = id.split("="), q = p[0].split("."), k = q[1];
+    if (q[0] === "tab") tab[k] = q[2];
+    else if (q[0] === "sw") u[k] = !u[k];
+    else if (q[0] === "pick") pick = k;
+    else if (id === "set.save") { uSaved = copy(u); toast("Model tiers saved"); }
+    else if (id === "set.cancel") u = copy(uSaved);
+    else if (id === "set.reset") KEYS.forEach(function (x) { u[x] = { t: none3(), s: ent(), mem: null }; });
+    else if (q[3] === "known" || q[4] === "known") {
+      if (q[2] === "b") { var m = AG[k].order[+q[3]]; a[k].tiers.bc[m] = false; a[k].tiers.b[m] = aSaved[k].tiers.b[m]; }
+      else if (q[2] === "t") { if (q[0] === "adm") a[k].tiers.t[+q[3]] = copy(aSaved[k].tiers.t[+q[3]]); else u[k].t[+q[3]] = ent(); }
+      else if (q[0] === "adm") a[k].term.s = ent(null, AG[k].pair ? null : a[k].term.s.e); else u[k].s = ent(null, AG[k].pair ? null : u[k].s.e);
+    }
+    else if (q[2] === "tiers" || q[2] === "term") {
+      var part = q[2];
+      if (q[3] === "reset") a[k].tiers = seedT(k);
+      else if (q[3] === "cancel") a[k][part] = copy(aSaved[k][part]);
+      else {
+        aSaved[k][part] = copy(a[k][part]); when[k][part] = "just now"; if (part === "tiers") KEYS.forEach(function (x) { when[x].tiers = "just now"; });
+        var f = a[k].tiers.t[0], s = a[k].term.s;
+        toast(part === "tiers" ? "Model tier defaults saved · " + AG[k].name + " frontier now runs on " + f.m + " (" + f.e.toLowerCase() + ")"
+          : AG[k].name + " site defaults saved · " + (s.m ? "model " + s.m + (s.e ? ", effort " + s.e : "") : "model not set") + (AG[k].mem ? " · " + (a[k].term.mem ? "memory limit " + a[k].term.mem : "memory limit not set") : ""));
+      }
+    }
+    else if (p.length === 2) {
+      var v = p[1] || null, adm = q[0] === "adm";
+      if (q[2] === "mem") { if (adm) a[k].term.mem = v; else u[k].mem = v; }
+      else if (q[2] === "t") (adm ? a[k].tiers.t : u[k].t)[+q[3]].e = v;
+      else { var o = adm ? a[k].term.s : u[k].s; if (!v && AG[k].pair) { o.m = null; o.c = false; } o.e = v; }
+    }
     render();
   });
-  document.addEventListener("change", function (e) {
-    var s = e.target.closest("select[data-sel]"); if (!s) return;
-    var o = s.dataset.sel === "u" ? u : a; o.model = s.value || null; fix(o); render();
+  document.getElementById("themeBtn").addEventListener("click", function () {
+    var light = document.documentElement.getAttribute("data-theme") === "light";
+    document.documentElement.setAttribute("data-theme", light ? "dark" : "light"); this.textContent = light ? "Light theme" : "Dark theme";
   });
-  document.getElementById("t-auto-off").textContent = TXT.autoOff;
-  document.getElementById("t-auto-on").textContent = TXT.autoOn;
-  document.getElementById("t-rc-off").textContent = TXT.rcOff;
-  document.getElementById("t-rc-on").textContent = TXT.rcOn;
-  render();
+  [["t-auto-off", "autoOff"], ["t-auto-on", "autoOn"], ["t-rc-off", "rcOff"], ["t-rc-on", "rcOn"]].forEach(function (x) { document.getElementById(x[0]).textContent = TXT[x[1]]; });
+  addEventListener("resize", fit); fit(); render();
 })();
 </script>
 </body>

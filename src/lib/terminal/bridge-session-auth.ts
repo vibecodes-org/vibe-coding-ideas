@@ -20,6 +20,8 @@ export interface BridgeSessionRow {
   idea_id: string;
   status: "active" | "ended";
   expires_at: string;
+  display_name?: string | null;
+  task_title?: string | null;
 }
 
 export type BridgeSessionAuth =
@@ -32,7 +34,7 @@ export async function authorizeBridgeSession(
 ): Promise<BridgeSessionAuth> {
   const { data: row, error } = await supabase
     .from("terminal_sessions")
-    .select("user_id, idea_id, status, expires_at")
+    .select("user_id, idea_id, status, expires_at, display_name, task_title")
     .eq("sid", sid)
     .maybeSingle();
   if (error) return { ok: false, status: 500, reason: "registry-read-failed" };

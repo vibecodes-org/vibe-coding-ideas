@@ -71,20 +71,22 @@ export function sweepStaleAntigravityFolders(project, opts = {}) {
 }
 
 /**
- * Add `.vibecodes-agy-*` to the repo's own exclude file (never the project's
- * .gitignore), once. `excludePath` comes from `git rev-parse --git-path info/exclude`.
+ * Add `.vibecodes-agy-*` (or `line`) to the repo's own exclude file (never the
+ * project's .gitignore), once. `excludePath` comes from
+ * `git rev-parse --git-path info/exclude`.
  * @param {string} excludePath
  * @param {{ fs?: typeof fs }} [deps]
+ * @param {string} [line]
  * @returns {boolean} true when the entry is there afterwards
  */
-export function ensureExcludeEntry(excludePath, deps = {}) {
+export function ensureExcludeEntry(excludePath, deps = {}, line = AGY_EXCLUDE_LINE) {
   const f = deps.fs ?? fs;
   try {
     let text = "";
     try { text = f.readFileSync(excludePath, "utf8"); } catch { /* new file */ }
-    if (text.split(/\r?\n/).includes(AGY_EXCLUDE_LINE)) return true;
+    if (text.split(/\r?\n/).includes(line)) return true;
     f.mkdirSync(path.dirname(excludePath), { recursive: true });
-    f.appendFileSync(excludePath, `${text === "" || text.endsWith("\n") ? "" : "\n"}${AGY_EXCLUDE_LINE}\n`);
+    f.appendFileSync(excludePath, `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`);
     return true;
   } catch {
     return false;
