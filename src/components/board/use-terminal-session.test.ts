@@ -332,9 +332,7 @@ describe("useTerminalSession", () => {
             : mintResponse({ isolate: true, permissionMode: "auto" }),
         ),
       );
-      const utils = setup();
-      utils.result.current.containerRef.current = document.createElement("div");
-      await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+      const utils = setup(); // no on-screen terminal needed: the notices are the hook's own state
       await act(async () => {
         await utils.result.current.actions.connect({ autoLaunch: true, agent: "codex" });
       });

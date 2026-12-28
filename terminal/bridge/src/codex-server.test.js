@@ -279,13 +279,13 @@ test("a server that dies is started again on the same socket, and attachment sta
 
 /** A bridge of its own process, joined with one conversation, to be killed. */
 async function otherBridge(s, sessionId, threadId, { watched = false } = {}) {
-  const module = pathToFileURL(fileURLToPath(new URL("./codex-server.js", import.meta.url))).href;
+  const moduleUrl = pathToFileURL(fileURLToPath(new URL("./codex-server.js", import.meta.url))).href;
   const bridge = spawn(
     process.execPath,
     [
       "--input-type=module",
       "-e",
-      `const { createSharedCodexServer } = await import(${JSON.stringify(module)});
+      `const { createSharedCodexServer } = await import(${JSON.stringify(moduleUrl)});
        const shared = createSharedCodexServer({ dir: ${JSON.stringify(s.dir)}, env: ${JSON.stringify(s.childEnv)}, command: ${JSON.stringify(fake)}${watched ? "" : ", watch: null"} });
        const j = await shared.join(${JSON.stringify(sessionId)});
        await j.noteThread(${JSON.stringify(threadId)});
