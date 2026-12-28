@@ -315,7 +315,7 @@ function SearchPanel({
 
         {results && parsed.kind === "text" && (
           <div className="border-t border-border p-1">
-            <Row value={PUBLIC_VALUE} onSelect={() => go(`/ideas?view=all&q=${encodeURIComponent(text)}`)}>
+            <Row value={PUBLIC_VALUE} onSelect={() => go(`/ideas?view=all&visibility=public&q=${encodeURIComponent(text)}`)}>
               <Search />
               <span className="min-w-0 flex-1 truncate text-muted-foreground">
                 Search public ideas for “{text}”

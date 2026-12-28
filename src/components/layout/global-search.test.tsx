@@ -303,7 +303,7 @@ describe("results", () => {
 
   it.each([
     [1, "/ideas/idea-1"],
-    [4, "/ideas?view=all&q=bill"],
+    [4, "/ideas?view=all&visibility=public&q=bill"],
   ])("goes to the right page for row %i", async (row, href) => {
     const input = await openSearch();
     await type(input, "bill");
@@ -329,6 +329,6 @@ describe("results", () => {
     const input = await openSearch();
     await type(input, "a, (b) & c");
     fireEvent.click(screen.getByRole("option"));
-    expect(push).toHaveBeenCalledWith(`/ideas?view=all&q=${encodeURIComponent("a, (b) & c")}`);
+    expect(push).toHaveBeenCalledWith(`/ideas?view=all&visibility=public&q=${encodeURIComponent("a, (b) & c")}`);
   });
 });

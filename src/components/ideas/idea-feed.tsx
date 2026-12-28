@@ -32,6 +32,8 @@ interface IdeaFeedProps {
   currentTag: string;
   currentStatus: string;
   currentView: FeedView;
+  /** Private ideas are left out, as "Search public ideas" promises. */
+  publicOnly: boolean;
   currentPage: number;
   totalPages: number;
   allTags: string[];
@@ -53,6 +55,7 @@ export function IdeaFeed({
   currentTag,
   currentStatus,
   currentView,
+  publicOnly,
   currentPage,
   totalPages,
   allTags,
@@ -62,6 +65,8 @@ export function IdeaFeed({
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [isPending, startTransition] = useTransition();
   const { text: searchInput, setText: setSearchInput, noteSent } = useSearchBox(currentSearch, isPending);
+
+  const hasFilters = Boolean(currentSearch || currentTag || currentStatus || publicOnly);
 
   const updateParams = useCallback((updates: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -86,7 +91,7 @@ export function IdeaFeed({
   // account (view/status/sort only) so it's the default on their next visit,
   // on any device.
   const updateParamsAndSave = useCallback(
-    (updates: { view?: string; status?: string; sort?: string }) => {
+    (updates: { view?: string; status?: string; sort?: string; visibility?: string }) => {
       updateParams(updates);
       const view = "view" in updates ? updates.view : currentView === "all" ? undefined : currentView;
       const status = "status" in updates ? updates.status : currentStatus;
@@ -189,7 +194,7 @@ export function IdeaFeed({
                 : "text-muted-foreground hover:text-foreground"
             }`}
             onClick={() =>
-              updateParamsAndSave({ view: option.value === "all" ? "" : option.value })
+              updateParamsAndSave({ view: option.value === "all" ? "" : option.value, visibility: "" })
             }
           >
             {option.label}
@@ -247,7 +252,7 @@ export function IdeaFeed({
       )}
 
       {/* Active filters */}
-      {(currentSearch || currentTag || currentStatus) && (
+      {hasFilters && (
         <div className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
           <span>Showing results for:</span>
           {currentSearch && (
@@ -274,6 +279,18 @@ export function IdeaFeed({
               </button>
             </Badge>
           )}
+          {publicOnly && (
+            <Badge variant="secondary" className="gap-1">
+              Public only
+              <button
+                className="cursor-pointer"
+                aria-label="Show private ideas too"
+                onClick={() => updateParams({ visibility: "" })}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </Badge>
+          )}
         </div>
       )}
 
@@ -281,7 +298,7 @@ export function IdeaFeed({
       {filteredIdeas.length === 0 ? (
         <div className="py-16 text-center">
           <p className="text-lg text-muted-foreground">
-            {currentSearch || currentTag || currentStatus || currentView !== "all"
+            {hasFilters || currentView !== "all"
               ? currentView === "mine"
                 ? "You haven't shared any ideas yet."
                 : currentView === "collaborating"
@@ -301,26 +318,26 @@ export function IdeaFeed({
               variant="outline"
               size="sm"
               className="mt-4"
-              onClick={() => updateParamsAndSave({ view: "" })}
+              onClick={() => updateParamsAndSave({ view: "", visibility: "" })}
             >
               Browse ideas
             </Button>
           )}
-          {currentView === "all" && !currentSearch && !currentTag && !currentStatus && (
+          {currentView === "all" && !hasFilters && (
             <Link href="/ideas/new">
               <Button variant="outline" size="sm" className="mt-4">
                 Share the first idea
               </Button>
             </Link>
           )}
-          {(currentSearch || currentTag || currentStatus) && currentView === "all" && (
+          {hasFilters && currentView === "all" && (
             <Button
               variant="outline"
               size="sm"
               className="mt-4"
               onClick={() => {
                 clearSearch();
-                updateParams({ tag: "", status: "", q: "" });
+                updateParams({ tag: "", status: "", q: "", visibility: "" });
                 updateFeedPreferences({
                   view: currentView === "all" ? undefined : currentView,
                   sort: currentSort,
