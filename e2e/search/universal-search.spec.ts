@@ -285,6 +285,8 @@ test.describe("Universal search", () => {
     await page.goto(`/ideas/${target.id}/board`);
     const onBoard = page.getByRole("main").getByText(reviewed.title);
     await expect(onBoard).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    // Next.js can lose a move made while the board's first-load calls are still out, so let them finish.
+    await page.waitForLoadState("networkidle");
     const filter = page.getByPlaceholder("Search tasks or #number...").filter({ visible: true });
     await filter.fill("nothing matches this");
     for (const query of [`taskId=${reviewed.id}`, `taskId=${reviewed.id}`, `taskId=${reviewed.id}&stepId=${stepId}&open=1`]) {

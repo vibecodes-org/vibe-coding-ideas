@@ -79,3 +79,5 @@ Choices worth knowing:
 - After the hidden-card message the address no longer names the card, so reloading or copying the address no longer carries it. "Clear filters" still opens it.
 
 How checked: each fault reproduced in the running stand-in app before the fix and rerun after. `e2e/search/` covers them; the new tests fail on the old code. Six other browser tests (chat mention bell, idea cards, and two phone-width board tests) fail on the stand-in both with and without this change.
+
+The online run failed one new test (desktop, all three tries): a card link followed as soon as the board appeared did nothing. Cause is in Next.js 16.1.6, not this change: a move made while a first-load server call is still out, followed by a second server call, is overwritten by the old screen. Reproduced on a build of `master` by holding those calls back (link lost twice; opens normally when not held). Left alone here (out of scope); the test now waits for the page to go quiet before its first move.
