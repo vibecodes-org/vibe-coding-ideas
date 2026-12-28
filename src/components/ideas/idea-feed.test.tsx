@@ -173,6 +173,20 @@ describe("IdeaFeed limited to public ideas", () => {
     expect(JSON.stringify(vi.mocked(updateFeedPreferences).mock.calls)).not.toContain("visib");
   });
 
+  it("Clear filters stays cleared when the reply is slower than the search box's delay", async () => {
+    open(`${PUBLIC}&q=garden&tag=web`);
+    await click(button("Clear filters"));
+    await pause();
+    await pause();
+    // One move: with two, a save straight after makes Next.js lose both.
+    expect(pushes.map((p) => p.url)).toEqual(["/ideas?view=all"]);
+    await pushes[0].arrive();
+    await pause();
+    expect(label()).toBeNull();
+    expect(box().value).toBe("");
+    expect(pushes).toHaveLength(1);
+  });
+
   it("the empty Collaborating tab's Browse ideas button ends the limit too", async () => {
     open("/ideas?view=collaborating&visibility=public");
     await click(button("Browse ideas"));

@@ -64,7 +64,12 @@ export function IdeaFeed({
   const searchParams = useSearchParams();
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [isPending, startTransition] = useTransition();
-  const { text: searchInput, setText: setSearchInput, noteSent } = useSearchBox(currentSearch, isPending);
+  const {
+    text: searchInput,
+    setText: setSearchInput,
+    noteSent,
+    expected: expectedSearch,
+  } = useSearchBox(currentSearch, isPending);
 
   const hasFilters = Boolean(currentSearch || currentTag || currentStatus || publicOnly);
 
@@ -109,13 +114,13 @@ export function IdeaFeed({
 
   // Debounced search on keystroke
   useEffect(() => {
-    // Don't trigger on initial render or when input matches current search
-    if (searchInput === currentSearch) return;
+    // Don't trigger on initial render or when this search is current or on its way
+    if (searchInput === expectedSearch) return;
     debounceRef.current = setTimeout(() => {
       updateParams({ q: searchInput });
     }, 300);
     return () => clearTimeout(debounceRef.current);
-  }, [searchInput, currentSearch, updateParams]);
+  }, [searchInput, expectedSearch, updateParams]);
 
   // Client-side filtering for instant feedback while server search is in-flight
   const filteredIdeas = useMemo(() => {
@@ -336,7 +341,9 @@ export function IdeaFeed({
               size="sm"
               className="mt-4"
               onClick={() => {
-                clearSearch();
+                // One move, not two: Next.js can lose both when a save follows them.
+                clearTimeout(debounceRef.current);
+                setSearchInput("");
                 updateParams({ tag: "", status: "", q: "", visibility: "" });
                 updateFeedPreferences({
                   view: currentView === "all" ? undefined : currentView,

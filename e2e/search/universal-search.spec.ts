@@ -80,6 +80,14 @@ test.afterAll(async () => {
   await cleanupIdeas(ids);
 });
 
+/** As if user A had opened this board before. */
+async function markVisited(boardId: string) {
+  const { error } = await supabaseAdmin
+    .from("team_chat_reads")
+    .upsert({ idea_id: boardId, user_id: await getTestUserId("userA") });
+  expect(error).toBeNull();
+}
+
 async function addStep(target: { id: string }, on: Card): Promise<string> {
   const { data, error } = await supabaseAdmin
     .from("task_workflow_steps")
@@ -284,10 +292,7 @@ test.describe("Universal search", () => {
 
     // Next.js can lose a move made while a board's first-load server calls are still out. A first
     // visit makes a second call (the chat's read mark), which is what loses it, so mark it visited.
-    const { error } = await supabaseAdmin
-      .from("team_chat_reads")
-      .insert({ idea_id: target.id, user_id: await getTestUserId("userA") });
-    expect(error).toBeNull();
+    await markVisited(target.id);
     await page.goto(`/ideas/${target.id}/board`);
     const onBoard = page.getByRole("main").getByText(reviewed.title);
     await expect(onBoard).toBeVisible({ timeout: EXPECT_TIMEOUT });
@@ -472,6 +477,9 @@ test.describe("The opening sign", () => {
   // The app's service worker would fetch the page out of reach of page.route.
   test.use({ serviceWorkers: "block" });
 
+  // A first visit's extra server call can lose a move; see "a hidden card's link" above.
+  test.beforeAll(() => markVisited(mine));
+
   /** What screen readers are told; empty when nothing is opening. */
   const spoken = (page: Page) => page.locator('nav [role="status"]');
   const spinner = (page: Page) => page.locator("nav button .animate-spin").filter({ visible: true });
@@ -493,7 +501,6 @@ test.describe("The opening sign", () => {
   async function onOwnBoard(page: Page) {
     await page.goto(`/ideas/${mine}/board`);
     await expect(page.getByRole("main").getByText(live.title)).toBeVisible({ timeout: EXPECT_TIMEOUT });
-    // Next.js can lose a move made while a board's first server calls are still out.
     await page.waitForLoadState("networkidle");
     return hold(page, `/ideas/${mine}/board`);
   }
@@ -550,6 +557,7 @@ test.describe("The opening sign", () => {
     const idea = await getTestUserId("userA").then((me) => board(me, "Gone", "private"));
     await card(idea, `${TOKEN} still here`, 1000);
     const gone = await card(idea, `${TOKEN} deleted meanwhile`, 2000);
+    await markVisited(idea.id);
     await page.goto(`/ideas/${idea.id}/board`);
     await expect(page.getByRole("main").getByText(gone.title)).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await page.waitForLoadState("networkidle");
@@ -649,7 +657,7 @@ test.describe("Search public ideas", () => {
     await expect(listed(page)).toHaveCount(1);
     const box = page.getByPlaceholder("Search ideas...").filter({ visible: true });
     await box.fill(own);
-    await expect(page.getByText("No ideas match your filters.")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(page.getByRole("main").getByText("No ideas match your filters.")).toBeVisible({ timeout: EXPECT_TIMEOUT });
     await expect(page).toHaveURL(/own/);
     await expect(label(page)).toBeVisible();
     await box.fill(word);
@@ -667,5 +675,28 @@ test.describe("Search public ideas", () => {
     // Everything this admin can see is still one press away.
     await page.getByRole("button", { name: "Show private ideas too" }).click();
     await expect(listed(page)).toHaveCount(4, { timeout: EXPECT_TIMEOUT });
+  });
+
+  test.describe("with replies slower than the search box's delay", () => {
+    // Lets page.route see the requests; see "The opening sign".
+    test.use({ serviceWorkers: "block" });
+
+    test("Clear filters ends the limit for good", async ({ userAPage: page }) => {
+      await page.goto(`/ideas?view=all&visibility=public&q=${encodeURIComponent(own)}`);
+      await expect(page.getByRole("main").getByText("No ideas match your filters.")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+      await page.waitForLoadState("networkidle");
+      await page.route(
+        (url) => url.pathname === "/ideas",
+        async (route) => {
+          if (route.request().headers()["rsc"]) await new Promise((r) => setTimeout(r, 800));
+          await route.continue();
+        }
+      );
+      await page.getByRole("main").getByRole("button", { name: "Clear filters" }).click();
+      await expect(label(page)).toHaveCount(0, { timeout: EXPECT_TIMEOUT });
+      await page.waitForTimeout(1500);
+      await expect(page).toHaveURL(/\/ideas\?view=all$/);
+      await expect(label(page)).toHaveCount(0);
+    });
   });
 });

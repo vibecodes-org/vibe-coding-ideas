@@ -82,7 +82,7 @@ How checked: each fault reproduced in the running stand-in app before the fix an
 
 The online run failed one new test (desktop, all three tries): a card link followed as soon as the board appeared did nothing. Cause is in Next.js 16.1.6, not this change: a move made while a first-load server call is still out, followed by a second server call, is overwritten by the old screen. Reproduced on a build of `master` by holding those calls back (link lost twice; opens normally when not held). Left alone here (out of scope). The test now marks its board as already visited, so the second call (the chat's read mark) is not made. Waiting for a quiet network, or counting the calls, did not work (the page is quiet before it wakes up; the background worker hides the calls from the test tool). Holding the calls back in the test brought the online failure back on an unvisited board; on a visited one it passes.
 
-## Stage 2: three small fixes (planned 28 Dec 2026, waiting for Nick's approval of the plan and mock)
+## Stage 2: three small fixes (plan and mock approved 28 Dec 2026; built the same day)
 Branch `feat/4adddb9c-search-stage-2`, from `master` at a12ec7ba. Mock: `docs/search-stage-2-mock.html` (attached to the card, names made up). Full plan: the stage 2 Plan step's write-up on the card.
 
 Plan:
@@ -106,3 +106,15 @@ Ruled out:
 
 Left alone: `mcp-server/src/tools/bots.ts` drops `.,()` from its search text rather than breaking; a fourth place, outside what was agreed.
 Live checks that cannot be done safely: pressing Cmd+K inside a running terminal (counts as typing into it); a completed project (none exists on production).
+
+### As built (28 Dec 2026)
+All three as planned. Choices and findings:
+- Opening sign: `navbar.tsx` keeps the transition and the label, so the sign outlives the search window and lasts exactly as long as the move. No timer. Screen readers hear it from one hidden status line; the icon button is still named "Search".
+- "Clear filters" on the Ideas page did not end the public-only limit: 0.3 s later the search box sent its emptied text again from the old address, bringing the cleared limit back. The same old fault hit tags and statuses. `use-search-box.ts` now says which text is already on its way (`expected`), and "Clear filters" makes one move instead of two. Two moves with a save behind them lose both (next point).
+- Next.js 16.1.6 loses moves (`dispatchAction` in `app-router-instance.js`): a move made while another move or save is waiting does not become the end of the queue, so a save made after it is attached to the abandoned one, never runs, and holds the page still until the next click. Two ways to meet it, both the same on the build before this change:
+  - Choosing a card within the first second or so on a board never visited before: the card may not open. The sign still ends.
+  - Choosing a card on the Ideas page, then changing the sort, status or tab before it opens: neither happens. The page's own spinner has always stuck here; the new sign sticks beside it. The next link clicked frees both.
+  Not hidden with a time limit, as the plan asks. A real fix is a newer Next.js or a change to how the Ideas page saves its filters.
+- A card deleted meanwhile, chosen from its own board: the sign ends, with no message. Same as before this change (from another page the message shows).
+- "All statuses", or "All Ideas" straight after "Collaborating", can still show the previously saved choice, because the page may read it before the new one is saved. Code untouched here.
+- Browser tests mark their boards as visited, for the first case above.

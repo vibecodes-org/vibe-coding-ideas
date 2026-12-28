@@ -8,6 +8,10 @@ import { useCallback, useState } from "react";
  *
  * `isPending` is the transition that wraps the box's own router.push: once
  * nothing is on its way, anything sent and never seen was overtaken.
+ *
+ * `expected` is what the address will say once everything sent has landed. Text
+ * equal to it needs no sending: a repeat would be built from the old address and
+ * bring back filters cleared along with it.
  */
 export function useSearchBox(search: string, isPending: boolean) {
   const [text, setText] = useState(search);
@@ -29,5 +33,5 @@ export function useSearchBox(search: string, isPending: boolean) {
 
   const noteSent = useCallback((value: string) => setSent((values) => [...values, value]), []);
 
-  return { text, setText, noteSent };
+  return { text, setText, noteSent, expected: sent.at(-1) ?? search };
 }
