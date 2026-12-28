@@ -80,6 +80,16 @@ test.afterAll(async () => {
   await cleanupIdeas(ids);
 });
 
+async function addStep(target: { id: string }, on: Card): Promise<string> {
+  const { data, error } = await supabaseAdmin
+    .from("task_workflow_steps")
+    .insert({ task_id: on.id, idea_id: target.id, title: "Check the dates", position: 1000, step_order: 1 })
+    .select("id")
+    .single();
+  if (error) throw new Error(`Failed to create step: ${error.message}`);
+  return data.id;
+}
+
 const searchDialog = (page: Page) => page.getByRole("dialog", { name: "Search" });
 const cardWindow = (page: Page) => page.getByRole("dialog", { name: "Task Details" });
 const searchControl = (page: Page) =>
@@ -232,6 +242,145 @@ test.describe("Universal search", () => {
       await page.getByRole("button", { name: "Clear filters" }).last().click();
       await expectCardOpen(page, target);
       await closeCard(page);
+    }
+  });
+
+  test("a hidden card says so every time, and nothing is left waiting", async ({ userAPage: page }) => {
+    test.slow(); // waits for each message to go before asking again
+    const notice = page.getByText("The linked task is hidden by current filters");
+    const filter = page.getByPlaceholder("Search tasks or #number...").filter({ visible: true });
+    for (const target of [live, archived]) {
+      await page.goto(`/ideas/${mine}/board`);
+      await expect(page.getByRole("main").getByText(live.title)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+      await filter.fill("nothing matches this");
+      for (let time = 1; time <= 2; time++) {
+        await openSearch(page);
+        await searchFor(page, target.title);
+        await result(page, target.title).click();
+        await expect(notice, `choice ${time}`).toBeVisible({ timeout: EXPECT_TIMEOUT });
+        await expect(notice).toHaveCount(0, { timeout: EXPECT_TIMEOUT });
+      }
+      await filter.fill("");
+      await expect(page.getByRole("main").getByText(live.title)).toBeVisible();
+      await expect(cardWindow(page)).not.toBeVisible();
+    }
+  });
+
+  test("a hidden card's link says so again, and its step does not open later", async ({
+    userAPage: page,
+  }) => {
+    test.slow();
+    const target = await board(await getTestUserId("userA"), "Review", "private");
+    const reviewed = await card(target, `${TOKEN} to review`, 1000);
+    const stepId = await addStep(target, reviewed);
+    const notice = page.getByText("The linked task is hidden by current filters");
+    const stepWindow = page.getByRole("dialog", { name: "Step Details" });
+    // A move within the page, as the terminal's and chat's links make.
+    const follow = (query: string) =>
+      page.evaluate(
+        (url) => (window as unknown as { next: { router: { push: (u: string) => void } } }).next.router.push(url),
+        `/ideas/${target.id}/board?${query}`
+      );
+
+    await page.goto(`/ideas/${target.id}/board`);
+    const onBoard = page.getByRole("main").getByText(reviewed.title);
+    await expect(onBoard).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    const filter = page.getByPlaceholder("Search tasks or #number...").filter({ visible: true });
+    await filter.fill("nothing matches this");
+    for (const query of [`taskId=${reviewed.id}`, `taskId=${reviewed.id}`, `taskId=${reviewed.id}&stepId=${stepId}&open=1`]) {
+      await follow(query);
+      await expect(notice, query).toBeVisible({ timeout: EXPECT_TIMEOUT });
+      await expect(notice).toHaveCount(0, { timeout: EXPECT_TIMEOUT });
+    }
+    await filter.fill("");
+    await onBoard.click();
+    await expectCardOpen(page, reviewed);
+    await expect(cardWindow(page).getByText("Check the dates")).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await expect(stepWindow).not.toBeVisible();
+    await closeCard(page);
+
+    // "Clear filters" keeps the step the link asked for.
+    await filter.fill("nothing matches this");
+    await follow(`taskId=${reviewed.id}&stepId=${stepId}&open=2`);
+    await expect(notice).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Clear filters" }).click();
+    await expect(stepWindow).toBeVisible({ timeout: EXPECT_TIMEOUT });
+
+    // Asked for again with the card window still open.
+    await page.keyboard.press("Escape");
+    await expect(stepWindow).not.toBeVisible();
+    await follow(`taskId=${reviewed.id}&stepId=${stepId}&open=3`);
+    await expect(stepWindow).toBeVisible({ timeout: EXPECT_TIMEOUT });
+  });
+
+  test("a step link to an archived card opens the card and the step, and both stay", async ({
+    userAPage: page,
+  }) => {
+    const target = await board(await getTestUserId("userA"), "Old review", "private");
+    await card(target, `${TOKEN} still open`, 1000);
+    const old = await card(target, `${TOKEN} archived review`, 2000, true);
+    const stepId = await addStep(target, old);
+    const stepWindow = page.getByRole("dialog", { name: "Step Details" });
+
+    await page.goto(`/ideas/${target.id}/board?taskId=${old.id}&stepId=${stepId}`);
+    await expect(stepWindow).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    // The fault took both windows away a moment after they opened.
+    await page.waitForTimeout(1500);
+    await expect(stepWindow).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(stepWindow).not.toBeVisible();
+    await expectCardOpen(page, old);
+    await closeCard(page);
+    await expect(page.getByRole("main").getByText(old.title)).toHaveCount(0);
+  });
+
+  test("the public search keeps its search on the Ideas page", async ({ userAPage: page }) => {
+    const box = page.getByPlaceholder("Search ideas...").filter({ visible: true });
+    const address = () => new URL(page.url()).searchParams.get("q");
+    const publicSearch = async (text: string) => {
+      await openSearch(page);
+      await searchFor(page, text);
+      await searchDialog(page).getByRole("option").filter({ hasText: "Search public ideas" }).click();
+    };
+    // Past the box's own delay before it sends, which is where the old text came back.
+    const settled = () => page.waitForTimeout(1500);
+
+    await page.goto("/ideas");
+    await expect(box).toBeVisible({ timeout: EXPECT_TIMEOUT });
+    for (const text of [`${TOKEN} first`, `${TOKEN} second`]) {
+      await publicSearch(text);
+      await expect(box).toHaveValue(text, { timeout: EXPECT_TIMEOUT });
+      await settled();
+      expect(address()).toBe(text);
+    }
+
+    await page.goBack();
+    await expect(box).toHaveValue(`${TOKEN} first`, { timeout: EXPECT_TIMEOUT });
+    await settled();
+    expect(address()).toBe(`${TOKEN} first`);
+
+    // The top bar's Ideas link; on a phone it is in the menu.
+    const menu = page.getByRole("button", { name: "Open navigation menu" });
+    if (await menu.isVisible()) await menu.click();
+    await page.locator('a[href="/ideas"]').filter({ visible: true }).first().click();
+    await expect(box).toHaveValue("", { timeout: EXPECT_TIMEOUT });
+    await settled();
+    expect(address()).toBeNull();
+  });
+
+  test("choosing this board from another of its tabs shows the board", async ({ userAPage: page }) => {
+    test.slow();
+    await page.goto(`/ideas/${mine}/board?tab=workflows`);
+    const tab = (name: string) => page.getByRole("tab", { name });
+    await expect(tab("Workflows")).toHaveAttribute("aria-selected", "true", { timeout: EXPECT_TIMEOUT });
+    for (let time = 1; time <= 2; time++) {
+      await openSearch(page);
+      await searchFor(page, `${TOKEN} Own`);
+      await results(page).filter({ hasText: `${TOKEN} Own` }).filter({ hasNotText: "Search public ideas" }).first().click();
+      await expect(tab("Board"), `choice ${time}`).toHaveAttribute("aria-selected", "true", {
+        timeout: EXPECT_TIMEOUT,
+      });
+      await tab("Workflows").click();
     }
   });
 

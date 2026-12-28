@@ -77,6 +77,19 @@ export function BoardPageTabs({
   // suggestions on mount, so re-mounting on every switch was the remaining cost.
   const [openedTabs, setOpenedTabs] = useState<Set<string>>(() => new Set([initialTab]));
 
+  // A link can name a tab while the board is already showing (this board chosen
+  // in search). Card links name none, and leave the tab alone.
+  const tabInAddress = searchParams.get("tab");
+  const address = searchParams.toString();
+  const [seenAddress, setSeenAddress] = useState(address);
+  if (address !== seenAddress) {
+    setSeenAddress(address);
+    if (tabInAddress !== null && initialTab !== activeTab) {
+      setActiveTabState(initialTab);
+      setOpenedTabs((prev) => new Set(prev).add(initialTab));
+    }
+  }
+
   // Stay in sync with back/forward and with the programmatic popstate events the
   // Workflows/Agents tabs dispatch when they cross-link to each other.
   useEffect(() => {

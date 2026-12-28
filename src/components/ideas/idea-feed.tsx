@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useMemo, useTransition } from "react";
+import { useEffect, useRef, useCallback, useMemo, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Search, X, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { SORT_OPTIONS, STATUS_CONFIG } from "@/lib/constants";
 import { updateFeedPreferences } from "@/actions/ideas";
+import { useSearchBox } from "@/hooks/use-search-box";
 import type { IdeaWithAuthor, IdeaStatus, SortOption } from "@/types";
 
 type FeedView = "all" | "mine" | "collaborating";
@@ -58,9 +59,9 @@ export function IdeaFeed({
 }: IdeaFeedProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [searchInput, setSearchInput] = useState(currentSearch);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [isPending, startTransition] = useTransition();
+  const { text: searchInput, setText: setSearchInput, noteSent } = useSearchBox(currentSearch, isPending);
 
   const updateParams = useCallback((updates: Record<string, string>) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -75,10 +76,11 @@ export function IdeaFeed({
     if (!("page" in updates)) {
       params.delete("page");
     }
+    if ("q" in updates) noteSent(updates.q);
     startTransition(() => {
       router.push(`/ideas?${params.toString()}`);
     });
-  }, [searchParams, router, startTransition]);
+  }, [searchParams, router, startTransition, noteSent]);
 
   // Same as updateParams, but also remembers the choice on the user's
   // account (view/status/sort only) so it's the default on their next visit,
