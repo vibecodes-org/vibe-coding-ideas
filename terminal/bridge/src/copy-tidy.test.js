@@ -128,6 +128,28 @@ test("a program that starts between the checks and the removal keeps the copy", 
   assert.equal(w.store.read(w.id).removing, false);
 });
 
+test("a session that reopens the copy between the checks and the removal keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  let calls = 0;
+  const listCwds = () => {
+    if (++calls > 1) addHolder(w.store, w.id, { pid: process.pid, started: null });
+    return new Map([[process.pid, w.root]]);
+  };
+  await keeps(w, "in-use", { listCwds });
+  assert.equal(w.store.read(w.id).removing, false);
+});
+
+test("a copy holding a submodule keeps it", { skip }, async (t) => {
+  const w = await ended(t);
+  // A committed, pushed gitlink: nothing else about the copy says to keep it.
+  sh(w.copy, "update-index", "--add", "--cacheinfo", `160000,${w.made.base},vendored`);
+  fs.mkdirSync(path.join(w.copy, "vendored"));
+  sh(w.copy, "commit", "-qm", "add a submodule");
+  sh(w.copy, "push", "-q", "origin", "HEAD:main");
+  sh(w.project, "fetch", "-q", "origin");
+  await keeps(w, "submodules");
+});
+
 test("an uncommitted change keeps it", { skip }, async (t) => {
   const w = await ended(t);
   write(w.copy, "README.md", "two\n");

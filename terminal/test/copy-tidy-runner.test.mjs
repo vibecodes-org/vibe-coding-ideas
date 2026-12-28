@@ -78,3 +78,21 @@ test("quitting stops the run and starts no more", () => {
   h.runner.request();
   assert.equal(h.started.length, 1);
 });
+
+test("a start that throws is told to the app too, so it isn't left waiting", () => {
+  let idle = 0;
+  const warned = [];
+  const runner = createCopyTidyRunner({
+    spawn: () => { throw new Error("EACCES"); },
+    execPath: "/app/VibeCodes",
+    entry: "/app/bridge/src/copy-tidy-run.js",
+    env: {},
+    output: () => {},
+    log: (level) => warned.push(level),
+    onIdle: () => { idle += 1; },
+  });
+  runner.request();
+  assert.equal(runner.busy(), false);
+  assert.equal(idle, 1);
+  assert.deepEqual(warned, ["warn"]);
+});
