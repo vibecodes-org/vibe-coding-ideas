@@ -73,3 +73,48 @@ describe("ideas feed limited to public ideas", () => {
     expect(await open(params)).toEqual(EVERYTHING);
   });
 });
+
+describe("ideas feed tab and status: the address first, then what was saved", () => {
+  /** Which status and author the list asks for, and what the feed is told. */
+  async function open(params: Record<string, string>, saved: { view?: string; status?: string }) {
+    db = fakeSupabase({ tables: { users: () => ({ data: { feed_preferences: saved } }) } });
+    renderToStaticMarkup(await FeedPage({ searchParams: Promise.resolve(params) }));
+    const asked = Object.fromEntries(
+      db.calls
+        .find((c) => c.table === "ideas" && c.columns?.startsWith("*"))!
+        .filters.filter(([name]) => name === "eq")
+        .map(([, args]) => args as [string, string])
+    );
+    const { currentStatus, currentView } = feedProps.mock.lastCall![0] as { currentStatus: string; currentView: string };
+    return { status: asked.status, author: asked.author_id, currentStatus, currentView };
+  }
+
+  it.each([
+    ["with a status saved", { status: "open" }],
+    ["with nothing saved", {}],
+  ])("status=all is no status, %s", async (_, saved) => {
+    const all = { status: undefined, author: undefined, currentStatus: "", currentView: "all" };
+    expect(await open({ status: "all" }, saved)).toEqual(all);
+    expect(await open({ status: "all", q: "bill", page: "2" }, saved)).toEqual(all);
+  });
+
+  it("view=all is every tab, with another tab saved", async () => {
+    expect(await open({ view: "all" }, { view: "mine" })).toMatchObject({ author: undefined, currentView: "all" });
+  });
+
+  it("an address that leaves them out uses what was saved", async () => {
+    const saved = { status: "open", author: "me", currentStatus: "open", currentView: "mine" };
+    expect(await open({}, { view: "mine", status: "open" })).toEqual(saved);
+    expect(await open({ q: "bill" }, { view: "mine", status: "open" })).toEqual(saved);
+  });
+
+  it("an address that names them beats what was saved", async () => {
+    expect(await open({ view: "mine", status: "open" }, { view: "collaborating", status: "completed" })).toEqual({
+      status: "open",
+      author: "me",
+      currentStatus: "open",
+      currentView: "mine",
+    });
+    expect(await open({ view: "collaborating" }, { view: "mine" })).toMatchObject({ currentView: "collaborating" });
+  });
+});
