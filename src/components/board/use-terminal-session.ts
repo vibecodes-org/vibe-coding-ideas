@@ -147,6 +147,7 @@ import {
   forgetTabSid,
   SNAPSHOT_SAVE_INTERVAL_MS,
 } from "@/lib/terminal/session-snapshot";
+import { isTerminalSearchShortcut } from "@/lib/terminal/search-shortcut";
 import { matchFocusMoveChord } from "@/lib/terminal/split-view";
 import { claudeEffortForLaunch } from "@/lib/terminal/claude-effort";
 import { remoteControlForLaunch, shouldShowRemoteControlEarlyExitHint } from "@/lib/terminal/remote-control-mode";
@@ -1179,6 +1180,8 @@ export function useTerminalSession(
       term.attachCustomKeyEventHandler((event) => {
         if (event.type !== "keydown") return true;
         if (matchFocusMoveChord(event)) return false;
+        // Opens the search (GlobalSearch in the top bar); never the session's.
+        if (isTerminalSearchShortcut(event)) return false;
         if (event.key === "Escape" && dragActiveRef?.current) return false;
         return true;
       });

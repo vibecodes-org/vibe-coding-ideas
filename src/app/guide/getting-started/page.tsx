@@ -167,7 +167,11 @@ export default function GettingStartedPage() {
             (a magnifying glass on smaller screens), or press{" "}
             <strong className="text-foreground">⌘K</strong> on a Mac and{" "}
             <strong className="text-foreground">Ctrl+K</strong> on Windows or
-            Linux when you&apos;re not typing in a box.
+            Linux when you&apos;re not typing in a box. In the in-app terminal,{" "}
+            <strong className="text-foreground">⌘K</strong> opens the search too,
+            and closing it puts you back in the terminal.{" "}
+            <strong className="text-foreground">Ctrl+K</strong> still goes to the
+            terminal, so click the search box instead.
           </p>
           <ul className="list-inside list-disc space-y-2 text-muted-foreground">
             <li>
