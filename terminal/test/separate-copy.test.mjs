@@ -21,7 +21,7 @@ import WebSocket from "ws";
 import { startStandinRelay } from "./standin-relay.mjs";
 import { mintSessionTokens } from "../shared/session-token.mjs";
 import { buildLaunchDeepLink } from "../shared/deep-link.mjs";
-import { writeFakeAgent, winEnv, killBridge, rmDir, withStartPromptRead } from "./fake-agent.mjs";
+import { writeFakeAgent, winEnv, killBridge, rmDir, withStartPromptRead, IS_WIN } from "./fake-agent.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BRIDGE_ENTRY = path.resolve(__dirname, "../bridge/src/index.js");
@@ -41,6 +41,17 @@ if (process.env.VC_FAKE === "claude" && argv.includes("--worktree")) {
   const id = at("--worktree");
   execFileSync("git", ["worktree", "add", "-q", "-b", "worktree-" + id, path.join(".claude", "worktrees", id)]);
 }
+// Codex's own archive and unarchive commands move the conversation's file.
+const move = argv.includes("archive") ? ["sessions", "archived_sessions"] : argv.includes("unarchive") ? ["archived_sessions", "sessions"] : null;
+if (process.env.VC_FAKE === "codex" && move) {
+  const [from, to] = move.map((folder) => path.join(process.env.HOME, ".codex", folder));
+  const name = "rollout-" + argv.at(-1) + ".jsonl";
+  if (fs.existsSync(path.join(from, name))) {
+    fs.mkdirSync(to, { recursive: true });
+    fs.renameSync(path.join(from, name), path.join(to, name));
+  }
+  process.exit(0);
+}
 if (process.env.VC_FAKE === "codex" && !argv.includes("resume")) {
   const d = new Date(), two = (n) => String(n).padStart(2, "0");
   const dir = path.join(process.env.HOME, ".codex", "sessions", String(d.getFullYear()), two(d.getMonth() + 1), two(d.getDate()));
@@ -51,7 +62,12 @@ process.stdout.write("RUN_BEGIN" + JSON.stringify({ argv, cwd: process.cwd() }) 
 // Codex reports its conversation through its hooks: do what the hook command does.
 if (process.env.VC_FAKE === "codex" && process.env.VC_FAKE_HOOK_ID && process.env.VIBECODES_PEER_HOOK) {
   const url = /url = "([^"]+)"/.exec(fs.readFileSync(process.env.VIBECODES_PEER_HOOK, "utf8"))[1];
-  await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hook_event_name: "SessionStart", session_id: process.env.VC_FAKE_HOOK_ID }) });
+  const resumed = argv.includes("resume");
+  if (!resumed) {
+    fs.mkdirSync(path.join(process.env.HOME, ".codex", "sessions"), { recursive: true });
+    fs.writeFileSync(path.join(process.env.HOME, ".codex", "sessions", "rollout-" + process.env.VC_FAKE_HOOK_ID + ".jsonl"), "{}\\n");
+  }
+  await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hook_event_name: "SessionStart", source: resumed ? "resume" : "startup", session_id: process.env.VC_FAKE_HOOK_ID }) });
 }
 process.stdin.resume();
 `;
@@ -132,8 +148,15 @@ async function launch(t, w, link, env = {}, { started = true, ipc = false } = {}
   });
   bridge.stdout.on("data", (d) => (log += d));
   bridge.stderr.on("data", (d) => (log += d));
+  /** Ask the bridge to stop, as the helper does, and wait for it to finish. */
+  const stop = async () => {
+    const gone = once(bridge, "exit");
+    bridge.kill("SIGTERM");
+    await gone;
+    await close();
+  };
   // An encrypted session's screen can't be read here: only its control frames can.
-  if (!started) return { stream: () => stream, log: () => log };
+  if (!started) return { stream: () => stream, log: () => log, stop };
   const run = await waitFor(() => stream.match(/RUN_BEGIN(.*?)RUN_END/s), "the program to start", () => log);
   const { argv, cwd } = JSON.parse(run[1]);
   return {
@@ -142,13 +165,7 @@ async function launch(t, w, link, env = {}, { started = true, ipc = false } = {}
     cwd,
     stream: () => stream,
     log: () => log,
-    /** Ask the bridge to stop, as the helper does, and wait for it to finish. */
-    async stop() {
-      const gone = once(bridge, "exit");
-      bridge.kill("SIGTERM");
-      await gone;
-      await close();
-    },
+    stop,
   };
 }
 
@@ -256,4 +273,41 @@ test("codex: the conversation id its hooks report is told to the page, so Resume
   const env = { VC_FAKE_HOOK_ID: id, TERMINAL_APP_URL: await fakeApp(t) };
   const s = await launch(t, w, { agent: "codex", cwd: w.project, prompt: "Do the thing" }, env, { started: false, ipc: true });
   await waitFor(() => s.stream().includes(`"conv":"${id}"`), "the page to be told the conversation id", s.log);
+});
+
+/** A conversation id that says it was made a minute from now, so it is after the session starts. */
+const newConversationId = () => {
+  const hex = (Date.now() + 60_000).toString(16).padStart(12, "0");
+  return `${hex.slice(0, 8)}-${hex.slice(8)}-7abc-8def-0123456789ab`;
+};
+
+test("codex: with Remote Control off, its conversation is put away when the session ends and brought back when reopened", { skip: skip || (IS_WIN && "Codex conversations aren't put away on Windows"), timeout: 120000 }, async (t) => {
+  const w = world(t);
+  const id = newConversationId();
+  const env = { VC_FAKE_HOOK_ID: id, TERMINAL_APP_URL: await fakeApp(t) };
+  const saved = (folder) => fs.existsSync(path.join(w.home, ".codex", folder, `rollout-${id}.jsonl`));
+  const options = { started: false, ipc: true };
+  const s = await launch(t, w, { agent: "codex", cwd: w.project, prompt: "Do the thing" }, env, options);
+  await waitFor(() => s.stream().includes(`"conv":"${id}"`), "the conversation to be reported", s.log);
+  await s.stop();
+  assert.equal(saved("archived_sessions"), true, `put away\n${s.log().slice(-3000)}`);
+  assert.equal(saved("sessions"), false);
+
+  const again = await launch(t, w, { agent: "codex", cwd: w.project, resumeId: id }, env, options);
+  await waitFor(() => saved("sessions"), "the conversation to be brought back", again.log);
+  await waitFor(() => again.log().includes("peer message hooks reporting"), "the resumed program to report", again.log);
+  await again.stop();
+  assert.equal(saved("archived_sessions"), true, `put away again\n${again.log().slice(-3000)}`);
+});
+
+test("codex: a conversation VibeCodes didn't start is left in Codex's list", { skip: skip || (IS_WIN && "Codex conversations aren't put away on Windows"), timeout: 90000 }, async (t) => {
+  const w = world(t);
+  const sessions = path.join(w.home, ".codex", "sessions");
+  fs.mkdirSync(sessions, { recursive: true });
+  fs.writeFileSync(path.join(sessions, `rollout-${CODEX_ID}.jsonl`), "{}\n");
+  const env = { VC_FAKE_HOOK_ID: CODEX_ID, TERMINAL_APP_URL: await fakeApp(t) };
+  const s = await launch(t, w, { agent: "codex", cwd: w.project, resumeId: CODEX_ID }, env, { started: false, ipc: true });
+  await waitFor(() => s.log().includes("peer message hooks reporting"), "the program to report", s.log);
+  await s.stop();
+  assert.equal(fs.existsSync(path.join(sessions, `rollout-${CODEX_ID}.jsonl`)), true);
 });

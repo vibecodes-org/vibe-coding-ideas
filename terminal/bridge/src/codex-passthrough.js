@@ -293,12 +293,19 @@ export async function startCodexPassThrough({ dir, upstream, settings, keepName,
     socket,
     threadIds: () => [...threads],
     currentThread: () => current,
-    /** Show a line of ours inside Codex's own screen. False when no screen is there to show it. */
+    /**
+     * Show a line of ours in the conversation inside Codex's own screen. False
+     * when there is no screen or conversation to show it in. It goes as a
+     * sign-in notice, the one kind Codex prints as a plain line: a warning is
+     * folded behind "1 warning - f2 to view" until the first turn starts.
+     */
     notify(message) {
       let shown = false;
+      if (!current) return shown;
+      const notice = { method: "modelProvider/authRecoveryStarted", params: { threadId: current, turnId: "", provider: "vibecodes", message } };
       for (const { screen } of links) {
         if (screen.readyState !== WebSocket.OPEN) continue;
-        screen.send(JSON.stringify({ method: "warning", params: { threadId: current, message } }));
+        screen.send(JSON.stringify(notice));
         shown = true;
       }
       return shown;

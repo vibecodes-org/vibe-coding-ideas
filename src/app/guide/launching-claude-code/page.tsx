@@ -255,6 +255,11 @@ export default function LaunchingClaudeCodePage() {
             A Terminal window launch has none of these. On a Windows PC, Codex
             has no Remote Control yet.
           </p>
+          <p className="mb-4 text-muted-foreground">
+            On a Mac, when a Codex session started from VibeCodes ends, its
+            conversations leave Codex&apos;s own resume list, and reopening the
+            session from VibeCodes brings them back.
+          </p>
           <h3 className="mb-3 mt-6 text-lg font-medium">Codex on your phone</h3>
           <p className="mb-4 text-muted-foreground">
             Turn on{" "}
@@ -266,11 +271,10 @@ export default function LaunchingClaudeCodePage() {
             there, with its own model, settings and messages.
           </p>
           <p className="text-muted-foreground">
-            When you stop a session its work stops too, and its conversations
-            are put away so your phone can&apos;t carry them on. Reopen it from
-            VibeCodes to bring them back. It needs Codex signed in with your
-            ChatGPT account. If Remote Control can&apos;t be turned on, the
-            session starts without it and says so.
+            When you stop a session its work stops too and your phone
+            can&apos;t carry it on; reopen it from VibeCodes. Remote Control
+            needs Codex signed in with your ChatGPT account. If it can&apos;t be
+            turned on, the session starts without it and says so.
           </p>
         </section>
 

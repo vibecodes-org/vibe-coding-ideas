@@ -146,6 +146,20 @@ test("starting, resuming and forking a conversation carry this session's setting
   assert.deepEqual(s.through.threadIds(), ["t1", "old"]);
 });
 
+// An ordinary warning is folded away behind "1 warning - f2 to view" until the
+// first turn starts, which hid the phone code (card 1187).
+test("our own line is sent as one Codex shows in the conversation, never as a folded-away warning", { skip }, async () => {
+  const s = await session();
+  assert.equal(s.through.notify("too early"), false, "there is no conversation to show it in yet");
+  await s.screen.ask("thread/start", { cwd: "/p" });
+  assert.equal(s.through.notify("Remote Control is on."), true);
+  await until(() => s.screen.got.some((m) => m.method));
+  assert.deepEqual(
+    s.screen.got.filter((m) => m.method),
+    [{ method: "modelProvider/authRecoveryStarted", params: { threadId: "t1", turnId: "", provider: "vibecodes", message: "Remote Control is on." } }],
+  );
+});
+
 test("the screen's throwaway title conversation gets no settings and its title doesn't replace the name", { skip }, async () => {
   const s = await session({ keepName: () => true });
   await s.screen.ask("thread/start", { cwd: "/p" });

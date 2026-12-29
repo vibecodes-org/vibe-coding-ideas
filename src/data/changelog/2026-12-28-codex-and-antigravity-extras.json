@@ -10,6 +10,10 @@
       "description": "Auto mode and Remote Control now work for Codex and Antigravity as well as Claude Code. For Codex you link your phone to your Mac once, in the ChatGPT app, and each new session then appears there. Stopping a session stops your phone carrying it on."
     },
     {
+      "type": "improvement",
+      "description": "On a Mac, when a Codex session started from VibeCodes ends, it no longer shows in Codex's own resume list. Reopen it from VibeCodes to carry on. Conversations you start yourself in Terminal are left alone."
+    },
+    {
       "type": "feature",
       "description": "You can now choose the model and effort Antigravity starts on, and a Gemini model, effort and backup for each workflow tier."
     },

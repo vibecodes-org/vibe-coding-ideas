@@ -496,3 +496,15 @@ test("codex: hooks as settings on one conversation name that session's own confi
   }
   assert.equal(Object.keys(hooks.state).length, 6);
 });
+
+test("Codex conversations are reported with whether SessionStart resumed them (card 1187)", () => {
+  const seen = [];
+  const { bridge } = make({ agent: "codex", onConversation: (id, how) => seen.push([id, how]) });
+  hook(bridge, "SessionStart", { session_id: "01999999-aaaa-7bbb-8ccc-000000000001", source: "resume" });
+  hook(bridge, "UserPromptSubmit", { session_id: "01999999-aaaa-7bbb-8ccc-000000000001" });
+  hook(bridge, "UserPromptSubmit", { session_id: "01999999-aaaa-7bbb-8ccc-000000000002", source: "resume" });
+  assert.deepEqual(seen, [
+    ["01999999-aaaa-7bbb-8ccc-000000000001", { source: "resume" }],
+    ["01999999-aaaa-7bbb-8ccc-000000000002", { source: undefined }],
+  ]);
+});

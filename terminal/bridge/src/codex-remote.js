@@ -114,7 +114,7 @@ export function createCodexRemote({
 
   const sawThread = async ({ id, ephemeral, method }) => {
     if (ephemeral || closed) return;
-    await joined.noteThread(id);
+    await joined.noteThread(id, { resumed: method === "thread/resume" });
     await joined.attached();
     if (method === "thread/start") {
       unnamed = id;

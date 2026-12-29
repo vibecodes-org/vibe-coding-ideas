@@ -676,7 +676,9 @@ export function createPeerBridge(deps) {
         const id = sanitizeConversationId(json.session_id);
         if (id && id !== codexConversation) {
           codexConversation = id;
-          try { deps.onConversation?.(id); } catch { /* best effort */ }
+          // SessionStart says whether it was resumed: a resumed one may have been started in Terminal.
+          const source = name === "SessionStart" && typeof json.source === "string" ? json.source : undefined;
+          try { deps.onConversation?.(id, { source }); } catch { /* best effort */ }
         }
       }
       quietIdle = false;

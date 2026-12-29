@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -54,6 +55,17 @@ const note = (entry) => env.FAKE_LOG && fs.appendFileSync(env.FAKE_LOG, JSON.str
 note({ spawned: argv, cwd: process.cwd(), env: Object.keys(env).filter((k) => /^(VIBECODES|CLAUDE|BRIDGE_|TERMINAL_|CODEX_)/.test(k)).sort() });
 if (env.FAKE_EXIT) process.exit(1);
 if (env.FAKE_IGNORE_TERM) process.on("SIGTERM", () => {});
+const move = (from, to, id) => {
+  const file = require("path").join(env.CODEX_HOME || "/nonexistent", from, "rollout-" + id + ".jsonl");
+  if (fs.existsSync(file)) fs.renameSync(file, require("path").join(env.CODEX_HOME, to, "rollout-" + id + ".jsonl"));
+};
+// Codex's own archive command.
+if (argv.includes("archive")) {
+  note({ cli: "archive", id: argv[argv.length - 1] });
+  if (env.FAKE_ARCHIVE_FAILS && fs.existsSync(env.FAKE_ARCHIVE_FAILS)) process.exit(1);
+  move("sessions", "archived_sessions", argv[argv.length - 1]);
+  process.exit(0);
+}
 const socket = argv[argv.indexOf("--listen") + 1].slice("unix://".length);
 const server = http.createServer();
 new WebSocketServer({ server }).on("connection", (ws) => ws.on("message", (data) => {
@@ -74,8 +86,7 @@ new WebSocketServer({ server }).on("connection", (ws) => ws.on("message", (data)
     "thread/archive": () => {
       // As Codex does: the saved conversation moves to the archived folder.
       if (env.FAKE_ARCHIVE_FAILS && fs.existsSync(env.FAKE_ARCHIVE_FAILS)) return null;
-      const saved = require("path").join(env.CODEX_HOME || "/nonexistent", "sessions", "rollout-" + params.threadId + ".jsonl");
-      if (fs.existsSync(saved)) fs.renameSync(saved, require("path").join(env.CODEX_HOME, "archived_sessions", "rollout-" + params.threadId + ".jsonl"));
+      move("sessions", "archived_sessions", params.threadId);
       return {};
     },
     "thread/unarchive": () => ({}),
@@ -278,7 +289,7 @@ test("a server that dies is started again on the same socket, and attachment sta
 });
 
 /** A bridge of its own process, joined with one conversation, to be killed. */
-async function otherBridge(s, sessionId, threadId, { watched = false } = {}) {
+async function otherBridge(s, sessionId, threadId, { watched = false, plain = false } = {}) {
   const moduleUrl = pathToFileURL(fileURLToPath(new URL("./codex-server.js", import.meta.url))).href;
   const bridge = spawn(
     process.execPath,
@@ -287,15 +298,18 @@ async function otherBridge(s, sessionId, threadId, { watched = false } = {}) {
       "-e",
       `const { createSharedCodexServer } = await import(${JSON.stringify(moduleUrl)});
        const shared = createSharedCodexServer({ dir: ${JSON.stringify(s.dir)}, env: ${JSON.stringify(s.childEnv)}, command: ${JSON.stringify(fake)}${watched ? "" : ", watch: null"} });
-       const j = await shared.join(${JSON.stringify(sessionId)});
-       await j.noteThread(${JSON.stringify(threadId)});
+       const j = await shared.${plain ? "track" : "join"}(${JSON.stringify(sessionId)});
+       await j.${plain ? "note" : "noteThread"}(${JSON.stringify(threadId)});
        console.log(j.ok ? "joined" : j.reason);
        setInterval(() => {}, 1000);`,
     ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
   started.add(bridge.pid);
-  const said = await new Promise((r) => bridge.stdout.once("data", (d) => r(String(d).trim())));
+  const said = await new Promise((r) => {
+    bridge.stdout.once("data", (d) => r(String(d).trim()));
+    bridge.once("exit", (code) => r(`ended with ${code}`));
+  });
   assert.equal(said, "joined");
   const kill = async () => {
     bridge.kill("SIGKILL");
@@ -521,5 +535,180 @@ test("a second session on the same server starts no second watcher", { skip }, a
   const b = await s.shared.join("b");
   assert.equal(watched.length, 1);
   await a.leave();
+  await b.leave();
+});
+
+/** A conversation id as Codex makes them (UUIDv7): it says when it was made. */
+function madeAt(ms = Date.now()) {
+  const time = ms.toString(16).padStart(12, "0");
+  const tail = randomBytes(8).toString("hex");
+  return `${time.slice(0, 8)}-${time.slice(8)}-7${tail.slice(0, 3)}-8${tail.slice(3, 6)}-${tail.slice(4, 16)}`;
+}
+const BEFORE = () => madeAt(Date.now() - 60_000);
+const serverStarts = (s) => s.spawns().filter((e) => e.spawned.includes("app-server")).length;
+
+/** A Codex home where conversations can be saved as a session goes along. */
+function emptyCodexHome() {
+  const codex = codexHomeWith();
+  const file = (folder, id) => path.join(codex.home, folder, `rollout-${id}.jsonl`);
+  return {
+    ...codex,
+    save: (id) => (fs.writeFileSync(file("sessions", id), ""), id),
+    reopen: (id) => fs.renameSync(file("archived_sessions", id), file("sessions", id)),
+  };
+}
+
+test("an ordinary session's conversation is put away with Codex's own command when it ends, with no server", { skip }, async () => {
+  const codex = emptyCodexHome();
+  const s = make({ CODEX_HOME: codex.home });
+  const a = await s.shared.track("a");
+  assert.equal(a.ok, true, a.reason);
+  const id = codex.save(madeAt());
+  await a.note(id, { source: "startup" });
+  assert.equal(codex.open(id), true, "a running session's conversation stays open");
+  await a.leave();
+  assert.equal(codex.archived(id), true);
+  assert.equal(serverStarts(s), 0);
+  assert.equal(s.record(), null);
+});
+
+test("a conversation started in Terminal is never put away", { skip }, async () => {
+  const codex = emptyCodexHome();
+  const s = make({ CODEX_HOME: codex.home });
+  const a = await s.shared.track("a");
+  const old = codex.save(BEFORE());
+  const resumed = codex.save(madeAt(Date.now() + 1000));
+  const unknown = codex.save(ONE);
+  // Switched to from inside the session: one made before it, one made while it was open.
+  await a.note(old);
+  await a.note(resumed, { source: "resume" });
+  // One whose age can't be told.
+  await a.note(unknown);
+  await a.leave();
+  for (const id of [old, resumed, unknown]) assert.equal(codex.open(id), true, id);
+  assert.equal(s.entries().length, 0, "Codex is not asked to do anything");
+  assert.equal(s.record(), null);
+});
+
+test("a conversation VibeCodes started is put away again after it is reopened", { skip }, async () => {
+  const codex = emptyCodexHome();
+  const s = make({ CODEX_HOME: codex.home });
+  const id = codex.save(madeAt(Date.now() - 500));
+  const first = await s.shared.track("a");
+  await first.note(id, { source: "startup" });
+  await first.leave();
+  codex.reopen(id);
+  await new Promise((r) => setTimeout(r, 20));
+  const again = await s.shared.track("b");
+  await again.note(id, { source: "resume" });
+  await again.leave();
+  assert.equal(codex.archived(id), true);
+});
+
+test("an ordinary session whose bridge was killed is finished by the next sweep", { skip }, async () => {
+  const codex = emptyCodexHome();
+  const s = make({ CODEX_HOME: codex.home });
+  const id = codex.save(madeAt(Date.now() + 1000));
+  const other = await otherBridge(s, "dead", id, { plain: true });
+  assert.equal(await s.shared.sweep(), 0, "its bridge is still running");
+  assert.equal(codex.open(id), true);
+  await other.kill();
+  assert.equal(await s.shared.sweep(), 1);
+  assert.equal(codex.archived(id), true);
+  assert.equal(serverStarts(s), 0);
+  assert.equal(s.record(), null);
+});
+
+test("an ordinary session whose bridge was killed is finished by the watcher", { skip }, async () => {
+  const codex = emptyCodexHome();
+  const s = make({ CODEX_HOME: codex.home });
+  const id = codex.save(madeAt(Date.now() + 1000));
+  const other = await otherBridge(s, "dead", id, { plain: true, watched: true });
+  const { watcher } = s.record();
+  started.add(watcher.pid);
+  await other.kill();
+  assert.equal(await until(() => codex.archived(id)), true);
+  assert.equal(await until(() => s.record() === null), true);
+});
+
+test("a conversation Codex couldn't put away stays owed, and the tidy finds Codex where the session did", { skip }, async () => {
+  const codex = emptyCodexHome();
+  const broken = path.join(codex.home, "broken");
+  fs.writeFileSync(broken, "");
+  const s = make({ CODEX_HOME: codex.home, FAKE_ARCHIVE_FAILS: broken, PATH: `${root}:${process.env.PATH}` }, { command: "codex" });
+  const a = await s.shared.track("a");
+  const id = codex.save(madeAt());
+  await a.note(id);
+  await a.leave();
+  assert.deepEqual(s.record().pending, [id]);
+  fs.rmSync(broken);
+  // The helper's tidy starts with a much shorter PATH.
+  const tidy = createSharedCodexServer({ dir: s.dir, env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME, CODEX_HOME: codex.home }, watch: null });
+  await tidy.sweep();
+  assert.equal(codex.archived(id), true);
+  assert.equal(s.record(), null);
+});
+
+test("an ordinary session doesn't keep the shared server running, or hold up Remote Control", { skip }, async () => {
+  const s = make({}, { attachWaitMs: 8000 });
+  const plain = await s.shared.track("plain");
+  const a = await s.shared.join("a");
+  await a.attached();
+  const t0 = Date.now();
+  assert.deepEqual(await a.enableRemoteControl(), { ok: true });
+  assert.ok(Date.now() - t0 < 4000, "nothing to wait for");
+  await a.leave();
+  assert.equal(await gone(s.spawns()[0].pid), true, "the server is stopped");
+  assert.deepEqual(s.record().users.map((u) => u.sessionId), ["plain"]);
+  await plain.leave();
+  assert.equal(s.record(), null);
+});
+
+test("a Terminal conversation resumed in a Remote Control session is stopped but not put away", { skip }, async () => {
+  const codex = emptyCodexHome();
+  const mine = codex.save(madeAt());
+  const theirs = codex.save(BEFORE());
+  const s = make({ CODEX_HOME: codex.home, FAKE_BUSY: theirs });
+  const a = await s.shared.join("a");
+  await a.noteThread(mine);
+  await a.noteThread(theirs, { resumed: true });
+  await a.leave();
+  assert.deepEqual(s.calls("turn/interrupt").map((c) => c.params.threadId), [theirs]);
+  assert.deepEqual(s.calls("thread/archive").map((c) => c.params.threadId), [mine]);
+  assert.equal(codex.open(theirs), true);
+  assert.equal(codex.archived(mine), true);
+});
+
+test("a dead bridge's resumed Terminal conversation is not put away by the sweep", { skip }, async () => {
+  const codex = emptyCodexHome();
+  const theirs = codex.save(BEFORE());
+  const s = make({ CODEX_HOME: codex.home });
+  const b = await s.shared.join("b");
+  const moduleUrl = pathToFileURL(fileURLToPath(new URL("./codex-server.js", import.meta.url))).href;
+  const bridge = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `const { createSharedCodexServer } = await import(${JSON.stringify(moduleUrl)});
+       const shared = createSharedCodexServer({ dir: ${JSON.stringify(s.dir)}, env: ${JSON.stringify(s.childEnv)}, command: ${JSON.stringify(fake)}, watch: null });
+       const j = await shared.join("dead");
+       await j.noteThread(${JSON.stringify(theirs)}, { resumed: true });
+       console.log("joined");
+       setInterval(() => {}, 1000);`,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  started.add(bridge.pid);
+  const said = await new Promise((r) => {
+    bridge.stdout.once("data", (d) => r(String(d).trim()));
+    bridge.once("exit", (code) => r(`ended with ${code}`));
+  });
+  assert.equal(said, "joined");
+  bridge.kill("SIGKILL");
+  await new Promise((r) => bridge.once("exit", r));
+  assert.equal(await s.shared.sweep(), 1);
+  assert.equal(codex.open(theirs), true);
+  assert.equal(s.calls("thread/archive").length, 0);
   await b.leave();
 });

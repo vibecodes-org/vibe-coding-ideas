@@ -868,6 +868,8 @@ const launchFlags = () => [...copyFlags, ...antigravityFlags(), ...autoCompactFl
 let codexScreen = null;
 /** @type {ReturnType<typeof createCodexRemote> | null} */
 let codexRemote = null;
+/** @type {{ leave: () => Promise<void>, note: (id: string, hook?: { source?: string }) => Promise<unknown> } | null} a session with Remote Control off */
+let codexTracked = null;
 /**
  * argv for the agent. The starting prompt goes into a private file and only a
  * short pointer rides on the command line, so another session's `pkill -f
@@ -1439,7 +1441,12 @@ async function main() {
     process.exitCode = code;
     // give sockets a tick to flush their close frame, then exit
     const exitSoon = () => {
-      Promise.all([usageFinal, eventsSent, codexLeft, copyNoted]).then(() => setTimeout(() => process.exit(code), 200).unref());
+      // Only once Codex is gone, so a conversation isn't moved while it is still being written.
+      const codexPutAway = Promise.race([
+        codexTracked?.leave().catch((e) => log("warn", "couldn't put the codex conversations away", { err: String(e?.message || e) })) ?? Promise.resolve(),
+        new Promise((r) => setTimeout(r, SHUTDOWN_CAP_MS).unref()),
+      ]);
+      Promise.all([usageFinal, eventsSent, codexLeft, copyNoted, codexPutAway]).then(() => setTimeout(() => process.exit(code), 200).unref());
     };
 
     // No PTY (blocked prompt launch): nothing to kill, just the short flush window.
@@ -1619,11 +1626,22 @@ async function main() {
   function codexNeedsPreparing() {
     if (AGENT !== "codex" || explicitCmd || SETUP) return false;
     cachedSpawnEnv = cachedSpawnEnv || resolveSpawnEnv();
-    // Resumed without the shared server: an archive still owed from last time must not happen under it.
-    if (RESUME_ID && !wantsCodexRemote()) void createSharedCodexServer({ env: cachedSpawnEnv }).keep(RESUME_ID).catch(() => {});
-    return wantsCodexRemote() || (!!RESUME_ID && codexArchived(RESUME_ID, cachedSpawnEnv));
+    return true;
   }
-  /** Join the shared server for Remote Control, or bring a put-away conversation back; then spawn. */
+  /** With Remote Control off: note the session, so what it starts is put away when it ends. */
+  async function trackCodex() {
+    const server = createSharedCodexServer({ env: cachedSpawnEnv, log });
+    // An archive still owed from last time must not happen under a resumed session.
+    if (RESUME_ID) await server.keep(RESUME_ID);
+    const tracked = await server.track(SESSION);
+    if (!tracked.ok) {
+      log("warn", "this codex session's conversations won't be put away when it ends", { reason: tracked.reason });
+      return;
+    }
+    codexTracked = tracked;
+    if (RESUME_ID) await tracked.note(RESUME_ID, { source: "resume" });
+  }
+  /** Join the shared server for Remote Control, or note the session and bring a put-away conversation back; then spawn. */
   async function prepareCodex(cwd) {
     codexPrepared = "preparing";
     try {
@@ -1652,6 +1670,7 @@ async function main() {
           writeLines(`${optionLeftOutLine("remote-control", { agent: AGENT })}\r\n`);
         }
       }
+      if (!codexScreen) await trackCodex().catch((e) => log("warn", "couldn't note the codex session", { err: String(e?.message || e) }));
       if (!codexScreen && RESUME_ID && codexArchived(RESUME_ID, cachedSpawnEnv)) {
         const ok = await unarchiveCodexConversation(RESUME_ID, { env: cachedSpawnEnv });
         log(ok ? "info" : "warn", "brought the put-away codex conversation back", { ok });
@@ -1663,8 +1682,9 @@ async function main() {
     spawnPty(cwd);
   }
   /** A Codex conversation has had a turn (reported by its hooks). */
-  function codexConversationSeen(id) {
+  function codexConversationSeen(id, hook) {
     if (codexRemote?.owns(id)) codexRemote.conversationSeen(id);
+    codexTracked?.note(id, hook).catch((e) => log("warn", "couldn't note the codex conversation", { err: String(e?.message || e) }));
     copiesMade?.seen(id);
     // Resume has to name it: `resume --last` skips conversations run in a copy.
     if (!CONV && !discoveredConv) announceConversation(id);
@@ -2041,7 +2061,7 @@ async function main() {
       // Codex's team chat post names the session with a short-lived pass, never the session value.
       chatPassFor: () => (E2EE_KEY ? buildChatPass(E2EE_KEY, SESSION) : null),
       sendOwnerSpoke: () => { chatHandover?.ownerSpoke(); },
-      onConversation: (id) => { codexConversationSeen(id); chatHandover?.poke(); },
+      onConversation: (id, hook) => { codexConversationSeen(id, hook); chatHandover?.poke(); },
       onReached: (n) => {
         messagesReached += n;
         log("info", "session message count sent", { n: messagesReached });

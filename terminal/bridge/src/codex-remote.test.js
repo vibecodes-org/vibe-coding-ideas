@@ -113,6 +113,16 @@ function harness({ join = {}, enable = { ok: true }, link = { kind: "code", code
   return { remote, calls, notices, thread, hooks: () => hooks };
 }
 
+test("a conversation the screen resumed is noted as resumed, a new or forked one is not", async () => {
+  const notes = [];
+  const h = harness({ join: { noteThread: async (id, options) => notes.push(options) } });
+  await h.remote.start(SESSION);
+  await h.thread("thread/start");
+  await h.thread("thread/resume");
+  await h.thread("thread/fork");
+  assert.deepEqual(notes, [{ resumed: false }, { resumed: true }, { resumed: false }]);
+});
+
 test("Remote Control is switched on only once a conversation carries this session's settings", async () => {
   const h = harness();
   const started = await h.remote.start(SESSION);
