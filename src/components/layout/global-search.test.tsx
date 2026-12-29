@@ -200,15 +200,34 @@ describe("Cmd+K in the in-app terminal", () => {
     expect(document.activeElement).not.toBe(other);
   });
 
-  it("gives the keyboard back at once, so the first letters typed are not lost to the fade-out", async () => {
-    render(<Harness />);
-    const terminal = terminalInput();
-    pressShortcut(terminal);
-    await vi.waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
-    await settle(50);
-    press("Escape");
-    await settle();
-    expect(document.activeElement).toBe(terminal);
+  it("gives the keyboard back at once, while the window is still fading out", async () => {
+    // jsdom has no animations. Name one, so the closed window lingers as it does in a browser.
+    const real = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const state = el.getAttribute("data-state");
+      return Object.create(real(el, pseudo), { animationName: { value: state === "closed" ? "exit" : "enter" } });
+    });
+    const fading = () => document.querySelector('[role="dialog"][data-state="closed"]');
+
+    try {
+      render(<Harness />);
+      const terminal = terminalInput();
+      pressShortcut(terminal);
+      await vi.waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+      await settle(50);
+      press("Escape");
+      await settle();
+      expect(fading()).toBeTruthy();
+      expect(document.activeElement).toBe(terminal);
+
+      // A window on its way out would not take the typing, so the terminal keeps it.
+      pressShortcut(terminal);
+      await settle();
+      expect(fading()).toBeTruthy();
+      expect(document.activeElement).toBe(terminal);
+    } finally {
+      styles.mockRestore();
+    }
   });
 
   it("keeps an Escape that is still held down away from the terminal, and lets the next one through", async () => {
