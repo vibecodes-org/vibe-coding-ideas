@@ -1,0 +1,8 @@
+{
+  "title": "Ideas page filters that do as they are told",
+  "items": [
+    { "type": "fix", "description": "Choosing \"All Ideas\", \"All statuses\" or \"Clear filters\" on the Ideas page now always shows everything. Before, the page could go straight back to the filter it remembered from last time." },
+    { "type": "fix", "description": "Pressing one filter and then typing or pressing another straight away now keeps both. The \"Public only\" limit no longer comes back after you remove it." },
+    { "type": "fix", "description": "Long searches no longer push the filter labels off the side of the screen. The labels move onto a new line, a very long one is shortened, and every cross stays within reach." }
+  ]
+}

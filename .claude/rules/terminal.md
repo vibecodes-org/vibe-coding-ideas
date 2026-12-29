@@ -28,7 +28,8 @@ claude --[node-pty PTY]--> BRIDGE --ws--> RELAY (CF Worker + DO) --ws--> BROWSER
   `RUN.md` — read RUN.md before touching any of it.
 - **`src/lib/terminal/`** — the pure logic lives here and is where
   tests go: `entry-decision.ts` (reconnect vs chooser vs mint), `chooser-data.ts`
-  (dedupe, 48h recent window, per-task matching), `session-registry.ts`,
+  (one row per conversation, 14-day recent list, 10 places per board and agent;
+  a LAUNCH still only stops to ask about the last 48h, `LAUNCH_ASK_WINDOW_MS`; per-task matching), `session-registry.ts`,
   `session-cap.ts`, `session-reap.ts`, `helper-version.ts` / `helper-update-flow.ts`,
   `relay-budget.ts`, `machine-identity.ts`, `deep-link.ts`.
 - **`src/components/board/terminal-*.tsx`** — `terminal-dock.tsx`
@@ -61,7 +62,10 @@ claude --[node-pty PTY]--> BRIDGE --ws--> RELAY (CF Worker + DO) --ws--> BROWSER
   terminal says so.
 - **The recorded project folder is always the MAIN checkout, never a worktree.**
   A second concurrent in-app session runs in `<repo>/.claude/worktrees/<id>`
-  (`claude --worktree`); its `pwd` must never be stored as the project folder.
+  (Claude makes it with `--worktree`; for Codex and Antigravity the bridge does,
+  `session-copy.js`); its `pwd` must never be stored as the project folder.
+  A recorded copy is removed as soon as its session has ended and nothing could
+  be lost (`copy-tidy.js`), and made again on reopen.
   `stripClaudeWorktreeSuffix` collapses it on every write AND read path
   (self-heals poisoned rows). Only isolate when the mint route says another
   session is already live on the board (`isolate: true`), or when the helper

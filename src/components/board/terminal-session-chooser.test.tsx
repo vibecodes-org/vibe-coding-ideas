@@ -112,6 +112,53 @@ describe("TerminalSessionChooser", () => {
     expect(onReconnectHere).toHaveBeenCalledWith(row);
   });
 
+  // Card e88fa754: the time came last on one shortened line, so a long folder
+  // hid it ("ended 3…"), and it is all that tells same-titled sessions apart.
+  // jsdom has no layout, so this pins what keeps the time readable: it comes
+  // first, and nothing around it clips.
+  describe("when a session started or ended (long folder path)", () => {
+    const cwd = "/Users/sample/projects/a-very-long-example-folder/example-workspace/example-shop-front";
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 60 * 60 * 1000).toISOString();
+    const base = {
+      ideaId: "idea-1",
+      ideaTitle: "Example board",
+      taskId: "t1",
+      taskTitle: "Example card with a long title that several sessions share",
+      machineLabel: "Sample-MacBook-Pro.local",
+      cwd,
+      displayName: null,
+    };
+    const live = { ...base, sid: "sid-live", createdAt: hoursAgo(23), wasOpenInThisTab: false };
+    const recent = { ...base, sid: "sid-recent", claudeSessionId: "convo", endedAt: hoursAgo(13 * 24 + 4) };
+
+    it.each([
+      ["running here", { liveHere: [live] }, "started 23h ago", `Sample-MacBook-Pro.local · ${cwd}`],
+      ["running on another board", { liveElsewhere: [live] }, "started 23h ago", `Sample-MacBook-Pro.local · ${cwd}`],
+      ["finished here", { recent: [recent], recentHere: [recent] }, "ended 13d 4h ago", cwd],
+      ["finished on another board", { recent: [recent], recentElsewhere: [recent] }, "ended 13d 4h ago", cwd],
+    ] as [string, Partial<ChooserSections>, string, string][])("%s: the time comes first and is never shortened", (_name, overrides, time, folder) => {
+      render(
+        <TerminalSessionChooser
+          sections={sections(overrides)}
+          onReconnectHere={vi.fn()}
+          onOpenBoardAndReconnect={vi.fn()}
+          onResume={vi.fn()}
+          onStartNew={vi.fn()}
+        />,
+      );
+      const timeEl = screen.getByText(time); // an element holding the time alone
+      const chooser = screen.getByTestId("terminal-session-chooser");
+      for (let el: HTMLElement | null = timeEl; el && el !== chooser; el = el.parentElement) {
+        expect(el.className).not.toMatch(/truncate|overflow-|text-ellipsis|line-clamp/);
+      }
+      expect(timeEl).toHaveClass("flex-none");
+      // The line reads "<time> · <folder>", with the whole folder on hover.
+      const line = screen.getByTitle(folder);
+      expect(line).toHaveTextContent(`${time} · ${folder}`);
+      expect(line).toContainElement(timeEl);
+    });
+  });
+
   it("renders a 'Running now — other boards' row and fires onOpenBoardAndReconnect", () => {
     const onOpenBoardAndReconnect = vi.fn();
     const row = {
@@ -302,7 +349,7 @@ describe("TerminalSessionChooser", () => {
     expect(screen.queryByText(/Can.t resume/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
     // No cwd-having rows either → the whole section is gone, header included.
-    expect(screen.queryByText("Recent — this board (ended in the last 48h)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recent — this board (ended in the last 14 days)")).not.toBeInTheDocument();
   });
 
   it("Recent list: excludes a no-cwd row while still including one that DOES have a folder", () => {
@@ -341,7 +388,7 @@ describe("TerminalSessionChooser", () => {
     );
     // Section renders (at least one visible row) and shows only the
     // cwd-having one.
-    expect(screen.getByText("Recent — this board (ended in the last 48h)")).toBeInTheDocument();
+    expect(screen.getByText("Recent — this board (ended in the last 14 days)")).toBeInTheDocument();
     expect(screen.getByText(/~\/projects\/vibecodes/)).toBeInTheDocument();
     expect(screen.queryByText(/no recorded folder/)).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Resume" })).toHaveLength(1);
@@ -373,7 +420,7 @@ describe("TerminalSessionChooser", () => {
         onStartNew={vi.fn()}
       />,
     );
-    expect(screen.queryByText("Recent — this board (ended in the last 48h)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recent — this board (ended in the last 14 days)")).not.toBeInTheDocument();
   });
 
   it("Recent row with a tracked claudeSessionId: the confirm copy promises the EXACT conversation (rework 5)", () => {
@@ -880,9 +927,9 @@ describe("TerminalSessionChooser", () => {
       const headings = screen.getAllByText(/^Running now|^Recent —/);
       expect(headings.map((h) => h.textContent)).toEqual([
         "Running now — this board",
-        "Recent — this board (ended in the last 48h)",
+        "Recent — this board (ended in the last 14 days)",
         "Running now — other boards",
-        "Recent — other boards (ended in the last 48h)",
+        "Recent — other boards (ended in the last 14 days)",
       ]);
     });
 
@@ -916,7 +963,28 @@ describe("TerminalSessionChooser", () => {
         />,
       );
       expect(screen.queryByText(/Recent — this board/)).not.toBeInTheDocument();
-      expect(screen.getByText("Recent — other boards (ended in the last 48h)")).toBeInTheDocument();
+      expect(screen.getByText("Recent — other boards (ended in the last 14 days)")).toBeInTheDocument();
+    });
+
+    // Card 93f562ae: the other boards share one set of places, so say when some are left out.
+    it("says so when other boards have more finished sessions than it shows, and not when they don't", () => {
+      const shown = [{ ...recentRow, sid: "recent-elsewhere-1" }];
+      const chooser = (recent: ChooserSections["recent"]) => (
+        <TerminalSessionChooser
+          sections={sections({ recent, recentElsewhere: shown })}
+          onReconnectHere={vi.fn()}
+          onOpenBoardAndReconnect={vi.fn()}
+          onResume={vi.fn()}
+          onStartNew={vi.fn()}
+        />
+      );
+      const { rerender } = render(chooser([...shown, { ...recentRow, sid: "left-out" }]));
+      expect(screen.getByText("Showing the newest 1 from other boards. Open a board to see its own list.")).toBeInTheDocument();
+      rerender(chooser(shown));
+      expect(screen.queryByText(/Showing the newest/)).not.toBeInTheDocument();
+      // A session with no folder is never shown anywhere, so it isn't "left out".
+      rerender(chooser([...shown, { ...recentRow, sid: "no-folder", cwd: null }]));
+      expect(screen.queryByText(/Showing the newest/)).not.toBeInTheDocument();
     });
   });
 });

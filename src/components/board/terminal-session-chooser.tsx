@@ -3,13 +3,13 @@
 // In-app terminal — the session entry chooser (card cbe60db5, Option A,
 // docs/design-terminal-session-entry-options.html §3). Renders INSIDE the
 // dock body whenever `decideEntryBehaviour` (entry-decision.ts) says
-// "chooser" — i.e. the user has any live session anywhere, or any recent
-// (≤48h, recorded-folder) ended one. Nothing here mints or connects anything
+// "chooser" — i.e. the user has any live session anywhere, or one that ended
+// in the last 48h — or whenever the user asks to browse. Nothing here mints or connects anything
 // until a click (F1's whole point): "Start new session" is the only action
 // that mints; every Reconnect attaches an already-minted session; every
 // Resume launches a normal (capped) NEW session with `claude --continue`.
 //
-// Pure data derivation (dedupe, 48h window, task-match) lives in
+// Pure data derivation (dedupe, 14-day window, task-match) lives in
 // chooser-data.ts — this component only renders `ChooserSections` and wires
 // clicks to the callbacks the dock supplies.
 
@@ -29,6 +29,7 @@ import { SessionRenameField } from "./terminal-session-rename";
 import {
   findLiveSessionForTask,
   visibleRecentRows,
+  RECENT_WINDOW_LABEL,
   filterRecentByAgent,
   filterRowsByAgent,
   hiddenLiveCountsByAgent,
@@ -307,6 +308,11 @@ export function TerminalSessionChooser({
   const hiddenLive = hiddenLiveCountsByAgent(sections, listAgent);
   const visibleRecentHere = filterRecentByAgent(visibleRecentRows(sections.recentHere), recentAgent);
   const visibleRecentElsewhere = filterRecentByAgent(visibleRecentRows(sections.recentElsewhere), recentAgent);
+  // "Other boards" has a limit per agent (chooser-data.ts, rule 5): say so when
+  // it left some out, rather than letting the list look complete.
+  const moreRecentElsewhere =
+    filterRecentByAgent(visibleRecentRows(sections.recent), recentAgent).length >
+    visibleRecentHere.length + visibleRecentElsewhere.length;
 
   const taskMatch = pendingTask ? findLiveSessionForTask(sections, pendingTask.taskId) : null;
   const openTabOf = (row: ChooserLiveRow) => (onGoToTab ? openTabs?.get(row.sid) : undefined);
@@ -502,7 +508,7 @@ export function TerminalSessionChooser({
       )}
 
       {visibleRecentHere.length > 0 && (
-        <ChooserSection label="Recent — this board (ended in the last 48h)">
+        <ChooserSection label={`Recent — this board (ended in the last ${RECENT_WINDOW_LABEL})`}>
           {visibleRecentHere.map((row) => (
             <RecentRow
               key={row.sid}
@@ -547,7 +553,7 @@ export function TerminalSessionChooser({
       )}
 
       {visibleRecentElsewhere.length > 0 && (
-        <ChooserSection label="Recent — other boards (ended in the last 48h)">
+        <ChooserSection label={`Recent — other boards (ended in the last ${RECENT_WINDOW_LABEL})`}>
           {visibleRecentElsewhere.map((row) => (
             <RecentRow
               key={row.sid}
@@ -567,6 +573,11 @@ export function TerminalSessionChooser({
               onRenameSession={onRenameSession && commitRename}
             />
           ))}
+          {moreRecentElsewhere && (
+            <p className="border-t border-zinc-800 px-3.5 py-2 text-[11px] text-zinc-500">
+              Showing the newest {visibleRecentElsewhere.length} from other boards. Open a board to see its own list.
+            </p>
+          )}
         </ChooserSection>
       )}
 
@@ -592,6 +603,21 @@ function AgentChip({ agent }: { agent: LaunchAgent }) {
     <span className="rounded border border-zinc-700 bg-zinc-800/60 px-1.5 py-0.5 text-[11px] font-normal text-zinc-300">
       {AGENT_LABEL[agent]}
     </span>
+  );
+}
+
+/**
+ * A row's second line (card e88fa754). The time is often all that tells
+ * same-titled sessions apart, so it comes first and is never shortened; only
+ * the folder is, with the whole of it on hover. On a column narrower than the
+ * time itself, `max-w-full` lets the time wrap instead of running under the buttons.
+ */
+function TimeAndFolder({ time, folder }: { time: string; folder: string }) {
+  return (
+    <div className="flex font-mono text-[11px] text-zinc-500" title={folder}>
+      <span className="max-w-full flex-none">{time}</span>
+      <span className="min-w-0 overflow-hidden text-ellipsis whitespace-pre"> · {folder}</span>
+    </div>
   );
 }
 
@@ -662,9 +688,7 @@ function LiveRow({
               </span>
             )}
           </div>
-          <div className="truncate font-mono text-[11px] text-zinc-500">
-            {identity} · started {formatSessionAge(row.createdAt)} ago
-          </div>
+          <TimeAndFolder time={`started ${formatSessionAge(row.createdAt)} ago`} folder={identity} />
           {!isOpen && <div className="mt-1 text-[11px] text-zinc-500">{TAKEOVER_LINE}</div>}
         </div>
       )}
@@ -751,9 +775,7 @@ function RecentRow({
               {showIdeaChip && <span className="text-[11px] font-normal text-zinc-500">{row.ideaTitle}</span>}
               <AgentChip agent={rowAgent(row.agent)} />
             </div>
-            <div className="truncate font-mono text-[11px] text-zinc-500">
-              {row.cwd ?? "no recorded folder"} · ended {formatSessionAge(row.endedAt)} ago
-            </div>
+            <TimeAndFolder time={`ended ${formatSessionAge(row.endedAt)} ago`} folder={row.cwd ?? "no recorded folder"} />
           </div>
         )}
         {onRenameSession && (
