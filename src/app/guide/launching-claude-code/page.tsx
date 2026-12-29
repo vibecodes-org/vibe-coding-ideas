@@ -271,8 +271,11 @@ export default function LaunchingClaudeCodePage() {
             there, with its own model, settings and messages.
           </p>
           <p className="text-muted-foreground">
-            When you stop a session its work stops too and your phone
-            can&apos;t carry it on; reopen it from VibeCodes. Remote Control
+            When you stop a session its work stops too, and its conversation
+            goes into Codex&apos;s archive, where it can&apos;t be messaged.
+            Reopen it from VibeCodes to carry on. While another Codex session
+            is running, a phone linked to your Mac may still be able to read
+            it or take it back out of the archive. Remote Control
             needs Codex signed in with your ChatGPT account. If it can&apos;t be
             turned on, the session starts without it and says so.
           </p>

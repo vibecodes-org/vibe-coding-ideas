@@ -7,7 +7,7 @@
     },
     {
       "type": "feature",
-      "description": "Auto mode and Remote Control now work for Codex and Antigravity as well as Claude Code. For Codex you link your phone to your Mac once, in the ChatGPT app, and each new session then appears there. Stopping a session stops your phone carrying it on."
+      "description": "Auto mode and Remote Control now work for Codex and Antigravity as well as Claude Code. For Codex you link your phone to your Mac once, in the ChatGPT app, and each new session then appears there. Stopping a session puts its conversation in Codex's archive, where it can't be messaged until it's brought back."
     },
     {
       "type": "improvement",

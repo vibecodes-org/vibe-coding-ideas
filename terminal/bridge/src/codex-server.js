@@ -13,7 +13,9 @@
 // A record next to the socket lists every Codex session VibeCodes is running,
 // with Remote Control on or off. Ending one stops its work and archives the
 // conversations it started, as a stopped Claude session can't be carried on from
-// the phone either; reopening it from VibeCodes brings them back. A conversation
+// the phone either; reopening it from VibeCodes brings them back. The server
+// refuses to open, copy or message an archived one, but any app connected to it
+// can still read it or unarchive it (tried on 0.180.0). A conversation
 // started in Terminal is never archived. A phone can open any conversation that
 // isn't archived, so what a killed bridge left behind is finished by sweep() (run
 // by a small watcher of its own, codex-watch.js, and by the helper), and a
