@@ -688,7 +688,7 @@ function liveHereRowForTask(taskId: string): ChooserRegistryRow {
   return { ...liveHereRow(), sid: `sid-live-here-${taskId}`, taskId };
 }
 
-/** An ENDED session (within the 48h recent window), scoped to `taskId`. */
+/** An ENDED session (within the 48h a launch asks about), scoped to `taskId`. */
 function recentRowForTask(taskId: string): ChooserRegistryRow {
   return {
     sid: `sid-recent-${taskId}`,
@@ -1749,6 +1749,18 @@ describe("TerminalDock — cross-board resume (bug 62e57071)", () => {
     expect(screen.queryByTestId("chooser")).not.toBeInTheDocument();
   });
 
+  // Card 93f562ae: the list shows a conversation once, but an ended tab's own
+  // Resume button links to the session it ran, which may be an earlier one.
+  it("landing with ?resume=<sid> of an earlier session of a conversation resumes the one that is listed", async () => {
+    const earlier = { ...recentRowHere(), sid: "sid-earlier", claudeSessionId: "convo-1", endedAt: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString() };
+    mockSearchParams.current = new URLSearchParams({ resume: earlier.sid });
+    stubFetch(Promise.resolve([{ ...recentRowHere(), claudeSessionId: "convo-1" }, earlier]));
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+
+    await waitFor(() => expect(screen.getByTestId("session-view")).toBeInTheDocument());
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it("landing with ?resume=<sid> for a row that's no longer in the registry surfaces a toast instead of silently doing nothing", async () => {
     mockSearchParams.current = new URLSearchParams({ resume: "sid-long-gone" });
     stubFetch(Promise.resolve([]));
@@ -2046,7 +2058,7 @@ describe("TerminalDock — ended panel's Resume never reattaches to its own stal
 // `status === "active"` by construction (terminal-my-sessions-panel.tsx's
 // `running` memo), so it can never contain the ended/resumable rows the
 // link's own wording promises. The list he wanted — "Recent — ended in the
-// last 48h", with a per-row Resume — lives in the CHOOSER, and until now the
+// last 14 days", with a per-row Resume — lives in the CHOOSER, and until now the
 // only way to reach it was the toolbar's Launch Claude Code.
 //
 // `onCapExceeded` keeps pointing at the My sessions panel on purpose: a cap

@@ -1,17 +1,16 @@
 // Session entry chooser (card cbe60db5, Option A) — PURE derivation of the
 // chooser's three sections from the registry's raw rows, so the component
-// itself never has to reason about dedupe/48h/null-cwd rules.
+// itself never has to reason about dedupe/window/null-cwd rules.
 //
 // The registry list route (GET /api/terminal/session/list) returns every one
 // of the caller's rows that's either still ACTIVE or ENDED within the last
-// 48h (extended for this card — see that route's doc) — this module turns
-// that flat list into "Running now · this board", "Running now · other
-// boards", and "Recent · ended in the last 48h", applying the design's rules
+// 14 days (RECENT_WINDOW_MS — see that route's doc) — this module turns that
+// flat list into "Running now" and "Recent", each split into this board and
+// other boards, applying the design's rules
 // (docs/design-terminal-session-entry-options.html §3), AS SUPERSEDED for
-// Recent by Nick's rework 8b instruction below:
-//   - Recent = ended ≤48h ago, max 10. Dedupe is per-conversation, not
-//     strictly per-folder any more — see the EVERY RESUMABLE CONVERSATION
-//     section below.
+// Recent by the SELECTION RULES below:
+//   - Recent = ended in the last 14 days, one row per conversation, max 10 per
+//     board and agent.
 //   - Live sessions split by whether they belong to the board currently open
 //     (`currentIdeaId`) or another one.
 //
@@ -64,48 +63,57 @@
 // unambiguously reachable regardless of which machine it's on. (By agent they
 // follow the picker at display time only, card ff010f12: filterRowsByAgent.)
 //
-// EVERY RESUMABLE CONVERSATION (rework 8b, card cbe60db5 — Nick, explicit,
-// 2026-08-12: "is there any way we can show MORE than one resume session?"
-// → "yes, make that change."). The design doc's original binding spec (§3)
-// said Recent is "max 5, one per project folder" — that one-per-folder rule
-// existed only because the legacy Resume path (`claude --continue`) could
-// reopen nothing more specific than "the folder's most recent conversation";
-// showing several rows for one folder would all have resumed the SAME
-// conversation, which is why they were collapsed. Rework 5 gave rows their
-// own exact `claudeSessionId` (a real, distinct conversation to resume) —
-// once a row can point at ITS OWN conversation, collapsing it into another
-// row of the same folder hides genuine history instead of avoiding a
-// duplicate. Nick's instruction above supersedes the one-per-folder spec for
-// those rows; see this module's row-selection rules just below.
-//
-// Selection rules, applied AFTER the existing 48h/machine filtering above
-// (unchanged) and the existing newest-ended-first sort:
-//   1. Every row that carries a `claudeSessionId` is kept, no matter how many
-//      other rows share its `cwd` — each one resumes its own exact
-//      conversation, so none of them is a duplicate of another.
-//   2. Rows WITHOUT a `claudeSessionId` but WITH a recorded `cwd` still can't
-//      be told apart from one another by Resume (it falls back to "most
-//      recent in this folder", the pre-rework-5 behaviour) — so they keep the
-//      old one-per-folder collapse, keeping only the newest such row per
-//      `cwd` PER AGENT (a Claude row never swallows a Codex row, card 69f2535f).
-//   3. A folder that already has an ID-bearing row shown ALSO gets its single
-//      newest ID-less row (per agent) shown (not suppressed) — that ID-less row is a
-//      distinct, older-era conversation pointer (from before the bridge
-//      announced ids, or a bridge too old to ever announce one) that the
-//      ID-bearing rows cannot stand in for. This is the simplest honest rule:
-//      "one ID-less pointer per folder, plus every distinct ID we have."
-//   4. A row with NEITHER a `claudeSessionId` NOR a recorded `cwd` (null-cwd
-//      fix above) has no folder to collapse it against another row by — it
-//      is never deduped away, only ever capped by RECENT_MAX like everything
-//      else.
-//   5. The combined result is capped at RECENT_MAX PER AGENT (raised 5 → 10 for this
-//      rework — more rows are now legitimately distinct, so the old cap would
-//      truncate real history), newest-ended first.
+// SELECTION RULES for Recent, applied AFTER the window/machine/live filtering
+// above and the newest-ended-first sort. History: the design allowed 5 rows,
+// one per folder; rework 8b (2026-08-12) gave every row with a conversation id
+// its own place and raised the cap to 10. Both counted across ALL boards, and a
+// resumed conversation (a new registry row with the SAME conversation id) took
+// a place each time, so a busy board pushed a quiet one's sessions out of its
+// own list (card 93f562ae, 2026-12-29; Nick's three decisions are rules 1 and 4
+// and the 14-day window):
+//   1. ONE ROW PER CONVERSATION. Rows sharing a `claudeSessionId` (per agent)
+//      all resume the same thing, so only the newest-ended one is kept. If the
+//      newest has no recorded folder, the newest one that has is kept instead:
+//      a folderless row is never displayed (`visibleRecentRows`), so keeping it
+//      would hide the whole conversation. A kept row with no task or no name of
+//      its own takes it from an older session of that conversation on the SAME
+//      board, because resuming from the list does not always carry the task on
+//      and both the label and `findTaskSessionMatch` need it.
+//   2. Rows WITHOUT a `claudeSessionId` but WITH a recorded `cwd` can't be told
+//      apart by Resume (it falls back to "most recent in this folder"), so only
+//      the newest is kept per board, agent and folder. It is shown as well as
+//      the folder's ID-bearing rows: it points at an older conversation they
+//      can't stand in for.
+//   3. A row with NEITHER an id NOR a folder has nothing to collapse on: never
+//      deduped, only capped.
+//   4. RECENT_MAX places PER BOARD AND AGENT, newest-ended first. Folderless
+//      rows are counted apart, so a row nobody can see never uses up a place.
+//   5. "Other boards" shows at most RECENT_MAX per agent IN TOTAL (what it
+//      always showed): 10 for every board would bury the sessions people come
+//      for. Every board's own list still has all its places.
 
 import type { LaunchAgent } from "./agent-launch";
 
-export const RECENT_WINDOW_MS = 48 * 60 * 60 * 1000;
+/** How long a finished session stays LISTED (and resumable from the list). */
+export const RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+/** `RECENT_WINDOW_MS` in the words the section headings use. */
+export const RECENT_WINDOW_LABEL = "14 days";
+/** Places per board and agent (and per agent across the whole "other boards" section). */
 export const RECENT_MAX = 10;
+/**
+ * How recently a session must have finished for a LAUNCH to stop and offer it
+ * (entry-decision.ts and `findTaskSessionMatch`). Deliberately shorter than
+ * `RECENT_WINDOW_MS`: listing older sessions must not make opening a terminal
+ * or launching a card ask a question more often than it did (card 93f562ae).
+ */
+export const LAUNCH_ASK_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/** True when `endedAt` is a real time no later than now and at most `windowMs` ago. */
+export function endedWithin(endedAt: string | null, windowMs: number, nowMs: number): boolean {
+  if (!endedAt) return false;
+  const age = nowMs - Date.parse(endedAt); // NaN for a bad date: both comparisons are false
+  return age >= 0 && age <= windowMs;
+}
 
 /** "Existing rows with no recorded agent read as Claude Code" (design §4c/FR-5) — the one place every row-agent reader should call through. */
 export function rowAgent(agent: LaunchAgent | undefined): LaunchAgent {
@@ -194,31 +202,21 @@ export interface ChooserRecentRow {
 export interface ChooserSections {
   liveHere: ChooserLiveRow[];
   liveElsewhere: ChooserLiveRow[];
-  recent: ChooserRecentRow[];
   /**
-   * Board-affiliation split of `recent` (card TODO: "clearly separate this
-   * board's sessions from other boards' sessions"), ADDITIVE ONLY —
-   * `recent` above is untouched and stays the combined, capped list every
-   * existing consumer (`findTaskSessionMatch`, `chooserHeaderCounts`,
-   * terminal-dock.tsx's `?resume=` lookup) keeps reading directly. These two
-   * are a partition of that SAME already-capped/deduped/windowed list by
-   * `ideaId === currentIdeaId`, in the same newest-ended-first order —
-   * nothing about the 48h window, RECENT_MAX, dedupe or machine filtering
-   * changes; this is purely a display split applied on top of the finished
-   * `recent` array. See `partitionRecentByBoard` below.
+   * Every kept row of every board, newest-ended first. What `?resume=` and
+   * task matching read: it still holds the other boards' rows that
+   * `recentElsewhere` leaves out.
    */
+  recent: ChooserRecentRow[];
+  /** `recent`'s rows for the board that is open: up to RECENT_MAX per agent. */
   recentHere: ChooserRecentRow[];
-  /** The other half of `recentHere`'s split — see that field's doc. */
+  /** `recent`'s newest RECENT_MAX rows per agent from all other boards together (selection rule 5). */
   recentElsewhere: ChooserRecentRow[];
 }
 
 /**
- * Pure partition of an already-finished `recent` list (post 48h-window,
- * post-cap, post-dedupe — see `ChooserSections.recentHere`'s doc) into
- * this-board vs. other-boards, preserving the incoming order (newest-ended
- * first). Exported standalone so it's independently testable against the
- * both-empty / one-empty / mixed / already-capped cases without re-deriving
- * a full registry-row fixture each time.
+ * Pure partition of a `recent` list into this board vs. other boards,
+ * preserving the incoming order (newest-ended first).
  */
 export function partitionRecentByBoard(
   recent: ChooserRecentRow[],
@@ -232,15 +230,36 @@ export function partitionRecentByBoard(
   return { recentHere, recentElsewhere };
 }
 
-function withinRecentWindow(endedAt: string, nowMs: number): boolean {
-  const t = Date.parse(endedAt);
-  if (Number.isNaN(t)) return false;
-  const age = nowMs - t;
-  return age >= 0 && age <= RECENT_WINDOW_MS;
+type EndedRegistryRow = ChooserRegistryRow & { endedAt: string };
+
+/** Keeps the first `max` rows of each `keyOf` group, order unchanged. */
+function capPerKey<T>(rows: T[], keyOf: (row: T) => string, max: number): T[] {
+  const kept = new Map<string, number>();
+  return rows.filter((r) => {
+    const key = keyOf(r);
+    const n = kept.get(key) ?? 0;
+    if (n >= max) return false;
+    kept.set(key, n + 1);
+    return true;
+  });
+}
+
+/** Selection rule 1: the one row to list for a conversation, from its finished sessions newest-ended first. */
+function conversationRow(sessions: EndedRegistryRow[]): EndedRegistryRow {
+  const kept = sessions.find((r) => r.cwd?.trim()) ?? sessions[0];
+  // Same board only: a task id must never travel to another board's row.
+  const sameBoard = sessions.filter((r) => r.ideaId === kept.ideaId);
+  const withTask = kept.taskId ? kept : sameBoard.find((r) => r.taskId);
+  return {
+    ...kept,
+    taskId: withTask?.taskId ?? null,
+    taskTitle: withTask?.taskTitle ?? kept.taskTitle,
+    displayName: kept.displayName ?? sameBoard.find((r) => r.displayName)?.displayName ?? null,
+  };
 }
 
 /**
- * Split the registry's raw rows into the chooser's three sections (design
+ * Split the registry's raw rows into the chooser's sections (design
  * §3). `tabSids` (optional — this tab's own remembered sid(s), see
  * session-snapshot.ts's `readTabSids`/`readLastTabSid`; a single string is
  * accepted for the legacy one-sid callers) badges each matching LIVE row
@@ -300,14 +319,13 @@ export function deriveChooserSections(
   );
 
   const recentCandidates = rows
-    .filter((r): r is ChooserRegistryRow & { endedAt: string } => {
+    .filter((r): r is EndedRegistryRow => {
       if (r.status !== "ended") return false;
       if (r.claudeSessionId && liveConversationIds.has(r.claudeSessionId)) return false;
       // Null-cwd fix (bug 9fb9fced): no cwd check here any more — a row with
       // no recorded folder still belongs in Recent, just without Resume. See
       // this module's header comment.
-      if (!r.endedAt) return false;
-      if (!withinRecentWindow(r.endedAt, nowMs)) return false;
+      if (!endedWithin(r.endedAt, RECENT_WINDOW_MS, nowMs)) return false;
       // Machine identity: hide only when we know at least one machine name
       // for this browser AND the row has a label that matches NONE of them —
       // see this module's header comment (widened from single-label equality
@@ -319,44 +337,33 @@ export function deriveChooserSections(
     })
     .sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt)); // newest-ended first
 
-  // Rework 8b (see header comment): rows WITH a claudeSessionId are never
-  // deduped against each other — each resumes its own exact conversation.
-  // Rows WITHOUT one but WITH a recorded cwd still collapse to the single
-  // newest per folder, since Resume can't tell them apart. A row with
-  // NEITHER (null-cwd fix) has no folder to key a collapse on, so it's never
-  // deduped away. `recentCandidates` is already sorted newest-ended-first, so
-  // "first row seen per folder" is "newest per folder" for the id-less
-  // collapse.
+  // Selection rules 1 to 3 (header comment). Rows arrive newest-ended first, so
+  // a Map keyed on what Resume would reopen collects each group newest first.
   // Keyed per agent (card 69f2535f): Codex never reports a conversation id, so
-  // a cwd-only key let a newer id-less Claude row swallow every Codex row.
-  const seenIdlessCwd = new Set<string>();
-  const selected: (ChooserRegistryRow & { endedAt: string })[] = [];
+  // a folder-only key let a newer id-less Claude row swallow every Codex row.
+  const groups = new Map<string, EndedRegistryRow[]>();
   for (const r of recentCandidates) {
-    if (r.claudeSessionId) {
-      selected.push(r);
-      continue;
-    }
-    const cwd = r.cwd ? r.cwd.trim() : null;
-    if (!cwd) {
-      selected.push(r); // no folder to dedupe against — always kept
-      continue;
-    }
-    const idlessKey = `${rowAgent(r.agent)}\u0000${cwd}`;
-    if (seenIdlessCwd.has(idlessKey)) continue; // one id-less row per project folder per agent
-    seenIdlessCwd.add(idlessKey);
-    selected.push(r);
+    const agent = rowAgent(r.agent);
+    const cwd = r.cwd?.trim();
+    const key = r.claudeSessionId
+      ? `id\0${agent}\0${r.claudeSessionId}`
+      : cwd
+        ? `folder\0${r.ideaId}\0${agent}\0${cwd}`
+        : `sid\0${r.sid}`;
+    const group = groups.get(key);
+    if (group) group.push(r);
+    else groups.set(key, [r]);
   }
+  const selected = [...groups.values()]
+    .map((group) => (group[0].claudeSessionId ? conversationRow(group) : group[0]))
+    .sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt)); // rule 1 may have kept an older row
 
-  // RECENT_MAX applies per agent (newest-ended first, order unchanged) so a
-  // burst of one agent's sessions cannot push the other's out of the list.
-  const keptPerAgent = new Map<LaunchAgent, number>();
-  const capped = selected.filter((r) => {
-    const a = rowAgent(r.agent);
-    const n = keptPerAgent.get(a) ?? 0;
-    if (n >= RECENT_MAX) return false;
-    keptPerAgent.set(a, n + 1);
-    return true;
-  });
+  // Rule 4: places are per board and agent, so no other board can use them up.
+  const capped = capPerKey(
+    selected,
+    (r) => `${r.ideaId}\0${rowAgent(r.agent)}\0${r.cwd?.trim() ? "folder" : "none"}`,
+    RECENT_MAX,
+  );
 
   const recent: ChooserRecentRow[] = capped.map((r) => ({
     sid: r.sid,
@@ -364,7 +371,7 @@ export function deriveChooserSections(
     ideaTitle: r.ideaTitle,
     taskId: r.taskId,
     taskTitle: r.taskTitle,
-    cwd: r.cwd && r.cwd.trim() ? r.cwd.trim() : null, // blank/whitespace-only normalizes to null, same as the dedupe loop above
+    cwd: r.cwd && r.cwd.trim() ? r.cwd.trim() : null, // blank/whitespace-only normalizes to null, same as the grouping above
     machineLabel: r.machineLabel,
     claudeSessionId: r.claudeSessionId,
     createdAt: r.createdAt,
@@ -374,7 +381,13 @@ export function deriveChooserSections(
     agent: r.agent,
   }));
 
-  const { recentHere, recentElsewhere } = partitionRecentByBoard(recent, currentIdeaId);
+  const { recentHere, recentElsewhere: allElsewhere } = partitionRecentByBoard(recent, currentIdeaId);
+  // Rule 5: the other boards share one set of places per agent.
+  const recentElsewhere = capPerKey(
+    allElsewhere,
+    (r) => `${rowAgent(r.agent)}\0${r.cwd ? "folder" : "none"}`,
+    RECENT_MAX,
+  );
 
   return { liveHere, liveElsewhere, recent, recentHere, recentElsewhere };
 }
@@ -454,10 +467,10 @@ export function hiddenLiveCountsByAgent(
 /**
  * Header pill counts ("2 running here · 1 on another board · 2 recent") — a
  * thin, testable view over the sections, consumed by terminal-dock.tsx's
- * header bar. `recent` reports the FILTERED count (via `visibleRecentRows`,
- * same as terminal-session-chooser.tsx's own list/header), not
- * `sections.recent.length` — a no-folder row isn't worth counting in a pill
- * any more than it's worth a row in the list underneath it.
+ * header bar. `recent` counts what the two Recent sections can show (via
+ * `visibleRecentRows`, same as terminal-session-chooser.tsx's own list), not
+ * `sections.recent.length`: a no-folder row, or an other-board row past that
+ * section's limit, isn't in the list underneath the pill.
  */
 export function chooserHeaderCounts(sections: ChooserSections): {
   here: number;
@@ -467,7 +480,7 @@ export function chooserHeaderCounts(sections: ChooserSections): {
   return {
     here: sections.liveHere.length,
     elsewhere: sections.liveElsewhere.length,
-    recent: visibleRecentRows(sections.recent).length,
+    recent: visibleRecentRows(sections.recentHere).length + visibleRecentRows(sections.recentElsewhere).length,
   };
 }
 
@@ -526,7 +539,7 @@ export function findLiveSessionForConversation(
  * Task-launch-skip-chooser (Nick's explicit product decision, 2026-08-16):
  * clicking the per-task "Launch Claude Code" is unambiguous intent — it
  * should start a new session immediately, with NO chooser/interstitial,
- * UNLESS this EXACT task already has a live-or-recent (≤48h) session, in
+ * UNLESS this EXACT task already has a live-or-recent (ended ≤48h ago) session, in
  * which case a small task-scoped choice (reconnect/resume vs. start fresh)
  * replaces the full cross-board chooser. This is the single predicate that
  * decision keys on — it never looks at any OTHER task or board, unlike
@@ -535,7 +548,9 @@ export function findLiveSessionForConversation(
  *
  * Priority mirrors `findLiveSessionForTask`: a live row here beats a live
  * row elsewhere beats a recent (ended, ≤48h) row — the most actionable
- * match for THIS task wins.
+ * match for THIS task wins. The 48h is `LAUNCH_ASK_WINDOW_MS`, not the 14 days
+ * the list goes back: an older session of this task is listed, but doesn't
+ * stop the launch.
  */
 export type TaskSessionMatch =
   | { kind: "live-here" | "live-elsewhere"; row: ChooserLiveRow }
@@ -544,6 +559,7 @@ export type TaskSessionMatch =
 export function findTaskSessionMatch(
   sections: ChooserSections,
   taskId: string | null | undefined,
+  nowMs: number = Date.now(),
 ): TaskSessionMatch | null {
   if (!taskId) return null;
   const here = sections.liveHere.find((r) => r.taskId === taskId);
@@ -559,9 +575,36 @@ export function findTaskSessionMatch(
   // ended: there is no parallel session to avoid, only a click to waste.
   // Live rows above are deliberately unaffected — reattaching to a running
   // session needs no folder, so those still route to the choice dialog.
-  const recent = sections.recent.find((r) => r.taskId === taskId && r.cwd !== null);
+  const recent = sections.recent.find(
+    (r) => r.taskId === taskId && r.cwd !== null && endedWithin(r.endedAt, LAUNCH_ASK_WINDOW_MS, nowMs),
+  );
   if (recent) return { kind: "recent", row: recent };
   return null;
+}
+
+/**
+ * The Recent row a `?resume=<sid>` link means. The link can name an EARLIER
+ * session of a conversation (an ended tab's own Resume button carries its own
+ * sid), which rule 1 no longer lists; the row that stands for the same
+ * conversation on the same board resumes exactly the same thing.
+ */
+export function findRecentRowToResume(
+  sections: Pick<ChooserSections, "recent">,
+  rows: readonly ChooserRegistryRow[],
+  sid: string,
+): ChooserRecentRow | null {
+  const listed = sections.recent.find((r) => r.sid === sid);
+  if (listed) return listed;
+  const asked = rows.find((r) => r.sid === sid);
+  if (!asked?.claudeSessionId) return null;
+  return (
+    sections.recent.find(
+      (r) =>
+        r.claudeSessionId === asked.claudeSessionId &&
+        r.ideaId === asked.ideaId &&
+        rowAgent(r.agent) === rowAgent(asked.agent),
+    ) ?? null
+  );
 }
 
 /**

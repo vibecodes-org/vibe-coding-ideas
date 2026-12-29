@@ -12,7 +12,7 @@
 // browser tab is hidden or the Mac is asleep never re-checks anything —
 // `refreshRegistry` only ever runs once, on mount. `/api/terminal/session/
 // list` already returns `cwd`/`claudeSessionId`/`endedAt` for a row ended
-// within the last 48h (the same fields the chooser's Recent section already
+// within the last 14 days (the same fields the chooser's Recent section already
 // resumes from), so no route change is needed — this module only has to
 // cross-reference what it returns against the dock's own open tabs.
 //

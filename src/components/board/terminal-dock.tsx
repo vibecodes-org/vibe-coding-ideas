@@ -120,6 +120,7 @@ import {
   deriveChooserSections,
   chooserHeaderCounts,
   findTaskSessionMatch,
+  findRecentRowToResume,
   findLiveSessionForConversation,
   liveSessionsElsewhereOnThisBoard,
   type ChooserSections,
@@ -398,7 +399,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   const [sessions, setSessions] = useState<SessionEntry[]>([]);
   const [activeKey, setActiveKey] = useState<string>("");
   const [summaries, setSummaries] = useState<Record<string, SessionSummary>>({});
-  // Every one of the caller's active-or-recent (≤48h) sessions across all
+  // Every one of the caller's active-or-recent (≤14 days) sessions across all
   // ideas — null while the initial fetch is in flight (the "checking your
   // sessions…" beat: nothing may auto-mint before this is known, F1).
   const [registryRows, setRegistryRows] = useState<ChooserRegistryRow[] | null>(null);
@@ -2658,7 +2659,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // fetch every board's dock makes — already carries the identical row; look
   // it up by sid and fire the exact mint `handleChooserResume` would have,
   // now that we're actually on the row's own board. A row that's vanished
-  // by the time this runs (expired past 48h, machine-identity filtered,
+  // by the time this runs (ended over 14 days ago, machine-identity filtered,
   // etc.) surfaces as a toast rather than silently doing nothing.
   const resumeParam = searchParams.get("resume");
   const resumeHandledRef = useRef(false);
@@ -2669,7 +2670,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     params.delete("resume");
     const qs = params.toString();
     window.history.replaceState(null, "", `${pathname}${qs ? `?${qs}` : ""}`);
-    const row = chooserSectionsRef.current.recent.find((r) => r.sid === resumeParam);
+    const row = findRecentRowToResume(chooserSectionsRef.current, registryRows, resumeParam);
     if (!row) {
       toast.error("Couldn't find that session to resume — it may have expired.");
       return;
@@ -2768,7 +2769,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // session it showed a list that could never contain the ended/resumable
   // rows the wording promises. This opens the chooser instead: the same
   // component the launch flow uses, which has the "Recent — ended in the last
-  // 48h" section with its per-row Resume.
+  // 14 days" sections with their per-row Resume.
   //
   // Refreshes first because the session the user just ended is very likely
   // NOT in `registryRows` as ended yet — without this the chooser would open
@@ -2784,7 +2785,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // Task-launch-skip-chooser: the minimal task-scoped choice's two actions.
   // Re-derives the match from the CURRENT `chooserSections` (rather than
   // trusting a stale value captured when the dialog opened) so a registry
-  // refresh in the meantime — the row expiring past 48h, for instance — is
+  // refresh in the meantime — the row passing the 48h a launch asks about, for instance — is
   // never acted on with a match that no longer exists.
   const handleTaskChoiceReconnect = useCallback(() => {
     const taskId = pendingLaunch?.taskId;
@@ -3162,7 +3163,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     : null;
   // Task-launch-skip-chooser: re-derived every render (not cached at the
   // moment the dialog opened) so a registry refresh while it's showing —
-  // e.g. the matched row expiring past the 48h recent window — is always
+  // e.g. the matched row passing the 48h a launch asks about — is always
   // reflected; `taskChoiceOpen` alone gates whether the dialog is mounted.
   const pendingTaskMatch: TaskSessionMatch | null = pendingLaunch?.taskId
     ? findTaskSessionMatch(chooserSections, pendingLaunch.taskId)
@@ -4481,7 +4482,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
           `pendingTaskMatch` is non-null (this exact task has a live/recent
           session). Mounted conditionally rather than just `open`-gated, so a
           match that expires out from under an open dialog (a registry
-          refresh crossing the 48h window) unmounts it instead of leaving a
+          refresh crossing the 48h a launch asks about) unmounts it instead of leaving a
           dialog with nothing to act on. */}
       {pendingTaskMatch && (
         <TerminalTaskLaunchChoice

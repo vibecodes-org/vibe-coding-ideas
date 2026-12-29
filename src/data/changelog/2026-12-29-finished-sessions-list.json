@@ -1,0 +1,8 @@
+{
+  "title": "Finished terminal sessions no longer go missing from a board",
+  "items": [
+    { "type": "fix", "description": "Each board now keeps its own list of finished sessions, up to 10 for each AI tool. Before, a busy board could push another board's sessions off the list, so you could not resume them." },
+    { "type": "fix", "description": "A conversation you have resumed several times now appears once in the list, instead of taking a place each time." },
+    { "type": "improvement", "description": "Finished sessions now stay in the list for 14 days instead of 48 hours." }
+  ]
+}

@@ -1,9 +1,9 @@
 // Terminal session LIST — multi-session stage 3 (C3/C4: the "My sessions"
 // panel) EXTENDED for the session entry chooser (card cbe60db5, design F1):
-// the chooser needs to know about recently-ended sessions too (its "Recent ·
-// ended in the last 48h" section), not just active ones, so this route now
+// the chooser needs to know about recently-ended sessions too (its "Recent"
+// sections), not just active ones, so this route now
 // returns BOTH — every active row, plus every row that ended within the last
-// 48h — each carrying `status`/`endedAt` so a caller that only wants
+// 14 days (RECENT_WINDOW_MS) — each carrying `status`/`endedAt` so a caller that only wants
 // "Running" (the My-sessions panel) can filter client-side.
 //
 // GET returns every one of the caller's active-or-recently-ended sessions,
@@ -31,14 +31,15 @@
 // Nick's follow-up field evidence (2026-08-12): a row created 19:01,
 // expires_at 23:01, reaped 03:58 the next day previously showed "ended 0m
 // ago" instead of the true "ended ~5h ago". One consequence worth flagging:
-// the 48h Recent window (RECENT_WINDOW_MS below) now ages a reaped row from
-// its TRUE death time, so a ghost first noticed more than 48h after it
+// the 14-day Recent window (RECENT_WINDOW_MS below) ages a reaped row from
+// its TRUE death time, so a ghost first noticed more than 14 days after it
 // actually died correctly won't appear in Recent at all — that's desired
 // honesty, not a bug.
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { logger } from "@/lib/logger";
+import { fetchAllRows } from "@/lib/db-helpers";
 import { RECENT_WINDOW_MS } from "@/lib/terminal/chooser-data";
 import { reapExpiredSessions } from "@/lib/terminal/session-reap";
 
@@ -69,14 +70,21 @@ export async function GET() {
     await reapExpiredSessions(supabase, user.id, nowMs, "Terminal session list");
 
     const recentSince = new Date(nowMs - RECENT_WINDOW_MS).toISOString();
-    const { data: rows, error } = await supabase
-      .from("terminal_sessions")
-      .select(
-        "sid, idea_id, task_id, task_title, machine_label, cwd, claude_session_id, display_name, auto_name, created_at, status, ended_at, agent",
-      )
-      .eq("user_id", user.id)
-      .or(`status.eq.active,ended_at.gte.${recentSince}`)
-      .order("created_at", { ascending: false });
+    // Paged: a plain read stops at 1,000 rows without an error, and 14 days of
+    // a heavy user's sessions can pass that. `sid` is unique, so it settles the
+    // order between rows created at the same moment and no page skips one.
+    const { data: rows, error } = await fetchAllRows((from, to) =>
+      supabase
+        .from("terminal_sessions")
+        .select(
+          "sid, idea_id, task_id, task_title, machine_label, cwd, claude_session_id, display_name, auto_name, created_at, status, ended_at, agent",
+        )
+        .eq("user_id", user.id)
+        .or(`status.eq.active,ended_at.gte.${recentSince}`)
+        .order("created_at", { ascending: false })
+        .order("sid", { ascending: true })
+        .range(from, to),
+    );
     if (error) {
       logger.error("Terminal session list failed", { error: error.message });
       return NextResponse.json({ error: "Couldn't load your sessions" }, { status: 500 });
