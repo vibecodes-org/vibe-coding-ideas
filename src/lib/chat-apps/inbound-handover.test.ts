@@ -160,6 +160,14 @@ describe("Telegram: passing a message on", () => {
     expect(edit.text).toBe("Passing this on to Claude on Studio Mac...");
   });
 
+  it("choosing an unnamed session saves just the tool: 'started 12 min ago' would be wrong by the time it's read (e90cd22f)", async () => {
+    const two = [SID, "ffff0000ffff0000"].map((sid) => ({ sid, tool: "claude", machine: "Studio Mac", tab: "Unnamed, started 12 min ago", unnamed: true, createdAt: new Date(Date.now() - 720_000).toISOString() }));
+    listSessions.mockResolvedValue({ ready: two, choosable: two.map((x) => ({ ...x, closed: false })), outdated: [] });
+    const { fake, call } = setup(live);
+    await handleTelegramUpdate(fake.client, press(`s:${H}:abcdef01`), call as never);
+    expect(fake.rpcCalls[0]).toMatchObject({ args: { p_sid: SID, p_label: "Claude" } });
+  });
+
   it("a prefix that matches no ready session is stale and never chooses", async () => {
     const { fake, call } = setup(live);
     await handleTelegramUpdate(fake.client, press(`s:${H}:ffffffff`), call as never);

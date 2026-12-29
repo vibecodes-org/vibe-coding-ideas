@@ -775,6 +775,16 @@ describe("TerminalSessionView — session-ended resume (Bug A)", () => {
     );
   });
 
+  it("gives the session its automatic name, and a resume carries it on (card e90cd22f)", () => {
+    const onResumeEndedSession = vi.fn();
+    installMockEndedSession({ endedReason: "idle", cwd: "/projects/recipe-box", claudeSessionId: "claude-conv-abc" });
+    renderEndedView(onResumeEndedSession, undefined, { autoName: "List sharing" });
+
+    expect(mockedUseTerminalSession).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ autoName: "List sharing" }));
+    fireEvent.click(screen.getByRole("button", { name: /Resume this conversation/ }));
+    expect(onResumeEndedSession).toHaveBeenCalledWith(expect.objectContaining({ autoName: "List sharing" }), "sess-1");
+  });
+
   it("hides Resume entirely and keeps the plain 'Start again' button when no cwd is known (legacy pre-0.3.3 session)", () => {
     installMockEndedSession({ endedReason: "idle", cwd: null, claudeSessionId: null });
     renderEndedView();

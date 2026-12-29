@@ -462,6 +462,24 @@ describe("TerminalSessionChooser", () => {
     displayName: null,
   };
 
+  it("calls running and finished sessions by the name they gave themselves (card e90cd22f)", () => {
+    render(
+      <TerminalSessionChooser
+        sections={sections({
+          recentHere: [{ ...recentRow, autoName: "List sharing" }],
+          liveHere: [{ ...liveRow("live-1"), autoName: "Empty cart fix" }],
+        })}
+        cap={5}
+        onReconnectHere={vi.fn()}
+        onOpenBoardAndReconnect={vi.fn()}
+        onResume={vi.fn()}
+        onStartNew={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("List sharing")).toBeInTheDocument();
+    expect(screen.getByText("Empty cart fix")).toBeInTheDocument();
+  });
+
   it("Recent row: hides the limit line when comfortably under the session cap", () => {
     render(
       <TerminalSessionChooser
