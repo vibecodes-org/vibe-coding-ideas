@@ -91,6 +91,13 @@ describe("formatSessionAge", () => {
     expect(formatSessionAge(new Date(NOW - 230 * 60_000).toISOString(), NOW)).toBe("3h 50m");
   });
 
+  it("switches to days from 48h, dropping zero hours", () => {
+    const hoursAgo = (h: number) => formatSessionAge(new Date(NOW - h * 60 * 60_000).toISOString(), NOW);
+    expect(hoursAgo(47.5)).toBe("47h 30m");
+    expect(hoursAgo(48)).toBe("2d");
+    expect(hoursAgo(13 * 24 + 4.5)).toBe("13d 4h");
+  });
+
   it("never goes negative for a clock-skewed 'future' timestamp", () => {
     expect(formatSessionAge(new Date(NOW + 60_000).toISOString(), NOW)).toBe("0m");
   });

@@ -144,8 +144,9 @@ export function decideReattach(
 
 /**
  * Compact "age" string for the My-sessions list (design §9: "12m", "41m",
- * "2h", "3h 50m"). Minutes below 60; hours + minutes above, dropping the
- * minutes once they round to 0; a floor of "0m" for a just-created row (never
+ * "2h", "3h 50m"). Minutes below 60; hours + minutes above; days + hours from
+ * 48h ("2d", "13d 4h" — finished sessions stay listed for 14 days). The
+ * smaller unit is dropped when it is 0; a floor of "0m" for a just-created row (never
  * negative, never blank, even if the clock is slightly behind the server's).
  */
 export function formatSessionAge(createdAt: string, nowMs: number = Date.now()): string {
@@ -153,6 +154,10 @@ export function formatSessionAge(createdAt: string, nowMs: number = Date.now()):
   const totalMinutes = Number.isNaN(created) ? 0 : Math.max(0, Math.floor((nowMs - created) / 60_000));
   if (totalMinutes < 60) return `${totalMinutes}m`;
   const hours = Math.floor(totalMinutes / 60);
+  if (hours >= 48) {
+    const days = Math.floor(hours / 24);
+    return hours % 24 === 0 ? `${days}d` : `${days}d ${hours % 24}h`;
+  }
   const minutes = totalMinutes % 60;
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
 }

@@ -2,10 +2,13 @@ import { describe, it, expect } from "vitest";
 import {
   RECENT_WINDOW_MS,
   RECENT_MAX,
+  RECENT_WINDOW_LABEL,
+  LAUNCH_ASK_WINDOW_MS,
   deriveChooserSections,
   chooserHeaderCounts,
   findLiveSessionForTask,
   findTaskSessionMatch,
+  findRecentRowToResume,
   findLiveSessionForConversation,
   liveSessionsElsewhereOnThisBoard,
   visibleRecentRows,
@@ -122,7 +125,7 @@ describe("deriveChooserSections", () => {
     expect(recent).toEqual(["no-cwd-c", "no-cwd-b", "no-cwd-a"]);
   });
 
-  it("excludes an ended row past the 48h window, includes one just inside it", () => {
+  it("excludes an ended row past the 14-day window, includes one just inside it", () => {
     const rows = [
       row({
         sid: "just-inside",
@@ -596,8 +599,8 @@ describe("findTaskSessionMatch", () => {
 
   it("returns null for a board-level launch (no taskId)", () => {
     const sections = deriveChooserSections([], IDEA_A, NOW);
-    expect(findTaskSessionMatch(sections, undefined)).toBeNull();
-    expect(findTaskSessionMatch(sections, null)).toBeNull();
+    expect(findTaskSessionMatch(sections, undefined, NOW)).toBeNull();
+    expect(findTaskSessionMatch(sections, null, NOW)).toBeNull();
   });
 
   it("returns null when nothing anywhere matches the task — the auto-start case", () => {
@@ -606,7 +609,7 @@ describe("findTaskSessionMatch", () => {
       endedRow({ sid: "unrelated-recent", taskId: "task-OTHER" }),
     ];
     const sections = deriveChooserSections(rows, IDEA_A, NOW);
-    expect(findTaskSessionMatch(sections, "task-1")).toBeNull();
+    expect(findTaskSessionMatch(sections, "task-1", NOW)).toBeNull();
   });
 
   it("matches a live 'here' row for the exact task, over an 'elsewhere' or recent one", () => {
@@ -616,7 +619,7 @@ describe("findTaskSessionMatch", () => {
       endedRow({ sid: "recent", taskId: "task-1" }),
     ];
     const sections = deriveChooserSections(rows, IDEA_A, NOW);
-    const match = findTaskSessionMatch(sections, "task-1");
+    const match = findTaskSessionMatch(sections, "task-1", NOW);
     expect(match?.kind).toBe("live-here");
     expect(match?.row.sid).toBe("here");
   });
@@ -627,7 +630,7 @@ describe("findTaskSessionMatch", () => {
       endedRow({ sid: "recent", taskId: "task-1" }),
     ];
     const sections = deriveChooserSections(rows, IDEA_A, NOW);
-    const match = findTaskSessionMatch(sections, "task-1");
+    const match = findTaskSessionMatch(sections, "task-1", NOW);
     expect(match?.kind).toBe("live-elsewhere");
     expect(match?.row.sid).toBe("elsewhere");
   });
@@ -635,7 +638,7 @@ describe("findTaskSessionMatch", () => {
   it("falls back to a Recent (ended, ≤48h) row for the exact task when nothing is live", () => {
     const rows = [endedRow({ sid: "recent", taskId: "task-1" })];
     const sections = deriveChooserSections(rows, IDEA_A, NOW);
-    const match = findTaskSessionMatch(sections, "task-1");
+    const match = findTaskSessionMatch(sections, "task-1", NOW);
     expect(match?.kind).toBe("recent");
     expect(match?.row.sid).toBe("recent");
   });
@@ -646,19 +649,20 @@ describe("findTaskSessionMatch", () => {
       endedRow({ sid: "other-recent", taskId: "task-OTHER" }),
     ];
     const sections = deriveChooserSections(rows, IDEA_A, NOW);
-    expect(findTaskSessionMatch(sections, "task-1")).toBeNull();
+    expect(findTaskSessionMatch(sections, "task-1", NOW)).toBeNull();
   });
 
-  it("ignores a Recent row past the 48h window for the exact task (deriveChooserSections already dropped it)", () => {
+  it("ignores a session of this task that ended more than 48h ago, although the list still shows it", () => {
     const rows = [
       endedRow({
         sid: "stale",
         taskId: "task-1",
-        endedAt: new Date(NOW - RECENT_WINDOW_MS - 60_000).toISOString(),
+        endedAt: new Date(NOW - LAUNCH_ASK_WINDOW_MS - 60_000).toISOString(),
       }),
     ];
     const sections = deriveChooserSections(rows, IDEA_A, NOW);
-    expect(findTaskSessionMatch(sections, "task-1")).toBeNull();
+    expect(sections.recentHere.map((r) => r.sid)).toEqual(["stale"]);
+    expect(findTaskSessionMatch(sections, "task-1", NOW)).toBeNull();
   });
 
   // Card 79a0046c (Nick's field report, 2026-08-19), reversing card d6ebd6e8's
@@ -669,7 +673,7 @@ describe("findTaskSessionMatch", () => {
     const rows = [row({ sid: "no-cwd-recent", status: "ended", cwd: null, taskId: "task-1", endedAt: new Date(NOW - 60_000).toISOString() })];
     const sections = deriveChooserSections(rows, IDEA_A, NOW);
     expect(sections.recent.map((r) => r.sid)).toContain("no-cwd-recent"); // still IN the sections...
-    expect(findTaskSessionMatch(sections, "task-1")).toBeNull(); // ...just not a reason to interrupt a launch
+    expect(findTaskSessionMatch(sections, "task-1", NOW)).toBeNull(); // ...just not a reason to interrupt a launch
   });
 
   // The skip above is scoped to unresumable ENDED rows only — a running
@@ -678,7 +682,7 @@ describe("findTaskSessionMatch", () => {
   it("still matches a LIVE row for the task even with no recorded cwd", () => {
     const rows = [row({ sid: "no-cwd-live", status: "active", cwd: null, taskId: "task-1" })];
     const sections = deriveChooserSections(rows, IDEA_A, NOW);
-    const match = findTaskSessionMatch(sections, "task-1");
+    const match = findTaskSessionMatch(sections, "task-1", NOW);
     expect(match?.kind).toBe("live-here");
     expect(match?.row.sid).toBe("no-cwd-live");
   });
@@ -688,7 +692,7 @@ describe("findTaskSessionMatch", () => {
   it("still matches an ended Recent row that has a recorded cwd", () => {
     const rows = [row({ sid: "cwd-recent", status: "ended", cwd: "/repo", taskId: "task-1", endedAt: new Date(NOW - 60_000).toISOString() })];
     const sections = deriveChooserSections(rows, IDEA_A, NOW);
-    const match = findTaskSessionMatch(sections, "task-1");
+    const match = findTaskSessionMatch(sections, "task-1", NOW);
     expect(match?.kind).toBe("recent");
     expect(match?.row.sid).toBe("cwd-recent");
   });
@@ -837,11 +841,10 @@ describe("deriveChooserSections — board-split recent (this card)", () => {
     expect(sections.recentElsewhere.map((r) => r.sid)).toEqual(["elsewhere"]);
   });
 
-  it("applies the split AFTER the RECENT_MAX cap and existing dedupe/window logic, not before", () => {
-    // 12 ended rows on the current board and 1 on another — RECENT_MAX (10)
-    // caps the newest 10 overall before the split ever runs, so the 11th and
-    // 12th "here" rows (and the "elsewhere" row, which is oldest of all) must
-    // never appear in either half.
+  it("gives this board its RECENT_MAX places and leaves the other boards theirs", () => {
+    // 12 ended rows on the current board and 1 on another. The other board's
+    // row is the oldest of all, and used to lose its place to the busy board's
+    // tenth (card 93f562ae).
     const hereRows = Array.from({ length: RECENT_MAX + 2 }, (_, i) =>
       row({
         sid: `here-${i}`,
@@ -859,10 +862,9 @@ describe("deriveChooserSections — board-split recent (this card)", () => {
       endedAt: new Date(NOW - (RECENT_MAX + 5) * 60_000).toISOString(), // oldest of all
     });
     const sections = deriveChooserSections([...hereRows, elsewhereRow], IDEA_A, NOW);
-    expect(sections.recent).toHaveLength(RECENT_MAX);
-    expect(sections.recentHere).toHaveLength(RECENT_MAX);
-    expect(sections.recentElsewhere).toEqual([]);
-    expect(sections.recentHere.some((r) => r.sid === "elsewhere-oldest")).toBe(false);
+    expect(sections.recentHere.map((r) => r.sid)).toEqual(hereRows.slice(0, RECENT_MAX).map((r) => r.sid));
+    expect(sections.recentElsewhere.map((r) => r.sid)).toEqual(["elsewhere-oldest"]);
+    expect(sections.recent).toHaveLength(RECENT_MAX + 1);
   });
 });
 
@@ -1146,5 +1148,168 @@ describe("filterRowsByAgent / hiddenLiveCountsByAgent (card ff010f12)", () => {
     const sec = { liveHere: [live("1", "codex")], liveElsewhere: [] } as unknown as Pick<ChooserSections, "liveHere" | "liveElsewhere">;
     expect(hiddenLiveCountsByAgent(sec, undefined)).toEqual([]);
     expect(hiddenLiveCountsByAgent(sec, "codex")).toEqual([]);
+  });
+});
+
+// Card 93f562ae (Nick's field report, 2026-12-29): "Old sessions are not listed
+// when I go back to a board, so I can't resume them." Shaped from the real rows
+// behind that screenshot, with made-up boards and ids: a quiet board's three
+// sessions, all inside the old 48 hours, lost every place to a busier board, and
+// one of that board's conversations held two places because it had been resumed.
+describe("finished sessions go missing from a board's list (card 93f562ae)", () => {
+  const QUIET = "board-quiet";
+  const BUSY = "board-busy";
+  const THIRD = "board-third";
+  const HOUR = 60 * 60_000;
+  const DAY = 24 * HOUR;
+  const conversation = (sid: string, ideaId: string, claudeSessionId: string, hoursAgo: number) =>
+    row({
+      sid,
+      ideaId,
+      claudeSessionId,
+      status: "ended",
+      cwd: `~/projects/${ideaId}`,
+      endedAt: new Date(NOW - hoursAgo * HOUR).toISOString(),
+    });
+  const sids = (rows: { sid: string }[]) => rows.map((r) => r.sid);
+
+  const reported = [
+    row({ sid: "live-third", ideaId: THIRD, claudeSessionId: "third-live", cwd: "~/projects/board-third" }),
+    conversation("third-before-resume", THIRD, "third-live", 2.8),
+    conversation("busy-1-resumed", BUSY, "busy-convo-1", 0.2),
+    conversation("busy-2", BUSY, "busy-convo-2", 2.8),
+    conversation("busy-3", BUSY, "busy-convo-3", 2.9),
+    conversation("busy-4", BUSY, "busy-convo-4", 2.9),
+    conversation("busy-5", BUSY, "busy-convo-5", 3),
+    conversation("third-1", THIRD, "third-convo-1", 6.6),
+    conversation("busy-1-first", BUSY, "busy-convo-1", 24.8),
+    conversation("busy-6", BUSY, "busy-convo-6", 27.2),
+    conversation("busy-7", BUSY, "busy-convo-7", 28.2),
+    conversation("third-2", THIRD, "third-convo-2", 28.5),
+    conversation("busy-8", BUSY, "busy-convo-8", 29.2),
+    conversation("quiet-1", QUIET, "quiet-convo-1", 31),
+    conversation("quiet-2", QUIET, "quiet-convo-2", 43),
+    conversation("quiet-3", QUIET, "quiet-convo-3", 43.1),
+  ];
+
+  it("lists the quiet board's own sessions however busy the other boards are", () => {
+    const { recentHere } = deriveChooserSections(reported, QUIET, NOW);
+    expect(sids(recentHere)).toEqual(["quiet-1", "quiet-2", "quiet-3"]);
+  });
+
+  it("lists a conversation that was resumed several times once, as its newest finished session", () => {
+    const { recentHere } = deriveChooserSections(reported, BUSY, NOW);
+    expect(recentHere.filter((r) => r.claudeSessionId === "busy-convo-1").map((r) => r.sid)).toEqual(["busy-1-resumed"]);
+  });
+
+  it("says in the headings the same number of days it keeps", () => {
+    expect(RECENT_WINDOW_LABEL).toBe(`${RECENT_WINDOW_MS / DAY} days`);
+  });
+
+  it("still lists a session that finished 13 days ago, and drops one past 14 days", () => {
+    const rows = [
+      conversation("13-days", QUIET, "a", (13 * DAY) / HOUR),
+      conversation("15-days", QUIET, "b", (15 * DAY) / HOUR),
+    ];
+    expect(sids(deriveChooserSections(rows, QUIET, NOW).recentHere)).toEqual(["13-days"]);
+  });
+
+  it("drops the older sessions of a conversation even when its newest one is on another board", () => {
+    const rows = [conversation("moved", BUSY, "same", 1), conversation("before", QUIET, "same", 5)];
+    const { recent, recentHere } = deriveChooserSections(rows, QUIET, NOW);
+    expect(sids(recent)).toEqual(["moved"]);
+    expect(recentHere).toEqual([]);
+  });
+
+  it("keeps two agents' sessions apart even if they carry the same conversation id", () => {
+    const rows = [
+      conversation("claude", QUIET, "same", 1),
+      { ...conversation("codex", QUIET, "same", 2), agent: "codex" as const },
+    ];
+    expect(sids(deriveChooserSections(rows, QUIET, NOW).recentHere)).toEqual(["claude", "codex"]);
+  });
+
+  it("keeps the newest session WITH a folder, so a folderless one can't hide the conversation", () => {
+    const rows = [
+      { ...conversation("no-folder", QUIET, "a", 1), cwd: null },
+      conversation("between", QUIET, "b", 2),
+      conversation("with-folder", QUIET, "a", 3),
+    ];
+    // Still newest-ended first: the kept row sorts by its own end time.
+    expect(sids(visibleRecentRows(deriveChooserSections(rows, QUIET, NOW).recentHere))).toEqual(["between", "with-folder"]);
+  });
+
+  it("carries the card and the name over from an older session of the same conversation", () => {
+    const rows = [
+      conversation("resumed", QUIET, "a", 1),
+      { ...conversation("first", QUIET, "a", 5), taskId: "task-1", taskTitle: "Fix login", displayName: "Login work" },
+    ];
+    const sections = deriveChooserSections(rows, QUIET, NOW);
+    expect(sections.recentHere).toHaveLength(1);
+    expect(sections.recentHere[0]).toMatchObject({
+      sid: "resumed",
+      taskId: "task-1",
+      taskTitle: "Fix login",
+      displayName: "Login work",
+    });
+    // Without it, launching that card would no longer offer its conversation.
+    expect(findTaskSessionMatch(sections, "task-1", NOW)?.row.sid).toBe("resumed");
+  });
+
+  it("never carries a card over from another board", () => {
+    const rows = [
+      conversation("resumed", QUIET, "a", 1),
+      { ...conversation("first", BUSY, "a", 5), taskId: "task-1", taskTitle: "Fix login", displayName: "Login work" },
+    ];
+    expect(deriveChooserSections(rows, QUIET, NOW).recentHere[0]).toMatchObject({ taskId: null, taskTitle: null, displayName: null });
+  });
+
+  it("does not let sessions with no folder, which are never shown, use up the board's places", () => {
+    const rows = [
+      ...Array.from({ length: RECENT_MAX }, (_, i) => ({ ...conversation(`hidden-${i}`, QUIET, `h${i}`, 1), cwd: null })),
+      conversation("shown", QUIET, "s", 30),
+    ];
+    expect(sids(visibleRecentRows(deriveChooserSections(rows, QUIET, NOW).recentHere))).toEqual(["shown"]);
+  });
+
+  it("does not let an id-less session on another board stand in for this board's in the same folder", () => {
+    const idless = (sid: string, ideaId: string, hoursAgo: number) => ({
+      ...conversation(sid, ideaId, "", hoursAgo),
+      claudeSessionId: null,
+      cwd: "~/projects/shared",
+    });
+    const rows = [idless("busy", BUSY, 1), idless("quiet", QUIET, 5)];
+    expect(sids(deriveChooserSections(rows, QUIET, NOW).recentHere)).toEqual(["quiet"]);
+  });
+
+  it("shows the newest RECENT_MAX from all other boards together, and counts only what is shown", () => {
+    const many = (board: string, offset: number) =>
+      Array.from({ length: RECENT_MAX }, (_, i) => conversation(`${board}-${i}`, board, `${board}-c${i}`, i + offset));
+    const sections = deriveChooserSections([...many(BUSY, 1), ...many(THIRD, 1.5), ...many(QUIET, 50)], QUIET, NOW);
+    expect(sections.recentHere).toHaveLength(RECENT_MAX);
+    expect(sections.recentElsewhere).toHaveLength(RECENT_MAX);
+    expect(sids(sections.recentElsewhere).slice(0, 3)).toEqual([`${BUSY}-0`, `${THIRD}-0`, `${BUSY}-1`]);
+    expect(sections.recent).toHaveLength(RECENT_MAX * 3);
+    expect(chooserHeaderCounts(sections).recent).toBe(RECENT_MAX * 2);
+  });
+
+  describe("findRecentRowToResume (?resume=<sid>)", () => {
+    const find = (rows: ChooserRegistryRow[], sid: string) =>
+      findRecentRowToResume(deriveChooserSections(rows, QUIET, NOW), rows, sid)?.sid ?? null;
+
+    it("finds a listed session, whichever board it is on", () => {
+      expect(find(reported, "quiet-2")).toBe("quiet-2");
+      expect(find(reported, "busy-8")).toBe("busy-8");
+    });
+    it("finds the conversation's listed session when the link names an earlier one", () => {
+      expect(find(reported, "busy-1-first")).toBe("busy-1-resumed");
+    });
+    it("does not swap to another board's session of the conversation", () => {
+      const rows = [conversation("moved", BUSY, "same", 1), conversation("before", QUIET, "same", 5)];
+      expect(find(rows, "before")).toBeNull();
+    });
+    it("finds nothing for a session that is not in the list at all", () => {
+      expect(find(reported, "gone")).toBeNull();
+    });
   });
 });

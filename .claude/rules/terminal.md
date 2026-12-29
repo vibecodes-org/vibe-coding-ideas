@@ -28,7 +28,8 @@ claude --[node-pty PTY]--> BRIDGE --ws--> RELAY (CF Worker + DO) --ws--> BROWSER
   `RUN.md` — read RUN.md before touching any of it.
 - **`src/lib/terminal/`** — the pure logic lives here and is where
   tests go: `entry-decision.ts` (reconnect vs chooser vs mint), `chooser-data.ts`
-  (dedupe, 48h recent window, per-task matching), `session-registry.ts`,
+  (one row per conversation, 14-day recent list, 10 places per board and agent;
+  a LAUNCH still only stops to ask about the last 48h, `LAUNCH_ASK_WINDOW_MS`; per-task matching), `session-registry.ts`,
   `session-cap.ts`, `session-reap.ts`, `helper-version.ts` / `helper-update-flow.ts`,
   `relay-budget.ts`, `machine-identity.ts`, `deep-link.ts`.
 - **`src/components/board/terminal-*.tsx`** — `terminal-dock.tsx`
