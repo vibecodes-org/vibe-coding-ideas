@@ -112,6 +112,53 @@ describe("TerminalSessionChooser", () => {
     expect(onReconnectHere).toHaveBeenCalledWith(row);
   });
 
+  // Card e88fa754: the time came last on one shortened line, so a long folder
+  // hid it ("ended 3…"), and it is all that tells same-titled sessions apart.
+  // jsdom has no layout, so this pins what keeps the time readable: it comes
+  // first, and nothing around it clips.
+  describe("when a session started or ended (long folder path)", () => {
+    const cwd = "/Users/sample/projects/a-very-long-example-folder/example-workspace/example-shop-front";
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 60 * 60 * 1000).toISOString();
+    const base = {
+      ideaId: "idea-1",
+      ideaTitle: "Example board",
+      taskId: "t1",
+      taskTitle: "Example card with a long title that several sessions share",
+      machineLabel: "Sample-MacBook-Pro.local",
+      cwd,
+      displayName: null,
+    };
+    const live = { ...base, sid: "sid-live", createdAt: hoursAgo(23), wasOpenInThisTab: false };
+    const recent = { ...base, sid: "sid-recent", claudeSessionId: "convo", endedAt: hoursAgo(13 * 24 + 4) };
+
+    it.each([
+      ["running here", { liveHere: [live] }, "started 23h ago", `Sample-MacBook-Pro.local · ${cwd}`],
+      ["running on another board", { liveElsewhere: [live] }, "started 23h ago", `Sample-MacBook-Pro.local · ${cwd}`],
+      ["finished here", { recent: [recent], recentHere: [recent] }, "ended 13d 4h ago", cwd],
+      ["finished on another board", { recent: [recent], recentElsewhere: [recent] }, "ended 13d 4h ago", cwd],
+    ] as [string, Partial<ChooserSections>, string, string][])("%s: the time comes first and is never shortened", (_name, overrides, time, folder) => {
+      render(
+        <TerminalSessionChooser
+          sections={sections(overrides)}
+          onReconnectHere={vi.fn()}
+          onOpenBoardAndReconnect={vi.fn()}
+          onResume={vi.fn()}
+          onStartNew={vi.fn()}
+        />,
+      );
+      const timeEl = screen.getByText(time); // an element holding the time alone
+      const chooser = screen.getByTestId("terminal-session-chooser");
+      for (let el: HTMLElement | null = timeEl; el && el !== chooser; el = el.parentElement) {
+        expect(el.className).not.toMatch(/truncate|overflow-|text-ellipsis|line-clamp/);
+      }
+      expect(timeEl).toHaveClass("flex-none");
+      // The line reads "<time> · <folder>", with the whole folder on hover.
+      const line = screen.getByTitle(folder);
+      expect(line).toHaveTextContent(`${time} · ${folder}`);
+      expect(line).toContainElement(timeEl);
+    });
+  });
+
   it("renders a 'Running now — other boards' row and fires onOpenBoardAndReconnect", () => {
     const onOpenBoardAndReconnect = vi.fn();
     const row = {

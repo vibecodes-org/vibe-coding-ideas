@@ -630,6 +630,21 @@ function AgentChip({ agent }: { agent: LaunchAgent }) {
   );
 }
 
+/**
+ * A row's second line (card e88fa754). The time is often all that tells
+ * same-titled sessions apart, so it comes first and is never shortened; only
+ * the folder is, with the whole of it on hover. On a column narrower than the
+ * time itself, `max-w-full` lets the time wrap instead of running under the buttons.
+ */
+function TimeAndFolder({ time, folder }: { time: string; folder: string }) {
+  return (
+    <div className="flex font-mono text-[11px] text-zinc-500" title={folder}>
+      <span className="max-w-full flex-none">{time}</span>
+      <span className="min-w-0 overflow-hidden text-ellipsis whitespace-pre"> · {folder}</span>
+    </div>
+  );
+}
+
 function ChooserSection({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
@@ -693,9 +708,7 @@ function LiveRow({
               </span>
             )}
           </div>
-          <div className="truncate font-mono text-[11px] text-zinc-500">
-            {identity} · started {formatSessionAge(row.createdAt)} ago
-          </div>
+          <TimeAndFolder time={`started ${formatSessionAge(row.createdAt)} ago`} folder={identity} />
           {!isOpen && <div className="mt-1 text-[11px] text-zinc-500">{TAKEOVER_LINE}</div>}
         </div>
       )}
@@ -779,9 +792,7 @@ function RecentRow({
               {row.ideaTitle && <span className="text-[11px] font-normal text-zinc-500">{row.ideaTitle}</span>}
               <AgentChip agent={rowAgent(row.agent)} />
             </div>
-            <div className="truncate font-mono text-[11px] text-zinc-500">
-              {row.cwd ?? "no recorded folder"} · ended {formatSessionAge(row.endedAt)} ago
-            </div>
+            <TimeAndFolder time={`ended ${formatSessionAge(row.endedAt)} ago`} folder={row.cwd ?? "no recorded folder"} />
           </div>
         )}
         {onRenameSession && (
