@@ -1818,7 +1818,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         return neighbor ? neighbor.key : cur;
       });
     },
-    [ideaId, ideaTitle, applyBufferAndReattach, bringBackToDock],
+    [ideaId, ideaTitle, applyBufferAndReattach, bringBackToDock, refreshNames],
   );
 
   // ── close / remove a tab ────────────────────────────────────────────────────
