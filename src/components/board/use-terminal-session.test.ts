@@ -82,7 +82,10 @@ vi.mock("@xterm/xterm", () => ({
     // they reach the PTY — see use-terminal-session.ts's xterm-init effect.
     // Real xterm.js always has this method; the mock needs it too or the
     // hook's init effect throws and never reaches `setXtermReady(true)`.
-    attachCustomKeyEventHandler() {}
+    keyHandler: ((event: KeyboardEvent) => boolean) | null = null;
+    attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) {
+      this.keyHandler = handler;
+    }
     // Split-view focus-sync defect fix (task df7a0134, QA rework): a real
     // DOM node so the hook can attach its focus/blur listeners to it (and a
     // test can dispatch real FocusEvents against it) exactly like real
@@ -3491,6 +3494,27 @@ describe("useTerminalSession", () => {
       });
       expect(result.current.pairingTimedOut).toBe(true);
     });
+  });
+
+  it("never sends Cmd+K to the session (it opens the search), and leaves Ctrl+K and the rest alone", async () => {
+    const { result } = renderHook(() =>
+      useTerminalSession(descriptor, { enabled: true, expanded: true, requestExpand: vi.fn() }),
+    );
+    result.current.containerRef.current = document.createElement("div");
+    await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+    const term = mockTerminals[mockTerminals.length - 1] as unknown as {
+      keyHandler: (event: KeyboardEvent) => boolean;
+    };
+    const sends = (init: KeyboardEventInit) => term.keyHandler(new KeyboardEvent("keydown", { key: "k", ...init }));
+
+    expect(sends({ metaKey: true })).toBe(false);
+    expect(sends({ metaKey: true, key: "K" })).toBe(false);
+    expect(sends({ ctrlKey: true })).toBe(true);
+    expect(sends({ ctrlKey: true, metaKey: true })).toBe(true);
+    expect(sends({ metaKey: true, shiftKey: true })).toBe(true);
+    expect(sends({ metaKey: true, altKey: true })).toBe(true);
+    expect(sends({ metaKey: true, key: "b" })).toBe(true);
+    expect(sends({})).toBe(true);
   });
 
   // Split-view focus-sync defect fix (task df7a0134, QA rework — category-1,
