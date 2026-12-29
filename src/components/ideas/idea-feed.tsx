@@ -71,10 +71,18 @@ export function IdeaFeed({
     expected: expectedSearch,
   } = useSearchBox(currentSearch, isPending);
 
+  // Where this page's latest move is going, until it lands. The next one builds on
+  // it: the address and the props are still the old ones until then.
+  const onItsWayRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isPending) onItsWayRef.current = null;
+  }, [isPending]);
+
   const hasFilters = Boolean(currentSearch || currentTag || currentStatus || publicOnly);
 
+  // A blank tab or status means "whatever was saved", so choosing all names "all".
   const updateParams = useCallback((updates: Record<string, string>) => {
-    const params = new URLSearchParams(searchParams.toString());
+    const params = new URLSearchParams(onItsWayRef.current ?? searchParams.toString());
     Object.entries(updates).forEach(([key, value]) => {
       if (value) {
         params.set(key, value);
@@ -87,24 +95,26 @@ export function IdeaFeed({
       params.delete("page");
     }
     if ("q" in updates) noteSent(updates.q);
+    onItsWayRef.current = params.toString();
     startTransition(() => {
       router.push(`/ideas?${params.toString()}`);
     });
+    return params;
   }, [searchParams, router, startTransition, noteSent]);
 
   // Same as updateParams, but also remembers the choice on the user's
   // account (view/status/sort only) so it's the default on their next visit,
   // on any device.
   const updateParamsAndSave = useCallback(
-    (updates: { view?: string; status?: string; sort?: string; visibility?: string }) => {
-      updateParams(updates);
-      const view = "view" in updates ? updates.view : currentView === "all" ? undefined : currentView;
-      const status = "status" in updates ? updates.status : currentStatus;
-      const sort = "sort" in updates ? updates.sort : currentSort;
+    (updates: { view?: string; status?: string; sort?: string; visibility?: string; tag?: string; q?: string }) => {
+      const next = updateParams(updates);
+      const view = next.get("view") || currentView;
+      const status = next.get("status") || currentStatus;
+      // "all" is saved by leaving it out.
       updateFeedPreferences({
-        view: view || undefined,
-        status: status || undefined,
-        sort: sort || undefined,
+        view: view === "all" ? undefined : view,
+        status: status === "all" ? undefined : status || undefined,
+        sort: next.get("sort") || currentSort,
       }).catch(() => {
         // Best-effort — the URL param is already the source of truth for this visit
       });
@@ -154,7 +164,7 @@ export function IdeaFeed({
         <div className="flex items-center gap-2">
           <Select
             value={currentStatus || "all"}
-            onValueChange={(v) => updateParamsAndSave({ status: v === "all" ? "" : v })}
+            onValueChange={(v) => updateParamsAndSave({ status: v })}
           >
             <SelectTrigger className="w-full sm:w-[150px]">
               <SelectValue placeholder="Status" />
@@ -198,9 +208,7 @@ export function IdeaFeed({
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
             }`}
-            onClick={() =>
-              updateParamsAndSave({ view: option.value === "all" ? "" : option.value, visibility: "" })
-            }
+            onClick={() => updateParamsAndSave({ view: option.value, visibility: "" })}
           >
             {option.label}
           </button>
@@ -258,20 +266,24 @@ export function IdeaFeed({
 
       {/* Active filters */}
       {hasFilters && (
-        <div className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <span>Showing results for:</span>
           {currentSearch && (
-            <Badge variant="secondary" className="gap-1">
-              &quot;{currentSearch}&quot;
-              <button className="cursor-pointer" onClick={clearSearch}>
+            <Badge variant="secondary" className="max-w-full gap-1">
+              <span className="min-w-0 truncate" title={`"${currentSearch}"`}>
+                &quot;{currentSearch}&quot;
+              </span>
+              <button className="shrink-0 cursor-pointer" onClick={clearSearch}>
                 <X className="h-3 w-3" />
               </button>
             </Badge>
           )}
           {currentTag && (
-            <Badge variant="secondary" className="gap-1">
-              #{currentTag}
-              <button className="cursor-pointer" onClick={() => updateParams({ tag: "" })}>
+            <Badge variant="secondary" className="max-w-full gap-1">
+              <span className="min-w-0 truncate" title={`#${currentTag}`}>
+                #{currentTag}
+              </span>
+              <button className="shrink-0 cursor-pointer" onClick={() => updateParams({ tag: "" })}>
                 <X className="h-3 w-3" />
               </button>
             </Badge>
@@ -279,7 +291,7 @@ export function IdeaFeed({
           {currentStatus && (
             <Badge variant="secondary" className="gap-1">
               {STATUS_CONFIG[currentStatus as IdeaStatus]?.label ?? currentStatus}
-              <button className="cursor-pointer" onClick={() => updateParamsAndSave({ status: "" })}>
+              <button className="cursor-pointer" onClick={() => updateParamsAndSave({ status: "all" })}>
                 <X className="h-3 w-3" />
               </button>
             </Badge>
@@ -323,7 +335,7 @@ export function IdeaFeed({
               variant="outline"
               size="sm"
               className="mt-4"
-              onClick={() => updateParamsAndSave({ view: "", visibility: "" })}
+              onClick={() => updateParamsAndSave({ view: "all", visibility: "" })}
             >
               Browse ideas
             </Button>
@@ -344,11 +356,7 @@ export function IdeaFeed({
                 // One move, not two: Next.js can lose both when a save follows them.
                 clearTimeout(debounceRef.current);
                 setSearchInput("");
-                updateParams({ tag: "", status: "", q: "", visibility: "" });
-                updateFeedPreferences({
-                  view: currentView === "all" ? undefined : currentView,
-                  sort: currentSort,
-                }).catch(() => {});
+                updateParamsAndSave({ tag: "", status: "all", q: "", visibility: "" });
               }}
             >
               Clear filters
