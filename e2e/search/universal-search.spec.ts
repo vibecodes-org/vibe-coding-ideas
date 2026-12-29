@@ -695,7 +695,7 @@ test.describe("Search public ideas", () => {
       await page.getByRole("main").getByRole("button", { name: "Clear filters" }).click();
       await expect(label(page)).toHaveCount(0, { timeout: EXPECT_TIMEOUT });
       await page.waitForTimeout(1500);
-      await expect(page).toHaveURL(/\/ideas\?view=all$/);
+      await expect(page).toHaveURL(/\/ideas\?view=all&status=all$/);
       await expect(label(page)).toHaveCount(0);
     });
   });

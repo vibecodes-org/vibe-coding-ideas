@@ -15,10 +15,11 @@ function open(url: string) {
       ideas={[]}
       userVotes={[]}
       taskCounts={{}}
-      currentSort="newest"
+      currentSort={(params.get("sort") as "newest" | "popular" | "discussed") ?? "newest"}
       currentSearch={params.get("q") ?? ""}
       currentTag={params.get("tag") ?? ""}
-      currentStatus={params.get("status") ?? ""}
+      // As the page does: "all" is no status.
+      currentStatus={params.get("status") === "all" ? "" : (params.get("status") ?? "")}
       currentView={(params.get("view") as "all" | "mine" | "collaborating") ?? "all"}
       publicOnly={params.get("visibility") === "public"}
       currentPage={1}
@@ -160,7 +161,7 @@ describe("IdeaFeed limited to public ideas", () => {
   it("removing a status keeps the limit and never saves it", async () => {
     open(`${PUBLIC}&status=open`);
     await click(within(within(screen.getByText("Showing results for:").parentElement!).getByText("Open")).getByRole("button"));
-    expect(pushes[0].url).toBe(PUBLIC);
+    expect(pushes[0].url).toBe(`${PUBLIC}&status=all`);
     expect(JSON.stringify(vi.mocked(updateFeedPreferences).mock.lastCall)).not.toContain("visib");
   });
 
@@ -179,7 +180,7 @@ describe("IdeaFeed limited to public ideas", () => {
     await pause();
     await pause();
     // One move: with two, a save straight after makes Next.js lose both.
-    expect(pushes.map((p) => p.url)).toEqual(["/ideas?view=all"]);
+    expect(pushes.map((p) => p.url)).toEqual(["/ideas?view=all&status=all"]);
     await pushes[0].arrive();
     await pause();
     expect(label()).toBeNull();
@@ -190,6 +191,132 @@ describe("IdeaFeed limited to public ideas", () => {
   it("the empty Collaborating tab's Browse ideas button ends the limit too", async () => {
     open("/ideas?view=collaborating&visibility=public");
     await click(button("Browse ideas"));
-    expect(pushes[0].url).toBe("/ideas?");
+    expect(pushes[0].url).toBe("/ideas?view=all");
+  });
+});
+
+describe("IdeaFeed choices made in the address and saved", () => {
+  const click = (element: HTMLElement) => act(async () => void fireEvent.click(element));
+  const press = (name: string) => click(screen.getByRole("button", { name }));
+  const label = (text: string) => within(screen.getByText("Showing results for:").parentElement!).getByText(text);
+  const cross = (text: string) => click(label(text).closest<HTMLElement>("[data-slot=badge]")!.querySelector("button")!);
+  /** The status picker comes first, then the sort. */
+  const pick = async (picker: 0 | 1, option: string) => {
+    await act(async () => void fireEvent.keyDown(screen.getAllByRole("combobox")[picker], { key: "Enter" }));
+    await act(async () => void fireEvent.keyDown(screen.getByRole("option", { name: option }), { key: "Enter" }));
+  };
+  const asked = () => pushes.at(-1)!.url;
+  const saved = () => vi.mocked(updateFeedPreferences).mock.lastCall?.[0];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(updateFeedPreferences).mockClear();
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  describe('"all" is named in the address, and saved by leaving it out', () => {
+    const NOTHING_SAVED = { view: undefined, status: undefined, sort: "newest" };
+
+    it.each([
+      ["All Ideas", "/ideas", "/ideas?view=all", () => press("All Ideas")],
+      ["All Ideas with filters on", "/ideas?view=mine&q=bill&tag=web", "/ideas?view=all&q=bill&tag=web", () => press("All Ideas")],
+      ["Browse ideas", "/ideas?view=collaborating", "/ideas?view=all", () => press("Browse ideas")],
+      ["All statuses", "/ideas?status=open&page=2", "/ideas?status=all", () => pick(0, "All statuses")],
+      ["the cross on a status", "/ideas?status=open&q=bill", "/ideas?status=all&q=bill", () => cross("Open")],
+      ["Clear filters", "/ideas?status=open&q=bill&tag=web", "/ideas?status=all", () => press("Clear filters")],
+    ])("%s", async (_, from, to, choose) => {
+      open(from);
+      await choose();
+      expect(asked()).toBe(to);
+      expect(saved()).toEqual(NOTHING_SAVED);
+      expect(pushes).toHaveLength(1);
+    });
+
+    it("keeps the tab when only the status is cleared", async () => {
+      open("/ideas?view=mine&status=open");
+      await pick(0, "All statuses");
+      expect(asked()).toBe("/ideas?view=mine&status=all");
+      expect(saved()).toEqual({ ...NOTHING_SAVED, view: "mine" });
+    });
+
+    it("keeps the status when only the tab is changed to All Ideas", async () => {
+      open("/ideas?view=mine&status=open");
+      await press("All Ideas");
+      expect(asked()).toBe("/ideas?view=all&status=open");
+      expect(saved()).toEqual({ ...NOTHING_SAVED, status: "open" });
+    });
+  });
+
+  describe("a second press before the first has landed", () => {
+    const typeAndPause = async () => {
+      await type("bill");
+      await pause();
+    };
+
+    it.each([
+      ["My Ideas, then typing", "/ideas?view=all", () => press("My Ideas"), typeAndPause, "/ideas?view=mine&q=bill"],
+      ["All Ideas, then typing", "/ideas?view=mine", () => press("All Ideas"), typeAndPause, "/ideas?view=all&q=bill"],
+      ["a status, then typing", "/ideas?status=all", () => pick(0, "Open"), typeAndPause, "/ideas?status=open&q=bill"],
+      [
+        "the Public only cross, then typing",
+        "/ideas?view=all&visibility=public",
+        () => press("Show private ideas too"),
+        typeAndPause,
+        "/ideas?view=all&q=bill",
+      ],
+      ["My Ideas, then the sort", "/ideas?view=all", () => press("My Ideas"), () => pick(1, "Most Popular"), "/ideas?view=mine&sort=popular"],
+      ["a tag, then My Ideas", "/ideas?view=all", () => click(screen.getByText("web")), () => press("My Ideas"), "/ideas?view=mine&tag=web"],
+    ])("%s keeps both", async (_, from, first, second, to) => {
+      open(from);
+      await first();
+      await second();
+      expect(pushes).toHaveLength(2);
+      expect(asked()).toBe(to);
+    });
+
+    it("saves both choices, whichever came first", async () => {
+      open("/ideas?view=all&status=all");
+      await press("My Ideas");
+      await pick(0, "Open");
+      await pick(1, "Most Popular");
+      expect(saved()).toEqual({ view: "mine", status: "open", sort: "popular" });
+      await press("All Ideas");
+      expect(saved()).toEqual({ view: undefined, status: "open", sort: "popular" });
+    });
+
+    it("Clear filters saves the tab just asked for, not the one still showing", async () => {
+      open("/ideas?view=all&status=open");
+      await press("My Ideas");
+      await press("Clear filters");
+      expect(asked()).toBe("/ideas?view=mine&status=all");
+      expect(saved()).toEqual({ view: "mine", status: undefined, sort: "newest" });
+    });
+
+    it("counts for text already waiting to be sent", async () => {
+      open("/ideas?view=all");
+      await type("bill");
+      await press("My Ideas");
+      await pause();
+      expect(asked()).toBe("/ideas?view=mine&q=bill");
+    });
+  });
+
+  it("builds on an address that came from elsewhere, once nothing is on its way", async () => {
+    open("/ideas?view=all");
+    await press("My Ideas");
+    await pushes[0].arrive();
+    await arriveFromElsewhere("/ideas?view=all&visibility=public&q=garden");
+    await click(screen.getByText("web"));
+    expect(asked()).toBe("/ideas?view=all&visibility=public&q=garden&tag=web");
+  });
+
+  it("shows a label's full text when pointed at", () => {
+    open(`/ideas?q=${"a".repeat(80)}&tag=web`);
+    expect(label(`"${"a".repeat(80)}"`).title).toBe(`"${"a".repeat(80)}"`);
+    expect(label("#web").title).toBe("#web");
   });
 });

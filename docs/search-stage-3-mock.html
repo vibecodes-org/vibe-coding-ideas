@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Search, stage 3: design mock</title>
+<style>
+:root{--bg:oklch(0.141 0.005 285.823);--fg:oklch(0.985 0 0);--card:oklch(0.21 0.006 285.885);--muted:oklch(0.274 0.006 286.033);--soft:oklch(0.274 0.006 286.033/30%);--mfg:oklch(0.705 0.015 286.067);--bd:oklch(1 0 0/10%);--pri:oklch(0.92 0.004 286.32);--prifg:oklch(0.21 0.006 285.885)}
+.light{--bg:oklch(1 0 0);--fg:oklch(0.141 0.005 285.823);--card:oklch(1 0 0);--muted:oklch(0.967 0.001 286.375);--soft:oklch(0.967 0.001 286.375/30%);--mfg:oklch(0.552 0.016 285.938);--bd:oklch(0.92 0.004 286.32);--pri:oklch(0.21 0.006 285.885);--prifg:oklch(0.985 0 0)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 Geist,ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.spin{animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+main{max-width:1240px;margin:0 auto;padding:32px 24px 80px}h1{font-size:24px;margin:0 0 6px}h2{font-size:18px;margin:48px 0 4px}h3{font-size:13px;font-weight:500;color:var(--mfg);margin:18px 0 8px}main>p{color:var(--mfg);margin:0 0 14px;max-width:760px}
+.btn{border:1px solid var(--bd);border-radius:8px;height:32px;padding:0 12px;font-size:14px;font-weight:500}
+.app{border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--bg);position:relative}
+.scroll{overflow-x:auto}
+.nav{border-bottom:1px solid var(--bd);height:65px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;gap:12px}
+.left{display:flex;align-items:center;gap:12px;flex:none}.logo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:20px}.logo svg{width:24px;height:24px}
+.chip{border:1px solid var(--bd);border-radius:8px;background:var(--soft);height:33px;display:flex;align-items:center;padding:0 10px;font-weight:600;white-space:nowrap}
+.mid{flex:1;min-width:0;display:flex;justify-content:center;padding:0 16px}
+.field{width:100%;max-width:448px;height:36px;border:1px solid var(--bd);border-radius:8px;background:var(--soft);display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;color:var(--mfg);text-align:left}.field b{font-weight:400;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+kbd{font:500 11px/1 inherit;font-family:inherit;border:1px solid var(--bd);border-radius:4px;background:var(--muted);padding:4px 6px;color:var(--mfg)}
+.links{display:flex;align-items:center;gap:4px;flex:none}.ic{width:36px;height:36px;display:inline-grid;place-items:center;border-radius:8px}.ic svg{width:20px;height:20px}.ic.sm svg{width:16px;height:16px}
+.b{height:36px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;gap:8px;font-weight:500;white-space:nowrap}.b.p{background:var(--pri);color:var(--prifg)}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:18px 24px;height:300px}
+.col{border:1px solid var(--bd);border-radius:10px;background:var(--soft);padding:12px}.col h4{margin:0 0 10px;font-size:13px}
+.c{border:1px solid var(--bd);border-radius:8px;background:var(--card);padding:10px;margin-bottom:8px;font-size:13px}.c small{display:block;color:var(--mfg);margin-top:4px;font-size:11px}
+.ov{position:absolute;inset:0;background:rgba(0,0,0,.6);display:flex;justify-content:center;align-items:flex-start;padding:44px 14px 0;z-index:3}
+.dlg{width:100%;max-width:576px;background:var(--card);border:1px solid var(--bd);border-radius:10px;box-shadow:0 25px 50px -12px rgba(0,0,0,.6);overflow:hidden}
+.inp{display:flex;align-items:center;gap:8px;height:48px;padding:0 12px;border-bottom:1px solid var(--bd);font-size:16px}.inp svg{opacity:.5}.inp span{flex:1}
+.h{padding:10px 12px 4px;font-size:12px;font-weight:500;color:var(--mfg)}
+.r{display:flex;align-items:center;gap:10px;padding:8px;margin:0 4px 4px;border-radius:6px;min-height:44px;width:calc(100% - 8px);text-align:left}.r.on,.r:hover{background:var(--muted)}.r small{display:block;color:var(--mfg);font-size:12px}.r .n{color:var(--mfg);font-size:12px;min-width:38px}.r.off{opacity:.45}
+.big{padding:20px}.big h4{margin:0 0 8px;font-size:18px}.big p{color:var(--mfg);margin:0}
+.phone{width:375px;max-width:100%;height:330px}.phone .nav{padding:0 16px}.phone .board{grid-template-columns:1fr;padding:16px}
+.row{display:flex;gap:24px;flex-wrap:wrap}.row>div{min-width:0;max-width:100%}
+.feed{max-width:736px;margin:0 auto;padding:28px 16px}.feed .t{font-size:24px;font-weight:700;margin:0}
+.fh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:24px}.sel{border:1px solid var(--bd);border-radius:8px;height:36px;padding:0 12px;display:inline-flex;align-items:center;justify-content:space-between;width:150px}.sel svg{opacity:.5}
+.tabs{display:flex;gap:4px;border:1px solid var(--bd);border-radius:10px;background:var(--soft);padding:4px;margin-bottom:16px}.tabs button{flex:1;border-radius:6px;padding:6px 8px;font-weight:500;color:var(--mfg)}.tabs .on{background:var(--bg);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.in{position:relative;border:1px solid var(--bd);border-radius:8px;height:36px;display:flex;align-items:center;padding:0 12px;gap:8px;margin-bottom:16px}.in span{flex:1}.in svg{color:var(--mfg)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:24px}.bg{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--bd);border-radius:99px;padding:2px 8px;font-size:12px;font-weight:500}.bg.d{background:var(--pri);color:var(--prifg);border-color:transparent}.bg.s{background:var(--muted);color:var(--fg);border-color:transparent}.bg svg{width:12px;height:12px}
+.act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--mfg);margin-bottom:16px}
+.idea{border:1px solid var(--bd);border-radius:12px;background:var(--card);padding:20px 24px;margin-bottom:16px}.idea h4{margin:0;font-size:18px;display:flex;align-items:center;gap:6px}.idea p{margin:4px 0 0;color:var(--mfg)}
+.empty{text-align:center;padding:56px 0}.empty p{font-size:18px;color:var(--mfg);margin:0 0 16px}
+.note{border-left:2px solid #8b5cf6;padding:2px 0 2px 12px;color:var(--mfg);max-width:760px;margin:12px 0}
+.pair{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}.pair>div{max-width:100%}
+.p375{width:375px;max-width:100%}.p375 .feed{padding:24px 16px}.p375 .fh{flex-direction:column;align-items:stretch}.p375 .sel{flex:1;width:auto}
+.wide .feed{padding:24px 16px}.bg.s{white-space:nowrap;flex-shrink:0;line-height:1.35}.bg.s button{display:flex;flex:none}
+.old .act{flex-wrap:nowrap}.new .bg.s{max-width:100%}.new .bg.s span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.in span{min-width:0;overflow:hidden;white-space:nowrap}
+input.try{width:100%;max-width:520px;height:36px;border:1px solid var(--bd);border-radius:8px;background:var(--soft);color:var(--fg);padding:0 12px;font:inherit}
+</style></head><body><main>
+<div style="display:flex;justify-content:space-between;gap:12px;align-items:start"><h1>Search, stage 3</h1><button class="btn" id="theme">Light / dark</button></div>
+<p>Only the "Showing results for" row changes. It moves onto extra lines instead of running off the side, as in the stage 2 mock you approved. New here: a very long search is shortened with "…" so its cross stays on screen. All names are made up.</p>
+<p><b>Try it:</b> type any search here, and press the crosses in the "After" pictures.</p>
+<input class="try" id="try" aria-label="Search to show" value="a restaurant application builder">
+<div style="display:flex;gap:8px;margin:10px 0 0;flex-wrap:wrap"><button class="btn" data-v="a restaurant application builder">Long search</button><button class="btn" data-v="supercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragi">One very long word</button><button class="btn" data-v="website">Short search</button><button class="btn" id="reset">Put the labels back</button></div>
+<h2>On a phone (375px)</h2>
+<div class="pair"><div><h3>Today: crosses run off the edge and can't be reached</h3><div class="app p375 old" data-f="old"></div></div><div><h3>After</h3><div class="app p375 new" data-f="new"></div></div></div>
+<h2>On a wider screen</h2>
+<p>The list is 736px wide at most, so this is how it looks at both 768 and 1280px. With short searches nothing changes.</p>
+<h3>Today</h3><div class="app wide old" style="max-width:736px" data-f="old"></div>
+<h3>After</h3><div class="app wide new" style="max-width:736px" data-f="new"></div>
+</main><script>
+const I={"load":"<path d=\"M21 12a9 9 0 1 1-6.219-8.56\"/>","lock":"<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","sparkles":"<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>","bulb":"<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\"/><path d=\"M9 18h6\"/><path d=\"M10 22h4\"/>","bot":"<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>","shield":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/>","book":"<path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","bell":"<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>","menu":"<path d=\"M4 5h16\"/><path d=\"M4 12h16\"/><path d=\"M4 19h16\"/>","board":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M8 7v7\"/><path d=\"M12 7v4\"/><path d=\"M16 7v9\"/>","chev":"<path d=\"m6 9 6 6 6-6\"/>","arrow":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"};const ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+const $=id=>document.getElementById(id),esc=t=>t.replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+$('theme').onclick=()=>document.documentElement.classList.toggle('light');
+let q=$('try').value,gone={};
+const lab=(k,t,n)=>gone[k]?'':`<span class="bg s"><span title="${esc(t)}">${esc(t)}</span><button data-x="${k}" aria-label="${n}">${ic('x')}</button></span>`;
+const draw=()=>document.querySelectorAll('[data-f]').forEach(el=>{const labels=(q&&lab('q',`"${q}"`,'Remove search'))+lab('t','#family-meal-planner','Remove tag')+lab('s','In Progress','Remove status')+lab('p','Public only','Show private ideas too');
+el.innerHTML=`<div class="feed"><div class="fh"><div class="t">Idea Feed</div><div style="display:flex;gap:8px"><span class="sel">${gone.s?'All statuses':'In Progress'}${ic('chev')}</span><span class="sel">Newest${ic('chev')}</span></div></div><div class="tabs"><button class="on">All Ideas</button><button>My Ideas</button><button>Collaborating</button></div><div class="in">${ic('search')}<span>${gone.q?'':esc(q)}</span></div><div class="tags"><span class="bg ${gone.t?'d':''}">All</span><span class="bg">clubs</span><span class="bg ${gone.t?'':'d'}">family-meal-planner</span><span class="bg">payments</span></div>${labels?`<div class="act"><span>Showing results for:</span>${labels}</div>`:''}<div class="idea"><h4>Recipe Planner</h4><p>Weekly meal plans and shopping lists for families.</p></div></div>`});
+$('try').oninput=e=>{q=e.target.value;gone.q=0;draw()};
+document.onclick=e=>{const x=e.target.closest('[data-x]'),v=e.target.closest('[data-v]');if(x)gone[x.dataset.x]=1;else if(v){q=$('try').value=v.dataset.v;gone={}}else if(e.target.id=='reset')gone={};else return;draw()};
+draw();
+</script></body></html>

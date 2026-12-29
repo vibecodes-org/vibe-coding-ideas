@@ -118,3 +118,40 @@ All three as planned. Choices and findings:
 - A card deleted meanwhile, chosen from its own board: the sign ends, with no message. Same as before this change (from another page the message shows).
 - "All statuses", or "All Ideas" straight after "Collaborating", can still show the previously saved choice, because the page may read it before the new one is saved. Code untouched here.
 - Browser tests mark their boards as visited, for the first case above.
+
+## Stage 3: two small faults on the Ideas page (approved and built 29 Dec 2026)
+Branch `fix/4adddb9c-search-stage-3`, from `master` at 3c14eef6. Mock: `docs/search-stage-3-mock.html` (attached to the card, names made up; the stage 2 mock shows only one short search at desktop width). Full plan: the stage 3 Plan step's write-up on the card. No database change.
+
+1. "All" is left out of the address, so the page falls back to the saved choice, which is saved after the page has read it.
+2. The "Showing results for" row does not wrap, and a label never shrinks.
+
+Plan:
+- `idea-feed.tsx`: name "all" for tab and status in every move that chooses it (tabs, status picker, status cross, Browse ideas, Clear filters). What is saved keeps its shape: "all" is still stored as nothing.
+- `ideas/page.tsx`: `status=all` means no status, after the fallback. An address that leaves tab or status out still means "the remembered one".
+- While a move is on its way, build the next move and save on what was just asked for, not on the old address.
+- The row wraps; search and tag labels shorten with "…", full text on hover, cross always whole.
+
+Measured live, 29 Dec 2026 (own tab, saved choice put back and confirmed):
+- All Ideas landed on the old tab 2 of 4; All statuses 2 of 4; status cross 2 of 3; Clear filters 3 of 4. Tabs named in the address: right every time. The page request leaves at 1-2 ms, the save at 3-8 ms.
+- Same moves with `view=all` named: 8 of 8 right. `status=all` on today's site lists nothing (the column is an enum).
+- Naming "all" alone makes quick clicking worse: My Ideas, then typing within a second, ends on My Ideas 5 of 6 when the old address names no tab, 0 of 6 when it says `view=all`, because the search is built from the old address. Building on the address just asked for: 6 of 6 right. It also ends "press the Public only cross, then type, and the limit returns": today 0 of 3 right, then 3 of 3.
+- Row at 375px: crosses at 296/457/563/667 with every label on, edge at 359. Wrapping alone puts them all inside, except one 80-letter word (574); with shortening, 350. At 768 and 1280 it takes about 150 letters to reach the edge once wrapped.
+
+Ruled out:
+- Save first, then move: adds about half a second to each click.
+- Naming tab and status in every address: turns the plain link's remembered tab into a pinned one, and makes quick clicking worse.
+- Breaking a long word over several lines: tall label; one line reads better.
+
+Left alone: a remembered status still narrows "Search public ideas" and the dashboard's two links (its label shows, one press removes it); the stuck "Opening…" sign; two windows changing each other's remembered tab.
+
+### Decided by Nick (29 Dec 2026)
+- A search too long for the row is shortened in its label with "…".
+- "Public only" coming back when its cross is pressed and the person types at once is fixed here too. Accepted with it: a filter pressed, then the top bar, then Ideas again, all within about a second, could bring the earlier filters back.
+
+### As built (29 Dec 2026)
+As planned, no database change. Choices and findings:
+- The address just asked for is kept in a ref (`onItsWayRef` in `idea-feed.tsx`), used only while a move is on its way and dropped when it lands. What is saved is read from that same address, so the two cannot disagree.
+- Clear filters now saves through the same function as the other controls. Still one move, and still saves the tab and sort but no status.
+- Browser tests (`e2e/ideas/feed-filters.spec.ts`) hold the save for a second, so the old code fails every time instead of about half. Each test makes its own account: the choice is remembered on the account, and tests run side by side. The sign-in cookie code moved out of `global-setup.ts` to share it.
+- Quick clicking, 0.1 / 0.5 / 1 s apart with replies taking 0.35 s, three goes each: 17 of 18 cases right, 13 of 18 before. The one left is a tab, then the sort 0.1 s later: neither happens until the next press. Same before this change, and the Next.js fault described under stage 2. New: that next press now brings back both choices, where they used to be lost.
+- The "Public only" limit has only ever applied on All Ideas, so its label does not show on the other tabs even when the address names it.

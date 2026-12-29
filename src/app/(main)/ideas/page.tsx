@@ -46,7 +46,9 @@ export default async function FeedPage({
   const sort = (params.sort as SortOption) || (savedPreferences.sort as SortOption) || "newest";
   const search = params.q || "";
   const tag = params.tag || "";
-  const status = (params.status as IdeaStatus) || (savedPreferences.status as IdeaStatus) || "";
+  // "all" is how the address says no status, over a saved one.
+  const chosenStatus = params.status || savedPreferences.status || "";
+  const status = chosenStatus === "all" ? "" : (chosenStatus as IdeaStatus);
   const view =
     (params.view as "all" | "mine" | "collaborating") ||
     (savedPreferences.view as "all" | "mine" | "collaborating") ||
