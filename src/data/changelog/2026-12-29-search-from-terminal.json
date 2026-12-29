@@ -1,0 +1,6 @@
+{
+  "title": "Search from inside the terminal",
+  "items": [
+    { "type": "improvement", "description": "On a Mac, ⌘K now opens the search even while you're typing in the in-app terminal. Nothing you type in the search reaches the session, and closing it puts you straight back in the terminal, ready to type. Ctrl+K still goes to the terminal, so on Windows or Linux click the search box instead." }
+  ]
+}

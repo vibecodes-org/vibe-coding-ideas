@@ -3,12 +3,13 @@
 // The search control in the top bar: the box, the magnifying-glass buttons and
 // the Cmd/Ctrl+K shortcut. All of them open the same window.
 
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
+import { isTerminalInput } from "@/lib/terminal/search-shortcut";
 import { cn } from "@/lib/utils";
 
 const GlobalSearchDialog = dynamic(
@@ -103,12 +104,27 @@ export function GlobalSearch({
   onOpenChange: (open: boolean) => void;
   onOpenResult: OpenResult;
 }) {
+  // The terminal the search was opened from, until its window has gone again.
+  const fromTerminalRef = useRef<HTMLElement | null>(null);
+
   useKeyboardShortcut(
     "mod+k",
-    useCallback(() => {
-      if (document.querySelector(OPEN_DIALOG)) return;
-      onOpenChange(true);
-    }, [onOpenChange])
+    useCallback(
+      (event) => {
+        if (document.querySelector(OPEN_DIALOG)) return;
+        if (isTerminalInput(event.target)) {
+          // The last window is still fading out, and would not take the keyboard.
+          if (fromTerminalRef.current) return;
+          // The window can take a moment to arrive. Take the keyboard off the
+          // terminal now, so what is typed meanwhile never reaches the session.
+          fromTerminalRef.current = event.target;
+          event.target.blur();
+        }
+        onOpenChange(true);
+      },
+      [onOpenChange]
+    ),
+    { inTerminal: true }
   );
 
   // The window's code is fetched the first time it is opened.
@@ -116,6 +132,12 @@ export function GlobalSearch({
   if (open && !opened) setOpened(true);
 
   return opened ? (
-    <GlobalSearchDialog userId={userId} open={open} onOpenChange={onOpenChange} onOpenResult={onOpenResult} />
+    <GlobalSearchDialog
+      userId={userId}
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenResult={onOpenResult}
+      fromTerminalRef={fromTerminalRef}
+    />
   ) : null;
 }

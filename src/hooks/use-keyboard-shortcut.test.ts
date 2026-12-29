@@ -2,11 +2,20 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { useKeyboardShortcut } from "./use-keyboard-shortcut";
 
-function fireKeydown(opts: { key: string; metaKey?: boolean; ctrlKey?: boolean; target?: HTMLElement }) {
+function fireKeydown(opts: {
+  key: string;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  target?: HTMLElement;
+}) {
   const event = new KeyboardEvent("keydown", {
     key: opts.key,
     metaKey: opts.metaKey ?? false,
     ctrlKey: opts.ctrlKey ?? false,
+    altKey: opts.altKey ?? false,
+    shiftKey: opts.shiftKey ?? false,
     bubbles: true,
     cancelable: true,
   });
@@ -157,5 +166,58 @@ describe("useKeyboardShortcut", () => {
 
     expect(handler).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
+  });
+
+  describe("in the in-app terminal", () => {
+    function terminalInput() {
+      const textarea = document.createElement("textarea");
+      textarea.className = "xterm-helper-textarea";
+      return document.body.appendChild(textarea);
+    }
+
+    it.each(["k", "K"])("fires on Cmd+%s when asked to work in the terminal", (key) => {
+      const handler = vi.fn();
+      renderHook(() => useKeyboardShortcut("mod+k", handler, { inTerminal: true }));
+
+      const event = fireKeydown({ key, metaKey: true, target: terminalInput() });
+
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it.each([
+      ["Ctrl+K", { ctrlKey: true }],
+      ["Ctrl+Cmd+K", { ctrlKey: true, metaKey: true }],
+      ["Cmd+Shift+K", { metaKey: true, shiftKey: true }],
+      ["Cmd+Option+K", { metaKey: true, altKey: true }],
+    ])("leaves %s to the terminal", (_name, mods) => {
+      const handler = vi.fn();
+      renderHook(() => useKeyboardShortcut("mod+k", handler, { inTerminal: true }));
+
+      const event = fireKeydown({ key: "k", ...mods, target: terminalInput() });
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it("still ignores other text boxes", () => {
+      const handler = vi.fn();
+      renderHook(() => useKeyboardShortcut("mod+k", handler, { inTerminal: true }));
+
+      const comment = document.body.appendChild(document.createElement("textarea"));
+      const event = fireKeydown({ key: "k", metaKey: true, target: comment });
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it("leaves a shortcut that did not ask, such as Cmd+B, to the terminal", () => {
+      const handler = vi.fn();
+      renderHook(() => useKeyboardShortcut("mod+b", handler));
+
+      fireKeydown({ key: "b", metaKey: true, target: terminalInput() });
+
+      expect(handler).not.toHaveBeenCalled();
+    });
   });
 });

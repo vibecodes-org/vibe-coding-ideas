@@ -2,7 +2,7 @@
 
 // The search window: my boards, ideas and cards, as I type.
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { usePathname } from "next/navigation";
 import { Command as CommandPrimitive } from "cmdk";
 import { Archive, ArrowRight, Lightbulb, Search, SquareKanban, X } from "lucide-react";
@@ -37,16 +37,35 @@ function firstValue({ boards, ideas, cards }: SearchResults): string {
   return PUBLIC_VALUE;
 }
 
+/**
+ * Escape held a little too long would repeat into the terminal that just got
+ * the keyboard back, and interrupt its agent. The next real key press ends this.
+ */
+function dropHeldEscape() {
+  function drop(event: globalThis.KeyboardEvent) {
+    if (event.key === "Escape" && event.repeat) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    } else {
+      window.removeEventListener("keydown", drop, true);
+    }
+  }
+  window.addEventListener("keydown", drop, true);
+}
+
 export function GlobalSearchDialog({
   userId,
   open,
   onOpenChange,
   onOpenResult,
+  fromTerminalRef,
 }: {
   userId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onOpenResult: OpenResult;
+  /** The terminal Cmd+K was pressed in, if any. Cleared once this window has gone. */
+  fromTerminalRef: RefObject<HTMLElement | null>;
 }) {
   // Each opening starts empty, even if the last one is still fading out.
   const [opening, setOpening] = useState({ open, count: 0 });
@@ -54,6 +73,14 @@ export function GlobalSearchDialog({
 
   const returnFocusTo = useRef<HTMLElement | null>(null);
   const leaving = useRef(false);
+
+  // A terminal gets the keyboard back at once, not after the fade-out, or the
+  // first letters typed into it would be lost.
+  useEffect(() => {
+    if (open || leaving.current || !fromTerminalRef.current) return;
+    fromTerminalRef.current.focus({ preventScroll: true });
+    dropHeldEscape();
+  }, [open, fromTerminalRef]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -68,7 +95,8 @@ export function GlobalSearchDialog({
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           // After choosing a result, focus belongs to where we went.
-          if (!leaving.current) returnFocusTo.current?.focus();
+          if (!leaving.current) (fromTerminalRef.current ?? returnFocusTo.current)?.focus({ preventScroll: true });
+          fromTerminalRef.current = null;
         }}
       >
         <DialogTitle className="sr-only">Search</DialogTitle>

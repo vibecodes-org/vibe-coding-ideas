@@ -22,7 +22,7 @@ Full plan: the Plan step's write-up on the card. Mock: `docs/universal-search-mo
 - Over half the owner's cards are archived (2,403 of 4,054 on 28 Dec 2026), so leaving them out would look broken.
 - Browser query, not a server action: actions run one at a time and can't be cancelled as you type.
 - Idle state is a hint, not recent boards: Cmd/Ctrl+B already does recents, and card 71f71404 cut how often that list is fetched to save database traffic.
-- Shortcut is ignored in text boxes, which also protects typing in the in-app terminal (its input is a textarea).
+- Shortcut is ignored in text boxes. (Until stage 4 this included the in-app terminal, whose input is a textarea. Since then ⌘K works there; Ctrl+K and every other text box are unchanged.)
 
 ## Ruled out
 - Text index or migration: a two-word search over 4,054 cards took 191 ms, one word 94 ms (28 Dec 2026, read-only).
@@ -105,7 +105,7 @@ Ruled out:
 - Limiting the Ideas page to public ideas always: people find their own private ideas there.
 
 Left alone: `mcp-server/src/tools/bots.ts` drops `.,()` from its search text rather than breaking; a fourth place, outside what was agreed.
-Live checks that cannot be done safely: pressing Cmd+K inside a running terminal (counts as typing into it); a completed project (none exists on production).
+Live checks that cannot be done safely: pressing Cmd+K inside a running terminal (counts as typing into it; stage 4 did this with a separate test terminal); a completed project (none exists on production).
 
 ### As built (28 Dec 2026)
 All three as planned. Choices and findings:
@@ -155,3 +155,50 @@ As planned, no database change. Choices and findings:
 - Browser tests (`e2e/ideas/feed-filters.spec.ts`) hold the save for a second, so the old code fails every time instead of about half. Each test makes its own account: the choice is remembered on the account, and tests run side by side. The sign-in cookie code moved out of `global-setup.ts` to share it.
 - Quick clicking, 0.1 / 0.5 / 1 s apart with replies taking 0.35 s, three goes each: 17 of 18 cases right, 13 of 18 before. The one left is a tab, then the sort 0.1 s later: neither happens until the next press. Same before this change, and the Next.js fault described under stage 2. New: that next press now brings back both choices, where they used to be lost.
 - The "Public only" limit has only ever applied on All Ideas, so its label does not show on the other tabs even when the address names it.
+
+## Stage 4: Cmd+K from the in-app terminal (approved 29 Dec 2026)
+Branch `fix/4adddb9c-search-stage-4`, from `master` at 917f16d1. No database change, no change of look.
+
+### Approved (Nick, 29 Dec 2026)
+1. Cmd+K opens the search while the terminal has the keyboard, and nothing is typed into the session.
+2. Closing the search puts the keyboard back in the terminal, ready to type.
+3. Ctrl+K still goes to the terminal, so Windows and Linux users click the search box when they are in it.
+4. Other text boxes stay as they are: Cmd+K does nothing there.
+
+This replaces, for the terminal only, stage 1's "ignored in text boxes".
+
+### Cause
+- The terminal takes its typing through a hidden textarea (`xterm-helper-textarea`). `use-keyboard-shortcut.ts` ignores every textarea, so Cmd+K was dropped. The terminal sent nothing for it either, so the key did nothing at all.
+- The rule dates from the Cmd+B board switcher (c57fd5fe, 7 May 2026). Search took it over on the day it shipped (89a2515b, 28 Dec 2026), so Cmd+K has never worked there. It was a choice, not a slip.
+- Cmd+B has the same cause. Not in the plan, so unchanged.
+
+### The guard, written before any code
+Rule: from a terminal, only Cmd+K alone (no Ctrl, Option or Shift) opens the search. Neither that key, nor anything typed from then until the search is closed, may reach the session. Every other key reaches it exactly as before.
+
+Must hold against:
+- Ctrl+K, Ctrl+Cmd+K, Cmd+Shift+K, Cmd+Option+K, Caps Lock.
+- Typing at once: the search window's code is fetched on first use, so there is a gap before it appears. The terminal must give up the keyboard on the key press, not when the window arrives.
+- Holding the keys down or pressing them twice, before and after the window appears.
+- The Escape that closes the search: it must not reach the session, where it would interrupt the agent.
+- Another window already open: nothing opens, and the terminal keeps the keyboard.
+- Split view: the keyboard returns to the half it came from.
+- Other boxes in the terminal bar (renaming a tab): ordinary text boxes, so nothing happens.
+
+Out of scope, accepted:
+- A program that asks to be told when its terminal gains or loses the keyboard is told, as it already is on any click elsewhere. That is not typing.
+- Letters half-composed in a Japanese or Chinese keyboard when Cmd+K is pressed.
+- The pop-out terminal window: it has no top bar, so no search.
+- Someone who has set their browser or Mac to use Cmd+K for something else; the page never sees the key.
+
+Can the check be complete? The key test is: one key and four modifier keys, every case can be listed. "Nothing leaks" cannot be proved for every timing; it rests on the terminal not having the keyboard, which is checked in a real browser with a slowed-down window.
+
+### As built (29 Dec 2026)
+As planned. Choices and findings:
+- The key test lives in `src/lib/terminal/search-shortcut.ts`, used by both sides: the terminal (`use-terminal-session.ts`) sends nothing for it, and `use-keyboard-shortcut.ts` lets it through only when asked (`inTerminal`, used by the search alone). A test opens a real xterm to prove the class name the check relies on.
+- The terminal gives up the keyboard on the key press (`global-search.tsx`), not when the window appears. With the window's code held back 1.5 s, letters typed meanwhile went nowhere.
+- The keyboard goes back the moment the search closes, not after its 0.2 s fade. The first version waited, and "hello" typed straight after Escape lost letters.
+- An Escape held down a little too long is dropped until the next real key press. Otherwise its repeats would reach the terminal and interrupt the agent.
+- Cmd+K again during the 0.2 s fade does nothing and the terminal keeps the keyboard. The window is still on its way out and would not take the typing.
+- Choosing a result does not send the keyboard back: it belongs to what was opened, as from anywhere else.
+- Opening the search by clicking its box from the terminal still puts the keyboard on the box afterwards, not in the terminal. The plan covers Cmd+K only.
+- Checked in a separate test terminal that records every byte it is sent: split view both halves, read-only, a dropped connection with the search open, chat, tab rename, board search and comment boxes, a card open on top, 375 and 1280 wide.
