@@ -25,7 +25,7 @@ const PAGE_SIZE = 10;
 export default async function FeedPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sort?: string; q?: string; tag?: string; status?: string; page?: string; view?: string }>;
+  searchParams: Promise<{ sort?: string; q?: string; tag?: string; status?: string; page?: string; view?: string; visibility?: string }>;
 }) {
   const params = await searchParams;
   const { user, supabase } = await requireAuth();
@@ -51,6 +51,8 @@ export default async function FeedPage({
     (params.view as "all" | "mine" | "collaborating") ||
     (savedPreferences.view as "all" | "mine" | "collaborating") ||
     "all";
+  // From "Search public ideas" in the top bar. Only for this visit, never saved.
+  const publicOnly = params.visibility === "public" && view === "all";
   const page = Math.max(1, parseInt(params.page || "1", 10));
 
   // For "collaborating" view, fetch idea IDs where user is a collaborator
@@ -83,6 +85,10 @@ export default async function FeedPage({
     } else {
       query = query.in("id", collaboratingIdeaIds);
     }
+  }
+
+  if (publicOnly) {
+    query = query.eq("visibility", "public");
   }
 
   // Search filter
@@ -142,8 +148,10 @@ export default async function FeedPage({
 
   // Get all unique tags for the filter and task counts
   const ideaIds = (ideas ?? []).map((i) => i.id);
+  // The tag buttons come from the ideas the list can show.
+  const tagsQuery = supabase.from("ideas").select("tags");
   const [allIdeasResult, taskCountsResult, latestDiscussionsResult] = await Promise.all([
-    supabase.from("ideas").select("tags"),
+    publicOnly ? tagsQuery.eq("visibility", "public") : tagsQuery,
     ideaIds.length > 0
       ? fetchAllRows((from, to) =>
           supabase
@@ -189,6 +197,7 @@ export default async function FeedPage({
         currentTag={tag}
         currentStatus={status}
         currentView={view}
+        publicOnly={publicOnly}
         currentPage={page}
         totalPages={totalPages}
         allTags={allTags}

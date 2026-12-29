@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isExplicitCardNumber, parseCardNumber } from "@/lib/card-number";
 import { chunkIds, fetchAllRows } from "@/lib/db-helpers";
+import { likePattern, orContains } from "@/lib/text-filter";
 import type { Database } from "@/types/database";
 
 type Client = SupabaseClient<Database>;
@@ -40,19 +41,9 @@ export function parseGlobalQuery(raw: string): ParsedQuery {
   return { kind: "text", text, words, number };
 }
 
-/**
- * A "contains this" pattern that reads the word as plain text. The database
- * treats `*` as "anything" whatever we do, so it becomes "any one character".
- */
-export function likePattern(word: string): string {
-  return `%${word.replace(/[\\%_]/g, (m) => `\\${m}`).replace(/\*/g, "_")}%`;
-}
-
 /** Filter for `.or()`: the word is in the title or the description. */
 export function orTitleDescription(word: string): string {
-  // Quoted, so commas and brackets in the word stay part of the word.
-  const value = `"${likePattern(word).replace(/[\\"]/g, (m) => `\\${m}`)}"`;
-  return `title.ilike.${value},description.ilike.${value}`;
+  return orContains(["title", "description"], word);
 }
 
 /** Same matching as the database, to tell a title match from a description one. */

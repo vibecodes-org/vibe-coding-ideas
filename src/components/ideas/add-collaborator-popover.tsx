@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { createClient } from "@/lib/supabase/client";
 import { addCollaborator } from "@/actions/collaborators";
+import { orContains } from "@/lib/text-filter";
 import { getInitials } from "@/lib/utils";
 import type { User } from "@/types";
 
@@ -61,7 +62,7 @@ export function AddCollaboratorPopover({
     const timer = setTimeout(async () => {
       setIsSearching(true);
       const excludeIds = [authorId, ...existingCollaboratorIds, ...addedIds];
-      const searchTerm = `%${query.trim().replace(/^@/, "")}%`;
+      const typed = query.trim().replace(/^@/, "");
 
       // Column list, not select("*") — only id/full_name/avatar_url/email are
       // rendered in the results list; is_bot is selected because it's used as
@@ -70,7 +71,7 @@ export function AddCollaboratorPopover({
       const { data } = await supabase
         .from("users")
         .select("id, full_name, avatar_url, email, is_bot")
-        .or(`full_name.ilike.${searchTerm},email.ilike.${searchTerm}`)
+        .or(orContains(["full_name", "email"], typed))
         .not("id", "in", `(${excludeIds.join(",")})`)
         .eq("is_bot", false)
         .limit(5);

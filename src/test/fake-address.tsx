@@ -60,20 +60,26 @@ function Screen({ nav, page }: { nav: Nav; page: (params: URLSearchParams) => Re
   return <Params value={nav.params}>{page(nav.params)}</Params>;
 }
 
-function Address({ url, page }: { url: string; page: (params: URLSearchParams) => ReactNode }) {
+type Page = (params: URLSearchParams) => ReactNode;
+
+function Address({ url, page, layout }: { url: string; page: Page; layout?: ReactNode }) {
   const [nav, set] = useState<Nav>(() => ({ params: paramsOf(url) }));
   useLayoutEffect(() => {
     setNav = set;
   }, []);
   return (
-    <Suspense fallback={null}>
-      <Screen nav={nav} page={page} />
-    </Suspense>
+    <>
+      {layout}
+      <Suspense fallback={null}>
+        <Screen nav={nav} page={page} />
+      </Suspense>
+    </>
   );
 }
 
-export function renderAt(url: string, page: (params: URLSearchParams) => ReactNode) {
+/** `layout` is what stays on screen around the page, such as the top bar. */
+export function renderAt(url: string, page: Page, layout?: ReactNode) {
   pushes.length = 0;
   push.mockClear();
-  return render(<Address url={url} page={page} />);
+  return render(<Address url={url} page={page} layout={layout} />);
 }
