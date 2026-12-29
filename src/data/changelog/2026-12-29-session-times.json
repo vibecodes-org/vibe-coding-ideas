@@ -1,0 +1,6 @@
+{
+  "title": "You can always see when a terminal session ended",
+  "items": [
+    { "type": "fix", "description": "In the list of terminal sessions, the time a session started or ended now comes first on its line and is never cut off. Before, a long folder path could hide it. When there isn't room, only the folder is shortened, and you can hover over it to see all of it." }
+  ]
+}
