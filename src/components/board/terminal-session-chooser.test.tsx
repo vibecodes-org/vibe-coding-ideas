@@ -302,7 +302,7 @@ describe("TerminalSessionChooser", () => {
     expect(screen.queryByText(/Can.t resume/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
     // No cwd-having rows either → the whole section is gone, header included.
-    expect(screen.queryByText("Recent — this board (ended in the last 48h)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recent — this board (ended in the last 14 days)")).not.toBeInTheDocument();
   });
 
   it("Recent list: excludes a no-cwd row while still including one that DOES have a folder", () => {
@@ -341,7 +341,7 @@ describe("TerminalSessionChooser", () => {
     );
     // Section renders (at least one visible row) and shows only the
     // cwd-having one.
-    expect(screen.getByText("Recent — this board (ended in the last 48h)")).toBeInTheDocument();
+    expect(screen.getByText("Recent — this board (ended in the last 14 days)")).toBeInTheDocument();
     expect(screen.getByText(/~\/projects\/vibecodes/)).toBeInTheDocument();
     expect(screen.queryByText(/no recorded folder/)).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Resume" })).toHaveLength(1);
@@ -373,7 +373,7 @@ describe("TerminalSessionChooser", () => {
         onStartNew={vi.fn()}
       />,
     );
-    expect(screen.queryByText("Recent — this board (ended in the last 48h)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recent — this board (ended in the last 14 days)")).not.toBeInTheDocument();
   });
 
   it("Recent row with a tracked claudeSessionId: the confirm copy promises the EXACT conversation (rework 5)", () => {
@@ -880,9 +880,9 @@ describe("TerminalSessionChooser", () => {
       const headings = screen.getAllByText(/^Running now|^Recent —/);
       expect(headings.map((h) => h.textContent)).toEqual([
         "Running now — this board",
-        "Recent — this board (ended in the last 48h)",
+        "Recent — this board (ended in the last 14 days)",
         "Running now — other boards",
-        "Recent — other boards (ended in the last 48h)",
+        "Recent — other boards (ended in the last 14 days)",
       ]);
     });
 
@@ -916,7 +916,28 @@ describe("TerminalSessionChooser", () => {
         />,
       );
       expect(screen.queryByText(/Recent — this board/)).not.toBeInTheDocument();
-      expect(screen.getByText("Recent — other boards (ended in the last 48h)")).toBeInTheDocument();
+      expect(screen.getByText("Recent — other boards (ended in the last 14 days)")).toBeInTheDocument();
+    });
+
+    // Card 93f562ae: the other boards share one set of places, so say when some are left out.
+    it("says so when other boards have more finished sessions than it shows, and not when they don't", () => {
+      const shown = [{ ...recentRow, sid: "recent-elsewhere-1" }];
+      const chooser = (recent: ChooserSections["recent"]) => (
+        <TerminalSessionChooser
+          sections={sections({ recent, recentElsewhere: shown })}
+          onReconnectHere={vi.fn()}
+          onOpenBoardAndReconnect={vi.fn()}
+          onResume={vi.fn()}
+          onStartNew={vi.fn()}
+        />
+      );
+      const { rerender } = render(chooser([...shown, { ...recentRow, sid: "left-out" }]));
+      expect(screen.getByText("Showing the newest 1 from other boards. Open a board to see its own list.")).toBeInTheDocument();
+      rerender(chooser(shown));
+      expect(screen.queryByText(/Showing the newest/)).not.toBeInTheDocument();
+      // A session with no folder is never shown anywhere, so it isn't "left out".
+      rerender(chooser([...shown, { ...recentRow, sid: "no-folder", cwd: null }]));
+      expect(screen.queryByText(/Showing the newest/)).not.toBeInTheDocument();
     });
   });
 });

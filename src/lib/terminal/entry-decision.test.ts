@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { decideEntryBehaviour, hasSessionChoice, type EntryRegistryRow } from "./entry-decision";
 import { SNAPSHOT_FRESHNESS_MS } from "./session-snapshot";
-import { RECENT_WINDOW_MS } from "./chooser-data";
+import { LAUNCH_ASK_WINDOW_MS } from "./chooser-data";
 
 const NOW = Date.parse("2026-07-20T12:00:00.000Z");
 
@@ -52,7 +52,7 @@ describe("decideEntryBehaviour", () => {
         sid: "ended-1",
         status: "ended",
         cwd: null,
-        endedAt: new Date(NOW - RECENT_WINDOW_MS - 1000).toISOString(),
+        endedAt: new Date(NOW - LAUNCH_ASK_WINDOW_MS - 1000).toISOString(),
       }),
     ];
     expect(decideEntryBehaviour(rows, [], NOW)).toEqual({ kind: "empty-launch" });
@@ -64,10 +64,25 @@ describe("decideEntryBehaviour", () => {
         sid: "ended-1",
         status: "ended",
         cwd: "~/projects/a",
-        endedAt: new Date(NOW - RECENT_WINDOW_MS - 1000).toISOString(),
+        endedAt: new Date(NOW - LAUNCH_ASK_WINDOW_MS - 1000).toISOString(),
       }),
     ];
     expect(decideEntryBehaviour(rows, [], NOW)).toEqual({ kind: "empty-launch" });
+  });
+
+  // Card 93f562ae: the list went from 48h to 14 days; opening a terminal must
+  // not start asking about sessions it used to pass over.
+  it("empty-launch when every ended session is 3 to 13 days old, although the list shows them", () => {
+    const rows = [3, 7, 13].map((days) =>
+      row({
+        sid: `ended-${days}`,
+        status: "ended",
+        cwd: "~/projects/a",
+        endedAt: new Date(NOW - days * 24 * 60 * 60_000).toISOString(),
+      }),
+    );
+    expect(decideEntryBehaviour(rows, [], NOW)).toEqual({ kind: "empty-launch" });
+    expect(hasSessionChoice(rows, new Set(), NOW)).toBe(false);
   });
 
   it("instant-continue when a fresh snapshot's sid is a live, owned row", () => {
@@ -148,7 +163,7 @@ describe("hasSessionChoice (card fb854f9e)", () => {
     expect(hasSessionChoice([ended("e", 60_000)], none, NOW)).toBe(true);
   });
   it("false for a session that ended more than 48h ago", () => {
-    expect(hasSessionChoice([ended("e", RECENT_WINDOW_MS + 1000)], none, NOW)).toBe(false);
+    expect(hasSessionChoice([ended("e", LAUNCH_ASK_WINDOW_MS + 1000)], none, NOW)).toBe(false);
   });
   it("true when an open-here session has recently ended (resumable)", () => {
     expect(hasSessionChoice([ended("a", 60_000)], new Set(["a"]), NOW)).toBe(true);

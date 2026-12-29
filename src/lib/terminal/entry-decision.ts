@@ -10,7 +10,7 @@
 //   2. chooser           — any other live session, or any recent (≤48h)
 //      ended session exists → render the chooser, mint nothing until a
 //      click.
-//   3. empty-launch      — nothing live or recent anywhere → today's
+//   3. empty-launch      — nothing live, or ended in the last 48h, anywhere → today's
 //      unchanged open→launch behaviour (F1: "there is nothing to choose
 //      between, and this is explicitly fine").
 //
@@ -24,7 +24,7 @@
 // ended row with no recorded folder still routes to `chooser` (it just can't
 // offer Resume there — see chooser-data.ts's matching fix).
 
-import { RECENT_WINDOW_MS } from "./chooser-data";
+import { LAUNCH_ASK_WINDOW_MS, endedWithin } from "./chooser-data";
 import { isSnapshotFresh } from "./session-snapshot";
 
 /** The minimal per-row shape this decision needs — a subset of ChooserRegistryRow. */
@@ -45,19 +45,16 @@ export type EntryDecision =
   | { kind: "chooser" }
   | { kind: "empty-launch" };
 
+// 48h on purpose, although the list itself goes back 14 days (card 93f562ae):
+// showing older sessions must not make opening a terminal stop to ask more often.
 function isRecentEnded(row: EntryRegistryRow, nowMs: number): boolean {
-  if (row.status !== "ended") return false;
-  if (!row.endedAt) return false;
-  const t = Date.parse(row.endedAt);
-  if (Number.isNaN(t)) return false;
-  const age = nowMs - t;
-  return age >= 0 && age <= RECENT_WINDOW_MS;
+  return row.status === "ended" && endedWithin(row.endedAt, LAUNCH_ASK_WINDOW_MS, nowMs);
 }
 
 /**
  * `rows` — every one of the caller's registry rows (active + recently-ended,
- * exactly what the extended list route returns; see chooser-data.ts for the
- * shared 48h/cwd rules this mirrors). `snapshotInfos` — this tab's own
+ * exactly what the extended list route returns: ended rows go back 14 days, and
+ * only those within `LAUNCH_ASK_WINDOW_MS` count here). `snapshotInfos` — this tab's own
  * `vc:term:snap:<sid>` metadata for EVERY sid the tab holds (see
  * session-snapshot.ts's `readTabSids`), in attach order; empty when nothing
  * was ever saved in this tab.

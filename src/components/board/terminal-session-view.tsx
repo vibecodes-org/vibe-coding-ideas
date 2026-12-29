@@ -242,7 +242,7 @@ interface TerminalSessionViewProps {
   onResumeEndedSession?: (payload: BrowserLaunchPayload, sid: string | null) => void;
   /**
    * Opens the dock's full session CHOOSER — live sessions AND the "Recent —
-   * ended in the last 48h" rows you can resume. Rendered as a small tertiary
+   * ended in the last 14 days" rows you can resume. Rendered as a small tertiary
    * link under the ended-panel's button row: a user staring at one ended
    * session had no way to see their other live/recent ones.
    *
