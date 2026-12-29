@@ -193,6 +193,7 @@ import {
   isLiveTabStatus,
   openTabsBySid,
   deriveTabLabel,
+  syncEntriesFromRegistry,
   findPristineSlot,
   findReclaimableEndedSlot,
   findReclaimableEndedSlotByKey,
@@ -734,7 +735,10 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // checking…" and blocks the seed effect the same way an in-flight fetch
   // does; a stale array from an earlier successful load just keeps showing
   // what we last knew) rather than lying that we confirmed empty.
-  const refreshRegistry = useCallback(async () => {
+  // `quiet`: a refresh the user didn't ask for and doesn't depend on (a session
+  // just named itself). A failure is logged, never a pop-up; the next ordinary
+  // refresh picks the name up.
+  const refreshRegistry = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     let lastErr: unknown;
     for (const delay of REGISTRY_RETRY_DELAYS_MS) {
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
@@ -751,6 +755,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     logger.error("Terminal registry fetch failed after retries", {
       error: lastErr instanceof Error ? lastErr.message : String(lastErr),
     });
+    if (quiet) return;
     // Same retry-affordance idiom as the reattach failure toast below
     // (`Couldn't reconnect…` action: Retry) — never silently strand the user
     // on a registry we couldn't confirm.
@@ -763,6 +768,18 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   useEffect(() => {
     void refreshRegistry();
   }, [refreshRegistry]);
+
+  // Card e90cd22f: a session named itself. The signal carries no name; the
+  // list does. Declared here so every tab and popped-out window shares it.
+  const refreshNames = useCallback(() => void refreshRegistry({ quiet: true }), [refreshRegistry]);
+
+  // Every list refresh also brings each open tab's name up to date. Only the
+  // label fields of the tab's entry change, so the terminal, an open rename
+  // box and an armed "End session?" are left alone.
+  useEffect(() => {
+    if (registryRows === null) return;
+    setSessions((prev) => syncEntriesFromRegistry(prev, registryRows, (s) => summariesRef.current[s.key]?.sessionId));
+  }, [registryRows]);
 
   // Sleep/resume routing fix (card dccd6c95, wake recheck): recompute which
   // open tabs the registry now says are `ended` any time either side
@@ -1104,11 +1121,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // callable from event handlers without becoming a dependency that forces
   // them to rebind on every session/summary change.
   //
-  // Board-switch UX fix (task b70bcbeb): the idea title fed into
-  // `deriveTabLabel` is now the entry's OWN board (`resolveTabBoardIdentity`)
-  // — never this dock's live `ideaTitle` prop, which reflects whichever
-  // board is CURRENTLY being viewed and would otherwise silently relabel a
-  // live tab the instant the user navigates elsewhere.
+  // Board-switch UX fix (task b70bcbeb): whether the board is known comes from
+  // the entry's OWN board (`resolveTabBoardIdentity`), never this dock's live
+  // `ideaTitle` prop, which reflects whichever board is CURRENTLY being viewed.
   const labelFor = useCallback(
     (key: string | null): string => {
       if (!key) return "";
@@ -1117,9 +1132,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       const identity = resolveTabBoardIdentity(entry, ideaId, ideaTitle);
       return deriveTabLabel({
         displayName: entry.displayName,
+        autoName: entry.autoName,
         taskTitle: entry.taskTitle,
-        ideaTitle: identity.ideaTitle,
-        sessionId: summariesRef.current[key]?.sessionId ?? null,
+        startedAt: entry.startedAt,
         boardKnown: identity.boardKnown,
       });
     },
@@ -1703,9 +1718,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         : { ideaTitle, boardKnown: true, isOtherBoard: false };
       const label = deriveTabLabel({
         displayName: entry?.displayName,
+        autoName: entry?.autoName,
         taskTitle: entry?.taskTitle,
-        ideaTitle: boardIdentity.ideaTitle,
-        sessionId: summary.sessionId,
+        startedAt: entry?.startedAt,
         boardKnown: boardIdentity.boardKnown,
       });
       const ownIdeaTitle = boardIdentity.ideaTitle ?? "Board not recorded";
@@ -1781,6 +1796,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         // reattach automatically.
         onReattach: (stashedBuffer) => applyBufferAndReattach(key, stashedBuffer),
         onReturnToDock: () => bringBackToDock(key, true),
+        onRefreshNames: refreshNames,
       });
 
       posthogRef.current?.capture("terminal_popout_used", { origin: entry?.origin ?? "toolbar" });
@@ -1917,9 +1933,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         : { ideaTitle, boardKnown: true };
       const stillCalled = deriveTabLabel({
         displayName: previous,
+        autoName: entry?.autoName,
         taskTitle: entry?.taskTitle,
-        ideaTitle: boardIdentity.ideaTitle,
-        sessionId: sid,
+        startedAt: entry?.startedAt,
         boardKnown: boardIdentity.boardKnown,
       });
       toast.error(`Couldn't rename the session — it's still called "${stillCalled}".`, {
@@ -2019,6 +2035,8 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                 // silently keeping a stale custom rename from its dead
                 // session.
                 displayName: payload?.displayName,
+                autoName: payload?.autoName,
+                startedAt: Date.now(),
                 ideaId: payload?.ideaId ?? ideaId,
                 // Board-switch UX fix (task b70bcbeb): captured alongside
                 // `ideaId` above, at the same instant — a launch/resume
@@ -2061,6 +2079,8 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                 taskId: payload?.taskId,
                 taskTitle: payload?.taskTitle,
                 displayName: payload?.displayName,
+                autoName: payload?.autoName,
+                startedAt: Date.now(),
                 // Cross-board resume fix: resolves to a concrete idea even
                 // when the payload doesn't specify one (board/task launches
                 // always mean "here") — see SessionEntry.ideaId's doc.
@@ -2085,6 +2105,8 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       taskId: payload?.taskId,
       taskTitle: payload?.taskTitle,
       displayName: payload?.displayName,
+      autoName: payload?.autoName,
+      startedAt: Date.now(),
       ideaId: payload?.ideaId ?? ideaId,
       // Board-switch UX fix (task b70bcbeb): see the reclaim branch's
       // identical comment above.
@@ -2343,6 +2365,11 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         cwd?: string | null;
         claudeSessionId?: string | null;
         displayName?: string | null;
+        /** Card e90cd22f: the rest of what names the tab. */
+        autoName?: string | null;
+        taskId?: string | null;
+        taskTitle?: string | null;
+        createdAt?: string;
         /** Terminal P2 (E2EE) — base64 256-bit session key, browser-side only. */
         sessionKey?: string;
         /** Codex support (FR-5): the row's agent, so the rebuilt tab keeps its
@@ -2396,15 +2423,16 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       const entry: SessionEntry = {
         key: pristineKey ?? freshSessionKey(),
         origin: "reconnect",
-        taskId: undefined,
-        taskTitle: undefined,
-        // Card 3bf262ac AC 3: a reload-reattached (or manually reconnected)
-        // live tab shows its custom name — the registry row's own
-        // display_name, forwarded by the reattach route. Unlike taskId/
-        // taskTitle just above (deliberately NOT carried across a reattach —
-        // see this constant's own history), a rename is exactly what AC 3
-        // requires surviving a reload.
+        // A reload-reattached (or manually reconnected) tab keeps everything
+        // that names it, from the session's own row: the typed name (card
+        // 3bf262ac AC 3), the automatic name, the card and the start time
+        // (card e90cd22f). Carrying the card also means launching that card
+        // again finds this tab instead of starting a second session.
+        taskId: data.taskId ?? undefined,
+        taskTitle: data.taskTitle ?? undefined,
         displayName: data.displayName ?? undefined,
+        autoName: data.autoName ?? undefined,
+        startedAt: data.createdAt,
         // A reattach always runs already ON the row's own board — a
         // cross-board live row goes through handleChooserOpenBoardAndReconnect
         // (navigate first, `?reconnect=` picks it up here), never straight
@@ -2592,6 +2620,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       // renamed ended row's name rides the fresh mint Resume produces,
       // exactly like taskId/taskTitle already do.
       displayName: row.displayName ?? undefined,
+      autoName: row.autoName ?? undefined,
       ideaId: row.ideaId,
       // Codex support (FR-2/FR-5): Resume never shows the picker — it fires
       // with the ROW's own recorded agent, never a current picker value.
@@ -3319,6 +3348,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         onReconnect={handleMySessionsReconnect}
         onRenameSession={renameSession}
         triggerContainer={mergedRow ? mergedMySessionsSlot : barMySessionsSlot}
+        latestNames={registryRows}
       >
         <Button
           variant="ghost"
@@ -3600,9 +3630,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                 const boardIdentity = resolveTabBoardIdentity(entry, ideaId, ideaTitle);
                 const label = deriveTabLabel({
                   displayName: entry.displayName,
+                  autoName: entry.autoName,
                   taskTitle: entry.taskTitle,
-                  ideaTitle: boardIdentity.ideaTitle,
-                  sessionId: summary?.sessionId ?? null,
+                  startedAt: entry.startedAt,
                   boardKnown: boardIdentity.boardKnown,
                 });
                 const isActive = entry.key === activeKey;
@@ -4241,9 +4271,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             descriptor={descriptor}
             label={deriveTabLabel({
               displayName: entry.displayName,
+              autoName: entry.autoName,
               taskTitle: entry.taskTitle,
-              ideaTitle: boardIdentity.ideaTitle,
-              sessionId: summaries[entry.key]?.sessionId ?? null,
+              startedAt: entry.startedAt,
               boardKnown: boardIdentity.boardKnown,
             })}
             isActive={isEntryVisible}
@@ -4259,6 +4289,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             onRegisterActions={registerActions}
             onAnnounce={announce}
             onCapExceeded={openMySessions}
+            onSessionNamed={refreshNames}
             capList={
               summaries[entry.key]?.errorKind === "cap-reached" && capGroups.groups.length > 0
                 ? ({
@@ -4357,9 +4388,9 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
                     : { ideaTitle, boardKnown: true };
                   const dragLabel = deriveTabLabel({
                     displayName: entry?.displayName,
+                    autoName: entry?.autoName,
                     taskTitle: entry?.taskTitle,
-                    ideaTitle: dragBoardIdentity.ideaTitle,
-                    sessionId: summary?.sessionId ?? null,
+                    startedAt: entry?.startedAt,
                     boardKnown: dragBoardIdentity.boardKnown,
                   });
                   const dragMeta = tabStatusMeta(displayStatusFor(draggingKey));

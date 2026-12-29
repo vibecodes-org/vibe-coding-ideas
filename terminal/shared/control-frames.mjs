@@ -709,6 +709,27 @@ export function parseMsgCountFrame(text) {
   }
 }
 
+// SESSION-NAMED FRAME `{"t":"session-named"}`, bridge → browser TEXT frame (card
+// e90cd22f): the session has just given itself a name, so the page should
+// re-read the session list. The name is never in the frame: the relay can read
+// control frames.
+
+/** @returns {string} */
+export function encodeSessionNamedFrame() {
+  return JSON.stringify({ t: "session-named" });
+}
+
+/** @param {unknown} text @returns {boolean} */
+export function isSessionNamedFrame(text) {
+  if (typeof text !== "string" || text.length === 0 || text.length > 64) return false;
+  try {
+    const msg = JSON.parse(text);
+    return !!msg && typeof msg === "object" && msg.t === "session-named";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A list of machine names (a comma-separated query param, or an array from a
  * JSON body) → at most 5 sanitized, lower-cased, de-duplicated labels. Used to

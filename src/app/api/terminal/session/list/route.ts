@@ -72,7 +72,7 @@ export async function GET() {
     const { data: rows, error } = await supabase
       .from("terminal_sessions")
       .select(
-        "sid, idea_id, task_id, task_title, machine_label, cwd, claude_session_id, display_name, created_at, status, ended_at, agent",
+        "sid, idea_id, task_id, task_title, machine_label, cwd, claude_session_id, display_name, auto_name, created_at, status, ended_at, agent",
       )
       .eq("user_id", user.id)
       .or(`status.eq.active,ended_at.gte.${recentSince}`)
@@ -99,6 +99,7 @@ export async function GET() {
       cwd: row.cwd,
       claudeSessionId: row.claude_session_id,
       displayName: row.display_name,
+      autoName: row.auto_name,
       createdAt: row.created_at,
       status: row.status,
       endedAt: row.ended_at,

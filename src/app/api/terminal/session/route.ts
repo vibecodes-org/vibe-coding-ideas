@@ -36,7 +36,7 @@ import {
   rateLimitWindowStart,
 } from "@/lib/terminal/session-registry";
 import { reapExpiredSessions } from "@/lib/terminal/session-reap";
-import { normalizeDisplayNameInput } from "@/lib/terminal/display-name";
+import { cleanAutoName, normalizeDisplayNameInput } from "@/lib/terminal/display-name";
 import {
   getTerminalDailyBudget,
   getTerminalBudgetSoftPct,
@@ -87,6 +87,9 @@ const BodySchema = z.object({
   // string's UTF-16 length without doubling its code-point count) —
   // `normalizeDisplayNameInput` enforces the actual limit below.
   displayName: z.string().max(1000).optional(),
+  // The name the session gave itself (card e90cd22f): sent only by a resume,
+  // so the new row keeps it. Cleaned again before it is saved.
+  autoName: z.string().max(1000).optional(),
   // Card 0301fe8e (duplicate-conversation guard): the claude conversation an
   // exact-conversation Resume is about to `claude --resume`. Sent ONLY by the
   // resume flow (use-terminal-session.ts forwards the carried payload's
@@ -542,6 +545,7 @@ export async function POST(req: Request) {
       task_id: taskId ?? null,
       task_title: taskTitle ?? null,
       display_name: displayName !== undefined ? normalizeDisplayNameInput(displayName) : null,
+      auto_name: !setup && parsed.data.autoName !== undefined ? cleanAutoName(parsed.data.autoName) : null,
       // Card 0301fe8e: an exact-conversation Resume knows its conversation id
       // from the very first instant — stamp it now so the duplicate guard
       // above (and the chooser's live-conversation filter) see it immediately,

@@ -327,3 +327,67 @@ test("the launch note tells every agent how to post a picture, and the stable co
   }
   assert.match(buildMailScript(null), /picture\)/);
 });
+
+// ---- Card e90cd22f: a session names its own tab ----
+
+test("parseOutgoing reads name requests and refuses bad ones in plain words", () => {
+  assert.deepEqual(parseOutgoing("name\n\nEmpty cart fix"), { ok: true, cmd: "name", name: "Empty cart fix" });
+  assert.deepEqual(parseOutgoing("name\n\n  Menu: it's \"half\" $5  "), { ok: true, cmd: "name", name: "Menu: it's \"half\" $5" });
+  for (const empty of ["name", "name\n", "name\n\n", "name\n\n  \n "]) assert.match(parseOutgoing(empty).error, /Give the tab a name/);
+  assert.match(parseOutgoing(`name\n\n${"x".repeat(201)}`).error, /too long/);
+  assert.match(parseOutgoing("rm\n").error, /list, send, picture or name/);
+});
+
+test("the name command: words reach the handler exactly as typed, never the Mac app", skipWin, async () => {
+  const names = [];
+  const sent = [];
+  const box = createMailbox({
+    tmpRoot: tmpRoot(), pollMs: 20, send: (m) => (sent.push(m), true),
+    name: async (n) => (names.push(n), { status: "ok", body: "Named." }),
+  });
+  try {
+    const r = await run(box.scriptPath, ["name", "Empty cart fix"]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, "Named.\n");
+    await run(box.scriptPath, ["name", "List", "sharing"]); // forgotten quotes
+    await run(box.scriptPath, ["name", "it's $HOME `id` %s \\n; ls"]); // nothing in it is run or filled in
+    assert.deepEqual(names, ["Empty cart fix", "List sharing", "it's $HOME `id` %s \\n; ls"]);
+    assert.equal(sent.length, 0);
+    const bare = await run(box.scriptPath, ["name"]);
+    assert.equal(bare.code, 2);
+    assert.match(bare.stderr, /name "<2 or 3 words>"/);
+    const blank = await run(box.scriptPath, ["name", " "]);
+    assert.equal(blank.code, 1);
+    assert.match(blank.stdout, /Give the tab a name/);
+    assert.equal(names.length, 3);
+  } finally {
+    box.close();
+  }
+});
+
+test("a name that fails, throws or gets no answer says so and never hangs; no handler says it can't", skipWin, async () => {
+  const cases = [
+    [{ name: async () => ({ status: "error", body: "The name wasn't saved: this session has ended." }) }, /this session has ended/],
+    [{ name: async () => { throw new Error("SECRETNAME"); } }, /^The name wasn't saved\.\n$/],
+    [{ name: () => new Promise(() => {}), answerTimeoutMs: 50 }, /took too long/],
+    [{}, /can't name tabs/],
+  ];
+  for (const [opts, words] of cases) {
+    const box = createMailbox({ tmpRoot: tmpRoot(), pollMs: 20, send: () => true, ...opts });
+    try {
+      const r = await run(box.scriptPath, ["name", "Empty cart fix"]);
+      assert.equal(r.code, 1);
+      assert.match(r.stdout, words);
+      assert.doesNotMatch(r.stdout, /SECRETNAME/);
+    } finally {
+      box.close();
+    }
+  }
+});
+
+test("the launch note says how to name the tab, and that it's for the main session only", skipWin, () => {
+  for (const a of ["claude", "codex", "antigravity"]) {
+    assert.match(agentInstructions("/x/vibecodes-msg", a), /To name this session's own tab, run: \/x\/vibecodes-msg name "<2 or 3 plain words>"\. Only the main session does this, never a helper agent\./, a);
+  }
+  assert.match(buildMailScript(null), /name\)/);
+});

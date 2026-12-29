@@ -306,6 +306,25 @@ describe("createDockPopoutMessageHandler", () => {
     expect(onReattach).not.toHaveBeenCalled();
   });
 
+  it("reads the names again when the popped-out session names itself, and leaves the hand-off alone (card e90cd22f)", () => {
+    const channel = makeSpyChannel();
+    const setEntry = vi.fn();
+    const onReattach = vi.fn();
+    const onRefreshNames = vi.fn();
+    const handler = createDockPopoutMessageHandler({
+      getEntry: () => ({ channel, handshake: INITIAL_DOCK_HANDSHAKE_STATE }),
+      setEntry,
+      getPayload: () => PAYLOAD,
+      onReattach,
+      onRefreshNames,
+    });
+    handler({ data: { type: "refresh-names" } } as MessageEvent);
+    expect(onRefreshNames).toHaveBeenCalledTimes(1);
+    expect(setEntry).not.toHaveBeenCalled();
+    expect(onReattach).not.toHaveBeenCalled();
+    expect(channel.posted).toEqual([]);
+  });
+
   it("re-sends on a second (retried) ready — idempotent, not 'first one wins'", () => {
     const channel = makeSpyChannel();
     let entry: { channel: PopoutChannelLike; handshake: DockHandshakeState } | undefined = {

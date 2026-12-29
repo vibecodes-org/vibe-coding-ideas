@@ -981,4 +981,23 @@ describe("the tab name on a session's reply (card 1158 follow-up)", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(actions.getChatSessionNames).toHaveBeenCalledTimes(2);
   });
+
+  it("stops asking about a session that never gets a name, and picks up a later name with the next reply (e90cd22f)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    actions.getChatSessionNames.mockReset().mockResolvedValue({});
+    mount();
+    await flush();
+    await incoming({ ...row(30, "me"), posted_via: "ai_session", session_tool: "claude" } as never);
+    await flush();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(actions.getChatSessionNames).toHaveBeenCalledTimes(2);
+
+    actions.getChatSessionNames.mockResolvedValue({ m030: "List sharing", m031: "List sharing" });
+    await incoming({ ...row(31, "me"), posted_via: "ai_session", session_tool: "claude" } as never);
+    await flush();
+    expect(actions.getChatSessionNames).toHaveBeenCalledTimes(3);
+    expect(actions.getChatSessionNames.mock.lastCall?.[1]).toEqual(["m030", "m031"]);
+    expect(screen.getAllByText("· List sharing").length).toBeGreaterThan(0);
+    actions.getChatSessionNames.mockReset().mockResolvedValue({});
+  });
 });

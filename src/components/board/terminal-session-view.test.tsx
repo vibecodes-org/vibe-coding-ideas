@@ -624,7 +624,9 @@ describe("TerminalSessionView — same-owner takeover state", () => {
       expect(screen.getByText(/this board/)).toBeInTheDocument();
       expect(screen.getAllByText("open in this window")).toHaveLength(1);
       expect(screen.getAllByRole("button", { name: /^Reconnect:/ })).toHaveLength(2);
-      expect(screen.getAllByText("No card")).toHaveLength(3);
+      // Rows with no name read as when they started, never "No card" or a piece of the id.
+      expect(screen.getAllByText(/^Session · \d/)).toHaveLength(3);
+      expect(screen.queryByText("No card")).not.toBeInTheDocument();
       expect(screen.queryByText(/There's room now/)).not.toBeInTheDocument();
       expect(screen.queryByText(/End one from My sessions/)).not.toBeInTheDocument();
     });

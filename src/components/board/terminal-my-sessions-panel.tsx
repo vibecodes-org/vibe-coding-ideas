@@ -26,7 +26,6 @@ import {
 import { logger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
 import { formatSessionAge, formatSessionIdentity } from "@/lib/terminal/session-registry";
-import { isFallbackSessionName } from "@/lib/terminal/resolve-session-name";
 import { deriveTabLabel } from "./terminal-tabs";
 import { SessionRenameField } from "./terminal-session-rename";
 import { HelperUpdateButton } from "./terminal-helper-update-button";
@@ -85,6 +84,8 @@ interface ListedSession {
   endedAt: string | null;
   /** The user's own name for this session (card 3bf262ac) — highest-precedence input to `deriveTabLabel`. */
   displayName: string | null;
+  /** The name the session gave itself (card e90cd22f). */
+  autoName?: string | null;
   /** Codex support (docs/codex-terminal-requirements.md FR-5, implementation slice 2) — see chooser-data.ts's ChooserRegistryRow.agent doc. */
   agent?: "claude" | "codex" | "antigravity";
 }
@@ -138,6 +139,12 @@ interface TerminalMySessionsPanelProps {
    * (the slot isn't on screen yet).
    */
   triggerContainer?: HTMLElement | null;
+  /**
+   * The dock's own copy of the session list, re-read whenever a session names
+   * itself (card e90cd22f). Only the automatic names are taken from it, so an
+   * open list follows a new name without reloading.
+   */
+  latestNames?: readonly { sid: string; autoName?: string | null }[] | null;
   children: ReactNode;
 }
 
@@ -148,6 +155,7 @@ export function TerminalMySessionsPanel({
   onReconnect,
   onRenameSession,
   triggerContainer,
+  latestNames = null,
   children,
 }: TerminalMySessionsPanelProps) {
   const os = useTerminalOs();
@@ -218,6 +226,15 @@ export function TerminalMySessionsPanel({
     if (open) void load();
   }, [open, load]);
 
+  useEffect(() => {
+    if (!latestNames) return;
+    const bySid = new Map(latestNames.map((r) => [r.sid, r.autoName ?? null]));
+    setSessions((prev) => {
+      const stale = (s: ListedSession) => bySid.has(s.sid) && (s.autoName ?? null) !== bySid.get(s.sid);
+      return prev.some(stale) ? prev.map((s) => (stale(s) ? { ...s, autoName: bySid.get(s.sid) } : s)) : prev;
+    });
+  }, [latestNames]);
+
   // Also check once on mount (page load), not just when the panel opens —
   // this component stays mounted whether the popover is open or not, so a
   // hard refresh otherwise leaves the helper-update banner showing stale
@@ -262,7 +279,8 @@ export function TerminalMySessionsPanel({
   // state" means this closure's `next`, not a reopened input).
   const renameOne = useCallback(
     (sid: string, next: string | null) => {
-      const previous = sessions.find((s) => s.sid === sid)?.displayName ?? null;
+      const row = sessions.find((s) => s.sid === sid);
+      const previous = row?.displayName ?? null;
       setSessions((prev) => prev.map((s) => (s.sid === sid ? { ...s, displayName: next } : s)));
       void (async () => {
         try {
@@ -276,9 +294,9 @@ export function TerminalMySessionsPanel({
           setSessions((prev) => prev.map((s) => (s.sid === sid ? { ...s, displayName: previous } : s)));
           const stillCalled = deriveTabLabel({
             displayName: previous,
-            taskTitle: sessions.find((s) => s.sid === sid)?.taskTitle ?? null,
-            ideaTitle: sessions.find((s) => s.sid === sid)?.ideaTitle ?? null,
-            sessionId: sid,
+            autoName: row?.autoName,
+            taskTitle: row?.taskTitle,
+            startedAt: row?.createdAt,
           });
           toast.error(`Couldn't rename the session — it's still called "${stillCalled}".`, {
             action: { label: "Retry", onClick: () => renameOne(sid, next) },
@@ -453,16 +471,10 @@ export function TerminalMySessionsPanel({
             {running.map((s) => {
               const label = deriveTabLabel({
                 displayName: s.displayName,
+                autoName: s.autoName,
                 taskTitle: s.taskTitle,
-                ideaTitle: s.ideaTitle,
-                sessionId: s.sid,
+                startedAt: s.createdAt,
               });
-              // Suppress the secondary idea chip when the label is already
-              // the fallback ("<idea title> · <sid4>") — otherwise a
-              // never-renamed toolbar session shows the idea title twice
-              // (design §1, "De-duplication rule for rows").
-              const showIdeaChip =
-                Boolean(s.ideaTitle) && !isFallbackSessionName({ displayName: s.displayName, taskTitle: s.taskTitle });
               const identity = formatSessionIdentity({
                 machineLabel: s.machineLabel,
                 cwd: s.cwd,
@@ -471,20 +483,26 @@ export function TerminalMySessionsPanel({
               const ending = endingSid === s.sid;
               const renaming = renamingSid === s.sid;
               return (
-                <li key={s.sid} className="flex items-center gap-2.5 border-t border-zinc-800 px-3.5 py-2.5 first:border-t-0">
+                <li
+                  key={s.sid}
+                  className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-t border-zinc-800 px-3.5 py-2.5 first:border-t-0"
+                >
                   {/* Name/identity/age/Reconnect/End hide while editing THIS row
                       (design: "one job at a time") — the rename field below is a
                       SINGLE stable instance across both states (not swapped
                       between two separately-mounted elements), so its own
                       internal edit-mode state survives the transition. */}
+                  {/* Wide enough that the buttons drop to their own line, as in
+                      terminal-session-row.tsx: beside them the name had no room
+                      left. The project gives way before the name does. */}
                   {!renaming && (
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 basis-56">
                       <div className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-zinc-100">
-                        <span className="truncate" title={label}>
+                        <span className="min-w-0 truncate" title={label}>
                           {label}
                         </span>
-                        {showIdeaChip && (
-                          <span className="flex-none truncate text-[11.5px] font-normal text-zinc-500">
+                        {s.ideaTitle && (
+                          <span className="min-w-0 shrink-[999] truncate text-[11.5px] font-normal text-zinc-500">
                             {s.ideaTitle}
                           </span>
                         )}
@@ -507,29 +525,31 @@ export function TerminalMySessionsPanel({
                       onEditingChange={(editing) => setRenamingSid(editing ? s.sid : null)}
                     />
                   )}
-                  {!renaming && onReconnect && (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      className="flex-none border-sky-500/45 bg-transparent text-sky-400 hover:bg-sky-500/10"
-                      disabled={ending}
-                      onClick={() => onReconnect(s.sid, s.ideaId)}
-                      aria-label={`Reconnect: ${label}`}
-                    >
-                      <RefreshCw className="h-3 w-3" /> Reconnect
-                    </Button>
-                  )}
                   {!renaming && (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      className="flex-none border-rose-500/45 bg-transparent text-rose-400 hover:bg-rose-500/10"
-                      disabled={ending}
-                      onClick={() => void endOne(s.sid)}
-                      aria-label={`End session: ${label}`}
-                    >
-                      {ending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Power className="h-3 w-3" />} End
-                    </Button>
+                    <div className="ml-auto flex flex-none items-center gap-2">
+                      {onReconnect && (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          className="flex-none border-sky-500/45 bg-transparent text-sky-400 hover:bg-sky-500/10"
+                          disabled={ending}
+                          onClick={() => onReconnect(s.sid, s.ideaId)}
+                          aria-label={`Reconnect: ${label}`}
+                        >
+                          <RefreshCw className="h-3 w-3" /> Reconnect
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        className="flex-none border-rose-500/45 bg-transparent text-rose-400 hover:bg-rose-500/10"
+                        disabled={ending}
+                        onClick={() => void endOne(s.sid)}
+                        aria-label={`End session: ${label}`}
+                      >
+                        {ending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Power className="h-3 w-3" />} End
+                      </Button>
+                    </div>
                   )}
                 </li>
               );

@@ -98,6 +98,25 @@ describe("getCostReport", () => {
     expect(out.cost_missing).toEqual([0]);
   });
 
+  it("names a session by what the person typed, else the name it gave itself (e90cd22f)", async () => {
+    const w = world();
+    const conv = (id: string) => ({ conversation_id: id, user_id: ME, idea_id: "mine", first_call_at: WHEN, last_call_at: WHEN, step_ids: [] });
+    w.session_main_usage = [conv("aaaaaaaa-1"), conv("bbbbbbbb-2"), conv("cccccccc-3")];
+    w.session_main_usage_hours = w.session_main_usage.map((c) => ({
+      conversation_id: c.conversation_id, user_id: ME, idea_id: "mine", hour: WHEN, model: "claude-opus-5-5",
+      input_tokens: 0, output_tokens: 0, cache_read_tokens: 5_000_000, cache_write_5m_tokens: 0, cache_write_1h_tokens: 0,
+    }));
+    w.terminal_sessions = [
+      { idea_id: "mine", claude_session_id: "aaaaaaaa-1", display_name: "Holiday menu", auto_name: "List sharing" },
+      { idea_id: "mine", claude_session_id: "bbbbbbbb-2", display_name: null, auto_name: "List sharing" },
+      { idea_id: "mine", claude_session_id: "cccccccc-3", display_name: " ", auto_name: null },
+    ];
+    const { db } = fakeDb(w);
+    const out = await getCostReport({ supabase: db, userId: ME }, getCostReportSchema.parse({ week_ends_at: END, weeks: 1 }));
+    expect(out.sessions_this_week.map((s) => s.name).sort()).toEqual(["Holiday menu", "List sharing", null].sort());
+    expect(out.sessions_this_week).toHaveLength(3);
+  });
+
   it("shows cost as missing, not $0, when no cost rows can be read", async () => {
     const w = world();
     w.workflow_step_usage = [];

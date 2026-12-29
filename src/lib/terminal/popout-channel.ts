@@ -185,7 +185,7 @@ export interface PopoutPayload {
   relayUrl: string;
   ideaId: string;
   ideaTitle: string;
-  /** This tab's derived label (task title, or `<idea slug> · <sid-short>`) — becomes the popped window's title. */
+  /** This tab's derived label (see resolve-session-name.ts) — becomes the popped window's title. */
   label: string;
   /** The identity line shown in both the dock header and the popped window's header. */
   identity: string;
@@ -259,7 +259,13 @@ export type PopoutChannelMessage =
    * for its whole life. Only the label travels; nothing about the live
    * session changes.
    */
-  | { type: "rename"; label: string };
+  | { type: "rename"; label: string }
+  /**
+   * Popped → dock (card e90cd22f): the session in this window has just named
+   * itself. The dock re-reads the session list, which updates its tab, and
+   * that sends the "rename" above back here.
+   */
+  | { type: "refresh-names" };
 
 function isNonEmptyString(v: unknown): v is string {
   return typeof v === "string" && v.length > 0;
@@ -369,6 +375,7 @@ export function parsePopoutChannelMessage(data: unknown): PopoutChannelMessage |
   if (msg.type === "closed") return { type: "closed" };
   if (msg.type === "bring-back-request") return { type: "bring-back-request" };
   if (msg.type === "return-to-dock") return { type: "return-to-dock" };
+  if (msg.type === "refresh-names") return { type: "refresh-names" };
   if (msg.type === "payload") {
     // parsePopoutPayload already warns with the specific reason on rejection.
     const payload = parsePopoutPayload(msg.payload);
@@ -531,8 +538,10 @@ export function createDockPopoutMessageHandler(options: {
   onReattach: (stashedBuffer: TransferredBuffer | null) => void;
   /** The popped window's own "Bring back to dock" button was pressed. */
   onReturnToDock?: () => void;
+  /** The session in the popped window has just named itself. */
+  onRefreshNames?: () => void;
 }): (ev: MessageEvent) => void {
-  const { getEntry, setEntry, getPayload, onReattach, onReturnToDock } = options;
+  const { getEntry, setEntry, getPayload, onReattach, onReturnToDock, onRefreshNames } = options;
   return (ev) => {
     const message = parsePopoutChannelMessage(ev.data);
     if (!message) return; // already warned with a reason
@@ -544,6 +553,10 @@ export function createDockPopoutMessageHandler(options: {
     }
     if (message.type === "return-to-dock") {
       onReturnToDock?.();
+      return;
+    }
+    if (message.type === "refresh-names") {
+      onRefreshNames?.();
       return;
     }
     const result = reduceDockHandshake(current.handshake, message);

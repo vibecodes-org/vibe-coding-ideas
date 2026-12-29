@@ -244,7 +244,7 @@ describe("TerminalSessionChooser", () => {
       cwd: "~/projects/vibecodes",
       machineLabel: "Nick's MacBook",
       claudeSessionId: null,
-      endedAt: new Date().toISOString(),
+      createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
       displayName: null,
     };
     render(
@@ -286,7 +286,7 @@ describe("TerminalSessionChooser", () => {
       cwd: null,
       machineLabel: "Nick's MacBook",
       claudeSessionId: null,
-      endedAt: new Date().toISOString(),
+      createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
       displayName: null,
     };
     render(
@@ -315,7 +315,7 @@ describe("TerminalSessionChooser", () => {
       cwd: null,
       machineLabel: null,
       claudeSessionId: null,
-      endedAt: new Date().toISOString(),
+      createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
       displayName: null,
     };
     const withCwdRow = {
@@ -327,7 +327,7 @@ describe("TerminalSessionChooser", () => {
       cwd: "~/projects/vibecodes",
       machineLabel: null,
       claudeSessionId: null,
-      endedAt: new Date().toISOString(),
+      createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
       displayName: null,
     };
     render(
@@ -361,7 +361,7 @@ describe("TerminalSessionChooser", () => {
       cwd: null,
       machineLabel: null,
       claudeSessionId: null,
-      endedAt: new Date().toISOString(),
+      createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
       displayName: null,
     };
     render(
@@ -387,7 +387,7 @@ describe("TerminalSessionChooser", () => {
       cwd: "~/projects/vibecodes",
       machineLabel: null,
       claudeSessionId: "99999999-8888-7777-6666-555555555555",
-      endedAt: new Date().toISOString(),
+      createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
       displayName: null,
     };
     render(
@@ -415,7 +415,7 @@ describe("TerminalSessionChooser", () => {
       cwd: "~/projects/vibecodes",
       machineLabel: null,
       claudeSessionId: null,
-      endedAt: new Date().toISOString(),
+      createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
       displayName: null,
     };
     render(
@@ -458,7 +458,7 @@ describe("TerminalSessionChooser", () => {
     cwd: "~/projects/vibecodes",
     machineLabel: null,
     claudeSessionId: null,
-    endedAt: new Date().toISOString(),
+    createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
     displayName: null,
   };
 
@@ -835,9 +835,9 @@ describe("TerminalSessionChooser", () => {
       });
 
       expect(screen.queryByText("Stripe webhook spike")).not.toBeInTheDocument();
-      // Reverted to the fallback (recentRow has no displayName/taskTitle):
-      // "<idea title> · <sid4>" — same shape `resolveSessionName` produces.
-      expect(screen.getByText("VibeCodes · sid-")).toBeInTheDocument();
+      // Reverted to the fallback (recentRow has no name of any kind): when it started.
+      expect(screen.getByText(/^Session · /)).toBeInTheDocument();
+      expect(screen.queryByText(/sid-/)).not.toBeInTheDocument();
     });
 
     it("Resume hides on a Recent row while it is being renamed", () => {
@@ -970,7 +970,7 @@ describe("TerminalSessionChooser — Recent rows follow the agent picker (card 6
     cwd: "~/projects/vibecodes",
     machineLabel: "Mac",
     claudeSessionId: null,
-    endedAt: new Date().toISOString(),
+    createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
     displayName: null,
     agent,
   });

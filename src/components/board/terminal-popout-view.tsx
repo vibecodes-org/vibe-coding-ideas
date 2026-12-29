@@ -71,9 +71,11 @@ interface TerminalPopoutViewProps {
   onBringBack?: () => void;
   /** A bring-back is under way: the button waits. */
   bringingBack?: boolean;
+  /** The session has just named itself (card e90cd22f). */
+  onSessionNamed?: () => void;
 }
 
-export function TerminalPopoutView({ payload, onSessionActions, onBringBack, bringingBack = false }: TerminalPopoutViewProps) {
+export function TerminalPopoutView({ payload, onSessionActions, onBringBack, bringingBack = false, onSessionNamed }: TerminalPopoutViewProps) {
   const descriptor: TerminalSessionDescriptor = {
     ideaId: payload.ideaId,
     ideaTitle: payload.ideaTitle,
@@ -107,6 +109,7 @@ export function TerminalPopoutView({ payload, onSessionActions, onBringBack, bri
     // window's only entry point.
     autoConnectWhenExpanded: false,
     attachExisting: attach,
+    onSessionNamed,
   });
   const { state, readOnly, autoAccept, inputEnabled, launchPhase, platform, paired, containerRef, actions, peerDegraded } = session;
 

@@ -93,6 +93,7 @@ import {
   encodeBridgeCwdFrame,
   encodeBridgeVersionFrame,
   encodeMsgCountFrame,
+  encodeSessionNamedFrame,
 } from "../../shared/control-frames.mjs";
 import { encodeCarryOnStatusFrame } from "../../shared/carry-on-frames.mjs";
 import { routeKeystrokes } from "./keystroke-router.js";
@@ -105,7 +106,8 @@ import { buildChatPass, buildSessionEnvValue, isPeerBridgeFrameType } from "../.
 import { createChatHandover } from "./chat-handover.js";
 import { CHAT_QUIET_MS } from "./peer-delivery.js";
 import { createPictureSender } from "./chat-picture.js";
-import { agentInstructions, createMailbox, sameMachineMessagesSupported } from "./local-mail.js";
+import { createSessionNamer } from "./session-name.js";
+import { agentInstructions, createMailbox, sameMachineMessagesSupported, shellPath } from "./local-mail.js";
 import {
   antigravityHooksJson,
   CODEX_HOOK_ENV,
@@ -1723,6 +1725,8 @@ async function main() {
     try { process.send(m); return true; } catch { return false; }
   };
   if (process.send && process.channel && !term && sameMachineMessagesSupported() && wantsSessionAgents({ agent: AGENT, explicitCmd })) {
+    /** @type {ReturnType<typeof createSessionNamer> | null} */
+    let sessionNamer = null;
     try {
       // The command keeps one address across resumes (card 94302f0c); the agent finds this session's
       // folder in its own environment, set here before it starts.
@@ -1755,7 +1759,32 @@ async function main() {
         log,
         stableDir: path.join(os.homedir(), ".vibecodes", "bin"),
         ...(pictureSender ? { picture: (req) => pictureSender.send(req) } : {}),
+        // Card e90cd22f: `name` is handled here too, by the namer made just below.
+        ...(TOKEN && SESSION ? { name: (words) => sessionNamer.save(words) } : {}),
       });
+      if (TOKEN && SESSION) {
+        sessionNamer = createSessionNamer({
+          log,
+          command: shellPath(mailbox.scriptPath),
+          launchedWithPrompt: Boolean(PROMPT),
+          // The page is told only that a name was saved, never the name.
+          onNamed: () => { outputBatcher.sendControl(encodeSessionNamedFrame()); },
+          post: async (body) => {
+            try {
+              const res = await fetch(`${APP_URL.replace(/\/$/, "")}/api/terminal/session/name`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ sid: SESSION, token: TOKEN, ...body }),
+                signal: AbortSignal.timeout(8000),
+              });
+              return { ok: res.ok, status: res.status, json: await res.json().catch(() => null) };
+            } catch {
+              return { ok: false, status: 0, json: null };
+            }
+          },
+        });
+        sessionNamer.check();
+      }
       cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), ...mailbox.env };
     } catch (e) {
       log("warn", "session mailbox unavailable — this session cannot send messages", { err: String(e?.message || e) });
@@ -1785,6 +1814,7 @@ async function main() {
       replyCommand: mailbox ? mailbox.scriptPath : "vibecodes-msg",
       log,
       startsIdle: !PROMPT,
+      nameReminder: () => sessionNamer?.onPrompt() ?? null,
       sendCarryOnStatus,
       // Codex's team chat post names the session with a short-lived pass, never the session value.
       chatPassFor: () => (E2EE_KEY ? buildChatPass(E2EE_KEY, SESSION) : null),
@@ -1838,7 +1868,7 @@ async function main() {
           peerHookFlags = [...codexHookArgs(), ...(note ? ["-c", `developer_instructions=${tomlEscapedString(note)}`] : [])];
         } else {
           // The settings hold the hook secret and the note is readable text: both go in owner-only files.
-          const settingsPath = privateFiles.write("peer-hooks.json", hookSettingsText(hooks.port, secret));
+          const settingsPath = privateFiles.write("peer-hooks.json", hookSettingsText(hooks.port, secret, sessionNamer && mailbox ? shellPath(mailbox.scriptPath) : null));
           const notePath = note ? privateFiles.write("peer-note.txt", note) : null;
           peerHookFlags = [...hookSettingsArgs(settingsPath), ...(notePath ? ["--append-system-prompt-file", notePath] : [])];
         }

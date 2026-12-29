@@ -191,6 +191,14 @@ export function TerminalPopoutClient() {
     }
   }, [armBringBackTimer, boardId]);
 
+  const handleSessionNamed = useCallback(() => {
+    try {
+      channelRef.current?.postMessage({ type: "refresh-names" });
+    } catch {
+      /* channel gone: the title updates when the session is next opened from the board */
+    }
+  }, []);
+
   const attachPayload = useCallback((p: PopoutPayload) => {
     setPayload(p);
   }, []);
@@ -351,6 +359,7 @@ export function TerminalPopoutClient() {
         onSessionActions={handleSessionActions}
         onBringBack={handleBringBack}
         bringingBack={bringingBack}
+        onSessionNamed={handleSessionNamed}
       />
     );
   }

@@ -731,10 +731,15 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
 
   // Card 1158 follow-up: name the tab each AI session reply came from. A reply that arrives live
   // can beat the server's record of which tab wrote it, so one that comes back unnamed is asked
-  // once more a few seconds later. After that it shows without a name (a tab with no name of its
-  // own never gets one).
+  // once more a few seconds later. After that it shows without a name. A session that names itself
+  // later (e90cd22f) is picked up when the next session reply arrives: the ones still without a
+  // name are asked about in that same request, so nothing polls for a name that may never come.
   const [sessionNames, setSessionNames] = useState<Map<string, string>>(() => new Map());
   const nameTries = useRef<Map<string, number>>(new Map());
+  const sessionNamesRef = useRef(sessionNames);
+  useEffect(() => {
+    sessionNamesRef.current = sessionNames;
+  }, [sessionNames]);
   const askNames = useCallback(
     (ids: string[]) => {
       for (let k = 0; k < ids.length; k += NAMES_BATCH) {
@@ -758,8 +763,8 @@ export function TeamChatProvider({ ideaId, currentUserId, isOwner, mentionable, 
     [ideaId]
   );
   useEffect(() => {
-    const ids = messages.filter((m) => m.posted_via === "ai_session" && !nameTries.current.has(m.id)).map((m) => m.id);
-    if (ids.length > 0) askNames(ids);
+    const ids = messages.filter((m) => m.posted_via === "ai_session" && !sessionNamesRef.current.has(m.id)).map((m) => m.id);
+    if (ids.some((id) => !nameTries.current.has(id))) askNames(ids);
   }, [messages, askNames]);
 
   const canMessageSessions = sessions.some((x) => !x.old);

@@ -6,10 +6,24 @@ import { RETURN_TO_DOCK_ACK_TIMEOUT_MS, RETURN_TO_DOCK_RESET_MS } from "@/lib/te
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 vi.mock("@/components/board/terminal-popout-view", () => ({
-  TerminalPopoutView: ({ onBringBack, bringingBack }: { onBringBack: () => void; bringingBack: boolean }) => (
-    <button onClick={onBringBack} disabled={bringingBack}>
-      Bring back to dock
-    </button>
+  TerminalPopoutView: ({
+    onBringBack,
+    bringingBack,
+    onSessionNamed,
+    payload,
+  }: {
+    onBringBack: () => void;
+    bringingBack: boolean;
+    onSessionNamed?: () => void;
+    payload: { label: string };
+  }) => (
+    <>
+      <button onClick={onBringBack} disabled={bringingBack}>
+        Bring back to dock
+      </button>
+      <button onClick={onSessionNamed}>name itself</button>
+      <h1>{payload.label}</h1>
+    </>
   ),
 }));
 
@@ -75,6 +89,14 @@ describe("TerminalPopoutClient: Bring back to dock", () => {
     // Still here long after: the dock never managed to attach, so allow a retry.
     act(() => void vi.advanceTimersByTime(RETURN_TO_DOCK_RESET_MS));
     expect(button()).toBeEnabled();
+  });
+
+  it("asks the dock for the new name when its session names itself, and the title follows (card e90cd22f)", () => {
+    fireEvent.click(screen.getByRole("button", { name: "name itself" }));
+    expect(channels[0].posted.at(-1)).toEqual({ type: "refresh-names" });
+    receive({ type: "rename", label: "List sharing" });
+    expect(screen.getByRole("heading")).toHaveTextContent("List sharing");
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("says so, and keeps the session here, when no board is listening", () => {

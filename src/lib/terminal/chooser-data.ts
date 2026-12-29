@@ -134,6 +134,8 @@ export interface ChooserRegistryRow {
   endedAt: string | null;
   /** The user's own name for this session (card 3bf262ac) — highest-precedence input to `resolveSessionName`/`deriveTabLabel`. */
   displayName: string | null;
+  /** The name the session gave itself (card e90cd22f). Optional so fixtures that predate it keep compiling. */
+  autoName?: string | null;
   /**
    * Codex support (docs/codex-terminal-requirements.md FR-5, implementation
    * slice 2) — which agent this session ran (terminal_sessions.agent).
@@ -161,6 +163,8 @@ export interface ChooserLiveRow {
   wasOpenInThisTab: boolean;
   /** The user's own name for this session (card 3bf262ac). */
   displayName: string | null;
+  /** The name the session gave itself (card e90cd22f). */
+  autoName?: string | null;
   /** See ChooserRegistryRow's doc — carried through unchanged. */
   agent?: LaunchAgent;
 }
@@ -176,9 +180,13 @@ export interface ChooserRecentRow {
   machineLabel: string | null;
   /** Exact-conversation Resume (rework 5) — see ChooserRegistryRow's doc. Null → the chooser falls back to the legacy `--continue` resume. */
   claudeSessionId: string | null;
+  /** When it started: what an unnamed session is called by. */
+  createdAt: string;
   endedAt: string;
   /** The user's own name for this session (card 3bf262ac) — renaming an ended row is exactly where Nick needs this most (the Recent/resume list). */
   displayName: string | null;
+  /** The name the session gave itself (card e90cd22f). */
+  autoName?: string | null;
   /** See ChooserRegistryRow's doc — carried through unchanged; Resume never shows the picker, it fires with the ROW's own agent (design §5). */
   agent?: LaunchAgent;
 }
@@ -271,6 +279,7 @@ export function deriveChooserSections(
     createdAt: r.createdAt,
     wasOpenInThisTab: tabSidSet.has(r.sid),
     displayName: r.displayName,
+    autoName: r.autoName,
     agent: r.agent,
   });
 
@@ -358,8 +367,10 @@ export function deriveChooserSections(
     cwd: r.cwd && r.cwd.trim() ? r.cwd.trim() : null, // blank/whitespace-only normalizes to null, same as the dedupe loop above
     machineLabel: r.machineLabel,
     claudeSessionId: r.claudeSessionId,
+    createdAt: r.createdAt,
     endedAt: r.endedAt,
     displayName: r.displayName,
+    autoName: r.autoName,
     agent: r.agent,
   }));
 

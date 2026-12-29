@@ -2,6 +2,7 @@
 // board's "N more running here, not in this window" note. No React here.
 
 import type { ChooserRegistryRow } from "./chooser-data";
+import { resolveSessionName } from "./resolve-session-name";
 
 export interface HiddenSessionRow extends ChooserRegistryRow {
   /** This session already has a tab in this browser window. */
@@ -56,9 +57,16 @@ export function groupActiveSessionsByBoard(
   };
 }
 
-/** The user's own name, else the card title, else null (rendered as "No card"). */
-export function hiddenSessionLabel(row: Pick<ChooserRegistryRow, "displayName" | "taskTitle">): string | null {
-  return row.displayName?.trim() || row.taskTitle?.trim() || null;
+/** What this session is called, by the same rule as its tab. */
+export function hiddenSessionLabel(
+  row: Pick<ChooserRegistryRow, "displayName" | "autoName" | "taskTitle" | "createdAt">,
+): string {
+  return resolveSessionName({
+    displayName: row.displayName,
+    autoName: row.autoName,
+    taskTitle: row.taskTitle,
+    startedAt: row.createdAt,
+  });
 }
 
 // ── copy ────────────────────────────────────────────────────────────────────

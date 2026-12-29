@@ -1,183 +1,106 @@
-import { describe, it, expect } from "vitest";
-import { isFallbackSessionName, resolveSessionName, shortSessionId } from "./resolve-session-name";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveSessionName, sessionStartWording } from "./resolve-session-name";
 
-describe("resolveSessionName — precedence (Requirements §3)", () => {
-  it("uses the user's own name when set, over everything else", () => {
-    expect(
-      resolveSessionName({
-        displayName: "Auth spike — keep alive",
-        taskTitle: "Fix login redirect loop",
-        ideaTitle: "Vibe Coding Ideas",
-        sessionId: "a3f9c2e1",
-      }),
-    ).toBe("Auth spike — keep alive");
+// Times are built from local parts, because the wording uses the viewer's own clock.
+const NOW = new Date(2026, 11, 29, 16, 0).getTime();
+const TODAY = new Date(2026, 11, 29, 14, 32).getTime();
+const YESTERDAY = new Date(2026, 11, 28, 9, 15).getTime();
+
+/** Run the default-locale formatters as if the viewer's machine used `locale`. */
+function viewerLocale(locale: string) {
+  const time = Date.prototype.toLocaleTimeString;
+  const date = Date.prototype.toLocaleDateString;
+  vi.spyOn(Date.prototype, "toLocaleTimeString").mockImplementation(function (this: Date, l, o) {
+    return time.call(this, l ?? locale, o);
+  });
+  vi.spyOn(Date.prototype, "toLocaleDateString").mockImplementation(function (this: Date, l, o) {
+    return date.call(this, l ?? locale, o);
+  });
+}
+
+beforeEach(() => viewerLocale("en-GB"));
+afterEach(() => vi.restoreAllMocks());
+
+const ALL = {
+  displayName: "Holiday menu",
+  autoName: "Empty cart fix",
+  taskTitle: "Fix login redirect loop",
+  startedAt: TODAY,
+  now: NOW,
+};
+
+describe("resolveSessionName: the order", () => {
+  it("shows the typed name over everything else", () => {
+    expect(resolveSessionName(ALL)).toBe("Holiday menu");
   });
 
-  it("falls back to the task title when there is no user name", () => {
-    expect(
-      resolveSessionName({
-        displayName: null,
-        taskTitle: "Fix login redirect loop",
-        ideaTitle: "Vibe Coding Ideas",
-        sessionId: "a3f9c2e1",
-      }),
-    ).toBe("Fix login redirect loop");
+  it("shows the automatic name when nothing was typed, even over the card title", () => {
+    expect(resolveSessionName({ ...ALL, displayName: null })).toBe("Empty cart fix");
   });
 
-  it("falls back to '<idea title> · <sid4>' when there is neither a user name nor a task title (toolbar-launched)", () => {
-    expect(
-      resolveSessionName({
-        displayName: null,
-        taskTitle: null,
-        ideaTitle: "Vibe Coding Ideas",
-        sessionId: "a3f9c2e1",
-      }),
-    ).toBe("Vibe Coding Ideas · a3f9");
+  it("shows the card title when there is no typed or automatic name", () => {
+    expect(resolveSessionName({ ...ALL, displayName: null, autoName: null })).toBe("Fix login redirect loop");
   });
 
-  it("falls back to 'Session · <sid4>' when the idea title is also blank — never a bare id, never an empty left half", () => {
-    expect(
-      resolveSessionName({
-        displayName: null,
-        taskTitle: null,
-        ideaTitle: null,
-        sessionId: "9c2e1234",
-      }),
-    ).toBe("Session · 9c2e");
-
-    expect(
-      resolveSessionName({
-        displayName: "   ",
-        taskTitle: undefined,
-        ideaTitle: "   ",
-        sessionId: "9c2e1234",
-      }),
-    ).toBe("Session · 9c2e");
-  });
-});
-
-describe("resolveSessionName — boardKnown fallback (task b70bcbeb, board-switch UX fix)", () => {
-  it("falls back to 'Board not recorded · <sid4>' when boardKnown is false, ignoring any ideaTitle passed alongside it", () => {
-    expect(
-      resolveSessionName({
-        displayName: null,
-        taskTitle: null,
-        ideaTitle: "Vibe Coding Ideas",
-        sessionId: "9c2e1234",
-        boardKnown: false,
-      }),
-    ).toBe("Board not recorded · 9c2e");
+  it("shows the start time when there is no name at all", () => {
+    expect(resolveSessionName({ startedAt: TODAY, now: NOW })).toBe("Session · 14:32");
   });
 
-  it("still prefers the user's own name and the task title over the boardKnown-false fallback", () => {
-    expect(
-      resolveSessionName({
-        displayName: "Auth spike",
-        ideaTitle: null,
-        sessionId: "9c2e1234",
-        boardKnown: false,
-      }),
-    ).toBe("Auth spike");
-    expect(
-      resolveSessionName({
-        taskTitle: "Fix login redirect loop",
-        ideaTitle: null,
-        sessionId: "9c2e1234",
-        boardKnown: false,
-      }),
-    ).toBe("Fix login redirect loop");
+  it("treats blank values as missing at every level", () => {
+    expect(resolveSessionName({ ...ALL, displayName: "  " })).toBe("Empty cart fix");
+    expect(resolveSessionName({ ...ALL, displayName: "", autoName: " \n " })).toBe("Fix login redirect loop");
+    expect(resolveSessionName({ ...ALL, displayName: " ", autoName: "", taskTitle: "  " })).toBe("Session · 14:32");
   });
 
-  it("omitting boardKnown (undefined) keeps the ordinary ideaTitle-driven fallback — back-compat default", () => {
-    expect(resolveSessionName({ ideaTitle: "Vibe Coding Ideas", sessionId: "9c2e1234" })).toBe(
-      "Vibe Coding Ideas · 9c2e",
-    );
-  });
-});
-
-describe("resolveSessionName — trimming", () => {
-  it("treats a whitespace-only display name as unset and falls through to the task title", () => {
-    expect(
-      resolveSessionName({
-        displayName: "   ",
-        taskTitle: "Fix login redirect loop",
-        ideaTitle: "Vibe Coding Ideas",
-        sessionId: "a3f9c2e1",
-      }),
-    ).toBe("Fix login redirect loop");
-  });
-
-  it("treats a whitespace-only task title as unset and falls through to the fallback", () => {
-    expect(
-      resolveSessionName({
-        displayName: null,
-        taskTitle: "  \n ",
-        ideaTitle: "Vibe Coding Ideas",
-        sessionId: "a3f9c2e1",
-      }),
-    ).toBe("Vibe Coding Ideas · a3f9");
-  });
-
-  it("trims surrounding whitespace off a real user name before returning it", () => {
-    expect(resolveSessionName({ displayName: "  Auth spike  ", sessionId: "a3f9c2e1" })).toBe("Auth spike");
-  });
-});
-
-describe("resolveSessionName — worked-example edge cases (design §1 table)", () => {
-  it("keeps emoji verbatim in a user-set name", () => {
-    expect(resolveSessionName({ displayName: "🚀 Ship the launch page", sessionId: "a3f9c2e1" })).toBe(
-      "🚀 Ship the launch page",
-    );
-  });
-
-  it("keeps an RTL name verbatim (rendering direction is a UI/dir=auto concern, not this function's)", () => {
+  it("trims a name but otherwise leaves it alone", () => {
     const rtl = "إصلاح تسجيل الدخول";
-    expect(resolveSessionName({ displayName: rtl, sessionId: "a3f9c2e1" })).toBe(rtl);
-  });
-
-  it("passes a very long task title through unmodified — truncation is a display/CSS concern, not this function's", () => {
-    const long = "Terminal sessions need names that stick — so resuming the right one is obvious";
-    expect(resolveSessionName({ taskTitle: long, ideaTitle: "Vibe Coding Ideas", sessionId: "a3f9c2e1" })).toBe(long);
-  });
-
-  it("no session id yet → the fallback still resolves, using the ellipsis placeholder", () => {
-    expect(resolveSessionName({ ideaTitle: "Vibe Coding Ideas", sessionId: null })).toBe("Vibe Coding Ideas · …");
+    const long = "Terminal sessions need names that stick, so resuming the right one is obvious";
+    expect(resolveSessionName({ displayName: "  🚀 Ship the launch page  " })).toBe("🚀 Ship the launch page");
+    expect(resolveSessionName({ displayName: rtl })).toBe(rtl);
+    expect(resolveSessionName({ taskTitle: long })).toBe(long);
   });
 });
 
-describe("isFallbackSessionName — row chip suppression (design §1, de-duplication rule)", () => {
-  it("is true for a toolbar-launched, never-renamed session (no user name, no task title)", () => {
-    expect(isFallbackSessionName({ displayName: null, taskTitle: null })).toBe(true);
+describe("resolveSessionName: a session with no name", () => {
+  it("adds the date when it started on another day", () => {
+    expect(resolveSessionName({ startedAt: YESTERDAY, now: NOW })).toBe("Session · 28 Dec, 09:15");
   });
 
-  it("is true when both fields are whitespace-only — trimming matches resolveSessionName", () => {
-    expect(isFallbackSessionName({ displayName: "   ", taskTitle: "  \n " })).toBe(true);
+  it("goes by the calendar day, not by 24 hours", () => {
+    const justAfterMidnight = new Date(2026, 11, 29, 0, 5).getTime();
+    const lateLastNight = new Date(2026, 11, 28, 23, 55).getTime();
+    expect(resolveSessionName({ startedAt: justAfterMidnight, now: NOW })).toBe("Session · 00:05");
+    expect(resolveSessionName({ startedAt: lateLastNight, now: justAfterMidnight })).toBe("Session · 28 Dec, 23:55");
+    const lastYear = new Date(2025, 11, 29, 14, 32).getTime();
+    expect(resolveSessionName({ startedAt: lastYear, now: NOW })).toBe("Session · 29 Dec, 14:32");
   });
 
-  it("is false once a user name is set, even with no task title", () => {
-    expect(isFallbackSessionName({ displayName: "Auth spike", taskTitle: null })).toBe(false);
+  it("uses a 12-hour clock for a viewer who has one", () => {
+    vi.restoreAllMocks();
+    viewerLocale("en-US");
+    expect(resolveSessionName({ startedAt: TODAY, now: NOW }).replace(/\s/g, " ")).toBe("Session · 2:32 PM");
   });
 
-  it("is false for a task-launched session with no rename", () => {
-    expect(isFallbackSessionName({ displayName: null, taskTitle: "Fix login redirect loop" })).toBe(false);
+  it("accepts the database's text times", () => {
+    expect(resolveSessionName({ startedAt: new Date(TODAY).toISOString(), now: NOW })).toBe("Session · 14:32");
   });
 
-  it("is false once a user name is set, even if it happens to look like the fallback shape", () => {
-    // Coincidental match is still "not the fallback" by this function's rule
-    // (it checks precedence inputs, not the resolved string) — see the
-    // exported doc comment for why that's still the right call.
-    expect(isFallbackSessionName({ displayName: "Vibe Coding Ideas · a3f9", taskTitle: null })).toBe(false);
+  it("says so when the board was never recorded", () => {
+    expect(resolveSessionName({ startedAt: TODAY, now: NOW, boardKnown: false })).toBe("Board not recorded · 14:32");
+    expect(resolveSessionName({ boardKnown: false })).toBe("Board not recorded");
+    expect(resolveSessionName({ autoName: "List sharing", boardKnown: false })).toBe("List sharing");
+  });
+
+  it("is just 'Session' when the start time is missing or unreadable", () => {
+    expect(resolveSessionName({})).toBe("Session");
+    expect(resolveSessionName({ startedAt: null })).toBe("Session");
+    expect(resolveSessionName({ startedAt: "not a date" })).toBe("Session");
   });
 });
 
-describe("shortSessionId", () => {
-  it("takes the first 4 characters — unified everywhere (the chooser's old 8-char fallback is retired)", () => {
-    expect(shortSessionId("a3f9c2e1-eeee")).toBe("a3f9");
-  });
-
-  it("returns an ellipsis placeholder when no sid is known yet", () => {
-    expect(shortSessionId(null)).toBe("…");
-    expect(shortSessionId(undefined)).toBe("…");
-    expect(shortSessionId("")).toBe("…");
+describe("sessionStartWording", () => {
+  it("is null when there is no usable time", () => {
+    expect(sessionStartWording(undefined, NOW)).toBeNull();
+    expect(sessionStartWording(Number.NaN, NOW)).toBeNull();
   });
 });

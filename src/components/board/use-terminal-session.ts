@@ -79,6 +79,7 @@ import {
   isBridgeCwdFrame,
   parseBridgeCwdFrame,
   isMsgCountFrame,
+  isSessionNamedFrame,
   parseMsgCountFrame,
   isHeartbeatAckFrame,
   isInputEnabled,
@@ -334,6 +335,10 @@ export interface UseTerminalSessionOptions {
    * reviving a renamed row.
    */
   displayName?: string;
+  /** The name the session gave itself (card e90cd22f), carried by a resume the same way. */
+  autoName?: string;
+  /** The Mac app says this session has just named itself: time to re-read the names. */
+  onSessionNamed?: () => void;
   /**
    * Called when a mint is refused for having hit the cap (E1) — the caller
    * (the dock) opens/points at the "My sessions" panel, the ONE place a
@@ -757,6 +762,8 @@ export function useTerminalSession(
     taskId,
     taskTitle,
     displayName,
+    autoName,
+    onSessionNamed,
     onCapExceeded,
     onConversationLive,
     attachExisting = null,
@@ -768,9 +775,14 @@ export function useTerminalSession(
   const posthog = usePostHog();
   const posthogRef = useRef(posthog);
   const onCapExceededRef = useRef(onCapExceeded);
+  // Refs, so a new name never changes the identity of the launch callbacks.
+  const autoNameRef = useRef(autoName);
+  const onSessionNamedRef = useRef(onSessionNamed);
   const onConversationLiveRef = useRef(onConversationLive);
   posthogRef.current = posthog;
   onCapExceededRef.current = onCapExceeded;
+  autoNameRef.current = autoName;
+  onSessionNamedRef.current = onSessionNamed;
   onConversationLiveRef.current = onConversationLive;
   // Split-view focus-sync defect fix: read fresh inside the stable
   // focus/blur listeners the xterm-init effect attaches below, so a new
@@ -2356,6 +2368,12 @@ export function useTerminalSession(
             if (n !== null) setReachedCount({ sid: sessionId, n });
             return;
           }
+          if (isSessionNamedFrame(ev.data)) {
+            // Card e90cd22f: the session named itself. The frame carries no
+            // name; whoever shows this tab re-reads the session list.
+            onSessionNamedRef.current?.();
+            return;
+          }
           if (isPeerDegradedFrame(ev.data)) {
             // Our peer (the bridge) dropped; the relay is HOLDING the session. Keep
             // the terminal, show a subtle hint, and bound the wait to the grace window.
@@ -2884,6 +2902,7 @@ export function useTerminalSession(
           ...(taskId ? { taskId } : {}),
           ...(taskTitle ? { taskTitle } : {}),
           ...(displayName ? { displayName } : {}),
+          ...(autoNameRef.current ? { autoName: autoNameRef.current } : {}),
           // Card 0301fe8e: tell the mint route WHICH conversation an
           // exact-conversation Resume is about to reopen, so it can refuse
           // one that's already live and stamp the new row's id up front.
