@@ -2,9 +2,12 @@
 //
 // `POST { sid, token, name? }`, called by the bridge.
 //   - With `name`: cleans it and saves it as the session's automatic name.
-//   - Without: changes nothing, only answers whether the session has a name.
-// Either way it answers `{ named, typed }`: `named` when the session has any
-// name (typed, automatic or its card's title), `typed` when a person typed one.
+//   - Without: changes nothing, only answers what the session is called.
+// Either way it answers `{ named, typed, ownName }`: `named` when the session
+// has any name (typed, automatic or its card's title), `typed` when a person
+// typed one. `ownName` is the automatic name when the session should keep it up
+// to date as the work changes. It is null when a person typed a name, and for a
+// session launched from a card, which only changes its name when asked.
 //
 // It can only ever set `auto_name`, never `display_name`, so a name a person
 // typed always wins. An ended or expired session is refused with 409.
@@ -88,8 +91,13 @@ export async function POST(req: Request) {
     if (!data) return NextResponse.json({ error: "session-not-active" }, { status: 409 });
 
     const typed = !!data.display_name?.trim();
-    const named = typed || !!data.auto_name?.trim() || !!data.task_title?.trim();
-    return NextResponse.json({ named, typed });
+    const auto = data.auto_name?.trim() || null;
+    const fromCard = !!data.task_title?.trim();
+    return NextResponse.json({
+      named: typed || !!auto || fromCard,
+      typed,
+      ownName: typed || fromCard ? null : auto,
+    });
   } catch (err) {
     logger.error("Terminal session name error", {
       error: err instanceof Error ? err.message : String(err),

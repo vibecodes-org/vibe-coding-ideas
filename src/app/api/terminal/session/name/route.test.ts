@@ -81,7 +81,7 @@ describe("POST /api/terminal/session/name", () => {
   it("saves a cleaned name on this session only, and leaves everything else alone", async () => {
     const before = structuredClone(state.rows);
     const res = await post({ sid: SID, token: await token(), name: " List\n\u001b[31msharing\u202e " });
-    expect(res).toEqual({ status: 200, body: { named: true, typed: false } });
+    expect(res).toEqual({ status: 200, body: { named: true, typed: false, ownName: "List sharing" } });
     expect(state.rows[0]).toEqual({ ...before[0], auto_name: "List sharing" });
     expect(state.rows[1]).toEqual(before[1]);
   });
@@ -95,18 +95,27 @@ describe("POST /api/terminal/session/name", () => {
   it("never touches a name the person typed, and says there is one", async () => {
     state.rows = [row({ display_name: "Holiday menu" })];
     const res = await post({ sid: SID, token: await token(), name: "Invoice export" });
-    expect(res.body).toEqual({ named: true, typed: true });
+    expect(res.body).toEqual({ named: true, typed: true, ownName: null });
     expect(state.rows[0]).toMatchObject({ display_name: "Holiday menu", auto_name: "Invoice export" });
+  });
+
+  it("a card's session saves the name but isn't told to keep it up to date", async () => {
+    state.rows = [row({ task_title: "Add a print button" })];
+    const res = await post({ sid: SID, token: await token(), name: "Holiday menu" });
+    expect(res.body).toEqual({ named: true, typed: false, ownName: null });
+    expect(state.rows[0].auto_name).toBe("Holiday menu");
   });
 
   it("without a name, only answers whether there is one", async () => {
     const ask = async () => (await post({ sid: SID, token: await token() })).body;
     for (const [over, want] of [
-      [{}, { named: false, typed: false }],
-      [{ display_name: " ", auto_name: "", task_title: null }, { named: false, typed: false }],
-      [{ auto_name: "List sharing" }, { named: true, typed: false }],
-      [{ task_title: "Add a print button" }, { named: true, typed: false }],
-      [{ display_name: "Holiday menu" }, { named: true, typed: true }],
+      [{}, { named: false, typed: false, ownName: null }],
+      [{ display_name: " ", auto_name: "", task_title: null }, { named: false, typed: false, ownName: null }],
+      [{ auto_name: "List sharing" }, { named: true, typed: false, ownName: "List sharing" }],
+      [{ task_title: "Add a print button" }, { named: true, typed: false, ownName: null }],
+      [{ auto_name: "List sharing", task_title: "Add a print button" }, { named: true, typed: false, ownName: null }],
+      [{ auto_name: "List sharing", display_name: "Holiday menu" }, { named: true, typed: true, ownName: null }],
+      [{ display_name: "Holiday menu" }, { named: true, typed: true, ownName: null }],
     ] as [Row, unknown][]) {
       const only = row(over);
       state.rows = [only];

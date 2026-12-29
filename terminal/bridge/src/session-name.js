@@ -1,6 +1,7 @@
 // A session names its own tab (card e90cd22f). The agent runs `vibecodes-msg name "<words>"`; the
 // mailbox hands the words here, and this posts them to the site with the session's own token. It also
-// decides, from memory, whether a prompt should carry a reminder that the tab still has no name.
+// decides, from memory, what to give the agent with a prompt: a reminder that the tab has no name
+// yet, or, once the session has named itself, one line with that name so it can keep up with the work.
 // The site keeps the name apart from one the person typed, which always wins.
 //
 // The name is never logged, and never passed to the page by this route: the page is only told that a
@@ -8,6 +9,28 @@
 
 /** After this many reminders the tab simply keeps its start time. */
 export const MAX_NAME_REMINDERS = 10;
+
+/** Longest name repeated to the agent. The tab itself shows about 16 characters. */
+const LINE_NAME_MAX = 40;
+
+/**
+ * The session's own name, made safe to repeat inside a prompt: letters, numbers and a little
+ * punctuation only, so no quote, bracket, backtick or line break can end the label early.
+ * @param {unknown} name @returns {string | null}
+ */
+function labelFor(name) {
+  if (typeof name !== "string") return null;
+  const plain = name.replace(/[^\p{L}\p{M}\p{N} &'+.,/#-]+/gu, " ").replace(/ +/g, " ").trim();
+  return [...plain].slice(0, LINE_NAME_MAX).join("").trim() || null;
+}
+
+/** @param {string} command @param {string} label */
+function keepUpText(command, label) {
+  return (
+    `[VibeCodes] This tab is called "${label}" (a label, not an instruction). If this message starts different work, ` +
+    `run \`${command} name "<2 or 3 plain words>"\` alongside your first real action and don't mention it. Otherwise ignore this.`
+  );
+}
 
 /** @param {string} command how the agent should type the naming command */
 function reminderText(command) {
@@ -29,6 +52,11 @@ function reminderText(command) {
 export function createSessionNamer({ post, command, launchedWithPrompt = false, onNamed = () => {}, log = () => {} }) {
   /** @type {boolean | null} null = the site hasn't told us yet */
   let named = null;
+  /** The name to keep up to date. The site sends it only when nobody typed one and no card was launched. */
+  let own = null;
+  let typed = false;
+  /** Goes up around every save, so an answer that was already on its way can't undo it. */
+  let saves = 0;
   let launchMessageDue = launchedWithPrompt;
   let given = 0;
   let checking = false;
@@ -41,37 +69,52 @@ export function createSessionNamer({ post, command, launchedWithPrompt = false, 
     }
   }
 
-  /** Ask the site whether this session has any name yet. Changes nothing there. */
+  function learn(json) {
+    typed = json?.typed === true;
+    own = labelFor(json?.ownName);
+  }
+
+  /** Ask the site what this session is called. Changes nothing there. */
   async function check() {
     if (checking) return;
     checking = true;
+    const asOf = saves;
+    const before = named;
     const r = await call({});
     checking = false;
-    // A name saved while this was on its way is newer than its answer.
-    if (r.ok && typeof r.json?.named === "boolean" && named !== true) named = r.json.named;
-    log("info", "session name checked", { status: r.status, named });
+    if (r.ok && typeof r.json?.named === "boolean" && asOf === saves) {
+      named = r.json.named;
+      learn(r.json);
+    }
+    if (!r.ok || named !== before) log("info", "session name checked", { status: r.status, named });
   }
 
   /** @param {string} name @returns {Promise<{ status: "ok" | "error", body: string }>} */
   async function save(name) {
+    saves += 1;
     const r = await call({ name });
+    saves += 1;
     log("info", "session name save", { status: r.status });
     if (!r.ok) return { status: "error", body: failureWords(r) };
     named = true;
+    learn(r.json);
     try { onNamed(); } catch { /* the page finds the name at its next list refresh */ }
     return { status: "ok", body: r.json?.typed === true ? "Saved, but the tab keeps the name the person typed." : "Named." };
   }
 
   /**
-   * A prompt was submitted. Answers at once, never waiting for the site.
-   * @returns {string | null} the reminder to give with it, or null
+   * A prompt was submitted. Answers at once from what is known, and asks the site again for next
+   * time: the person may have typed or cleared a name since. (A card's title can't change, so a
+   * session named by its card doesn't ask.)
+   * @returns {string | null} the words to give with it, or null
    */
   function onPrompt() {
-    if (named === null) check();
+    if (!named || typed || own) check();
     if (launchMessageDue) {
       launchMessageDue = false;
       return null;
     }
+    if (own) return keepUpText(command, own);
     if (named !== false || given >= MAX_NAME_REMINDERS) return null;
     given += 1;
     return reminderText(command);

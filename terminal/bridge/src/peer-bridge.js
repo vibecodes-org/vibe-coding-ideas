@@ -493,7 +493,7 @@ export function createPeerBridge(deps) {
     if (state.chatDraft) state = { ...state, chatDraft: false };
   }
 
-  // Card e90cd22f: words to give the agent along with this prompt (the tab has no name yet), or null.
+  // Card e90cd22f: words to give the agent along with this prompt (about the tab's name), or null.
   // Never for a helper agent's own prompt: only the main session names the tab.
   let mainConversation = null;
   function reminderFor(json) {
