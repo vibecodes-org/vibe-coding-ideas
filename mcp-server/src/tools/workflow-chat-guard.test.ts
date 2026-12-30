@@ -59,6 +59,38 @@ describe("a chat message can never skip or switch off a step that needs the pers
   });
 });
 
+// Card 631978d2 is wording only: with no chat message waiting, nothing new is refused.
+describe("with no chat message waiting, skipping and editing work as before", () => {
+  const row = (human_check_required: boolean) => ({
+    id: STEP, idea_id: IDEA, run_id: null, status: "pending", human_check_required,
+    task_id: "T1", title: "t", agent_role: null, output: "x", completed_at: "now",
+  });
+
+  it.each([true, false])("skip_step skips the step (needs approval: %s)", async (needsApproval) => {
+    guard.mockResolvedValue(null);
+    const { ctx, fake } = ctxWith(row(needsApproval));
+    await skipStep(ctx, { step_id: STEP, reason: "They asked" });
+    const writes = fake.writesTo("task_workflow_steps", "update");
+    expect(writes).toHaveLength(1);
+    expect(writes[0].payload).toMatchObject({ status: "skipped", output: "They asked" });
+  });
+
+  it("update_step switches the approval off", async () => {
+    guard.mockResolvedValue(null);
+    const { ctx, fake } = ctxWith(row(true));
+    await updateStep(ctx, { step_id: STEP, human_check_required: false });
+    expect(fake.writesTo("task_workflow_steps", "update")[0].payload).toMatchObject({ human_check_required: false });
+  });
+
+  it.each([true, false])("update_step edits the title without asking the guard (needs approval: %s)", async (needsApproval) => {
+    guard.mockResolvedValue(REFUSAL);
+    const { ctx, fake } = ctxWith(row(needsApproval));
+    await updateStep(ctx, { step_id: STEP, title: "New" });
+    expect(fake.writesTo("task_workflow_steps", "update")[0].payload).toEqual({ title: "New" });
+    expect(guard).not.toHaveBeenCalled();
+  });
+});
+
 describe("approve_step is held by the same guard", () => {
   it("is refused while the guard blocks: nothing written, the approval notice not closed", async () => {
     guard.mockResolvedValue(REFUSAL);

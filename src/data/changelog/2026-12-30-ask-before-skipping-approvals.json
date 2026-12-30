@@ -1,0 +1,6 @@
+{
+  "title": "Your AI asks before skipping a step that needs your approval",
+  "items": [
+    { "type": "fix", "description": "Your AI session could skip a step that needs your approval because you had approved an earlier plan or said yes to something else. It is now told to skip such a step, or switch its approval off, only when you clearly say so for that step. If it isn't sure, it should name the step and ask you. Steps that don't need your approval can still be skipped without asking." }
+  ]
+}

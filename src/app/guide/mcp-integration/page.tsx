@@ -412,7 +412,7 @@ export default function McpIntegrationPage() {
                   { name: "complete_step", description: "Mark a step as complete; the step's saved write-up is stored (pass output only if the helper saved none)" },
                   { name: "save_step_output", description: "A step's helper saves its own full write-up on the step (helper-only, needs the step's work token)" },
                   { name: "fail_step", description: "Fail a step with optional cascade rejection to an earlier step" },
-                  { name: "skip_step", description: "Skip a pending step that isn't applicable" },
+                  { name: "skip_step", description: "Skip a pending step that isn't applicable (if the step needs your approval, only when you clearly ask)" },
                   { name: "approve_step", description: "Approve a step awaiting human review (humans only)" },
                   { name: "retry_step", description: "Restart a failed or stopped step for another round of tries (humans only, on your say-so)" },
                   { name: "add_step_comment", description: "Add a comment to a workflow step" },
@@ -424,7 +424,7 @@ export default function McpIntegrationPage() {
                   { name: "update_workflow_auto_rule", description: "Update a workflow trigger's template mapping" },
                   { name: "delete_workflow_auto_rule", description: "Delete a workflow trigger" },
                   { name: "apply_auto_rule_retroactively", description: "Apply a workflow trigger to existing tasks with matching label" },
-                  { name: "update_step", description: "Update a workflow step's properties" },
+                  { name: "update_step", description: "Update a workflow step's properties (your approval is switched off only when you clearly ask)" },
                   { name: "resync_workflow_template", description: "Re-sync a template's steps to a task's active workflow" },
                 ]}
               />
