@@ -207,10 +207,10 @@ export interface AgentAwarePlatformModelDefaults {
  * 2026. Effort levels are unchanged by that approval. Free text is always
  * accepted (FR-1), so any user can override.
  *
- * The Antigravity values (card #1187) are the plan's starting choices. Nick
- * has not confirmed them, so this is the one place they are set: the workflow
- * levels, their backups, and the model a session starts on when nothing else
- * is chosen (the Standard level).
+ * The Antigravity values were approved by Nick on card #1187 (29 Dec 2026).
+ * This is the one place they are set: the workflow levels, their backups, and
+ * the model a session starts on when nothing else is chosen (the Standard
+ * level).
  */
 export const SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS: AgentAwarePlatformModelDefaults = {
   defaults: {

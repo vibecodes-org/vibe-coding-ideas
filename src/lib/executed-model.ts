@@ -7,14 +7,16 @@ import type { AgentKind } from "@/lib/platform-model-defaults";
 
 /**
  * A Claude alias (fable/opus/sonnet/haiku) is Claude. A Gemini name, or any id
- * with an effort on the end as Antigravity records it, is Antigravity. Anything
- * else is a Codex model id. Null when no model was reported.
+ * with an effort on the end as Antigravity records it, is Antigravity. A Claude
+ * name in full with no effort is Claude: the name alone can't say which program
+ * ran it. Anything else is a Codex model id. Null when no model was reported.
  */
 export function inferExecutedAgent(executedModel: string | null | undefined): AgentKind | null {
   if (!executedModel) return null;
   const lower = executedModel.toLowerCase();
   if ((MODEL_ALIASES as readonly string[]).includes(lower)) return "claude";
   if (lower.startsWith("gemini") || parseAntigravityModelId(lower)) return "antigravity";
+  if (lower.startsWith("claude-")) return "claude";
   return "codex";
 }
 

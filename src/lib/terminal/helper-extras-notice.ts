@@ -15,6 +15,8 @@ export interface LaunchAsks {
   copy: boolean;
   auto: boolean;
   remoteControl: boolean;
+  /** A model was sent with the launch: not on "my machine's default", nor on a resume. */
+  model: boolean;
 }
 
 /** True only for a version that was reported and is older. Nothing is claimed before the helper says. */
@@ -36,6 +38,10 @@ export function olderHelperNotices(
   const out: string[] = [];
   if (asks.agent === "antigravity") {
     out.push(`${old} to use Antigravity's workflow tiers, so its steps run on this session's own model.`);
+  }
+  // Codex's model reaches an older app; Antigravity's is dropped without a word.
+  if (asks.agent === "antigravity" && asks.model) {
+    out.push(`${old} to start Antigravity on the chosen model and effort, so this session is using Antigravity's own default.`);
   }
   if (asks.copy && !opts.copyElsewhere) {
     out.push(`${old} to give ${name} its own copy, so this session is sharing the project folder.`);

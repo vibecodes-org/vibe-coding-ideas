@@ -66,8 +66,8 @@ function world(t, { live = false } = {}) {
     return copy;
   };
   const listCwds = () => new Map([[process.pid, root]]);
-  const tidy = () => tidyCopies({ store, git, listCwds });
-  return { root, project, config, store, sessions, startSession, record, helper, tidy };
+  const tidy = (over = {}) => tidyCopies({ store, git, listCwds, ...over });
+  return { root, project, config, store, git, sessions, startSession, record, helper, tidy };
 }
 
 const resultFor = (results, id) => results.find((r) => r.id === id);
@@ -184,6 +184,50 @@ test("a locked helper copy stays", { skip }, async (t) => {
   const copy = w.helper("agent-a1");
   sh(w.project, "worktree", "lock", copy);
   assert.deepEqual(resultFor(await w.tidy(), "agent-a1"), { id: "agent-a1", action: "kept", reason: "locked" });
+});
+
+/** A helper copy whose removal was cut off after deleting `gone`. */
+async function cutOffHelper(t, gone) {
+  const w = world(t);
+  write(path.join(w.project, ".git", "info", "exclude"), ".claude/worktrees/\n.env\n");
+  w.startSession();
+  const copy = w.helper("agent-a1");
+  const git = (args, opts) => {
+    if (args[0] !== "worktree" || args[1] !== "remove") return w.git(args, opts);
+    for (const rel of gone) fs.rmSync(path.join(copy, rel), { recursive: true, force: true });
+    return Promise.resolve({ ok: false, stdout: "", stderr: "", timedOut: true });
+  };
+  assert.equal(resultFor(await w.tidy({ git }), "agent-a1")?.reason, "remove-failed");
+  assert.equal(w.store.read("agent-a1").removing, true);
+  return { w, copy };
+}
+const why = async (w) => resultFor(await w.tidy(), "agent-a1");
+
+test("a helper copy's cut-off removal is finished", { skip }, async (t) => {
+  const { w, copy } = await cutOffHelper(t, ["README.md"]);
+  assert.equal((await why(w))?.action, "removed");
+  assert.ok(!fs.existsSync(copy));
+});
+
+test("a helper copy cut off, then given a private ignored file, is kept", { skip }, async (t) => {
+  for (const gone of [["README.md"], []]) {
+    const { w, copy } = await cutOffHelper(t, gone);
+    write(path.join(copy, ".env"), "SECRET=1\n");
+    assert.deepEqual(await why(w), { id: "agent-a1", action: "kept", reason: "ignored-files" });
+    assert.equal(fs.readFileSync(path.join(copy, ".env"), "utf8"), "SECRET=1\n");
+    assert.ok(fs.existsSync(path.join(copy, "README.md")));
+  }
+});
+
+test("a helper copy cut off, then given a commit on no branch, is kept", { skip }, async (t) => {
+  const { w, copy } = await cutOffHelper(t, ["README.md"]);
+  sh(copy, "checkout", "-q", "--detach");
+  write(path.join(copy, "work.txt"), "x\n");
+  sh(copy, "add", "work.txt");
+  sh(copy, "commit", "-qm", "work");
+  assert.deepEqual(await why(w), { id: "agent-a1", action: "kept", reason: "moved-since-cut-off" });
+  assert.deepEqual(await why(w), { id: "agent-a1", action: "kept", reason: "not-pushed" });
+  assert.ok(fs.existsSync(path.join(copy, "work.txt")));
 });
 
 test("helpers of helpers and workflow helpers are found in the session's records", { skip }, async (t) => {

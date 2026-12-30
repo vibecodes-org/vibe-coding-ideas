@@ -7,17 +7,20 @@ const asks = (over: Partial<LaunchAsks> = {}): LaunchAsks => ({
   copy: false,
   auto: false,
   remoteControl: false,
+  model: false,
   ...over,
 });
 
 const TIERS =
   "Your VibeCodes Mac app is too old to use Antigravity's workflow tiers, so its steps run on this session's own model.";
+const OWN_DEFAULT =
+  "Your VibeCodes Mac app is too old to start Antigravity on the chosen model and effort, so this session is using Antigravity's own default.";
 const CODEX_COPY =
   "Your VibeCodes Mac app is too old to give Codex its own copy, so this session is sharing the project folder.";
 
 describe("olderHelperNotices", () => {
   it("says nothing to a new enough app, or before the app says its version", () => {
-    const all = { copy: true, auto: true, remoteControl: true };
+    const all = { copy: true, auto: true, remoteControl: true, model: true };
     for (const agent of ["codex", "antigravity"] as const) {
       expect(olderHelperNotices(asks({ agent, ...all }), "0.4.20")).toEqual([]);
       expect(olderHelperNotices(asks({ agent, ...all }), "0.5.0")).toEqual([]);
@@ -32,6 +35,26 @@ describe("olderHelperNotices", () => {
 
   it("always tells an Antigravity session its tiers can't be used", () => {
     expect(olderHelperNotices(asks({ agent: "antigravity" }), "0.4.19")).toEqual([TIERS]);
+  });
+
+  it("says so when the chosen Antigravity model and effort were left out", () => {
+    expect(olderHelperNotices(asks({ agent: "antigravity", model: true }), "0.4.19")).toEqual([TIERS, OWN_DEFAULT]);
+  });
+
+  // "My machine's default" and a resume send no model, so there is nothing to lose.
+  it("says nothing about the model when none was sent", () => {
+    expect(olderHelperNotices(asks({ agent: "antigravity", model: false }), "0.4.19")).not.toContain(OWN_DEFAULT);
+  });
+
+  it("keeps the model line to Antigravity, since older apps pass the other two on", () => {
+    expect(olderHelperNotices(asks({ agent: "codex", model: true }), "0.4.19")).toEqual([]);
+    expect(olderHelperNotices(asks({ agent: "claude", model: true }), "0.4.19")).toEqual([]);
+  });
+
+  it("says PC on Windows for the model line too", () => {
+    expect(olderHelperNotices(asks({ agent: "antigravity", model: true }), "0.4.19", { os: "windows" })[1]).toBe(
+      OWN_DEFAULT.replace("Mac app", "PC app"),
+    );
   });
 
   it("names each thing that was left out", () => {

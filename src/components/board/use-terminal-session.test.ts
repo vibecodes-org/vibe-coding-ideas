@@ -393,6 +393,42 @@ describe("useTerminalSession", () => {
     });
   });
 
+  // Card ea6519ad: an older app drops Antigravity's model and effort without a word.
+  it.each([
+    ["a new session with a chosen model", "0.4.19", {}, { model: "gemini-test", effort: "high" }, true],
+    ["a new session on my machine's default", "0.4.19", {}, {}, false],
+    ["resuming by id", "0.4.19", { resumeId: "11111111-2222-3333-4444-555555555555" }, { model: "gemini-test" }, false],
+    ["resuming the last conversation", "0.4.19", { resume: true, cwd: "/Users/nick/projects/x" }, { model: "gemini-test" }, false],
+    ["a current app", "0.4.20", {}, { model: "gemini-test", effort: "high" }, false],
+  ])("Antigravity's model notice on %s", async (_name, version, parts, mint, said) => {
+    // A launch from a card only fires on a paired desktop Mac.
+    window.localStorage.setItem("vibecodes:terminal:paired-v1", "1");
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+      maxTouchPoints: 0,
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => mintResponse(mint)));
+    const { result } = setup();
+    result.current.containerRef.current = document.createElement("div");
+    await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+    await act(async () => {
+      result.current.actions.launchFromBus({ ...parts, agent: "antigravity" });
+    });
+    await waitFor(() => expect(result.current.pair?.sessionId).toBe("sid-abc123"));
+    await flushEffects();
+    act(() => latestSocket().simulateOpen());
+    act(() => {
+      latestSocket().onmessage?.({ data: JSON.stringify({ t: "bridge-version", v: version }) });
+    });
+    const line =
+      "Your VibeCodes Mac app is too old to start Antigravity on the chosen model and effort, so this session is using Antigravity's own default.";
+    if (said) expect(result.current.leftOutNotices).toContain(line);
+    else expect(result.current.leftOutNotices).not.toContain(line);
+    // Not a pass by default: the older app's other Antigravity line is showing.
+    expect(result.current.leftOutNotices?.some((t) => t.includes("workflow tiers"))).toBe(version === "0.4.19");
+  });
+
   // Card ea6519ad: the bridge never passes the auto flag on a resume.
   it.each([
     ["a fresh launch", {}, true],

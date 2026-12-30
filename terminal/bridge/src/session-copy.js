@@ -254,6 +254,26 @@ export async function isRecordPlaceValid(record, git) {
 }
 
 /**
+ * Make a copy whose removal was cut off whole again: its link to the project,
+ * then every tracked file that went missing. Nothing already there is written
+ * over. False when that can't be done.
+ */
+export async function repairCutOffCopy(copyRoot, repoRoot, git) {
+  const link = path.join(copyRoot, ".git");
+  // git reports a failure even when it has put the link back, so look.
+  if (!fs.existsSync(link)) await git(["worktree", "repair", copyRoot], { cwd: repoRoot });
+  if (!fs.existsSync(link)) return false;
+  const gone = await git(["ls-files", "--deleted", "-z"], { cwd: copyRoot, timeoutMs: 60_000 });
+  if (!gone.ok) return false;
+  const files = gone.stdout.split("\0").filter(Boolean);
+  for (let i = 0; i < files.length; i += 100) {
+    const back = await git(["checkout-index", "--quiet", "--", ...files.slice(i, i + 100)], { cwd: copyRoot, timeoutMs: ADD_TIMEOUT_MS });
+    if (!back.ok) return false;
+  }
+  return true;
+}
+
+/**
  * git's own list of copies: path -> { locked, branch, prunable }.
  * Null when it can't be read.
  */
@@ -471,12 +491,8 @@ export async function restoreSessionCopy(id, deps) {
       }
       restored = true;
     } else if (record.removing) {
-      // A removal stopped half way left files deleted: put them back, and only then.
-      const status = await git(["status", "--porcelain=v1", "-z"], { cwd: record.copyRoot });
-      const changes = status.stdout.split("\0").filter(Boolean);
-      if (status.ok && changes.length && changes.every((c) => c.startsWith(" D "))) {
-        if (!(await git(["checkout", "--quiet", "--", "."], { cwd: record.copyRoot, timeoutMs: ADD_TIMEOUT_MS })).ok) return { ok: false };
-      }
+      // A removal stopped half way: make the copy whole again.
+      if (!(await repairCutOffCopy(record.copyRoot, repo.root, git))) return { ok: false };
     }
     store.write({ ...record, removing: false, removedAt: null });
     addHolder(store, id, holderFor(deps.holderPid));

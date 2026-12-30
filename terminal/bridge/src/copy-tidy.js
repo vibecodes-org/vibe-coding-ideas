@@ -7,14 +7,14 @@
 // (session-copy.js) and those of its Claude helpers (helper-copies.js). Copies
 // made some other way are never touched. Every doubt keeps the copy: in use, a
 // program running inside it, anything unsaved, or anything that can't be read.
-// `git worktree remove` is never forced except to finish a removal of our own
-// that was cut off.
+// `git worktree remove` is never forced. A removal of our own that was cut off
+// is repaired first and then judged like any other.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import { isHolderAlive, isRecordPlaceValid, registeredCopies, repositoryOf } from "./session-copy.js";
+import { isHolderAlive, isRecordPlaceValid, registeredCopies, repairCutOffCopy, repositoryOf } from "./session-copy.js";
 import { createSessionLog, discoverHelperCopies, isHelperCopyReleased } from "./helper-copies.js";
 import { lsofEnv, parseLsofCwds } from "./folder-peers.js";
 
@@ -226,28 +226,20 @@ async function tidyOne(id, { store, git, listCwds, sessions }) {
     if (!entry) return kept("unreadable");
     if (entry.locked) return kept("locked");
     if ([...list.keys()].some((p) => p !== copyReal && within(p, copyReal))) return kept("nested-copy");
+    // Our removal was cut off: put back what it deleted before looking. If that
+    // fails the note stays, so it is tried again.
+    if (record.removing && !(await repairCutOffCopy(record.copyRoot, repo.root, git))) return kept("remove-failed");
     // Without its own `.git`, git commands in the folder would read the main one.
     const top = fs.existsSync(path.join(record.copyRoot, ".git"))
       ? await git(["rev-parse", "--show-toplevel"], { cwd: record.copyRoot })
       : null;
     if (!top?.ok || realpathOr(top.stdout.trim()) !== copyReal) return kept("unreadable");
 
-    const remove = (extra = []) =>
-      git(["worktree", "remove", ...extra, record.copyRoot], { cwd: repo.root, timeoutMs: REMOVE_TIMEOUT_MS });
-    const finished = async () => {
-      store.write({ ...record, removing: false, removedAt: store.now() });
-      await deleteMergedBranch(record, repo.root, git);
-      return { action: "removed", reason: "nothing-to-lose" };
-    };
-
     if (record.removing) {
-      // We were cut off part-way. Deleted files are our own doing; anything else is not.
-      const st = await status(git, record.copyRoot);
-      if (st.ok && parseStatus(st.stdout).every((e) => e.code === "!!" || e.code === " D")) {
-        return (await remove(["--force"])).ok ? await finished() : kept("remove-failed");
-      }
-      record = { ...record, removing: false };
-      store.write(record);
+      const at = await git(["rev-parse", "--verify", "HEAD"], { cwd: record.copyRoot });
+      record = store.update(id, (r) => ({ ...r, removing: false }));
+      // Someone has committed here since: leave it for a later, ordinary look.
+      if (!at.ok || at.stdout.trim() !== record.lastCommit) return kept("moved-since-cut-off");
     }
 
     const why = await reasonToKeep(record, repo.root, git);
@@ -256,20 +248,24 @@ async function tidyOne(id, { store, git, listCwds, sessions }) {
     const head = await git(["rev-parse", "--verify", "HEAD"], { cwd: record.copyRoot });
     if (!head.ok) return kept("unreadable");
     const branch = await git(["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd: record.copyRoot });
-    record = { ...record, lastCommit: head.stdout.trim(), branch: branch.ok ? branch.stdout.trim() : null, removing: true };
-    store.write(record);
+    record = store.update(id, (r) => ({ ...r, lastCommit: head.stdout.trim(), branch: branch.ok ? branch.stdout.trim() : null, removing: true }));
 
     // Last look: something may have started while the checks ran.
     const again = programsIn(record.copyRoot, listCwds);
     const held = sessionGoing() || (store.read(id)?.holders ?? []).some((h) => isHolderAlive(h));
+    // `update`, not `write`: whoever has just started using it must stay noted.
     if (again !== "out" || held) {
-      store.write({ ...record, removing: false });
+      store.update(id, (r) => ({ ...r, removing: false }));
       return kept(held ? "in-use" : again === "in" ? "program-running" : "scan-failed");
     }
-    const removed = await remove();
-    if (removed.ok) return await finished();
+    const removed = await git(["worktree", "remove", record.copyRoot], { cwd: repo.root, timeoutMs: REMOVE_TIMEOUT_MS });
+    if (removed.ok) {
+      store.update(id, (r) => ({ ...r, removing: false, removedAt: store.now() }));
+      await deleteMergedBranch(record, repo.root, git);
+      return { action: "removed", reason: "nothing-to-lose" };
+    }
     // A timeout may have left it half gone: `removing` stays so it is finished later.
-    if (!removed.timedOut) store.write({ ...record, removing: false });
+    if (!removed.timedOut) store.update(id, (r) => ({ ...r, removing: false }));
     return kept("remove-failed");
   } finally {
     release();

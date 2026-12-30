@@ -137,6 +137,7 @@ test("a session that reopens the copy between the checks and the removal keeps i
   };
   await keeps(w, "in-use", { listCwds });
   assert.equal(w.store.read(w.id).removing, false);
+  assert.ok(w.store.read(w.id).holders.some((h) => h.pid === process.pid), "the new user stays noted");
 });
 
 test("a copy holding a submodule keeps it", { skip }, async (t) => {
@@ -275,20 +276,196 @@ test("a folder that is no longer a git copy of its own is left alone", { skip },
   await keeps(w, "unreadable");
 });
 
-test("a removal that was cut off is finished when only deletions are left", { skip }, async (t) => {
+/**
+ * A real tidy whose removal is cut off after deleting `gone`: what the helper
+ * leaves behind when it quits half way.
+ */
+const cutOff = async (w, gone = []) => {
+  const git = (args, opts) => {
+    if (args[0] !== "worktree" || args[1] !== "remove") return w.git(args, opts);
+    for (const rel of gone) fs.rmSync(path.join(w.copy, rel), { recursive: true, force: true });
+    return Promise.resolve({ ok: false, stdout: "", stderr: "", timedOut: true });
+  };
+  assert.equal((await w.tidy({ git })).reason, "remove-failed");
+  assert.equal(w.store.read(w.id).removing, true);
+};
+const inCopy = (w, rel) => fs.readFileSync(path.join(w.copy, rel), "utf8");
+const headOf = (w) => sh(w.copy, "rev-parse", "HEAD");
+
+test("a removal that was cut off is finished when only deletions are left, without forcing", { skip }, async (t) => {
   const w = await ended(t);
-  w.store.update(w.id, (r) => ({ ...r, removing: true, lastCommit: w.made.base }));
-  fs.rmSync(path.join(w.copy, "README.md"));
+  await cutOff(w, ["README.md"]);
+  const ran = [];
+  const git = (args, opts) => (ran.push(args), w.git(args, opts));
+  assert.equal((await w.tidy({ git })).action, "removed");
+  assert.ok(!fs.existsSync(w.copy));
+  const removal = ran.filter((a) => a[0] === "worktree" && a[1] === "remove");
+  assert.equal(removal.length, 1);
+  assert.ok(!removal[0].includes("--force") && !removal[0].includes("-f"), removal[0].join(" "));
+});
+
+test("cut off with files deleted, then a private ignored file added: the copy is kept whole", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, ["README.md"]);
+  write(w.copy, ".env", "SECRET=1\n");
+  await keeps(w, "ignored-files");
+  assert.equal(inCopy(w, ".env"), "SECRET=1\n");
+  assert.equal(inCopy(w, "README.md"), "one\n", "what the removal deleted is put back");
+  assert.equal(w.store.read(w.id).removing, false);
+  await keeps(w, "ignored-files");
+});
+
+test("cut off before anything was deleted, then a private ignored file added: kept", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w);
+  write(w.copy, ".env", "SECRET=1\n");
+  await keeps(w, "ignored-files");
+  assert.equal(inCopy(w, ".env"), "SECRET=1\n");
+});
+
+test("cut off, then a private file inside an ignored folder git names only once: kept", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, ["README.md"]);
+  write(w.copy, ".local/notes/keys.txt", "mine\n");
+  await keeps(w, "ignored-files");
+  assert.equal(inCopy(w, ".local/notes/keys.txt"), "mine\n");
+});
+
+test("cut off, then a commit on no branch: the copy and the commit are kept", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, ["README.md"]);
+  sh(w.copy, "checkout", "-q", "--detach");
+  commit(w.copy, "work.txt", "w\n");
+  const made = headOf(w);
+  await keeps(w, "moved-since-cut-off");
+  assert.equal(headOf(w), made);
+  await keeps(w, "not-pushed");
+});
+
+test("cut off, then a commit on the copy's branch: the folder stays", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w);
+  commit(w.copy, "work.txt", "w\n");
+  await keeps(w, "moved-since-cut-off");
+  await keeps(w, "not-pushed");
+});
+
+test("cut off, and the saved commit is missing or wrong: kept", { skip }, async (t) => {
+  for (const lastCommit of [null, undefined, "", "not-a-commit"]) {
+    const w = await ended(t);
+    await cutOff(w, ["README.md"]);
+    w.store.update(w.id, (r) => ({ ...r, lastCommit }));
+    await keeps(w, "moved-since-cut-off");
+  }
+});
+
+test("cut off, and the commit is no longer on GitHub: kept", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, ["README.md"]);
+  sh(w.project, "update-ref", "-d", "refs/remotes/origin/main");
+  sh(w.project, "update-ref", "refs/remotes/origin/other", sh(w.project, "commit-tree", "HEAD^{tree}", "-m", "unrelated"));
+  await keeps(w, "not-pushed");
+});
+
+test("cut off, then a merge left half done: kept", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, ["README.md"]);
+  fs.writeFileSync(path.join(sh(w.copy, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"), `${headOf(w)}\n`);
+  await keeps(w, "half-done");
+});
+
+test("cut off, then a change in a file git was told to overlook: kept", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w);
+  sh(w.copy, "update-index", "--assume-unchanged", "README.md");
+  write(w.copy, "README.md", "changed\n");
+  await keeps(w, "hidden-changes");
+  assert.equal(inCopy(w, "README.md"), "changed\n");
+});
+
+test("cut off in a copy that holds a submodule: kept", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w);
+  sh(w.copy, "update-index", "--add", "--cacheinfo", `160000,${headOf(w)},sub`);
+  sh(w.copy, "commit", "-qm", "sub");
+  fs.mkdirSync(path.join(w.copy, "sub"));
+  sh(w.copy, "push", "-q", "origin", "HEAD:refs/heads/with-sub");
+  w.store.update(w.id, (r) => ({ ...r, lastCommit: headOf(w) }));
+  await keeps(w, "submodules");
+});
+
+test("cut off with other changes beside the deletions: kept, the changes untouched", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, [".gitignore"]);
+  write(w.copy, "README.md", "edited\n");
+  write(w.copy, "new.txt", "n\n");
+  await keeps(w, "changes");
+  assert.equal(inCopy(w, "README.md"), "edited\n");
+  assert.equal(inCopy(w, "new.txt"), "n\n");
+  assert.ok(fs.existsSync(path.join(w.copy, ".gitignore")), "the deleted file is put back");
+  assert.equal(w.store.read(w.id).removing, false);
+});
+
+test("a half-deleted node_modules still finishes", { skip }, async (t) => {
+  const w = await ended(t);
+  write(w.copy, "node_modules/a/index.js", "a\n");
+  write(w.copy, "node_modules/b/index.js", "b\n");
+  await cutOff(w, ["node_modules/a", "README.md"]);
   await removes(w);
 });
 
-test("a cut-off removal with anything else in the folder is dropped and the copy kept", { skip }, async (t) => {
+test("a removal that had already deleted the ignore list still finishes", { skip }, async (t) => {
   const w = await ended(t);
-  w.store.update(w.id, (r) => ({ ...r, removing: true }));
-  fs.rmSync(path.join(w.copy, "README.md"));
-  write(w.copy, "new.txt", "n\n");
-  await keeps(w, "changes");
-  assert.equal(w.store.read(w.id).removing, false);
+  write(w.copy, "node_modules/b/index.js", "b\n");
+  await cutOff(w, [".gitignore", "README.md"]);
+  await removes(w);
+});
+
+test("a removal that had already deleted the copy's link to the project still finishes", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, [".git", "README.md"]);
+  await removes(w);
+});
+
+test("reopening after such a cut-off gives back a whole, working copy", { skip }, async (t) => {
+  for (const gone of [[".git", "README.md"], [".gitignore", "README.md"]]) {
+    const w = await ended(t);
+    write(w.copy, "node_modules/b/index.js", "b\n");
+    await cutOff(w, gone);
+    const back = await restoreSessionCopy(w.id, w.deps);
+    assert.equal(back.ok, true);
+    assert.equal(sh(back.runDir, "rev-parse", "--show-toplevel"), w.copy);
+    assert.equal(sh(back.runDir, "status", "--porcelain"), "", gone.join(" "));
+  }
+});
+
+test("a change made between the last check and finishing a cut-off removal is not deleted", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, ["README.md"]);
+  const git = (args, opts) => {
+    if (args[0] === "worktree" && args[1] === "remove") write(w.copy, "late.txt", "late\n");
+    return w.git(args, opts);
+  };
+  await keeps(w, "remove-failed", { git });
+  assert.equal(inCopy(w, "late.txt"), "late\n");
+});
+
+test("a program that starts while a cut-off removal is being finished keeps the copy", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, ["README.md"]);
+  let calls = 0;
+  const listCwds = () => new Map([[process.pid, w.root], ...(++calls > 1 ? [[1, w.copy]] : [])]);
+  await keeps(w, "program-running", { listCwds });
+});
+
+test("if deleted files can't be put back, nothing is removed and it is tried again", { skip }, async (t) => {
+  const w = await ended(t);
+  await cutOff(w, ["README.md"]);
+  const git = (args, opts) =>
+    args[0] === "checkout-index" ? Promise.resolve({ ok: false, stdout: "", stderr: "", timedOut: false }) : w.git(args, opts);
+  await keeps(w, "remove-failed", { git });
+  assert.equal(w.store.read(w.id).removing, true);
+  await removes(w);
 });
 
 test("a copy being set up again is left alone, and comes back after removal", { skip }, async (t) => {

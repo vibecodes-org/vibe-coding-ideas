@@ -1895,6 +1895,7 @@ export function useTerminalSession(
             copy: false,
             auto: false,
             remoteControl: resumeRc === true,
+            model: false,
           });
         }
         return;
@@ -2098,6 +2099,7 @@ export function useTerminalSession(
           copy: opts?.isolate === true,
           auto: opts?.permissionMode === "auto",
           remoteControl: freshRc === true,
+          model: !!opts?.model,
         });
       }
     },

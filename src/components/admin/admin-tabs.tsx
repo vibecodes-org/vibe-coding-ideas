@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AiUsageDashboard } from "./ai-usage-dashboard";
@@ -54,6 +55,12 @@ export function AdminTabs({
 }: AdminTabsProps) {
   const router = useRouter();
 
+  // On a phone the strip is wider than the screen: it scrolls, starting on the open tab.
+  const tabStrip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabStrip.current?.querySelector('[data-state="active"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [activeTab]);
+
   function handleTabChange(value: string) {
     if (value === "ai-usage") {
       router.push("/admin");
@@ -68,7 +75,7 @@ export function AdminTabs({
 
   return (
     <Tabs value={activeTab} onValueChange={handleTabChange}>
-      <TabsList>
+      <TabsList ref={tabStrip} className="max-w-full justify-start overflow-x-auto [scrollbar-width:none]">
         <TabsTrigger value="ai-usage">In-app AI</TabsTrigger>
         <TabsTrigger value="feedback" className="relative">
           Feedback
