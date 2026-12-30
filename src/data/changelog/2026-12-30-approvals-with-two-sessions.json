@@ -1,0 +1,6 @@
+{
+  "title": "An approval you type is no longer blocked by a message waiting in another session",
+  "items": [
+    { "type": "fix", "description": "With two AI sessions open on a project, a team chat message waiting in one could stop you approving a step in the other, however often you typed it. Now the refusal tells your AI session how to say which session it is, so it can try once more and your approval goes through. If it can't, it tells you to approve from the card. A team chat message still never counts as an approval." }
+  ]
+}

@@ -41,8 +41,9 @@ describe("a chat message can never skip or switch off a step that needs the pers
   it("update_step cannot switch the approval off while the guard blocks", async () => {
     guard.mockResolvedValue(REFUSAL);
     const { ctx, fake } = ctxWith({ id: STEP, idea_id: IDEA, status: "pending", human_check_required: true });
-    await expect(updateStep(ctx, { step_id: STEP, human_check_required: false })).rejects.toThrow(REFUSAL);
+    await expect(updateStep(ctx, { step_id: STEP, human_check_required: false, from_session: "sess" })).rejects.toThrow(REFUSAL);
     expect(fake.writesTo("task_workflow_steps", "update")).toHaveLength(0);
+    expect(guard).toHaveBeenCalledWith(ctx, IDEA, "sess");
   });
   it("update_step switching approval ON is not guarded", async () => {
     guard.mockResolvedValue(REFUSAL);
