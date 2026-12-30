@@ -41,7 +41,7 @@ import { calmForClaude, noWorkflowInstruction, OPEN_SUGGESTION_INSTRUCTION } fro
 import { workflowFinishedReply } from "./next-card";
 import { recordCardSession } from "./session-offers";
 import { APPROVAL_SHOWN_SENTENCE, closeApprovalNotice, raiseApprovalNotice } from "./session-approvals";
-import { finishingSessionParam, chatHandoverBlocksApproval } from "./session-identity";
+import { finishingSessionParam, switchOffApprovalSessionParam, chatHandoverBlocksApproval } from "./session-identity";
 import {
   buildApprovalNotes,
   type ApprovalNote,
@@ -3123,6 +3123,7 @@ export const updateStepSchema = z.object({
     .describe("Model tier (frontier | standard | cheap, or null to clear back to Auto). Steps with a tier run on the tier's mapped model. Applied to pending steps only."),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).nullish()
     .describe("This step's own reasoning effort (low | medium | high | xhigh | max, or null for the tier's own). Needs a model tier. Applied to pending steps only."),
+  from_session: switchOffApprovalSessionParam,
 });
 
 export async function updateStep(
@@ -3155,7 +3156,7 @@ export async function updateStep(
     if (currentError) throw new Error(`Couldn't read the step to check it needs approval: ${currentError.message}`);
     const row = current as { idea_id: string; human_check_required: boolean } | null;
     if (row?.human_check_required) {
-      const chatRefusal = await chatHandoverBlocksApproval(ctx, row.idea_id, undefined);
+      const chatRefusal = await chatHandoverBlocksApproval(ctx, row.idea_id, params.from_session);
       if (chatRefusal) throw new Error(chatRefusal);
     }
   }

@@ -5,7 +5,7 @@ import type { McpContext } from "../context";
 vi.mock("../../../src/lib/terminal/session-reap", () => ({ reapExpiredSessions: vi.fn() }));
 
 import { skipStep, updateStep, approveStep } from "./workflows";
-import { CHAT_APPROVAL_REFUSAL } from "./session-identity";
+import { CHAT_APPROVAL_UNKNOWN_CALLER } from "./session-identity";
 
 // The real guard, no stand-in: a resumed conversation (old session ended with an unanswered chat
 // message, new session open, same tool and conversation) must not get a step's OK past it, whichever
@@ -33,17 +33,17 @@ function resumedCtx(status = "awaiting_approval") {
 describe("a resumed agent that does not say who it is cannot get a step's OK past the block", () => {
   it("update_step switching the OK off is refused", async () => {
     const { ctx, fake } = resumedCtx();
-    await expect(updateStep(ctx, { step_id: STEP, human_check_required: false })).rejects.toThrow(CHAT_APPROVAL_REFUSAL);
+    await expect(updateStep(ctx, { step_id: STEP, human_check_required: false })).rejects.toThrow(CHAT_APPROVAL_UNKNOWN_CALLER);
     expect(fake.writesTo("task_workflow_steps", "update")).toHaveLength(0);
   });
   it("approve_step without its session value is refused", async () => {
     const { ctx, fake } = resumedCtx();
-    await expect(approveStep(ctx, { step_id: STEP })).rejects.toThrow(CHAT_APPROVAL_REFUSAL);
+    await expect(approveStep(ctx, { step_id: STEP })).rejects.toThrow(CHAT_APPROVAL_UNKNOWN_CALLER);
     expect(fake.writesTo("task_workflow_steps", "update")).toHaveLength(0);
   });
   it("skip_step without its session value is refused", async () => {
     const { ctx, fake } = resumedCtx("pending");
-    await expect(skipStep(ctx, { step_id: STEP })).rejects.toThrow(CHAT_APPROVAL_REFUSAL);
+    await expect(skipStep(ctx, { step_id: STEP })).rejects.toThrow(CHAT_APPROVAL_UNKNOWN_CALLER);
     expect(fake.writesTo("task_workflow_steps", "update")).toHaveLength(0);
   });
 });

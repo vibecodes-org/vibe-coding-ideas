@@ -90,13 +90,25 @@ export async function verifyCallingSession(
  * The optional session proof on the tools that can finish a card's whole
  * workflow (complete_step, approve_step, skip_step, claim_next_step), so the
  * board can show the next-card bar in that session's own tab (card e6a612b8).
+ * approve_step and skip_step also need it to tell a session holding an unanswered
+ * chat message from the others, so "leave it out" is never the whole story: the
+ * hook that fills it in does not run when the person has hooks switched off.
  */
 export const finishingSessionParam = z
   .string()
   .max(300)
   .optional()
   .describe(
-    "Only in VibeCodes' browser terminal: your session value (the VIBECODES_SESSION environment variable), so that when this call finishes the card's whole workflow the board shows the \"Start in a new tab\" bar in your own tab. Claude Code sessions fill this in automatically: leave it out. Codex tabs on a recent Mac helper fill it in automatically on claim_next_step and offer_next_card; on complete_step, approve_step and skip_step Codex can pass it (run `printenv VIBECODES_SESSION` once). Outside the browser terminal, leave it out."
+    "Only in VibeCodes' browser terminal: your session value (the VIBECODES_SESSION environment variable), so that when this call finishes the card's whole workflow the board shows the \"Start in a new tab\" bar in your own tab. Claude Code sessions normally fill this in automatically, so leave it out, unless hooks are switched off for the project (disableAllHooks) or a refusal asks for it: then run `printenv VIBECODES_SESSION` once and pass what it prints. Codex tabs on a recent Mac helper fill it in automatically on claim_next_step and offer_next_card; on complete_step, approve_step and skip_step Codex can pass it the same way. Never show the value in the chat. Outside the browser terminal, leave it out."
+  );
+
+/** The same proof on update_step, which only needs it to switch a person's OK off. Nothing fills this one in. */
+export const switchOffApprovalSessionParam = z
+  .string()
+  .max(300)
+  .optional()
+  .describe(
+    "Only used when human_check_required: false switches a person's approval off, and only in VibeCodes' browser terminal: your session value, so the board can tell which session is asking. Leave it out unless a refusal asks for it: then run `printenv VIBECODES_SESSION` once and pass what it prints. Never show the value in the chat."
   );
 
 /**
@@ -105,9 +117,29 @@ export const finishingSessionParam = z
  * (owner_spoke_at is empty), approve_step is refused. If the calling session is known, only that
  * session is checked; if it is unknown, any of the person's sessions on this project in that state
  * blocks it. Returns the refusal text, or null when approval may go ahead.
+ *
+ * This text is for a caller we know. An unknown one gets the two below instead (card 85ab4d88):
+ * the message may be in another session, so typing here again would never help.
  */
 export const CHAT_APPROVAL_REFUSAL =
   "Can't approve this step yet: a team chat message was just passed into a session of yours, and you haven't typed into that session since. A chat message is never an approval. Type your approval in the session yourself, then try again.";
+
+const UNKNOWN_CALLER_REASON =
+  "a team chat message was passed into one of your open sessions on this project, and you haven't typed into that session since. A chat message is never an approval.";
+const UNKNOWN_CALLER_WAY_ON =
+  "don't try again: ask the person to do it from the card on the board, or to type in the session that has the message.";
+
+/** Nothing was passed to say who is calling: say how, once, and what to do when there is no value. */
+export const CHAT_APPROVAL_UNKNOWN_CALLER =
+  `Not done: the board can't tell which of your sessions is asking, and ${UNKNOWN_CALLER_REASON} ` +
+  "Only if the person typed this request in this session themselves: run `printenv VIBECODES_SESSION` and make this call once more with what it prints as from_session (don't show the value in the chat). " +
+  `If it prints nothing, or that call is refused too, ${UNKNOWN_CALLER_WAY_ON}`;
+
+/** Something was passed, but it doesn't prove who is calling (empty, wrong, or that session has ended). */
+export const CHAT_APPROVAL_UNCONFIRMED_CALLER =
+  `Not done: the from_session value couldn't be confirmed (it is empty or wrong, or that session has ended), so the board can't tell which of your sessions is asking, and ${UNKNOWN_CALLER_REASON} ` +
+  "Only if the person typed this request in this session themselves, and the value wasn't exactly what `printenv VIBECODES_SESSION` prints: correct it and make this call once more. " +
+  `Otherwise ${UNKNOWN_CALLER_WAY_ON}`;
 
 /**
  * The sessions that are the SAME conversation as this one: the person's own sessions on this project,
@@ -177,14 +209,15 @@ export async function chatHandoverBlocksApproval(
   const sids = new Set((data ?? []).map((r) => r.target_sid as string));
   if (sids.size === 0) return null;
   if (callerSid) return CHAT_APPROVAL_REFUSAL;
+  const unknownRefusal = fromSession === undefined ? CHAT_APPROVAL_UNKNOWN_CALLER : CHAT_APPROVAL_UNCONFIRMED_CALLER;
   // Unknown caller: it blocks when a session that is still open holds one, or when an open session
   // is the same conversation as a holder (a resumed session has a new session id, so the session
   // that holds the message has ended). A holder that ended with no resumed partner blocks nothing.
   try {
     const open = await activeRows(ctx, owner);
     const openSids = new Set(open.filter((r) => Date.parse(r.expires_at) > Date.now()).map((r) => r.sid));
-    for (const sid of sids) if (openSids.has(sid)) return CHAT_APPROVAL_REFUSAL;
-    return (await openPartnerOfHolder(ctx, owner, ideaId, Array.from(sids), openSids)) ? CHAT_APPROVAL_REFUSAL : null;
+    for (const sid of sids) if (openSids.has(sid)) return unknownRefusal;
+    return (await openPartnerOfHolder(ctx, owner, ideaId, Array.from(sids), openSids)) ? unknownRefusal : null;
   } catch {
     return cantTell;
   }

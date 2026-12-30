@@ -34,7 +34,7 @@ export const offerNextCardSchema = z.object({
     .string()
     .max(300)
     .optional()
-    .describe("Your own session value: the VIBECODES_SESSION environment variable (run `printenv VIBECODES_SESSION`). Claude Code sessions, and Codex tabs on a recent Mac helper, fill this in automatically: leave it out."),
+    .describe("Your own session value: the VIBECODES_SESSION environment variable (run `printenv VIBECODES_SESSION`). Claude Code sessions, and Codex tabs on a recent Mac helper, normally fill this in automatically: leave it out, unless hooks are switched off for the project (disableAllHooks) or the reply asks for it."),
 });
 
 export const OFFER_SHOWN_MESSAGE =
