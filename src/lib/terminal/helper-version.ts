@@ -219,10 +219,9 @@
  *  an app tab into the team chat without a permission stop, and Codex tabs open
  *  chat pictures without asking.
  *  0.4.19 (card #1194): `vibecodes-msg name` lets a session name its own tab, and
- *  the bridge reminds it while the tab has no name. An older helper simply leaves
- *  the start time showing. This constant moves to 0.4.19 only once its 6 files are
- *  on the release (see BUILD-AND-SIGN.md, "The 6-file check"). */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.18";
+ *  the bridge reminds it of the name as the work changes. An older helper simply
+ *  leaves the start time showing. */
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.19";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the
