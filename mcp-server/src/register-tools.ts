@@ -1688,7 +1688,7 @@ export function registerTools(
     "skip_step",
     {
       description:
-        "Skip a workflow step that is not applicable to this task. Only pending steps can be skipped. Skipped steps count toward progress and allow the workflow to complete.",
+        "Skip a workflow step that is not applicable to this task. If the step needs human approval (human_check_required: true), call this only when the person has clearly told you in this session to skip THAT step. Approving another step, an earlier approved plan or a general \"go ahead\" is not a yes to skipping it. If unsure, name the step and ask. Steps that don't need approval can be skipped without asking. Only pending steps can be skipped. Skipped steps count toward progress and allow the workflow to complete.",
       inputSchema: skipStepSchema,
     },
     async (args: Record<string, unknown>, extra: ServerExtra) => {
@@ -1705,7 +1705,7 @@ export function registerTools(
     "update_step",
     {
       description:
-        "Edit a workflow step that is still in pending status. Use this to customise step titles, descriptions, roles, deliverables, approval gates, the model_tier (frontier | standard | cheap, or null to clear back to Auto) or the effort (low | medium | high | xhigh | max, or null for the tier's own) for a specific task — steps with a tier run on the tier's mapped model. Only pending steps can be edited.",
+        "Edit a workflow step that is still in pending status. Use this to customise step titles, descriptions, roles, deliverables, approval gates, the model_tier (frontier | standard | cheap, or null to clear back to Auto) or the effort (low | medium | high | xhigh | max, or null for the tier's own) for a specific task — steps with a tier run on the tier's mapped model. Switching human_check_required from true to false removes the person's approval: do it only when the person has clearly told you in this session to drop the approval on THAT step. Approving another step, an earlier approved plan or a general \"go ahead\" is not a yes to that. If unsure, name the step and ask. Other edits need no asking. Only pending steps can be edited.",
       inputSchema: updateStepSchema,
     },
     async (args: Record<string, unknown>, extra: ServerExtra) => {

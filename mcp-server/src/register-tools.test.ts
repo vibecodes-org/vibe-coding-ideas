@@ -314,6 +314,41 @@ describe("registerTools", () => {
     expect(((call![1] as { description: string }).description).length).toBeLessThanOrEqual(400);
   });
 
+  // Card 631978d2: a session skipped a plan step that needed the person's OK, because an earlier
+  // plan was approved and they had said yes to other work. Nothing it read said that isn't a yes.
+  describe("skipping or switching off an approval needs the person's clear yes", () => {
+    const registered = (name: string) => {
+      const server = createMockServer();
+      registerTools(server, vi.fn());
+      return server.registerTool.mock.calls.find((c: unknown[]) => c[0] === name)![1] as {
+        description: string;
+        inputSchema: { shape: Record<string, { description?: string }> };
+      };
+    };
+
+    it.each(["skip_step", "update_step"])("%s asks for a clear yes about THAT step, and says what is not one", (name) => {
+      const { description } = registered(name);
+      expect(description).toContain("human_check_required");
+      expect(description).toMatch(/only when the person has clearly told you in this session to .*THAT step/);
+      expect(description).toMatch(/[Aa]pproving another step, an earlier approved plan or a general "go ahead" is not a yes/);
+      expect(description).toContain("If unsure, name the step and ask");
+    });
+
+    it("skip_step still lets a step that needs no approval be skipped without asking", () => {
+      expect(registered("skip_step").description).toContain("Steps that don't need approval can be skipped without asking");
+    });
+
+    it("update_step still lets other edits be made without asking", () => {
+      expect(registered("update_step").description).toContain("Other edits need no asking");
+    });
+
+    it("update_step's human_check_required field points at the rule", () => {
+      expect(registered("update_step").inputSchema.shape.human_check_required.description).toContain(
+        "true to false only when the person clearly asked"
+      );
+    });
+  });
+
   it("claim_next_step's description defers to the instruction field, not set_agent_identity", () => {
     const server = createMockServer();
 

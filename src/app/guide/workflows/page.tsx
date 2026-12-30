@@ -682,7 +682,10 @@ export default function WorkflowsPage() {
             <li>
               <strong className="text-foreground">Skip</strong> — mark a pending
               step as not applicable. Skipped steps count toward workflow
-              completion
+              completion. Claude can skip a step too. If the step needs
+              your approval, it should do so only when you clearly tell it
+              to skip that step; approving an earlier plan or another step
+              doesn&apos;t count
             </li>
             <li>
               <strong className="text-foreground">Retry</strong> — reset a
