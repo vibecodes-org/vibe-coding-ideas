@@ -19,7 +19,7 @@ describe("olderHelperNotices", () => {
   it("says nothing to a new enough app, or before the app says its version", () => {
     const all = { copy: true, auto: true, remoteControl: true };
     for (const agent of ["codex", "antigravity"] as const) {
-      expect(olderHelperNotices(asks({ agent, ...all }), "0.4.19")).toEqual([]);
+      expect(olderHelperNotices(asks({ agent, ...all }), "0.4.20")).toEqual([]);
       expect(olderHelperNotices(asks({ agent, ...all }), "0.5.0")).toEqual([]);
       expect(olderHelperNotices(asks({ agent, ...all }), null)).toEqual([]);
       expect(olderHelperNotices(asks({ agent, ...all }), "garbage")).toEqual([]);

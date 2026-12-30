@@ -5,6 +5,8 @@ vi.mock("@/lib/terminal/chat-nudge", () => ({ nudgeSessionForChat: nudge }));
 import {
   readySessions,
   choiceLabels,
+  targetLabel,
+  unnamedWording,
   friendlyMachineName,
   sessionTabNamesForMessages,
   planHandover,
@@ -81,19 +83,53 @@ describe("choiceLabels", () => {
     expect(l.map((x) => x.label)).toEqual(["Claude on Studio", "Claude on Laptop"]);
   });
   // Card 1166: two never-renamed tabs on one Mac both read "Claude on <Mac>" and could not be told apart.
-  it("names two unrenamed sessions on one Mac the way their tabs read", () => {
-    const rows = [row({ sid: "9aef1111" }), row({ sid: "89a42222", created_at: "2026-12-16T08:01:00Z" })];
-    const l = choiceLabels(readySessions(rows, NOW, "VibeCodes"));
-    expect(l.map((x) => x.label)).toEqual(["Claude on VibeCodes · 9aef", "Claude on VibeCodes · 89a4"]);
+  // e90cd22f: told apart by when they started, never by a piece of their id.
+  it("tells two unnamed sessions on one Mac apart by when they started", () => {
+    const rows = [row({ sid: "9aef1111" }), row({ sid: "89a42222", created_at: "2026-12-16T09:48:00Z" })];
+    const l = choiceLabels(readySessions(rows, NOW));
+    expect(l.map((x) => x.label)).toEqual(["Claude on Unnamed, started 2 h ago", "Claude on Unnamed, started 12 min ago"]);
   });
-  it("uses the renamed tab title, then the task title", () => {
-    const rows = [row({ sid: "a1", display_name: " My tab " }), row({ sid: "b2", task_title: "Fix login", created_at: "2026-12-16T08:01:00Z" })];
-    const l = choiceLabels(readySessions(rows, NOW, "VibeCodes"));
-    expect(l.map((x) => x.label)).toEqual(["Claude on My tab", "Claude on Fix login"]);
+  it("uses the typed name, then the automatic name, then the card title", () => {
+    const rows = [
+      row({ sid: "a1", display_name: " My tab ", auto_name: "Auto", task_title: "Card" }),
+      row({ sid: "b2", auto_name: "List sharing", task_title: "Card", created_at: "2026-12-16T08:01:00Z" }),
+      row({ sid: "c3", task_title: "Fix login", created_at: "2026-12-16T08:02:00Z" }),
+    ];
+    const l = choiceLabels(readySessions(rows, NOW));
+    expect(l.map((x) => x.label)).toEqual(["Claude on My tab", "Claude on List sharing", "Claude on Fix login"]);
   });
   it("uses tab names when the Macs match", () => {
     const l = choiceLabels([rs({ sid: "a", tab: "docs" }), rs({ sid: "b", tab: "api" })]);
     expect(l.map((x) => x.label)).toEqual(["Claude on docs", "Claude on api"]);
+  });
+});
+
+describe("unnamedWording", () => {
+  it.each([
+    ["2026-12-16T09:59:30Z", "Unnamed, started just now"],
+    ["2026-12-16T10:00:30Z", "Unnamed, started just now"], // the clocks differ a little
+    ["2026-12-16T09:48:00Z", "Unnamed, started 12 min ago"],
+    ["2026-12-16T09:00:00Z", "Unnamed, started 1 h ago"],
+    ["2026-12-13T10:00:00Z", "Unnamed, started 3 d ago"],
+    ["not a time", "Unnamed"],
+  ])("%s reads %s", (at, want) => expect(unnamedWording(at, NOW)).toBe(want));
+});
+
+describe("targetLabel (the session a saved status line names)", () => {
+  it("names a named session as the lists do", () => {
+    expect(targetLabel([rs({ sid: "a", tab: "docs" })], "a")).toBe("Claude on docs");
+  });
+  it("an unnamed one is just the tool: 'started 12 min ago' would be wrong when the line is read later", () => {
+    const one = readySessions([row({ sid: "a" })], NOW);
+    expect(targetLabel(one, "a")).toBe("Claude");
+    const plan = planHandover({ tools: ["claude"], sessions: one })[0];
+    expect(plan).toMatchObject({ kind: "straight", label: "Claude" });
+    expect(planPlain({ sessions: one, outdated: [] })).toMatchObject({ kind: "straight", label: "Claude" });
+    expect(handoverStatusText({ state: "passed", tool: "claude", label: "Claude" })).toBe("Passed to Claude");
+  });
+  it("adds the Mac to an unnamed one when the Macs differ", () => {
+    const two = readySessions([row({ sid: "a" }), row({ sid: "b", chat_machine: "Laptop" })], NOW);
+    expect(targetLabel(two, "b")).toBe("Claude on Laptop");
   });
 });
 
@@ -439,15 +475,23 @@ describe("sessionTabNamesForMessages (the tab behind a reply)", () => {
     expect(names.has("m2")).toBe(false); // no session found for it
   });
 
-  it("names a tab with no name or card title by the four characters its tab ends in, never the full id", async () => {
-    const f = fakeSupabase({
+  const one = (over: Record<string, unknown>) =>
+    fakeSupabase({
       tables: {
         team_chat_message_sessions: () => ({ data: [{ message_id: "m1", sid: "abcd1234", user_id: "u1" }] }),
-        terminal_sessions: () => ({ data: [{ sid: "abcd1234", user_id: "u1", display_name: " ", task_title: null }] }),
+        terminal_sessions: () => ({ data: [{ sid: "abcd1234", user_id: "u1", display_name: " ", auto_name: null, task_title: null, ...over }] }),
       },
     });
-    const names = await sessionTabNamesForMessages(f.client as never, "i1", ["m1"]);
-    expect(names.get("m1")).toBe("abcd");
+
+  it("leaves out a session with no name at all, and never shows part of its id (e90cd22f)", async () => {
+    expect((await sessionTabNamesForMessages(one({}).client as never, "i1", ["m1"])).size).toBe(0);
+  });
+
+  it("uses the automatic name, asked for by name in the read", async () => {
+    const f = one({ auto_name: "List sharing" });
+    expect((await sessionTabNamesForMessages(f.client as never, "i1", ["m1"])).get("m1")).toBe("List sharing");
+    const read = f.calls.find((c) => c.table === "terminal_sessions");
+    expect(JSON.stringify(read)).toContain("auto_name");
   });
 
   it("names nothing when the session belongs to someone else", async () => {

@@ -356,3 +356,48 @@ describe("TerminalMySessionsPanel — rename (card 3bf262ac)", () => {
     expect(screen.getByText("Fix login redirect loop")).toBeInTheDocument();
   });
 });
+
+describe("TerminalMySessionsPanel: session names (card e90cd22f)", () => {
+  const panel = (latestNames: { sid: string; autoName?: string | null }[] | null) => (
+    <TerminalMySessionsPanel open onOpenChange={vi.fn()} latestNames={latestNames}>
+      <button>My sessions</button>
+    </TerminalMySessionsPanel>
+  );
+
+  it("an open list follows a session that names itself, without reading the list again; a typed name stays", async () => {
+    sessionsResponse = [mockSession("aaaa1111"), mockSession("bbbb2222", { displayName: "Holiday menu" })];
+    const { rerender } = render(panel(null));
+    await flush();
+    expect(screen.getByTitle(/^Session · /)).toBeInTheDocument();
+    const reads = () => fetchMock.mock.calls.filter(([url]) => url === "/api/terminal/session/list").length;
+    const before = reads();
+
+    rerender(panel([{ sid: "aaaa1111", autoName: "List sharing" }, { sid: "bbbb2222", autoName: "Something else" }]));
+    expect(screen.getByTitle("List sharing")).toBeInTheDocument();
+    expect(screen.getByTitle("Holiday menu")).toBeInTheDocument();
+    expect(screen.queryByTitle(/^Session · /)).not.toBeInTheDocument();
+    expect(reads()).toBe(before);
+  });
+
+  it("an unnamed row says which project it belongs to, and shows no code in its name", async () => {
+    sessionsResponse = [mockSession("aaaa1111")];
+    render(panel(null));
+    await flush();
+    const name = screen.getByTitle(/^Session · /);
+    expect(name.textContent).not.toContain("aaaa");
+    expect(name.parentElement).toHaveTextContent("VibeCodes");
+  });
+
+  it("the name keeps room: buttons drop to a second line and the project shortens first", async () => {
+    // Seen in a real browser: project, agent chip and buttons on one line left the name 0px wide.
+    sessionsResponse = [mockSession("aaaa1111", { ideaTitle: "A project with quite a long name" })];
+    render(panel(null));
+    await flush();
+    const name = screen.getByTitle(/^Session · /);
+    const row = name.closest("li")!;
+    expect(row).toHaveClass("flex-wrap");
+    expect(name.closest(".basis-56")).not.toBeNull();
+    expect(screen.getByText("A project with quite a long name")).toHaveClass("shrink-[999]");
+    expect(name).not.toHaveClass("shrink-[999]");
+  });
+});

@@ -147,6 +147,8 @@ export interface BrowserLaunchPayload {
    * rename UI before a session exists to rename).
    */
   displayName?: string;
+  /** The name the session gave itself (card e90cd22f), carried by a resume the same way as `displayName`. */
+  autoName?: string;
   /**
    * Codex support (docs/codex-terminal-requirements.md FR-1/FR-5,
    * implementation slice 2) — which agent this launch should run. Absent or

@@ -218,10 +218,14 @@
  *  0.4.17 (card #1162, 19 Dec 2026): `vibecodes-msg picture` posts a picture from
  *  an app tab into the team chat without a permission stop, and Codex tabs open
  *  chat pictures without asking.
- *  0.4.19 (card ea6519ad): Codex and Antigravity get their own copy, auto mode,
+ *  0.4.19 (card #1194): `vibecodes-msg name` lets a session name its own tab, and
+ *  the bridge reminds it while the tab has no name. An older helper simply leaves
+ *  the start time showing. This constant moves to 0.4.19 only once its 6 files are
+ *  on the release (see BUILD-AND-SIGN.md, "The 6-file check").
+ *  0.4.20 (card ea6519ad): Codex and Antigravity get their own copy, auto mode,
  *  Remote Control and (Antigravity) a chosen model and workflow tiers, and
  *  copies are cleared once their session ends. An older helper ignores all of
- *  it — see AGENT_EXTRAS_MIN_HELPER_VERSION for what the page says. */
+ *  it: see AGENT_EXTRAS_MIN_HELPER_VERSION for what the page says. */
 export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.18";
 
 /**
@@ -273,7 +277,7 @@ export function helperCanTakeChatHandover(raw: string | null | undefined): boole
  * (card ea6519ad). Below it the page says what was left out. The helper release
  * that carries this change must have this exact number.
  */
-export const AGENT_EXTRAS_MIN_HELPER_VERSION = "0.4.19";
+export const AGENT_EXTRAS_MIN_HELPER_VERSION = "0.4.20";
 
 export type HelperVersionParts = readonly [number, number, number];
 

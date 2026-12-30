@@ -624,7 +624,9 @@ describe("TerminalSessionView — same-owner takeover state", () => {
       expect(screen.getByText(/this board/)).toBeInTheDocument();
       expect(screen.getAllByText("open in this window")).toHaveLength(1);
       expect(screen.getAllByRole("button", { name: /^Reconnect:/ })).toHaveLength(2);
-      expect(screen.getAllByText("No card")).toHaveLength(3);
+      // Rows with no name read as when they started, never "No card" or a piece of the id.
+      expect(screen.getAllByText(/^Session · \d/)).toHaveLength(3);
+      expect(screen.queryByText("No card")).not.toBeInTheDocument();
       expect(screen.queryByText(/There's room now/)).not.toBeInTheDocument();
       expect(screen.queryByText(/End one from My sessions/)).not.toBeInTheDocument();
     });
@@ -771,6 +773,16 @@ describe("TerminalSessionView — session-ended resume (Bug A)", () => {
       expect.objectContaining({ ideaId: "idea-other-board" }),
       "sess-1",
     );
+  });
+
+  it("gives the session its automatic name, and a resume carries it on (card e90cd22f)", () => {
+    const onResumeEndedSession = vi.fn();
+    installMockEndedSession({ endedReason: "idle", cwd: "/projects/recipe-box", claudeSessionId: "claude-conv-abc" });
+    renderEndedView(onResumeEndedSession, undefined, { autoName: "List sharing" });
+
+    expect(mockedUseTerminalSession).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ autoName: "List sharing" }));
+    fireEvent.click(screen.getByRole("button", { name: /Resume this conversation/ }));
+    expect(onResumeEndedSession).toHaveBeenCalledWith(expect.objectContaining({ autoName: "List sharing" }), "sess-1");
   });
 
   it("hides Resume entirely and keeps the plain 'Start again' button when no cwd is known (legacy pre-0.3.3 session)", () => {

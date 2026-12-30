@@ -599,3 +599,21 @@ describe("POST /api/terminal/session — Antigravity starting model (card ea6519
     expect(body).not.toHaveProperty("effort");
   });
 });
+
+describe("POST /api/terminal/session: the automatic name on a resume (card e90cd22f)", () => {
+  it("saves the name the conversation already had", async () => {
+    const res = await POST(req({ ideaId: IDEA_1, autoName: "List sharing" }));
+    expect(res.status).toBe(200);
+    expect(insertSpy).toHaveBeenCalledWith(expect.objectContaining({ auto_name: "List sharing", display_name: null }));
+  });
+
+  it("cleans it first, and saves none when there is none", async () => {
+    await POST(req({ ideaId: IDEA_1, autoName: "List\n\u202esharing  " }));
+    const saved = insertSpy.mock.calls[0][0] as { auto_name: string | null };
+    expect(saved.auto_name).not.toMatch(/[\n\u202e]/);
+    await POST(req({ ideaId: IDEA_1, autoName: "   " }));
+    await POST(req({ ideaId: IDEA_1 }));
+    expect((insertSpy.mock.calls[1][0] as { auto_name: unknown }).auto_name).toBeNull();
+    expect((insertSpy.mock.calls[2][0] as { auto_name: unknown }).auto_name).toBeNull();
+  });
+});

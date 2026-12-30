@@ -1,0 +1,9 @@
+{
+  "title": "Terminal sessions name themselves",
+  "items": [
+    { "type": "feature", "description": "A Claude, Codex or Antigravity session now names its own tab after what you ask it to do, such as \"Empty cart fix\", and you can ask it to change the name at any time. When you move on to a different job the name follows; a quick question in between usually leaves it alone. This needs the latest VibeCodes Mac app." },
+    { "type": "improvement", "description": "A name you type always wins. If you clear it, the automatic name comes back. A session opened from a card keeps the card's title, unless you ask it to change." },
+    { "type": "improvement", "description": "A session with no name yet shows when it was opened, for example \"Session · 14:32\", instead of the project name and a code. The code is gone from the team chat and Telegram too: where you pick a session, one with no name says how long ago it started." },
+    { "type": "fix", "description": "A session opened from a card no longer loses the card's title when you reload the page, reconnect or resume it." }
+  ]
+}

@@ -1043,6 +1043,23 @@ export function parseMsgCountFrame(text: string): number | null {
   }
 }
 
+// ── session-named frame (card e90cd22f) ──────────────────────────────────────
+//
+// `{"t":"session-named"}`: bridge → browser TEXT frame, sent when the session
+// has just given itself a name. It says only that there is something new to
+// read; the name itself never travels in it. Mirrors
+// terminal/shared/control-frames.mjs.
+
+export function isSessionNamedFrame(text: string): boolean {
+  if (text.length === 0 || text.length > 64) return false;
+  try {
+    const msg = JSON.parse(text) as unknown;
+    return !!msg && typeof msg === "object" && (msg as { t?: unknown }).t === "session-named";
+  } catch {
+    return false;
+  }
+}
+
 // ── bridge-cwd frame (card 6b2cb8ac) ─────────────────────────────────────────
 //
 // `{"t":"bridge-cwd","cwd":"/abs/path"}` — sent by a 0.3.25+ bridge once it has

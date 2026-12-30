@@ -664,10 +664,10 @@ describe("silent-link watchdog (fix/terminal-dock-heartbeat)", () => {
   });
 
   it("parseBridgeVersionDropped reads what the shared encoder wrote, and nothing else", () => {
-    const frame = encodeSharedBridgeVersionFrame("0.4.19", null, null, false, ["auto", "model"]);
+    const frame = encodeSharedBridgeVersionFrame("0.4.20", null, null, false, ["auto", "model"]);
     expect(parseBridgeVersionDropped(frame)).toEqual(["auto", "model"]);
-    expect(parseBridgeVersionFrame(frame)).toBe("0.4.19");
-    expect(parseBridgeVersionDropped(encodeSharedBridgeVersionFrame("0.4.19"))).toEqual([]);
+    expect(parseBridgeVersionFrame(frame)).toBe("0.4.20");
+    expect(parseBridgeVersionDropped(encodeSharedBridgeVersionFrame("0.4.20"))).toEqual([]);
     expect(parseBridgeVersionDropped('{"t":"bridge-version","dropped":"auto"}')).toEqual([]);
     expect(parseBridgeVersionDropped('{"t":"bridge-version","dropped":["rm -rf",1]}')).toEqual([]);
     expect(parseBridgeVersionDropped('{"t":"bridge-version"')).toEqual([]);
@@ -1046,6 +1046,18 @@ describe("msg-count frame (card 8d85be83) — mirrors terminal/shared/control-fr
     ];
     for (const c of cases) expect(parseMsgCountFrame(c)).toBe(shared.parseMsgCountFrame(c));
     expect(parseMsgCountFrame(cases[1])).toBe(7);
+  });
+});
+
+describe("session-named frame (card e90cd22f) — mirrors terminal/shared/control-frames.mjs", () => {
+  it("both copies agree on what is and is not one, and it carries no name", async () => {
+    const { isSessionNamedFrame } = await import("./connection");
+    const shared = await import("../../../terminal/shared/control-frames.mjs");
+    const frame = shared.encodeSessionNamedFrame();
+    expect(JSON.parse(frame)).toEqual({ t: "session-named" });
+    const cases = [frame, shared.encodeMsgCountFrame(1), shared.encodeChatNudgeFrame(), "session-named", "", "null", "[]", "not json"];
+    for (const c of cases) expect(isSessionNamedFrame(c)).toBe(shared.isSessionNamedFrame(c));
+    expect(cases.map(isSessionNamedFrame)).toEqual([true, false, false, false, false, false, false, false]);
   });
 });
 

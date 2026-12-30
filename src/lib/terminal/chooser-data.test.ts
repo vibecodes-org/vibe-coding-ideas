@@ -45,6 +45,21 @@ function row(overrides: Partial<ChooserRegistryRow> & { sid: string }): ChooserR
 }
 
 describe("deriveChooserSections", () => {
+  it("carries the automatic name and the start time onto running and finished rows (card e90cd22f)", () => {
+    const createdAt = new Date(NOW - 120_000).toISOString();
+    const named = { autoName: "List sharing", createdAt };
+    const sections = deriveChooserSections(
+      [
+        row({ sid: "live", ...named }),
+        row({ sid: "done", cwd: "/p", status: "ended", endedAt: new Date(NOW - 60_000).toISOString(), ...named }),
+      ],
+      IDEA_A,
+      NOW,
+    );
+    expect(sections.liveHere).toMatchObject([{ sid: "live", ...named }]);
+    expect(sections.recent).toMatchObject([{ sid: "done", ...named }]);
+  });
+
   it("splits live rows into here vs. elsewhere by the current idea id", () => {
     const rows = [
       row({ sid: "live-here", ideaId: IDEA_A, status: "active" }),
@@ -717,6 +732,7 @@ describe("visibleRecentRows", () => {
       cwd: null,
       machineLabel: null,
       claudeSessionId: null,
+      createdAt: new Date(NOW - 120_000).toISOString(),
       endedAt: new Date(NOW - 60_000).toISOString(),
       displayName: null,
       ...overrides,
@@ -769,6 +785,7 @@ describe("partitionRecentByBoard", () => {
       cwd: null,
       machineLabel: null,
       claudeSessionId: null,
+      createdAt: new Date(NOW - 120_000).toISOString(),
       endedAt: new Date(NOW - 60_000).toISOString(),
       displayName: null,
       ...overrides,
@@ -1102,6 +1119,7 @@ describe("filterRecentByAgent", () => {
     ideaTitle: null,
     taskId: null,
     taskTitle: null,
+    createdAt: new Date(NOW - 120_000).toISOString(),
     cwd: "/p",
     machineLabel: null,
     claudeSessionId: null,

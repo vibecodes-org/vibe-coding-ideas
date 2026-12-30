@@ -176,6 +176,8 @@ interface TerminalSessionViewProps {
   onAnnounce: (text: string) => void;
   /** Opens the dock's "My sessions" panel on a cap refusal (E1, design §7b). */
   onCapExceeded?: () => void;
+  /** The session has just named itself (card e90cd22f): the dock re-reads the names. */
+  onSessionNamed?: () => void;
   /** Card 1142: the limit screen's list of running sessions (null/omitted → the plain pane with "View my sessions"). */
   capList?: CapListProps | null;
   /** Card 0301fe8e: reconnects to the live session already running a conversation this tab tried to Resume (the mint route's `conversation_live` refusal). */
@@ -384,6 +386,7 @@ export function TerminalSessionView({
   onRegisterActions,
   onAnnounce,
   onCapExceeded,
+  onSessionNamed,
   capList,
   onConversationLive,
   poppedOut = false,
@@ -417,6 +420,8 @@ export function TerminalSessionView({
     taskId: entry.taskId,
     taskTitle: entry.taskTitle,
     displayName: entry.displayName,
+    autoName: entry.autoName,
+    onSessionNamed,
     onCapExceeded,
     onConversationLive,
     // Session entry chooser (card cbe60db5): a Reconnect/instant-continue
@@ -817,6 +822,7 @@ export function TerminalSessionView({
         // renamed session's name into the fresh mint this resume produces,
         // the same way taskId/taskTitle already ride it.
         displayName: entry.displayName,
+        autoName: entry.autoName,
         // Cross-board resume fix: this tab's own recorded board, not
         // necessarily the board currently open (see SessionEntry.ideaId).
         ideaId: entry.ideaId,

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design: sessions that name themselves</title>
+<style>
+:root{--bg:#09090b;--panel:#0c0c0e;--border:#27272a;--border2:#3f3f46;--txt:#e4e4e7;--dim:#a1a1aa;--faint:#8b8b94;--emerald:#34d399;--sky:#38bdf8;--mono:ui-monospace,'SF Mono',Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font:15px/1.55 -apple-system,'Segoe UI',Roboto,sans-serif;padding:36px 20px 80px}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:24px;line-height:1.25}h2{font-size:18px;margin:44px 0 6px}
+p{color:var(--dim);max-width:68ch;margin:6px 0}
+.lab{font-size:13px;font-weight:600;color:var(--dim);margin:18px 0 6px}
+.lab.new{color:var(--emerald)}
+.dock{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--panel)}
+.strip{display:flex;background:#18181b;border-bottom:1px solid var(--border);overflow-x:auto;height:36px}
+.t{display:flex;flex:none;align-items:center;gap:6px;border-right:1px solid var(--border);border-top:2px solid transparent;padding:0 10px;font-size:12.5px;color:#a1a1aa;min-width:110px;max-width:190px;white-space:nowrap}
+.t.on{border-top-color:var(--sky);background:var(--panel);font-weight:600;color:#f4f4f5}
+.t .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.d{color:var(--emerald);font-size:11px}.i{width:18px;text-align:center;color:#71717a;flex:none}
+.t input{width:112px;border:1px solid #0ea5e9;border-radius:4px;background:#18181b;color:#f4f4f5;font:12.5px inherit;padding:1px 6px;box-shadow:0 0 0 2px rgba(14,165,233,.2)}
+.term{font:12.5px/1.65 var(--mono);padding:12px 14px;color:#d4d4d8;overflow-wrap:anywhere}
+.term b{color:#fff;font-weight:600}.term i{color:#8b8b94;font-style:normal}
+.row{display:flex;align-items:center;gap:10px;border-top:1px solid var(--border);padding:10px 14px}
+.row:first-child{border-top:0}.row>div{flex:1;min-width:0}
+.nm{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;font-weight:600;color:#f4f4f5}
+.nm small{font-size:11px;font-weight:400;color:var(--faint)}
+.ag{font-size:11px;font-weight:400;border:1px solid var(--border2);background:rgba(39,39,42,.6);border-radius:4px;padding:1px 6px;color:#d4d4d8}
+.id{font:11px var(--mono);color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b{flex:none;font-size:12px;font-weight:500;border-radius:6px;padding:4px 9px;background:#0ea5e9;color:#082f49}.b.g{background:#10b981;color:#022c22}
+</style></head><body><div class="wrap">
+<h1>Sessions that name themselves</h1>
+<p>Names, folders and projects here are made up. The tabs and lists look exactly as they do today; only the words in them change.</p>
+
+<h2>1. The tabs</h2>
+<div class="lab">Today</div>
+<div class="dock"><div class="strip">
+<div class="t"><span class="d">●</span><span class="n">Recipe Box · a3f9</span><span class="i"></span><span class="i">✕</span></div>
+<div class="t"><span class="d">●</span><span class="n">Recipe Box · 7c12</span><span class="i"></span><span class="i">✕</span></div>
+<div class="t on"><span class="d">●</span><span class="n">Recipe Box · e04b</span><span class="i">✎</span><span class="i">✕</span></div></div></div>
+<div class="lab new">New</div>
+<div class="dock"><div class="strip">
+<div class="t"><span class="d">●</span><span class="n">Empty cart fix</span><span class="i"></span><span class="i">✕</span></div>
+<div class="t"><span class="d">●</span><span class="n">Holiday menu</span><span class="i"></span><span class="i">✕</span></div>
+<div class="t on"><span class="d">●</span><span class="n">Session · 14:32</span><span class="i">✎</span><span class="i">✕</span></div></div></div>
+
+<h2>2. How a tab gets its name</h2>
+<div class="lab">Just opened: it shows the time it started</div>
+<div class="dock"><div class="strip"><div class="t on"><span class="d">●</span><span class="n">Session · 14:32</span><span class="i">✎</span><span class="i">✕</span></div></div>
+<div class="term">Hello! What would you like to work on?</div></div>
+<div class="lab">You say what you want, and the tab names itself</div>
+<div class="dock"><div class="strip"><div class="t on"><span class="d">●</span><span class="n">List sharing</span><span class="i">✎</span><span class="i">✕</span></div></div>
+<div class="term"><b>&gt; how do I remove someone from a shared shopping list?</b><br><i>Ran: vibecodes-msg name "List sharing"</i><br>I'll look at how sharing works first.</div></div>
+<p>Names are kept to two or three words so they fit in a tab. The short "Ran" line is the session naming itself. How it looks varies a little between Claude, Codex and Antigravity.</p>
+<div class="lab">Later you move it on to other work, and the name follows</div>
+<div class="dock"><div class="strip"><div class="t on"><span class="d">●</span><span class="n">Invoice export</span><span class="i">✎</span><span class="i">✕</span></div></div>
+<div class="term"><b>&gt; great, now do card 12</b><br><i>Ran: vibecodes-msg name "Invoice export"</i></div></div>
+
+<h2>3. A name you type always wins</h2>
+<p>Renaming works as it does now. Once you've typed a name, the session can't replace it. Clear it and the automatic name comes back.</p>
+<div class="dock"><div class="strip"><div class="t on"><input aria-label="Session name" value="Invoices, Friday"><span class="i" style="color:#34d399">✓</span><span class="i">✕</span></div>
+<div class="t"><span class="d">●</span><span class="n">Holiday menu</span><span class="i"></span><span class="i">✕</span></div></div></div>
+
+<h2>4. The session lists</h2>
+<div class="lab">Today</div>
+<div class="dock"><div class="row"><div><div class="nm">Recipe Box · a3f9 <span class="ag">Claude Code</span></div><div class="id">Studio Mac · ~/projects/recipe-box · started 2h ago</div></div><span class="b">Reconnect</span></div>
+<div class="row"><div><div class="nm">Recipe Box · 91d0 <span class="ag">Codex</span></div><div class="id">~/projects/recipe-box · ended 1d ago</div></div><span class="b g">Resume</span></div></div>
+<div class="lab new">New</div>
+<div class="dock"><div class="row"><div><div class="nm">Empty cart fix <small>Recipe Box</small> <span class="ag">Claude Code</span></div><div class="id">Studio Mac · ~/projects/recipe-box · started 2h ago</div></div><span class="b">Reconnect</span></div>
+<div class="row"><div><div class="nm">Session · 28 Dec, 09:15 <small>Recipe Box</small> <span class="ag">Codex</span></div><div class="id">~/projects/recipe-box · ended 1d ago</div></div><span class="b g">Resume</span></div></div>
+<p>The second row is an older session that never got a name. It shows its date as well as its time.</p>
+
+<h2>5. Reloading the page</h2>
+<p>A tab opened from a card is named after the card. Today that name is lost when you reload or resume. Long card titles are still cut short, and pointing at the tab shows the whole title, as now.</p>
+<div class="lab">Today, after a reload</div>
+<div class="dock"><div class="strip"><div class="t on"><span class="d">●</span><span class="n">Recipe Box · 5b8e</span><span class="i">✎</span><span class="i">✕</span></div></div></div>
+<div class="lab new">New, after a reload</div>
+<div class="dock"><div class="strip"><div class="t on"><span class="d">●</span><span class="n">Add a print button to recipes</span><span class="i">✎</span><span class="i">✕</span></div></div></div>
+</div></body></html>

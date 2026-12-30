@@ -147,6 +147,167 @@ describe("opening the search window", () => {
   });
 });
 
+describe("Cmd+K in the in-app terminal", () => {
+  /** What xterm gives the page: a hidden textarea that takes the typing. */
+  function terminalInput() {
+    const terminal = document.body.appendChild(document.createElement("textarea"));
+    terminal.className = "xterm-helper-textarea";
+    terminal.focus();
+    return terminal;
+  }
+  afterEach(() => document.querySelectorAll(".xterm-helper-textarea").forEach((el) => el.remove()));
+
+  it("opens the search with the field focused", async () => {
+    render(<Harness />);
+    pressShortcut(terminalInput());
+    await vi.waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+  });
+
+  it("takes the keyboard off the terminal before the window arrives, so typing cannot reach the session", () => {
+    const onOpenChange = vi.fn();
+    // A window that never comes: the longest possible wait.
+    render(<GlobalSearch userId="me" open={false} onOpenChange={onOpenChange} onOpenResult={openResult} />);
+    const terminal = terminalInput();
+    pressShortcut(terminal);
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+    expect(document.activeElement).not.toBe(terminal);
+  });
+
+  it.each([
+    ["Escape", () => press("Escape")],
+    [
+      "a click outside",
+      () => {
+        const outside = document.querySelector('[data-slot="dialog-overlay"]')!;
+        fireEvent.pointerDown(outside);
+        fireEvent.click(outside);
+      },
+    ],
+  ])("gives the keyboard back to the same terminal after %s", async (_, close) => {
+    render(<Harness />);
+    const other = terminalInput();
+    const terminal = terminalInput();
+    pressShortcut(terminal);
+    // Held down or pressed again while the window is on its way.
+    pressShortcut(document.activeElement!);
+    await vi.waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    await settle(50);
+    close();
+    await settle(300);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(terminal);
+    expect(document.activeElement).not.toBe(other);
+  });
+
+  it("gives the keyboard back at once, while the window is still fading out", async () => {
+    // jsdom has no animations. Name one, so the closed window lingers as it does in a browser.
+    const real = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const state = el.getAttribute("data-state");
+      return Object.create(real(el, pseudo), { animationName: { value: state === "closed" ? "exit" : "enter" } });
+    });
+    const fading = () => document.querySelector('[role="dialog"][data-state="closed"]');
+
+    try {
+      render(<Harness />);
+      const terminal = terminalInput();
+      pressShortcut(terminal);
+      await vi.waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+      await settle(50);
+      press("Escape");
+      await settle();
+      expect(fading()).toBeTruthy();
+      expect(document.activeElement).toBe(terminal);
+
+      // A window on its way out would not take the typing, so the terminal keeps it.
+      pressShortcut(terminal);
+      await settle();
+      expect(fading()).toBeTruthy();
+      expect(document.activeElement).toBe(terminal);
+    } finally {
+      styles.mockRestore();
+    }
+  });
+
+  it("keeps an Escape that is still held down away from the terminal, and lets the next one through", async () => {
+    render(<Harness />);
+    const terminal = terminalInput();
+    const reached = vi.fn();
+    terminal.addEventListener("keydown", reached);
+    pressShortcut(terminal);
+    reached.mockClear();
+    await vi.waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    await settle(50);
+    press("Escape");
+    await settle(300);
+
+    fireEvent.keyDown(terminal, { key: "Escape", repeat: true });
+    fireEvent.keyDown(terminal, { key: "Escape", repeat: true });
+    expect(reached).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(terminal, { key: "Escape" });
+    fireEvent.keyDown(terminal, { key: "Escape", repeat: true });
+    expect(reached).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not pull the keyboard back to the terminal after a result is chosen", async () => {
+    searchEverything.mockResolvedValue({ ...EMPTY, cards: [card("c1", "Pay bill")] });
+    render(<Harness />);
+    const terminal = terminalInput();
+    pressShortcut(terminal);
+    await vi.waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    await type(screen.getByRole("combobox"), "bill");
+    press("Enter");
+    await settle(300);
+    expect(openResult).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(terminal);
+
+    // And the next Cmd+K from the terminal still works.
+    terminal.focus();
+    pressShortcut(terminal);
+    await settle(50);
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+  });
+
+  it("goes back to where it was opened from next time, not to the terminal", async () => {
+    render(<Harness />);
+    pressShortcut(terminalInput());
+    await vi.waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    press("Escape");
+    await settle(300);
+
+    const button = screen.getByRole("button", { name: "Search" });
+    button.focus();
+    fireEvent.click(button);
+    await settle(50);
+    press("Escape");
+    await settle(300);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("leaves the keyboard in the terminal when another window is open", async () => {
+    render(<Harness />);
+    const other = document.body.appendChild(document.createElement("div"));
+    other.setAttribute("aria-modal", "true");
+    const terminal = terminalInput();
+    pressShortcut(terminal);
+    await settle(50);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(terminal);
+    other.remove();
+  });
+
+  it("leaves Ctrl+K to the terminal", async () => {
+    render(<Harness />);
+    const terminal = terminalInput();
+    fireEvent.keyDown(terminal, { key: "k", ctrlKey: true });
+    await settle(50);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(terminal);
+  });
+});
+
 describe("searching", () => {
   it("waits for typing to stop, and loads my projects once per opening", async () => {
     const input = await openSearch();

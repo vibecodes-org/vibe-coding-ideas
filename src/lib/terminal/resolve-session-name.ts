@@ -1,80 +1,55 @@
-// Terminal session naming — THE one naming rule (card 3bf262ac, Requirements
-// §3, docs/design-terminal-session-naming.html §1). Every surface that shows
-// a session's name — the dock tab, the session chooser's live and recent
-// rows, the My Sessions panel, the pop-out window title, and aria
-// announcements — must resolve its label through this pure function, so the
-// same session reads identically everywhere. Before this card the tab/panel
-// (`deriveTabLabel` in terminal-tabs.ts) and the chooser
-// (`row.taskTitle?.trim() || row.ideaTitle || row.sid.slice(0, 8)`) derived
-// two DIFFERENT shapes for the same row — that drift is exactly what this
-// module closes. `deriveTabLabel` now delegates here.
+// The one rule for what a terminal session is called. Every surface that shows
+// a session's name (the dock tab, the chooser's live and recent rows, My
+// Sessions, the hidden-sessions note, the pop-out window title, aria
+// announcements, team chat and Telegram) goes through it, so the same session
+// reads the same everywhere. `deriveTabLabel` (terminal-tabs.ts) delegates here.
 //
-// Precedence (Requirements §3, unchanged by design):
-//   1. the user's own name (`terminal_sessions.display_name`), trimmed, if non-empty
-//   2. the task title the session was launched from, trimmed, if non-empty
-//   3. fallback: "<idea title> · <first 4 chars of sid>" — or "Session · <sid4>"
-//      when the idea title itself is blank (design §1, the fallback-shape decision:
-//      the FULL idea title, never the URL-safe slug — see that section for why).
-
-const SID_SHORT_LEN = 4;
-
-/** The fallback's disambiguating suffix — 4 characters everywhere (the chooser's old 8-char variant is retired, design §1). */
-export function shortSessionId(sessionId: string | null | undefined): string {
-  return sessionId ? sessionId.slice(0, SID_SHORT_LEN) : "…";
-}
+// Order:
+//   1. the name a person typed (`terminal_sessions.display_name`)
+//   2. the name the session gave itself (`terminal_sessions.auto_name`)
+//   3. the title of the card it was launched from
+//   4. when it started: "Session · 14:32", or "Session · 28 Dec, 09:15" on
+//      another day
+//
+// The automatic name sits above the card title so that asking a card session
+// to rename itself works. A name never contains part of the session's id.
 
 export interface ResolveSessionNameInput {
-  /** The user's own name for this session (`terminal_sessions.display_name`) — highest precedence when non-blank. */
+  /** The person's own name for this session. Wins over everything when not blank. */
   displayName?: string | null;
+  /** The name the session gave itself. */
+  autoName?: string | null;
   /** Captured at launch from the task card the session started on, if any. */
   taskTitle?: string | null;
-  /** The idea/board's title — used only to build the fallback shape. */
-  ideaTitle?: string | null;
-  /** The session id, once known — its first 4 characters are the fallback's disambiguator. */
-  sessionId?: string | null;
+  /** When the session started: a millisecond time, or the database's text time. */
+  startedAt?: number | string | null;
   /**
-   * Cross-board switch UX (task b70bcbeb, terminal-tabs.ts's
-   * `resolveTabBoardIdentity`): false only for a session whose own board is
-   * genuinely unrecorded (a legacy row that predates `SessionEntry.ideaId`)
-   * — the fallback tier then reads "Board not recorded · <sid4>" rather than
-   * building `<ideaTitle> · <sid4>` from a title that was never actually
-   * confirmed as this session's own. Defaults to true — every ordinary
-   * caller already has (or can trivially resolve) a concrete board.
+   * False only for a session whose own board was never recorded (see
+   * terminal-tabs.ts's `resolveTabBoardIdentity`): an unnamed one then reads
+   * "Board not recorded · 14:32". Defaults to true.
    */
   boardKnown?: boolean;
-}
-
-export function resolveSessionName(input: ResolveSessionNameInput): string {
-  const userName = input.displayName?.trim();
-  if (userName) return userName;
-
-  const taskTitle = input.taskTitle?.trim();
-  if (taskTitle) return taskTitle;
-
-  const sid = shortSessionId(input.sessionId);
-  if (input.boardKnown === false) return `Board not recorded · ${sid}`;
-
-  const ideaTitle = input.ideaTitle?.trim();
-  return ideaTitle ? `${ideaTitle} · ${sid}` : `Session · ${sid}`;
+  /** The current time, for tests. */
+  now?: number;
 }
 
 /**
- * True when `resolveSessionName` would land on the fallback tier (precedence
- * step 3) — i.e. there's no user name and no task title, so the resolved
- * label is already "<idea title> · <sid4>" (or "Session · <sid4>").
- *
- * Row surfaces (chooser, My Sessions) show the idea title again as a
- * secondary chip next to the name — but the fallback label already contains
- * it, so without this check a toolbar-launched, never-renamed session reads
- * "Vibe Coding Ideas · a3f9  Vibe Coding Ideas" (design §1, "De-duplication
- * rule for rows"). Callers use this to suppress that chip.
- *
- * Deliberately checks the *inputs* that decide precedence, not a string
- * comparison against the resolved label — a user could in principle type a
- * name that happens to match the fallback text, and suppressing the chip in
- * that case is still correct (the chip would duplicate what's on screen
- * either way).
+ * When a session started, in the viewer's own clock and 12/24-hour style:
+ * the time alone if that was today, else the day too. Null when unknown.
  */
-export function isFallbackSessionName(input: Pick<ResolveSessionNameInput, "displayName" | "taskTitle">): boolean {
-  return !input.displayName?.trim() && !input.taskTitle?.trim();
+export function sessionStartWording(startedAt: number | string | null | undefined, now: number = Date.now()): string | null {
+  if (startedAt === null || startedAt === undefined) return null;
+  const started = new Date(startedAt);
+  if (Number.isNaN(started.getTime())) return null;
+  const time = started.toLocaleTimeString(undefined, { timeStyle: "short" });
+  if (started.toDateString() === new Date(now).toDateString()) return time;
+  return `${started.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+}
+
+export function resolveSessionName(input: ResolveSessionNameInput): string {
+  const name = input.displayName?.trim() || input.autoName?.trim() || input.taskTitle?.trim();
+  if (name) return name;
+  const what = input.boardKnown === false ? "Board not recorded" : "Session";
+  const started = sessionStartWording(input.startedAt, input.now);
+  return started ? `${what} · ${started}` : what;
 }

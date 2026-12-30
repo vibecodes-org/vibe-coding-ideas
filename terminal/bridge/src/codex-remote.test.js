@@ -2,12 +2,14 @@
 // A fake shared server and pass-through stand in: nothing touches Codex.
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
 import { codexRemoteSettings, createCodexRemote } from "./codex-remote.js";
+import { codexHookCurlConfig, createPeerBridge, startHookServer } from "./peer-bridge.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "cxr-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -64,6 +66,34 @@ test("an untrusted project is not marked trusted, and absent settings are left o
   const s = codexRemoteSettings({ cmdArgs: [], mainDir: "/p", runDir: "/p" }, { method: "thread/start", threadId: null }, { env: codexHome(["/elsewhere"]) });
   assert.deepEqual(s.trustedFolders, []);
   assert.deepEqual(s.config, {});
+});
+
+// The shared server runs the hooks itself, with none of the session's environment.
+test("a conversation on the shared server is reminded to name its tab, by its own session", { skip: process.platform === "win32" }, async (t) => {
+  const bridge = createPeerBridge({
+    agent: "codex",
+    explicitCmd: false,
+    envValue: "tok",
+    writePty: () => {},
+    screenSize: () => null,
+    replyCommand: "vibecodes-msg",
+    startsIdle: true,
+    nameReminder: () => "NAME IT",
+  });
+  const secret = "s".repeat(32);
+  const hooks = await startHookServer({ secret, onEvent: (j) => bridge.handleHook(j) });
+  t.after(() => hooks.close());
+  const curlrcPath = path.join(root, "naming hook.curlrc");
+  fs.writeFileSync(curlrcPath, codexHookCurlConfig(hooks.port, secret));
+  for (const [method, threadId] of [["thread/start", null], ["thread/resume", ID]]) {
+    const { config } = codexRemoteSettings({ ...SESSION, curlrcPath }, { method, threadId }, { env: codexHome() });
+    const { command } = config.hooks.UserPromptSubmit[0].hooks[0];
+    const answer = await new Promise((resolve, reject) => {
+      const child = execFile("/bin/sh", ["-c", command], { env: { PATH: process.env.PATH } }, (e, out) => (e ? reject(e) : resolve(out)));
+      child.stdin.end(JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: ID, prompt: "fix the cart" }));
+    });
+    assert.equal(JSON.parse(answer).hookSpecificOutput.additionalContext, "NAME IT", method);
+  }
 });
 
 /** A fake server membership and pass-through that record what is asked of them. */

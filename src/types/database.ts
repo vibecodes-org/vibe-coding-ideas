@@ -3814,6 +3814,9 @@ export type Database = {
         // settable/clearable on active AND ended rows, unlike the
         // bridge-fed fields above. See resolveSessionName's precedence.
         display_name: string | null;
+        // The name the session gave itself (migration 00237). Shown only when
+        // display_name is empty.
+        auto_name: string | null;
         status: "active" | "ended";
         created_at: string;
         ended_at: string | null;
@@ -3849,6 +3852,7 @@ export type Database = {
         cwd?: string | null;
         claude_session_id?: string | null;
         display_name?: string | null;
+        auto_name?: string | null;
         status?: "active" | "ended";
         created_at?: string;
         ended_at?: string | null;
@@ -3873,6 +3877,7 @@ export type Database = {
         cwd?: string | null;
         claude_session_id?: string | null;
         display_name?: string | null;
+        auto_name?: string | null;
         status?: "active" | "ended";
         created_at?: string;
         ended_at?: string | null;

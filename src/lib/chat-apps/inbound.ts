@@ -3,7 +3,7 @@ import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { postTeamChatMessage, fetchChatRoster } from "@/lib/team-chat/post";
 import { TEAM_CHAT_MAX_LENGTH, extractToolMentions, extractMentions } from "@/lib/team-chat/validate";
-import { routeChatToSessions, listSessionsForChat, choiceLabels, cancelHandover, type RoutedHandover } from "@/lib/team-chat/handover";
+import { routeChatToSessions, listSessionsForChat, targetLabel, cancelHandover, type RoutedHandover } from "@/lib/team-chat/handover";
 import { handoverStatusText } from "@/lib/team-chat/handover-status";
 import { SESSION_TOOL_NAMES } from "@/lib/team-chat/session-label";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
@@ -371,7 +371,7 @@ async function handlePassOnPress(db: Client, call: Caller, cq: NonNullable<Teleg
   const ofTool = h.any_tool ? choosable : choosable.filter((r) => r.tool === h.tool);
   const hits = ofTool.filter((r) => r.sid.startsWith(prefix ?? "\0"));
   if (hits.length !== 1) return void (await stale());
-  const label = choiceLabels(ofTool).find((l) => l.sid === hits[0].sid)?.label ?? "";
+  const label = targetLabel(ofTool, hits[0].sid);
   const { data: ok, error: rpcErr } = await db.rpc("choose_team_chat_handover", { p_id: handoverId, p_owner: userId, p_sid: hits[0].sid, p_label: label });
   if (rpcErr) throw new RetryUpdate("choosing the session");
   if (!ok) return void (await stale());

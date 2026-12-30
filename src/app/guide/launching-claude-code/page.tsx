@@ -470,6 +470,18 @@ export default function LaunchingClaudeCodePage() {
               end it
             </li>
             <li>
+              <strong className="text-foreground">Names</strong> — a session
+              opened from a card takes the card&apos;s title. Any other
+              session names itself after what you ask it to do, and the name
+              follows when you move on to a different job. A quick question
+              usually leaves it alone. You can also tell it to change the name
+              (&quot;rename this session to Holiday menu&quot;). Until it has
+              a name, the tab shows when it was opened, like &quot;Session ·
+              14:32&quot;. A name you type always wins; clear it and the
+              automatic one comes back. Automatic names need an up-to-date
+              VibeCodes Mac app
+            </li>
+            <li>
               <strong className="text-foreground">Read-only</strong> — each
               session has a Read-only switch. With it on you can watch the
               session live while your keystrokes are ignored

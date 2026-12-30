@@ -59,17 +59,23 @@ export const NO_HOOK_WAIT_MS = 8_000;
 
 /**
  * The `--settings` JSON for a Claude launch: http hooks to this bridge's own
- * listener, nothing else. Claude merges these with the user's own hooks.
+ * listener and, with `messageCommand`, leave to run its `name` form (card
+ * e90cd22f: a session naming its own tab must not stop to ask). Nothing else.
+ * Claude adds these to the user's own hooks and permission rules.
  * @param {number} port @param {string} secret
+ * @param {string | null} [messageCommand] the message command, as the agent types it
  */
-export function buildHookSettings(port, secret) {
+export function buildHookSettings(port, secret, messageCommand = null) {
   const h = (name, matcher) => [
     {
       ...(matcher ? { matcher } : {}),
       hooks: [{ type: "http", url: `http://127.0.0.1:${port}/${secret}/${name}`, timeout: HOOK_TIMEOUT_SECONDS }],
     },
   ];
+  // A bracket in the path would end the rule early, so leave the rule out and let Claude ask.
+  const canAllow = messageCommand && !/[()\n]/.test(messageCommand);
   return {
+    ...(canAllow ? { permissions: { allow: [`Bash(${messageCommand} name:*)`] } } : {}),
     hooks: {
       UserPromptSubmit: h("UserPromptSubmit"),
       Stop: h("Stop"),
@@ -86,8 +92,8 @@ export function buildHookSettings(port, secret) {
  * so the bridge writes this to an owner-only file instead of the command line,
  * where any account could read it with `ps` (card 9b5336c1).
  */
-export function hookSettingsText(port, secret) {
-  return JSON.stringify(buildHookSettings(port, secret));
+export function hookSettingsText(port, secret, messageCommand = null) {
+  return JSON.stringify(buildHookSettings(port, secret, messageCommand));
 }
 
 /** The extra launch arguments for Claude: the settings file's path only. */
@@ -286,8 +292,10 @@ export function newHookSecret() {
  *   writePty: (data: string) => void, replyCommand: string,
  *   log?: (level: string, msg: string, extra?: object) => void, now?: () => number,
  *   delay?: (ms: number) => Promise<void>, startsIdle?: boolean,
+ *   nameReminder?: () => string | null,
  *   onReached?: (n: number) => void, screenSize?: () => { cols: number, rows: number } | null, startNote?: string | null,
  * }} deps  startsIdle: launched with no prompt, so the agent is idle once it has started.
+ *          nameReminder: asked once per submitted prompt; words to give the agent with it, or null (session-name.js).
  *          replyCommand: how this session's agent runs the message command (shown in the header).
  */
 export function createPeerBridge(deps) {
@@ -520,7 +528,19 @@ export function createPeerBridge(deps) {
     if (state.chatDraft) state = { ...state, chatDraft: false };
   }
 
+  // Card e90cd22f: words to give the agent along with this prompt (about the tab's name), or null.
+  // Never for a helper agent's own prompt: only the main session names the tab.
+  let mainConversation = null;
+  function reminderFor(json) {
+    if (json?.agent_id) return null; // Claude and Codex say so
+    // Antigravity runs a helper in its own conversation; the first one seen is the main one.
+    const conv = typeof json?.conversationId === "string" ? json.conversationId : null;
+    if (conv && mainConversation && conv !== mainConversation) return null;
+    try { return deps.nameReminder?.() || null; } catch { return null; }
+  }
+
   function handleAntigravityHook(json) {
+    if (!mainConversation && typeof json?.conversationId === "string") mainConversation = json.conversationId || null;
     deps.attestAgy?.(json);
     const hookName = typeof json?.hookEventName === "string" ? json.hookEventName : "";
     const name = antigravityHookEvent(json);
@@ -538,11 +558,15 @@ export function createPeerBridge(deps) {
         typeHeld().catch((e) => log("warn", "typing held peer messages failed", { err: String(e?.message || e) }));
       }
     }
+    const say = [];
     if (!noteGiven && deps.startNote && (hookName === "SessionStart" || hookName === "PreInvocation")) {
       noteGiven = true;
-      return { injectSteps: [{ systemMessage: { systemMessage: deps.startNote } }] };
+      say.push(deps.startNote);
     }
-    return {};
+    // The first model call of a turn: the person's prompt has just gone in.
+    const reminder = name === "UserPromptSubmit" ? reminderFor(json) : null;
+    if (reminder) say.push(reminder);
+    return say.length ? { injectSteps: say.map((text) => ({ systemMessage: { systemMessage: text } })) } : {};
   }
 
   const api = {
@@ -694,6 +718,8 @@ export function createPeerBridge(deps) {
         const w = submitWaiters;
         submitWaiters = [];
         for (const f of w) f();
+        const reminder = reminderFor(json);
+        if (reminder) return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: reminder } };
       }
       if (name === "Stop" && r.block) {
         log("info", "handing held peer messages to the agent", { count: r.block.length });

@@ -38,7 +38,7 @@ vi.mock("./terminal-my-sessions-panel", () => ({
 // view would report. `popOut` is the view's own Pop out button.
 type Report = (summary: { status: TerminalStatus; sessionId: string | null; errorKind?: string | null }) => void;
 const { tabs } = vi.hoisted(() => ({
-  tabs: new Map<string, { report: Report; popOut: () => void; attachSid: string | null }>(),
+  tabs: new Map<string, { report: Report; popOut: () => void; attachSid: string | null; named: () => void }>(),
 }));
 vi.mock("./terminal-session-view", async () => {
   // The real hook remembers a sid the moment it attaches; so does this stub.
@@ -51,6 +51,7 @@ vi.mock("./terminal-session-view", async () => {
       onPopOut,
       onRegisterActions,
       paneFocused,
+      onSessionNamed,
     }: {
       entry: { key: string; attach?: { sessionId: string } | null };
       isActive?: boolean;
@@ -58,10 +59,12 @@ vi.mock("./terminal-session-view", async () => {
       onPopOut?: () => void;
       onRegisterActions: (key: string, actions: Record<string, unknown> | null) => void;
       paneFocused?: boolean;
+      onSessionNamed?: () => void;
     }) => {
       tabs.set(entry.key, {
         attachSid: entry.attach?.sessionId ?? null,
         popOut: () => onPopOut?.(),
+        named: () => onSessionNamed?.(),
         report: ({ status, sessionId, errorKind = null }) => {
           if (sessionId) rememberTabSid(sessionId);
           onReportSummary(entry.key, {
@@ -138,7 +141,18 @@ function stubFetch(rows: ChooserRegistryRow[]) {
       const { sid } = JSON.parse(init?.body ?? "{}") as { sid: string };
       return Promise.resolve({
         ok: true,
-        json: async () => ({ sessionId: sid, browserToken: `reattach-${sid}`, displayName: rows.find((r) => r.sid === sid)?.displayName }),
+        json: async () => {
+          const row = rows.find((r) => r.sid === sid);
+          return {
+            sessionId: sid,
+            browserToken: `reattach-${sid}`,
+            displayName: row?.displayName,
+            autoName: row?.autoName,
+            taskId: row?.taskId,
+            taskTitle: row?.taskTitle,
+            createdAt: row?.createdAt,
+          };
+        },
       });
     }
     return Promise.resolve({ ok: false, json: async () => ({}) });
@@ -379,5 +393,98 @@ describe("TerminalDock + the real session list: a session that is open right now
     await act(async () => {});
     expect(mockRouterPush).not.toHaveBeenCalled();
     expect(views()).toHaveLength(1);
+  });
+});
+
+describe("TerminalDock: a session's own name (card e90cd22f)", () => {
+  const tabStrip = () => screen.getAllByRole("tab").map((t) => t.textContent ?? "");
+  const tabFor = (sid: string) => document.getElementById(`terminal-tab-${keyOf(sid)}`)!;
+  const sessionNamesItself = (sid: string) => act(async () => tabs.get(keyOf(sid))!.named());
+
+  it("an unnamed tab shows its start time, then the name, on the right tab and with the same terminal", async () => {
+    const plain = liveRow("sid-alpha", "", { displayName: null });
+    await renderDock([plain, BETA, SPARE]);
+    fireEvent.click(within(screen.getByTestId("terminal-session-chooser")).getAllByRole("button", { name: "Reconnect" })[0]);
+    await waitFor(() => expect(views()).toHaveLength(1));
+    await report(keyOf("sid-alpha"), "connected", "sid-alpha");
+    await reconnect("Beta");
+    expect(tabFor("sid-alpha").textContent).toMatch(/Session · /);
+    expect(tabStrip().join(" ")).not.toContain("alph");
+    const terminal = viewOf(keyOf("sid-alpha"));
+
+    plain.autoName = "List sharing";
+    await sessionNamesItself("sid-alpha");
+    await waitFor(() => expect(tabFor("sid-alpha")).toHaveTextContent("List sharing"));
+    expect(tabFor("sid-beta")).toHaveTextContent("Beta");
+    expect(viewOf(keyOf("sid-alpha"))).toBe(terminal);
+    // Beta was on screen and still is: a name never moves you.
+    expect(viewOf(keyOf("sid-beta")).dataset.active).toBe("true");
+  });
+
+  it("a typed name wins over the automatic one", async () => {
+    const alpha = { ...ALPHA };
+    await renderDock([alpha, SPARE]);
+    await reconnect("Alpha");
+    alpha.autoName = "List sharing";
+    await sessionNamesItself("sid-alpha");
+    expect(tabFor("sid-alpha")).toHaveTextContent("Alpha");
+    expect(tabFor("sid-alpha")).not.toHaveTextContent("List sharing");
+  });
+
+  it("does not disturb a rename box that is open", async () => {
+    const alpha = { ...ALPHA };
+    await renderDock([alpha, SPARE]);
+    await reconnect("Alpha");
+    fireEvent.doubleClick(within(tabFor("sid-alpha")).getByText("Alpha"));
+    const box = within(tabFor("sid-alpha")).getByRole("textbox");
+    fireEvent.change(box, { target: { value: "Half typed" } });
+    alpha.autoName = "List sharing";
+    await sessionNamesItself("sid-alpha");
+    expect(within(tabFor("sid-alpha")).getByRole("textbox")).toBe(box);
+    expect(box).toHaveValue("Half typed");
+  });
+
+  it("says nothing when the names can't be read, and the next ordinary refresh puts it right", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const alpha = { ...ALPHA, displayName: null as string | null, autoName: "Alpha" };
+      const fetchSpy = await renderDock([alpha, SPARE]);
+      await reconnect("Alpha");
+      const { toast } = await import("sonner");
+      vi.mocked(toast.error).mockClear();
+      const working = fetchSpy.getMockImplementation()!;
+      fetchSpy.mockImplementation(((url: string, init?: { body?: string }) =>
+        url === "/api/terminal/session/list" ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) }) : working(url, init)) as typeof working);
+      alpha.autoName = "List sharing";
+      await sessionNamesItself("sid-alpha");
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(tabFor("sid-alpha")).toHaveTextContent("Alpha");
+      fetchSpy.mockImplementation(working);
+      await openList();
+      await waitFor(() => expect(tabFor("sid-alpha")).toHaveTextContent("List sharing"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("after a reload the tab still knows its card, so launching that card goes to it instead of starting a second", async () => {
+    const TASK = "11111111-1111-4111-8111-111111111111";
+    const row = liveRow("sid-alpha", "", { displayName: null, taskId: TASK, taskTitle: "Add a print button" });
+    const fetchSpy = await renderDock([row, BETA, SPARE]);
+    fireEvent.click(within(rowFor("Add a print button")).getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(views()).toHaveLength(1));
+    await report(keyOf("sid-alpha"), "connected", "sid-alpha");
+    expect(tabFor("sid-alpha")).toHaveTextContent("Add a print button");
+    await reconnect("Beta");
+    const before = fetchSpy.mock.calls.length;
+
+    act(() => requestBrowserLaunch({ taskId: TASK, taskTitle: "Add a print button" }));
+    fireEvent.click(await screen.findByRole("button", { name: /start fresh/i }));
+    await act(async () => {});
+    expect(viewOf(keyOf("sid-alpha")).dataset.active).toBe("true");
+    expect(views()).toHaveLength(2);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetchSpy.mock.calls.slice(before).filter(([url]) => url === "/api/terminal/session")).toEqual([]);
   });
 });

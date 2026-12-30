@@ -82,7 +82,10 @@ vi.mock("@xterm/xterm", () => ({
     // they reach the PTY — see use-terminal-session.ts's xterm-init effect.
     // Real xterm.js always has this method; the mock needs it too or the
     // hook's init effect throws and never reaches `setXtermReady(true)`.
-    attachCustomKeyEventHandler() {}
+    keyHandler: ((event: KeyboardEvent) => boolean) | null = null;
+    attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) {
+      this.keyHandler = handler;
+    }
     // Split-view focus-sync defect fix (task df7a0134, QA rework): a real
     // DOM node so the hook can attach its focus/blur listeners to it (and a
     // test can dispatch real FocusEvents against it) exactly like real
@@ -359,7 +362,7 @@ describe("useTerminalSession", () => {
     });
 
     it("says nothing to a helper that has the extras", async () => {
-      const { result } = await launchCodex("0.4.19", [other("nicks-mac")]);
+      const { result } = await launchCodex("0.4.20", [other("nicks-mac")]);
       expect(result.current.leftOutNotices).toEqual([]);
       expect(result.current.autoAccept).toBe(true);
     });
@@ -370,20 +373,20 @@ describe("useTerminalSession", () => {
     });
 
     it("drops the Auto mode badge when the bridge says the program can't do it", async () => {
-      const { result } = await launchCodex("0.4.19", []);
+      const { result } = await launchCodex("0.4.20", []);
       act(() => {
         latestSocket().onmessage?.({
-          data: JSON.stringify({ t: "bridge-version", v: "0.4.19", dropped: ["auto"] }),
+          data: JSON.stringify({ t: "bridge-version", v: "0.4.20", dropped: ["auto"] }),
         });
       });
       expect(result.current.autoAccept).toBe(false);
     });
 
     it("keeps the badge when only something else was left out", async () => {
-      const { result } = await launchCodex("0.4.19", []);
+      const { result } = await launchCodex("0.4.20", []);
       act(() => {
         latestSocket().onmessage?.({
-          data: JSON.stringify({ t: "bridge-version", v: "0.4.19", dropped: ["remote-control"] }),
+          data: JSON.stringify({ t: "bridge-version", v: "0.4.20", dropped: ["remote-control"] }),
         });
       });
       expect(result.current.autoAccept).toBe(true);
@@ -413,6 +416,36 @@ describe("useTerminalSession", () => {
     await waitFor(() => expect(result.current.pair?.sessionId).toBe("sid-abc123"));
     await flushEffects();
     expect(result.current.autoAccept).toBe(badge);
+  });
+
+  it("a session-named message asks for the names again and never reaches the terminal (card e90cd22f)", async () => {
+    const onSessionNamed = vi.fn();
+    const { result } = renderHook(() =>
+      useTerminalSession(descriptor, { enabled: true, expanded: true, requestExpand: vi.fn(), onSessionNamed }),
+    );
+    await act(async () => {
+      await result.current.actions.connect({ autoLaunch: false });
+    });
+    act(() => latestSocket().simulateOpen());
+    act(() => latestSocket().simulateBinaryMessage());
+    const before = { status: result.current.state.status, written: mockTerminals.map((t) => t.written.length) };
+    act(() => latestSocket().onmessage?.({ data: JSON.stringify({ t: "session-named" }) }));
+    expect(onSessionNamed).toHaveBeenCalledTimes(1);
+    expect(result.current.state.status).toBe(before.status);
+    expect(mockTerminals.map((t) => t.written.length)).toEqual(before.written);
+  });
+
+  it("a resume carries the automatic name into the new session (card e90cd22f)", async () => {
+    const { result } = renderHook(() =>
+      useTerminalSession(descriptor, { enabled: true, expanded: true, requestExpand: vi.fn(), autoName: "List sharing" }),
+    );
+    await act(async () => {
+      await result.current.actions.connect({ autoLaunch: false });
+    });
+    expect(global.fetch).toHaveBeenCalledWith(
+      "/api/terminal/session",
+      expect.objectContaining({ body: JSON.stringify({ ideaId: "idea-1", autoName: "List sharing" }) }),
+    );
   });
 
   it("helperVersion resets to null on a fresh connect() (a new mint may pair with a different bridge)", async () => {
@@ -3584,6 +3617,27 @@ describe("useTerminalSession", () => {
       });
       expect(result.current.pairingTimedOut).toBe(true);
     });
+  });
+
+  it("never sends Cmd+K to the session (it opens the search), and leaves Ctrl+K and the rest alone", async () => {
+    const { result } = renderHook(() =>
+      useTerminalSession(descriptor, { enabled: true, expanded: true, requestExpand: vi.fn() }),
+    );
+    result.current.containerRef.current = document.createElement("div");
+    await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+    const term = mockTerminals[mockTerminals.length - 1] as unknown as {
+      keyHandler: (event: KeyboardEvent) => boolean;
+    };
+    const sends = (init: KeyboardEventInit) => term.keyHandler(new KeyboardEvent("keydown", { key: "k", ...init }));
+
+    expect(sends({ metaKey: true })).toBe(false);
+    expect(sends({ metaKey: true, key: "K" })).toBe(false);
+    expect(sends({ ctrlKey: true })).toBe(true);
+    expect(sends({ ctrlKey: true, metaKey: true })).toBe(true);
+    expect(sends({ metaKey: true, shiftKey: true })).toBe(true);
+    expect(sends({ metaKey: true, altKey: true })).toBe(true);
+    expect(sends({ metaKey: true, key: "b" })).toBe(true);
+    expect(sends({})).toBe(true);
   });
 
   // Split-view focus-sync defect fix (task df7a0134, QA rework — category-1,

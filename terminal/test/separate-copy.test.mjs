@@ -69,6 +69,21 @@ if (process.env.VC_FAKE === "codex" && process.env.VC_FAKE_HOOK_ID && process.en
   }
   await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hook_event_name: "SessionStart", source: resumed ? "resume" : "startup", session_id: process.env.VC_FAKE_HOOK_ID }) });
 }
+// An agent that names its tab: takes the reminder from the prompt hook and runs the command in it.
+if (process.env.VC_FAKE_NAME && process.env.VIBECODES_PEER_HOOK) {
+  const url = /url = "([^"]+)"/.exec(fs.readFileSync(process.env.VIBECODES_PEER_HOOK, "utf8"))[1];
+  const prompt = process.env.VC_FAKE === "codex"
+    ? { hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "fix it" }
+    : { hookEventName: "PreInvocation", conversationId: "c1", invocationNum: 0 };
+  let command = null;
+  for (let i = 0; i < 50 && !command; i++) {
+    const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(prompt) });
+    // The backquoted part of "no name yet ... run: \`<command> name ..."
+    command = /has no name yet.*?\x60(.+?) name /s.exec(JSON.stringify(await answer.json()))?.[1];
+    if (!command) await new Promise((r) => setTimeout(r, 100));
+  }
+  execFileSync("/bin/sh", ["-c", command + ' name "' + process.env.VC_FAKE_NAME + '"'], { stdio: "ignore" });
+}
 process.stdin.resume();
 `;
 const CODEX_ID = "11111111-2222-3333-4444-555555555555";
@@ -251,12 +266,22 @@ test("claude: the copy it makes is written down, and put back before it is resum
   assert.match(again.stream(), /had been tidied away/);
 });
 
-/** The app, answering only the session key: the bridge sets up its hooks only for a session that has one. */
-async function fakeApp(t) {
+/**
+ * The app, answering the session key (the bridge sets up its hooks only for a session that has one)
+ * and, when `names` is given, keeping the names sessions give themselves.
+ */
+async function fakeApp(t, names = null) {
   const server = http.createServer((req, res) => {
-    req.resume();
+    let body = "";
+    req.on("data", (d) => (body += d));
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
+      if (names && req.url === "/api/terminal/session/name") {
+        const { name } = JSON.parse(body);
+        if (name) names.push(name);
+        res.end(JSON.stringify({ named: names.length > 0, typed: false, ownName: names.at(-1) ?? null }));
+        return;
+      }
       const key = req.url === "/api/terminal/session/key";
       res.end(JSON.stringify(key ? { delivered: true, sessionKey: Buffer.alloc(32, 7).toString("base64") } : { delivered: false }));
     });
@@ -274,6 +299,19 @@ test("codex: the conversation id its hooks report is told to the page, so Resume
   const s = await launch(t, w, { agent: "codex", cwd: w.project, prompt: "Do the thing" }, env, { started: false, ipc: true });
   await waitFor(() => s.stream().includes(`"conv":"${id}"`), "the page to be told the conversation id", s.log);
 });
+
+for (const agent of ["codex", "antigravity"]) {
+  test(`${agent}: a session in its own copy names its tab like any other`, { skip, timeout: 90000 }, async (t) => {
+    const w = world(t);
+    const names = [];
+    const env = { VC_FAKE_NAME: "Empty cart fix", TERMINAL_APP_URL: await fakeApp(t, names) };
+    const s = await launch(t, w, { agent, cwd: w.project, worktree: true }, env, { started: false, ipc: true });
+    await waitFor(() => names.length > 0, "the name to reach the app", s.log);
+    assert.deepEqual(names, ["Empty cart fix"]);
+    await waitFor(() => s.stream().includes('"t":"session-named"'), "the page to be told", s.log);
+    assert.ok(onlyCopy(w), "it was working in its own copy");
+  });
+}
 
 /** A conversation id that says it was made a minute from now, so it is after the session starts. */
 const newConversationId = () => {
