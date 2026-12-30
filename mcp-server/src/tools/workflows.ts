@@ -3116,7 +3116,8 @@ export const updateStepSchema = z.object({
   title: z.string().min(1).max(200).optional().describe("New step title"),
   description: z.string().max(5000).nullable().optional().describe("New description (null to clear)"),
   agent_role: z.string().max(100).nullable().optional().describe("New agent role (null to clear)"),
-  human_check_required: z.boolean().optional().describe("Whether human approval is required after completion"),
+  human_check_required: z.boolean().optional()
+    .describe("Whether human approval is required after completion. Change true to false only when the person clearly asked for that on this step."),
   expected_deliverables: z.array(z.string().max(200)).max(20).nullable().optional()
     .describe("Expected deliverables (null to clear)"),
   model_tier: z.enum(["frontier", "standard", "cheap"]).nullish()
