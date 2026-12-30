@@ -349,14 +349,14 @@ describe("useTerminalSession", () => {
     const other = (machineLabel: string) => ({ sid: "other", ideaId: "idea-1", status: "active", machineLabel });
 
     it("says the folder is shared and auto mode was left out", async () => {
-      const { result } = await launchCodex("0.4.18", [other("nicks-mac")]);
+      const { result } = await launchCodex("0.4.19", [other("nicks-mac")]);
       await waitFor(() => expect(result.current.leftOutNotices).toHaveLength(2));
       expect(result.current.leftOutNotices?.[0]).toContain("give Codex its own copy");
       expect(result.current.leftOutNotices?.[1]).toContain("auto mode with Codex");
     });
 
     it("leaves the copy line out when the other session is on another Mac", async () => {
-      const { result } = await launchCodex("0.4.18", [other("another-mac")]);
+      const { result } = await launchCodex("0.4.19", [other("another-mac")]);
       await waitFor(() => expect(result.current.leftOutNotices).toHaveLength(1));
       expect(result.current.leftOutNotices?.[0]).toContain("auto mode with Codex");
     });
@@ -368,7 +368,7 @@ describe("useTerminalSession", () => {
     });
 
     it("shows no Auto mode badge when the helper is too old to pass it", async () => {
-      const { result } = await launchCodex("0.4.18", []);
+      const { result } = await launchCodex("0.4.19", []);
       expect(result.current.autoAccept).toBe(false);
     });
 

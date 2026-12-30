@@ -27,15 +27,15 @@ describe("olderHelperNotices", () => {
   });
 
   it("uses the approved words for Codex's copy", () => {
-    expect(olderHelperNotices(asks({ copy: true }), "0.4.18")).toEqual([CODEX_COPY]);
+    expect(olderHelperNotices(asks({ copy: true }), "0.4.19")).toEqual([CODEX_COPY]);
   });
 
   it("always tells an Antigravity session its tiers can't be used", () => {
-    expect(olderHelperNotices(asks({ agent: "antigravity" }), "0.4.18")).toEqual([TIERS]);
+    expect(olderHelperNotices(asks({ agent: "antigravity" }), "0.4.19")).toEqual([TIERS]);
   });
 
   it("names each thing that was left out", () => {
-    const notices = olderHelperNotices(asks({ agent: "antigravity", copy: true, auto: true, remoteControl: true }), "0.4.18");
+    const notices = olderHelperNotices(asks({ agent: "antigravity", copy: true, auto: true, remoteControl: true }), "0.4.19");
     expect(notices).toHaveLength(4);
     expect(notices[0]).toBe(TIERS);
     expect(notices[1]).toContain("give Antigravity its own copy");
@@ -44,18 +44,18 @@ describe("olderHelperNotices", () => {
   });
 
   it("leaves Claude Code alone and says nothing when nothing was asked of Codex", () => {
-    expect(olderHelperNotices(asks({ agent: "claude", copy: true, auto: true, remoteControl: true }), "0.4.18")).toEqual([]);
-    expect(olderHelperNotices(asks(), "0.4.18")).toEqual([]);
+    expect(olderHelperNotices(asks({ agent: "claude", copy: true, auto: true, remoteControl: true }), "0.4.19")).toEqual([]);
+    expect(olderHelperNotices(asks(), "0.4.19")).toEqual([]);
   });
 
   it("drops only the copy notice when the other session is on another Mac", () => {
-    const got = olderHelperNotices(asks({ copy: true, auto: true }), "0.4.18", { copyElsewhere: true });
+    const got = olderHelperNotices(asks({ copy: true, auto: true }), "0.4.19", { copyElsewhere: true });
     expect(got).toHaveLength(1);
     expect(got[0]).toContain("auto mode");
   });
 
   it("says PC on Windows", () => {
-    expect(olderHelperNotices(asks({ copy: true }), "0.4.18", { os: "windows" })[0]).toContain("VibeCodes PC app");
+    expect(olderHelperNotices(asks({ copy: true }), "0.4.19", { os: "windows" })[0]).toContain("VibeCodes PC app");
   });
 });
 
