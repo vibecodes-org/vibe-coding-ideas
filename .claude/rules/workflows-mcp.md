@@ -21,6 +21,7 @@ paths:
 - MCP `complete_step`/`fail_step` verify the step's `claim_token`; completion is attributed to `step.bot_id` regardless of the caller's connection identity
 - Agent-voiced comments require the step's live `work_token`; rejected tokens log a structured warn (the attribution-anomaly signal)
 - `approve_step`/rejection of `awaiting_approval` steps are human-gated (no claim token needed; bot identities blocked)
+- `approve_step`, `skip_step` on a step needing approval, and `update_step` switching approval off are refused while the calling session holds a team chat message its person hasn't typed after (`chatHandoverBlocksApproval`). A caller that doesn't prove who it is with `from_session` is blocked by ANY of that person's open sessions on the project holding one, so those refusals say how to identify itself once (card 85ab4d88). The Mac app's hook fills `from_session` in, but not with `disableAllHooks`, and never on `update_step`
 - `resolve_workflow_suggestion` (keep/replace/remove) is human-gated like `approve_step` (bot identities blocked, fails closed if the caller's row can't be read); it writes the same rows as the card buttons via `src/lib/workflow-suggestion-resolve.ts`
 - Steps with `bot_id = null` are not affected
 

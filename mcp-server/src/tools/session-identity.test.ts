@@ -6,7 +6,7 @@ import type { McpContext } from "../context";
 vi.mock("../../../src/lib/terminal/session-reap", () => ({ reapExpiredSessions: vi.fn() }));
 vi.mock("../../../src/lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 
-import { verifyCallingSession, chatHandoverBlocksApproval, CHAT_APPROVAL_REFUSAL } from "./session-identity";
+import { verifyCallingSession, chatHandoverBlocksApproval, CHAT_APPROVAL_REFUSAL, CHAT_APPROVAL_UNKNOWN_CALLER, CHAT_APPROVAL_UNCONFIRMED_CALLER } from "./session-identity";
 
 const KEY_BYTES = Buffer.alloc(32, 7);
 const KEY = KEY_BYTES.toString("base64");
@@ -72,7 +72,7 @@ describe("approve_step guard after a chat hand-over", () => {
     expect(f).toContainEqual(["in", ["state", ["handing", "passed", "unsure"]]]);
   });
   it("refuses when the caller is unknown and any session holds one", async () => {
-    expect(await chatHandoverBlocksApproval(ctx({ data: [{ target_sid: OTHER }] }), IDEA, undefined)).toBe(CHAT_APPROVAL_REFUSAL);
+    expect(await chatHandoverBlocksApproval(ctx({ data: [{ target_sid: OTHER }] }), IDEA, undefined)).toBe(CHAT_APPROVAL_UNKNOWN_CALLER);
   });
   it("refuses the session that holds one, but not a different known session", async () => {
     const c = ctx({ data: [{ target_sid: SID }] });
@@ -89,7 +89,7 @@ describe("approve_step guard after a chat hand-over", () => {
   it("an unknown caller is blocked only by sessions that are still open, not by long-closed ones", async () => {
     // The only holder is a session that is no longer among the person's open sessions.
     expect(await chatHandoverBlocksApproval(ctx({ data: [{ target_sid: "closed-long-ago" }] }), IDEA, undefined)).toBeNull();
-    expect(await chatHandoverBlocksApproval(ctx({ data: [{ target_sid: "closed-long-ago" }, { target_sid: OTHER }] }), IDEA, undefined)).toBe(CHAT_APPROVAL_REFUSAL);
+    expect(await chatHandoverBlocksApproval(ctx({ data: [{ target_sid: "closed-long-ago" }, { target_sid: OTHER }] }), IDEA, undefined)).toBe(CHAT_APPROVAL_UNKNOWN_CALLER);
   });
   it("uses the owner id when the connection acts for an owner", async () => {
     const fake = fakeSupabase({ tables: { terminal_sessions: () => ({ data: [row(SID)] }), team_chat_handovers: () => ({ data: [] }) } });
@@ -161,8 +161,8 @@ describe("approve_step guard follows a resumed conversation", () => {
   });
 });
 
-// Round 3: a caller that can't be identified (update_step never passes it; approve_step and skip_step
-// may leave it out) after a resume. The old session that holds the message has ended; the resumed one is open.
+// Round 3: a caller that can't be identified (approve_step, skip_step and update_step may all leave
+// it out) after a resume. The old session that holds the message has ended; the resumed one is open.
 describe("an unknown caller after a resume", () => {
   const ENDED = "sid-ended-holder";
   function resumedCtx(o: { holderConv: string | null; openConv: string | null; openAgent?: string; open?: boolean; readFails?: "holder" | "partner" } = { holderConv: "c1", openConv: "c1" }): McpContext {
@@ -184,10 +184,10 @@ describe("an unknown caller after a resume", () => {
     return { supabase: fake.client as never, serverSupabase: fake.client as never, userId: "u1" };
   }
   it("is refused when an open session is the same conversation as the holder (fails before the fix)", async () => {
-    expect(await chatHandoverBlocksApproval(resumedCtx(), IDEA, undefined)).toBe(CHAT_APPROVAL_REFUSAL);
+    expect(await chatHandoverBlocksApproval(resumedCtx(), IDEA, undefined)).toBe(CHAT_APPROVAL_UNKNOWN_CALLER);
   });
   it("is refused for an unproven session value too", async () => {
-    expect(await chatHandoverBlocksApproval(resumedCtx(), IDEA, "sid-one.wrongproof")).toBe(CHAT_APPROVAL_REFUSAL);
+    expect(await chatHandoverBlocksApproval(resumedCtx(), IDEA, "sid-one.wrongproof")).toBe(CHAT_APPROVAL_UNCONFIRMED_CALLER);
   });
   it("is not refused when the open session has a different conversation, a different tool, or no conversation id", async () => {
     expect(await chatHandoverBlocksApproval(resumedCtx({ holderConv: "c1", openConv: "c2" }), IDEA, undefined)).toBeNull();
