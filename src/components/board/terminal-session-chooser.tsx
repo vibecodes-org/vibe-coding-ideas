@@ -23,7 +23,6 @@ import { cn } from "@/lib/utils";
 import { logger } from "@/lib/logger";
 import { formatSessionAge } from "@/lib/terminal/session-registry";
 import { newSessionTooltip, getTerminalSessionCap, isNearSessionCap, terminalLimitLine } from "@/lib/terminal/session-cap";
-import { isFallbackSessionName } from "@/lib/terminal/resolve-session-name";
 import { deriveTabLabel } from "./terminal-tabs";
 import { SessionRenameField } from "./terminal-session-rename";
 import {
@@ -689,11 +688,7 @@ function LiveRow({
   // row.ideaTitle || row.sid.slice(0, 8)` — a DIFFERENT shape from the tab/
   // panel's `deriveTabLabel`. Now the same helper, same precedence, same
   // fallback everywhere.
-  const label = deriveTabLabel({ displayName: userName, taskTitle: row.taskTitle, ideaTitle: row.ideaTitle, sessionId: row.sid });
-  // Suppress the secondary idea chip when the label is already the fallback
-  // ("<idea title> · <sid4>") — otherwise a never-renamed toolbar session
-  // shows the idea title twice (design §1, "De-duplication rule for rows").
-  const showIdeaChip = Boolean(row.ideaTitle) && !isFallbackSessionName({ displayName: userName, taskTitle: row.taskTitle });
+  const label = deriveTabLabel({ displayName: userName, autoName: row.autoName, taskTitle: row.taskTitle, startedAt: row.createdAt });
   const isOpen = openTab !== undefined;
   const badge = isOpen ? "open in this window" : row.wasOpenInThisTab ? "was open in this tab" : null;
   const identity = [row.machineLabel, row.cwd].filter(Boolean).join(" · ") || `session ${row.sid.slice(0, 8)}`;
@@ -705,7 +700,7 @@ function LiveRow({
             <span className="truncate" title={label}>
               {label}
             </span>
-            {showIdeaChip && <span className="text-[11px] font-normal text-zinc-500">{row.ideaTitle}</span>}
+            {row.ideaTitle && <span className="text-[11px] font-normal text-zinc-500">{row.ideaTitle}</span>}
             <AgentChip agent={rowAgent(row.agent)} />
             {badge && (
               <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-300">
@@ -777,10 +772,7 @@ function RecentRow({
   // Naming rule unification (card 3bf262ac) — see LiveRow's identical note.
   // Renaming an ENDED row is exactly the case Nick needs most (Requirements
   // §2's PATCH-route gap, fixed in the API layer this UI now relies on).
-  const label = deriveTabLabel({ displayName: userName, taskTitle: row.taskTitle, ideaTitle: row.ideaTitle, sessionId: row.sid });
-  // Suppress the secondary idea chip when the label is already the fallback
-  // — see LiveRow's identical note (design §1, "De-duplication rule for rows").
-  const showIdeaChip = Boolean(row.ideaTitle) && !isFallbackSessionName({ displayName: userName, taskTitle: row.taskTitle });
+  const label = deriveTabLabel({ displayName: userName, autoName: row.autoName, taskTitle: row.taskTitle, startedAt: row.createdAt });
   // Null-cwd handling: kept defensive even though the caller (this file's
   // `visibleRecent`, via `visibleRecentRows`) now filters null-cwd rows out
   // before they ever reach this component — see chooser-data.ts's
@@ -797,7 +789,7 @@ function RecentRow({
               <span className="truncate" title={label}>
                 {label}
               </span>
-              {showIdeaChip && <span className="text-[11px] font-normal text-zinc-500">{row.ideaTitle}</span>}
+              {row.ideaTitle && <span className="text-[11px] font-normal text-zinc-500">{row.ideaTitle}</span>}
               <AgentChip agent={rowAgent(row.agent)} />
             </div>
             <TimeAndFolder time={`ended ${formatSessionAge(row.endedAt)} ago`} folder={row.cwd ?? "no recorded folder"} />

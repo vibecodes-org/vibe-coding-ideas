@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
+  AUTO_NAME_MAX_CODE_POINTS,
   DISPLAY_NAME_MAX_CODE_POINTS,
+  cleanAutoName,
   codePointLength,
   clampToCodePoints,
   normalizeDisplayNameInput,
@@ -71,5 +73,44 @@ describe("normalizeDisplayNameInput", () => {
     const result = normalizeDisplayNameInput(value);
     expect(result).not.toBeNull();
     expect(codePointLength(result as string)).toBe(DISPLAY_NAME_MAX_CODE_POINTS);
+  });
+});
+
+describe("cleanAutoName (the name a session gives itself)", () => {
+  it("keeps an ordinary name, trimmed, with single spaces", () => {
+    expect(cleanAutoName("  List   sharing ")).toBe("List sharing");
+  });
+
+  it("turns line breaks and tabs into spaces", () => {
+    expect(cleanAutoName("List\nsharing\r\nfix\tnow\u2028later")).toBe("List sharing fix now later");
+  });
+
+  it("removes terminal escape codes whole, and stray control characters", () => {
+    expect(cleanAutoName("\u001b[31mList\u001b[0m sharing\u0007")).toBe("List sharing");
+    expect(cleanAutoName("\u001b]0;own the window\u0007List sharing")).toBe("List sharing");
+    expect(cleanAutoName("Li\u0000st\u0008 sharing\u007f")).toBe("List sharing");
+  });
+
+  it("removes invisible and direction-changing characters", () => {
+    expect(cleanAutoName("\u202eList\u202c \u2066sharing\u2069\u200b\ufeff")).toBe("List sharing");
+  });
+
+  it("limits the length without cutting an emoji in half", () => {
+    const name = cleanAutoName("🚀".repeat(60));
+    expect(codePointLength(name!)).toBe(AUTO_NAME_MAX_CODE_POINTS);
+    expect(name).toBe("🚀".repeat(AUTO_NAME_MAX_CODE_POINTS));
+    expect(cleanAutoName("List sharing \ud83d")).toBe("List sharing");
+  });
+
+  it("keeps joined emoji in one piece", () => {
+    expect(cleanAutoName("👩‍💻 Rota")).toBe("👩‍💻 Rota");
+  });
+
+  it("leaves markup as the plain text it is (pages and Telegram escape it)", () => {
+    expect(cleanAutoName("<b>List</b>")).toBe("<b>List</b>");
+  });
+
+  it("is null when nothing readable is left", () => {
+    for (const raw of ["", "   ", "\n\t", "\u001b[31m", "\u202e\u200b", "\u200d"]) expect(cleanAutoName(raw)).toBeNull();
   });
 });

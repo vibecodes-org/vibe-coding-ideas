@@ -86,11 +86,11 @@ async function readMainWindow(db: Db, ideaId: string, since: string) {
       .order("conversation_id")
       .range(from, to)
   );
-  // Newest session row's display name per conversation (scoped by board, newest first).
-  const names = await readAll<{ claude_session_id: string | null; display_name: string | null }>((from, to) =>
+  // The newest session row's name per conversation, typed first, else the automatic one (scoped by board, newest first).
+  const names = await readAll<{ claude_session_id: string | null; display_name: string | null; auto_name: string | null }>((from, to) =>
     db
       .from("terminal_sessions")
-      .select("claude_session_id, display_name")
+      .select("claude_session_id, display_name, auto_name")
       .eq("idea_id", ideaId)
       .not("claude_session_id", "is", null)
       .order("created_at", { ascending: false })
@@ -98,7 +98,9 @@ async function readMainWindow(db: Db, ideaId: string, since: string) {
       .range(from, to)
   );
   const nameOf = new Map<string, string | null>();
-  for (const n of names) if (n.claude_session_id && !nameOf.has(n.claude_session_id)) nameOf.set(n.claude_session_id, n.display_name);
+  for (const n of names) {
+    if (n.claude_session_id && !nameOf.has(n.claude_session_id)) nameOf.set(n.claude_session_id, n.display_name?.trim() || n.auto_name?.trim() || null);
+  }
   return { mainHours, conversations: convRows.map((c) => ({ ...c, name: nameOf.get(c.conversation_id) ?? null })) };
 }
 

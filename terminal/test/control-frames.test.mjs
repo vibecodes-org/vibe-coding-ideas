@@ -400,3 +400,16 @@ test("the chat nudge frame carries no content and only matches itself", () => {
   assert.equal(isChatNudgeFrame("chat-nudge"), false);
   assert.equal(isAttachedFrame(f), false);
 });
+
+// A session named itself (card e90cd22f): the message says so and no more.
+import { encodeSessionNamedFrame, isSessionNamedFrame } from "../shared/control-frames.mjs";
+test("the session-named frame carries no name, only matches itself, and is never dropped by the relay", () => {
+  const f = encodeSessionNamedFrame();
+  assert.deepEqual(JSON.parse(f), { t: "session-named" });
+  assert.equal(isSessionNamedFrame(f), true);
+  assert.equal(isSessionNamedFrame(encodeChatNudgeFrame()), false);
+  assert.equal(isSessionNamedFrame(undefined), false);
+  assert.equal(isAttachedFrame(f), false);
+  assert.equal(isMsgCountFrame(f), false);
+  assert.equal(f.includes("peer-message"), false);
+});

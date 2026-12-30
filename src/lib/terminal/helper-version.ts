@@ -217,7 +217,11 @@
  *  session, and Codex posts in the chat under its own name.
  *  0.4.17 (card #1162, 19 Dec 2026): `vibecodes-msg picture` posts a picture from
  *  an app tab into the team chat without a permission stop, and Codex tabs open
- *  chat pictures without asking. */
+ *  chat pictures without asking.
+ *  0.4.19 (card #1194): `vibecodes-msg name` lets a session name its own tab, and
+ *  the bridge reminds it while the tab has no name. An older helper simply leaves
+ *  the start time showing. This constant moves to 0.4.19 only once its 6 files are
+ *  on the release (see BUILD-AND-SIGN.md, "The 6-file check"). */
 export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.18";
 
 /**

@@ -127,6 +127,40 @@ describe("POST /api/terminal/session/reattach", () => {
     expect(body.agent).toBe("codex");
   });
 
+  it("returns everything that names the tab, from the session's own row (card e90cd22f)", async () => {
+    const row: Record<string, unknown> = {
+      sid: SID,
+      idea_id: "idea-1",
+      status: "active",
+      expires_at: new Date(Date.parse(NOW_ISO) + 60_000).toISOString(),
+      cwd: "/repo",
+      claude_session_id: null,
+      display_name: null,
+      auto_name: "List sharing",
+      task_id: "task-1",
+      task_title: "Add a print button",
+      created_at: "2026-08-19T11:00:00.000Z",
+      e2ee_session_key: null,
+      agent: "claude",
+    };
+    // Only the columns asked for, as the real database answers.
+    const chain = makeChain({ data: null, error: null });
+    chain.select = vi.fn((columns: string) => {
+      const data = Object.fromEntries(columns.split(",").map((c) => [c.trim(), row[c.trim()]]));
+      return makeChain({ data, error: null });
+    });
+    mockFrom.mockReturnValue(chain);
+
+    const res = await POST(req({ sid: SID }));
+    expect(await res.json()).toMatchObject({
+      displayName: null,
+      autoName: "List sharing",
+      taskId: "task-1",
+      taskTitle: "Add a print button",
+      createdAt: "2026-08-19T11:00:00.000Z",
+    });
+  });
+
   it("returns null sessionKey for a session that predates the feature (no key ever stored)", async () => {
     mockFrom.mockReturnValue(
       makeChain({

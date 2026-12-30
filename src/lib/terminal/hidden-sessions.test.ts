@@ -52,10 +52,14 @@ describe("groupActiveSessionsByBoard", () => {
 });
 
 describe("copy and labels", () => {
-  it("labels: own name, then card title, then null", () => {
-    expect(hiddenSessionLabel({ displayName: " Mine ", taskTitle: "Card" })).toBe("Mine");
-    expect(hiddenSessionLabel({ displayName: null, taskTitle: "Card" })).toBe("Card");
-    expect(hiddenSessionLabel({ displayName: " ", taskTitle: null })).toBeNull();
+  it("labels: own name, then automatic name, then card title, then when it started", () => {
+    const createdAt = new Date().toISOString();
+    const time = new Date(createdAt).toLocaleTimeString(undefined, { timeStyle: "short" });
+    const base = { displayName: null, autoName: null, taskTitle: null, createdAt };
+    expect(hiddenSessionLabel({ ...base, displayName: " Mine ", autoName: "Auto", taskTitle: "Card" })).toBe("Mine");
+    expect(hiddenSessionLabel({ ...base, autoName: "Auto", taskTitle: "Card" })).toBe("Auto");
+    expect(hiddenSessionLabel({ ...base, taskTitle: "Card" })).toBe("Card");
+    expect(hiddenSessionLabel({ ...base, displayName: " " })).toBe(`Session · ${time}`);
   });
   it("singular and plural", () => {
     expect(capNotOpenHereLine(1)).toBe("1 of them isn't open in this window.");

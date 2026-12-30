@@ -412,6 +412,68 @@ test("antigravity: the launch note is given once, on the first SessionStart or P
   assert.deepEqual(agy(makeAgy({ startNote: null }).bridge, "SessionStart"), {});
 });
 
+// Card e90cd22f: the reminder that a tab has no name yet rides on a submitted prompt.
+const reminding = (over = {}) => {
+  let asked = 0;
+  const m = make({ nameReminder: () => { asked += 1; return "NAME IT"; }, ...over });
+  return { ...m, asked: () => asked };
+};
+
+for (const agent of ["claude", "codex"]) {
+  test(`${agent}: the name reminder goes in with the prompt, and only with a prompt`, () => {
+    const { bridge, asked } = reminding({ agent });
+    assert.deepEqual(hook(bridge, "PostToolUse"), {});
+    assert.deepEqual(hook(bridge, "Stop"), {});
+    assert.equal(asked(), 0);
+    assert.deepEqual(hook(bridge, "UserPromptSubmit", { prompt: "fix the cart" }), {
+      hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "NAME IT" },
+    });
+    // A helper agent is never asked to name the tab.
+    assert.deepEqual(hook(bridge, "UserPromptSubmit", { prompt: "look", agent_id: "a1" }), {});
+    assert.equal(asked(), 1);
+  });
+}
+
+test("no reminder due, or one that fails: the hook answers exactly as before", () => {
+  assert.deepEqual(hook(make({ nameReminder: () => null }).bridge, "UserPromptSubmit"), {});
+  assert.deepEqual(hook(make({ nameReminder: () => { throw new Error("x"); } }).bridge, "UserPromptSubmit"), {});
+});
+
+test("the reminder doesn't disturb a message being typed in, or one that is waiting", async () => {
+  const { bridge } = reminding();
+  hook(bridge, "Stop");
+  const p = bridge.deliver(msg());
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(hook(bridge, "UserPromptSubmit").hookSpecificOutput.additionalContext, "NAME IT");
+  assert.equal(await p, "delivered");
+  assert.equal(await bridge.deliver(msg({ id: "d2", text: "later" })), "waiting");
+  const stop = hook(bridge, "Stop");
+  assert.equal(stop.decision, "block");
+  assert.match(stop.reason, /later/);
+});
+
+test("antigravity: the reminder goes in on the first call of a turn, after the launch note", () => {
+  const { bridge, asked } = reminding({ agent: "antigravity", startNote: "THE NOTE" });
+  const step = (text) => ({ systemMessage: { systemMessage: text } });
+  const conv = { conversationId: "main" };
+  assert.deepEqual(agy(bridge, "PreInvocation", { ...conv, invocationNum: 0 }), { injectSteps: [step("THE NOTE"), step("NAME IT")] });
+  assert.deepEqual(agy(bridge, "PreInvocation", { ...conv, invocationNum: 1 }), {});
+  assert.deepEqual(agyStop(bridge), {});
+  assert.deepEqual(agy(bridge, "PreInvocation", { ...conv, invocationNum: 0 }), { injectSteps: [step("NAME IT")] });
+  // A helper runs in its own conversation.
+  assert.deepEqual(agy(bridge, "PreInvocation", { conversationId: "helper", invocationNum: 0 }), {});
+  assert.equal(asked(), 2);
+});
+
+test("Claude may run the naming command without asking, and nothing else", () => {
+  assert.deepEqual(buildHookSettings(4321, "sec", "/h/.vibecodes/bin/vibecodes-msg").permissions, {
+    allow: ["Bash(/h/.vibecodes/bin/vibecodes-msg name:*)"],
+  });
+  assert.equal("permissions" in buildHookSettings(4321, "sec"), false);
+  assert.equal("permissions" in buildHookSettings(4321, "sec", "'/h (x)/vibecodes-msg'"), false);
+  assert.deepEqual(JSON.parse(hookSettingsText(4321, "sec", "/x/m")), buildHookSettings(4321, "sec", "/x/m"));
+});
+
 test("antigravity: can receive unless an explicit command; Claude and Codex still read hook_event_name", () => {
   assert.equal(makeAgy().bridge.canReceive, true);
   assert.equal(makeAgy({ explicitCmd: true }).bridge.canReceive, false);

@@ -38,7 +38,7 @@ const RECENT_MATCH: TaskSessionMatch = {
     cwd: "~/projects/vibecodes",
     machineLabel: null,
     claudeSessionId: null,
-    endedAt: new Date().toISOString(),
+    createdAt: "2026-07-20T08:00:00.000Z", endedAt: new Date().toISOString(),
     displayName: null,
   },
 };

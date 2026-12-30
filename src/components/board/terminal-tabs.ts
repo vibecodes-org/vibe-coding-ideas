@@ -11,7 +11,7 @@
 // component that wires it to the DOM.
 //
 // Covers:
-//   - B3  tab label derivation (task title, else `<idea slug> · <sid-short>`)
+//   - B3  tab label derivation (the name, else the start time)
 //   - B5  per-tab attention glyph/tone + the collapsed-bar worst-first summary
 //   - B10 dedupe: a launch for a task that already has a LIVE tab focuses it
 //         instead of minting a second session
@@ -52,6 +52,17 @@ export interface SessionEntry {
    * both the same way.
    */
   displayName?: string;
+  /**
+   * The name the session gave itself (card e90cd22f). Set from a resume or
+   * reattach, then kept current from the session list (`syncEntriesFromRegistry`).
+   */
+  autoName?: string;
+  /**
+   * When this session started: what an unnamed tab is called by ("Session ·
+   * 14:32"). Set when a launch is delivered or a running session is
+   * reattached. Undefined for a tab that hasn't launched anything yet.
+   */
+  startedAt?: number | string;
   /**
    * Cross-board resume fix (bug 62e57071): the idea this entry's conversation
    * actually belongs to, resolved once at creation (`payload?.ideaId ??
@@ -227,26 +238,24 @@ export function openTabsBySid(
 // labels depending on where you looked. `deriveTabLabel` now delegates
 // entirely to `resolveSessionName` (the one naming rule, in
 // src/lib/terminal/resolve-session-name.ts), and every surface — this tab
-// strip, the chooser's rows, and the My Sessions panel — calls it. The
-// fallback shape changed too: the FULL idea title, never the slug (design
-// §1's fallback-shape decision) — `ideaSlug` is gone from this interface;
-// callers now pass `ideaTitle` directly.
+// strip, the chooser's rows, and the My Sessions panel — calls it. A session
+// with no name is called by its start time, never by its project and part of
+// its id (card e90cd22f), so neither is asked for here.
 
 export interface TabLabelInput {
   /** The user's own name for this session, if set — highest precedence (card 3bf262ac). */
   displayName?: string | null;
+  /** The name the session gave itself (card e90cd22f). */
+  autoName?: string | null;
   /** Set only for a task-scoped launch (LaunchClaudeCodeButton task variants). */
   taskTitle?: string | null;
-  /** The idea/board's title — used only to build the fallback shape when there's no user name or task title. */
-  ideaTitle?: string | null;
-  /** The minted session id, once known (null before mint completes). */
-  sessionId: string | null;
+  /** When the session started, which is what an unnamed one is called by. */
+  startedAt?: number | string | null;
   /**
    * Cross-board switch UX (task b70bcbeb): false only for an entry whose own
    * board is genuinely unrecorded (a legacy row that predates
    * `SessionEntry.ideaId`) — the fallback tier then reads "Board not
-   * recorded · <sid4>" instead of guessing from a title that isn't actually
-   * this session's own. Defaults to true (every ordinary caller has a
+   * recorded · 14:32" instead of "Session · 14:32". Defaults to true (every ordinary caller has a
    * concrete `ideaId`); see `resolveTabBoardIdentity` for how callers derive
    * this alongside `ideaTitle` itself.
    */
@@ -255,8 +264,8 @@ export interface TabLabelInput {
 
 /**
  * Resolves a tab's label via the one shared naming rule (B3, design §1):
- * user name → task title → `<idea title> · <sid4>` (or `Session · <sid4>`
- * with no idea title, or `Board not recorded · <sid4>` when `boardKnown` is
+ * typed name, then automatic name, then card title, then the start time
+ * (`Session · 14:32`, or `Board not recorded · 14:32` when `boardKnown` is
  * false). Callers truncate the rendered label with CSS ellipsis and use the
  * full string (or this same string, for board-level tabs) as the
  * tooltip/title attribute.
@@ -264,11 +273,36 @@ export interface TabLabelInput {
 export function deriveTabLabel(input: TabLabelInput): string {
   return resolveSessionName({
     displayName: input.displayName,
+    autoName: input.autoName,
     taskTitle: input.taskTitle,
-    ideaTitle: input.ideaTitle,
-    sessionId: input.sessionId,
+    startedAt: input.startedAt,
     boardKnown: input.boardKnown,
   });
+}
+
+/**
+ * Copies what the session list knows about each open tab's session onto the
+ * tab: the name it gave itself, and its recorded start time (so an unnamed
+ * session reads the same in the tab and in every list). Returns the SAME array
+ * when nothing changed, so an ordinary list refresh re-renders nothing.
+ */
+export function syncEntriesFromRegistry<T extends { key: string; autoName?: string; startedAt?: number | string }>(
+  entries: T[],
+  rows: readonly { sid: string; autoName?: string | null; createdAt: string }[],
+  sessionIdFor: (entry: T) => string | null | undefined,
+): T[] {
+  const bySid = new Map(rows.map((r) => [r.sid, r]));
+  let changed = false;
+  const next = entries.map((e) => {
+    const sid = sessionIdFor(e);
+    const row = sid ? bySid.get(sid) : undefined;
+    if (!row) return e;
+    const autoName = row.autoName?.trim() || undefined;
+    if (e.autoName === autoName && e.startedAt === row.createdAt) return e;
+    changed = true;
+    return { ...e, autoName, startedAt: row.createdAt };
+  });
+  return changed ? next : entries;
 }
 
 // ── cross-board switch UX (task b70bcbeb) ───────────────────────────────────

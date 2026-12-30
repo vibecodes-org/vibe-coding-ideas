@@ -69,7 +69,7 @@ export async function POST(req: Request) {
     // the explicit filter keeps the query honest regardless of client).
     const { data: row, error: rowErr } = await supabase
       .from("terminal_sessions")
-      .select("sid, idea_id, status, expires_at, cwd, claude_session_id, display_name, e2ee_session_key, agent")
+      .select("sid, idea_id, status, expires_at, cwd, claude_session_id, display_name, auto_name, task_id, task_title, created_at, e2ee_session_key, agent")
       .eq("sid", sid)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -175,6 +175,12 @@ export async function POST(req: Request) {
       // registry's own display_name so performReattach can seed the fresh
       // entry's `displayName` exactly like it already seeds cwd/claudeSessionId.
       displayName: row.display_name,
+      // Card e90cd22f: the rest of what names a tab. Without these a reloaded
+      // or reconnected tab lost its card's title and its real start time.
+      autoName: row.auto_name,
+      taskId: row.task_id,
+      taskTitle: row.task_title,
+      createdAt: row.created_at,
       // Terminal P2 (E2EE): the approved key-delivery design hands this to
       // ANY of the owner's authenticated tabs/devices, not just the one that
       // minted the session — a reload, a second tab, or a different device

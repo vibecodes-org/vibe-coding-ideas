@@ -325,6 +325,36 @@ describe("useTerminalSession", () => {
     expect(result.current.helperVersion).toBe("0.2.0");
   });
 
+  it("a session-named message asks for the names again and never reaches the terminal (card e90cd22f)", async () => {
+    const onSessionNamed = vi.fn();
+    const { result } = renderHook(() =>
+      useTerminalSession(descriptor, { enabled: true, expanded: true, requestExpand: vi.fn(), onSessionNamed }),
+    );
+    await act(async () => {
+      await result.current.actions.connect({ autoLaunch: false });
+    });
+    act(() => latestSocket().simulateOpen());
+    act(() => latestSocket().simulateBinaryMessage());
+    const before = { status: result.current.state.status, written: mockTerminals.map((t) => t.written.length) };
+    act(() => latestSocket().onmessage?.({ data: JSON.stringify({ t: "session-named" }) }));
+    expect(onSessionNamed).toHaveBeenCalledTimes(1);
+    expect(result.current.state.status).toBe(before.status);
+    expect(mockTerminals.map((t) => t.written.length)).toEqual(before.written);
+  });
+
+  it("a resume carries the automatic name into the new session (card e90cd22f)", async () => {
+    const { result } = renderHook(() =>
+      useTerminalSession(descriptor, { enabled: true, expanded: true, requestExpand: vi.fn(), autoName: "List sharing" }),
+    );
+    await act(async () => {
+      await result.current.actions.connect({ autoLaunch: false });
+    });
+    expect(global.fetch).toHaveBeenCalledWith(
+      "/api/terminal/session",
+      expect.objectContaining({ body: JSON.stringify({ ideaId: "idea-1", autoName: "List sharing" }) }),
+    );
+  });
+
   it("helperVersion resets to null on a fresh connect() (a new mint may pair with a different bridge)", async () => {
     const { result } = setup();
     await act(async () => {

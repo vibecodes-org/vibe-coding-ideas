@@ -22,8 +22,9 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (table: string) => {
       const read: { or?: string; orders: string[] } = { orders: [] };
       let range: [number, number] = [0, Infinity];
+      let asked: string[] = [];
       const chain = {
-        select: () => chain,
+        select: (columns: string) => ((asked = columns.split(",").map((c) => c.trim())), chain),
         eq: () => chain,
         in: () => chain,
         or: (filter: string) => ((read.or = filter), chain),
@@ -33,7 +34,9 @@ vi.mock("@/lib/supabase/server", () => ({
           if (table === "ideas") return resolve({ data: [{ id: "idea-1", title: "Garden planner" }], error: null });
           const page = db.reads.push(read) - 1;
           if (page === db.failPage) return resolve({ data: null, error: { message: "boom" } });
-          return resolve({ data: db.rows.slice(range[0], range[1] + 1).slice(0, PAGE_CAP), error: null });
+          // Only the columns asked for, as the real database answers.
+          const rows = db.rows.slice(range[0], range[1] + 1).slice(0, PAGE_CAP);
+          return resolve({ data: rows.map((r) => Object.fromEntries(asked.map((c) => [c, r[c]]))), error: null });
         },
       };
       return chain;
@@ -57,6 +60,7 @@ const dbRow = (i: number) => ({
   cwd: "/projects/garden",
   claude_session_id: `convo-${i}`,
   display_name: null,
+  auto_name: null,
   created_at: new Date(NOW - i * 60_000).toISOString(),
   status: "ended",
   ended_at: new Date(NOW - i * 60_000).toISOString(),
@@ -92,6 +96,18 @@ describe("GET /api/terminal/session/list", () => {
     const res = await GET();
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "Couldn't load your sessions" });
+  });
+
+  // Card e90cd22f: the chooser, My sessions and the dock's own tabs all name a
+  // session from this answer.
+  it("returns the typed name, the automatic name, the card and the start time, each on its own", async () => {
+    const createdAt = new Date(NOW).toISOString();
+    db.rows = [
+      { ...dbRow(0), task_id: "t1", task_title: "Add a print button", display_name: "Holiday menu", auto_name: "List sharing" },
+    ];
+    expect((await (await GET()).json()).sessions).toMatchObject([
+      { taskId: "t1", taskTitle: "Add a print button", displayName: "Holiday menu", autoName: "List sharing", createdAt },
+    ]);
   });
 
   it("refuses a visitor who isn't signed in", async () => {

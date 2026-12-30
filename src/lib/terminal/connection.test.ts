@@ -1038,6 +1038,18 @@ describe("msg-count frame (card 8d85be83) — mirrors terminal/shared/control-fr
   });
 });
 
+describe("session-named frame (card e90cd22f) — mirrors terminal/shared/control-frames.mjs", () => {
+  it("both copies agree on what is and is not one, and it carries no name", async () => {
+    const { isSessionNamedFrame } = await import("./connection");
+    const shared = await import("../../../terminal/shared/control-frames.mjs");
+    const frame = shared.encodeSessionNamedFrame();
+    expect(JSON.parse(frame)).toEqual({ t: "session-named" });
+    const cases = [frame, shared.encodeMsgCountFrame(1), shared.encodeChatNudgeFrame(), "session-named", "", "null", "[]", "not json"];
+    for (const c of cases) expect(isSessionNamedFrame(c)).toBe(shared.isSessionNamedFrame(c));
+    expect(cases.map(isSessionNamedFrame)).toEqual([true, false, false, false, false, false, false, false]);
+  });
+});
+
 describe("parseEndedReason: setup reasons (card 63a60792)", () => {
   it("maps the four setup reasons, with the exit code as detail for the two failures", () => {
     expect(parseEndedReason("setup-installed")).toEqual({ endedReason: "setup-installed", endedDetail: null });

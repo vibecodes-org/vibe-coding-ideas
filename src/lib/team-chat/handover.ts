@@ -3,7 +3,6 @@ import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
 import { nudgeSessionForChat } from "@/lib/terminal/chat-nudge";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
-import { resolveSessionName, shortSessionId } from "@/lib/terminal/resolve-session-name";
 import { fetchChatRoster } from "./post";
 import { SESSION_TOOL_NAMES, parseSessionTool, type SessionTool } from "./session-label";
 
@@ -20,7 +19,10 @@ export interface ReadySession {
   sid: string;
   tool: SessionTool;
   machine: string | null;
+  /** What a list calls this session: its name, else when it started. */
   tab: string | null;
+  /** True when `tab` is only a start time: right for a list you pick from, wrong in a sentence. */
+  unnamed?: boolean;
   createdAt: string;
 }
 
@@ -35,16 +37,34 @@ export interface SessionRow {
   chat_state: string | null;
   machine_label: string | null;
   display_name: string | null;
+  auto_name?: string | null;
   task_title?: string | null;
   created_at: string;
 }
 
 /**
- * The name this session's terminal tab shows: the renamed title, else the task title, else
- * "<project> · <first 4 of sid>" (the one naming rule, shared with the tabs on screen).
+ * The session's name in the same order the tabs use: the one a person typed, the one the session
+ * gave itself, then its card's title. Null when it has none. (`resolveSessionName` is not used
+ * here because its last step is a clock time in the reader's own time zone, which this server
+ * does not know.)
  */
-export function tabName(r: Pick<SessionRow, "sid" | "display_name" | "task_title">, ideaTitle?: string | null): string {
-  return resolveSessionName({ displayName: r.display_name, taskTitle: r.task_title, ideaTitle, sessionId: r.sid });
+function givenName(r: Pick<SessionRow, "display_name" | "auto_name" | "task_title">): string | null {
+  return r.display_name?.trim() || r.auto_name?.trim() || r.task_title?.trim() || null;
+}
+
+/** "Unnamed, started 12 min ago": how a list you pick from tells sessions without a name apart. */
+export function unnamedWording(createdAt: string, now: number): string {
+  const min = Math.floor((now - Date.parse(createdAt)) / 60_000);
+  if (!Number.isFinite(min)) return "Unnamed";
+  if (min < 1) return "Unnamed, started just now";
+  if (min < 60) return `Unnamed, started ${min} min ago`;
+  if (min < 24 * 60) return `Unnamed, started ${Math.floor(min / 60)} h ago`;
+  return `Unnamed, started ${Math.floor(min / (24 * 60))} d ago`;
+}
+
+function tabFields(r: SessionRow, now: number): { tab: string; unnamed: boolean } {
+  const name = givenName(r);
+  return { tab: name ?? unnamedWording(r.created_at, now), unnamed: !name };
 }
 
 /**
@@ -57,7 +77,7 @@ export function friendlyMachineName(raw: string | null | undefined): string | nu
 }
 
 /** Which sessions may be offered. A hint only: the Mac app's claim is what really decides. */
-export function readySessions(rows: SessionRow[], now = Date.now(), ideaTitle?: string | null): ReadySession[] {
+export function readySessions(rows: SessionRow[], now = Date.now()): ReadySession[] {
   return rows
     .filter(
       (r) =>
@@ -75,7 +95,7 @@ export function readySessions(rows: SessionRow[], now = Date.now(), ideaTitle?: 
       sid: r.sid,
       tool: r.agent as SessionTool,
       machine: r.chat_machine ? friendlyMachineName(r.chat_machine) : r.machine_label,
-      tab: tabName(r, ideaTitle),
+      ...tabFields(r, now),
       createdAt: r.created_at,
     }))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -86,7 +106,7 @@ export function readySessions(rows: SessionRow[], now = Date.now(), ideaTitle?: 
  * closed since the question was asked, so pressing the button never loses the message. Same
  * checks as the list (able to take messages, new enough Mac app); `closed` says it is not open now.
  */
-export function choosableSessions(rows: SessionRow[], now = Date.now(), ideaTitle?: string | null): (ReadySession & { closed: boolean })[] {
+export function choosableSessions(rows: SessionRow[], now = Date.now()): (ReadySession & { closed: boolean })[] {
   return rows
     .filter(
       (r) =>
@@ -99,7 +119,7 @@ export function choosableSessions(rows: SessionRow[], now = Date.now(), ideaTitl
       sid: r.sid,
       tool: r.agent as SessionTool,
       machine: r.chat_machine ? friendlyMachineName(r.chat_machine) : r.machine_label,
-      tab: tabName(r, ideaTitle),
+      ...tabFields(r, now),
       createdAt: r.created_at,
       closed: r.status !== "active" || Date.parse(r.expires_at) <= now,
     }))
@@ -115,6 +135,19 @@ export function choiceLabels(options: ReadySession[]): { sid: string; label: str
     const detail = o.tab ? (macsDiffer && o.machine ? `${o.tab} (${o.machine})` : o.tab) : o.machine;
     return { sid: o.sid, label: detail ? `${name} on ${detail}` : `${name} (${i + 1})` };
   });
+}
+
+/**
+ * How a sentence names the session a message went to ("Passed to Claude on Fix login"). One with
+ * no name is just "Claude": the line is saved and read later, when "started 12 min ago" is wrong.
+ */
+export function targetLabel(options: ReadySession[], sid: string): string {
+  const named = options.map((o) => (o.unnamed ? { ...o, tab: null } : o));
+  const target = named.find((o) => o.sid === sid);
+  if (!target) return "";
+  const macs = new Set(options.map((o) => (o.machine ?? "").toLowerCase()));
+  if (target.unnamed && (macs.size === 1 || !target.machine)) return SESSION_TOOL_NAMES[target.tool];
+  return choiceLabels(named).find((l) => l.sid === sid)?.label ?? "";
 }
 
 export type HandoverPlan =
@@ -148,9 +181,8 @@ export function planHandover(input: {
     if (matching.length === 0) {
       return { kind: "refuse", tool, reason: input.outdated?.includes(tool) ? OLD_APP_REASON : NO_SESSION_REASON(tool) };
     }
-    const labels = choiceLabels(matching);
-    if (matching.length === 1) return { kind: "straight", tool, sid: matching[0].sid, label: labels[0].label };
-    return { kind: "choose", tool, options: labels };
+    if (matching.length === 1) return { kind: "straight", tool, sid: matching[0].sid, label: targetLabel(matching, matching[0].sid) };
+    return { kind: "choose", tool, options: choiceLabels(matching) };
   });
 }
 
@@ -174,9 +206,8 @@ export function planPlain(input: { sessions: ReadySession[]; outdated: SessionTo
       ? { kind: "refuse", tool: outdated[0], reason: OLD_APP_REASON }
       : { kind: "refuse", tool: "claude", reason: NO_SESSION_OPEN_REASON };
   }
-  const labels = choiceLabels(sessions);
-  if (sessions.length === 1) return { kind: "straight", tool: sessions[0].tool, sid: sessions[0].sid, label: labels[0].label };
-  return { kind: "choose", tool: sessions[0].tool, anyTool: true, options: labels };
+  if (sessions.length === 1) return { kind: "straight", tool: sessions[0].tool, sid: sessions[0].sid, label: targetLabel(sessions, sessions[0].sid) };
+  return { kind: "choose", tool: sessions[0].tool, anyTool: true, options: choiceLabels(sessions) };
 }
 
 export { handoverStatusText, type HandoverStatusInput, type HandoverState } from "./handover-status";
@@ -206,18 +237,14 @@ export async function listSessionsForChat(
 ): Promise<{ ready: ReadySession[]; choosable: (ReadySession & { closed: boolean })[]; outdated: SessionTool[] }> {
   const { data, error } = await service
     .from("terminal_sessions")
-    .select("sid, agent, status, expires_at, chat_ready_at, chat_app_version, chat_machine, chat_state, machine_label, display_name, task_title, created_at")
+    .select("sid, agent, status, expires_at, chat_ready_at, chat_app_version, chat_machine, chat_state, machine_label, display_name, auto_name, task_title, created_at")
     .eq("user_id", ownerId)
     .eq("idea_id", ideaId)
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) throw new Error(`Could not read your sessions: ${error.message}`);
   const rows = (data ?? []) as SessionRow[];
-  // The project's title names the tab ("<project> · <sid4>"). A failed read just drops it: the
-  // names still differ by session id.
-  const { data: idea } = await service.from("ideas").select("title").eq("id", ideaId).maybeSingle();
-  const ideaTitle = (idea as { title: string | null } | null)?.title ?? null;
-  return { ready: readySessions(rows, Date.now(), ideaTitle), choosable: choosableSessions(rows, Date.now(), ideaTitle), outdated: outdatedTools(rows) };
+  return { ready: readySessions(rows), choosable: choosableSessions(rows), outdated: outdatedTools(rows) };
 }
 
 /**
@@ -395,7 +422,7 @@ export async function routeChatToSessions(service: Client, input: RouteInput): P
       plans = input.tools.flatMap((tool): HandoverPlan[] => {
         const chosen = sessions.find((x) => x.tool === tool && picks.includes(x.sid));
         if (!chosen) return planHandover({ tools: [tool], sessions, outdated });
-        const label = choiceLabels(sessions.filter((x) => x.tool === tool)).find((l) => l.sid === chosen.sid)?.label ?? "";
+        const label = targetLabel(sessions.filter((x) => x.tool === tool), chosen.sid);
         return [{ kind: "straight", tool, sid: chosen.sid, label }];
       });
     }
@@ -485,7 +512,7 @@ export async function sessionTabNamesForMessages(
   const sids = Array.from(new Set(links.map((l) => l.sid)));
   const { data: rows, error: rowsErr } = await service
     .from("terminal_sessions")
-    .select("sid, user_id, display_name, task_title")
+    .select("sid, user_id, display_name, auto_name, task_title")
     .eq("idea_id", ideaId)
     .in("sid", sids);
   if (rowsErr) {
@@ -496,11 +523,10 @@ export async function sessionTabNamesForMessages(
   for (const l of links) {
     const r = bySid.get(l.sid);
     if (!r || r.user_id !== l.user_id) continue;
-    // A name someone gave the tab, or its card's title. A tab with neither shows the four
-    // characters the tab bar ends in ("a3f9"), so two untitled tabs can still be told apart.
-    // Nick chose that on 21 Dec, knowing the team and Telegram see those four characters. The
-    // full session id still never leaves the server.
-    out.set(l.message_id, r.display_name?.trim() || r.task_title?.trim() ? tabName(r) : shortSessionId(r.sid));
+    // A session with no name is left out, so its message is signed with the tool alone. No part
+    // of a session's id is shown (Nick, 29 Dec, replacing his choice of 21 Dec).
+    const name = givenName(r);
+    if (name) out.set(l.message_id, name);
   }
   return out;
 }

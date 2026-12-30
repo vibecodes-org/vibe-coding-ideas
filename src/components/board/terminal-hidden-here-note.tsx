@@ -14,6 +14,7 @@ import {
   SESSION_TAKEOVER_LINE,
   hiddenHereLong,
   hiddenHereShort,
+  hiddenSessionLabel,
   type HiddenSessionRow,
 } from "@/lib/terminal/hidden-sessions";
 import { TerminalSessionRows } from "./terminal-session-row";
@@ -39,7 +40,7 @@ export function HiddenHereNote({
   if (n === 0) return null;
 
   const longText = hiddenHereLong(n);
-  const titleText = `Also live on this board: ${rows.map((r) => r.taskTitle ?? r.cwd ?? "another folder").join(", ")}`;
+  const titleText = `Also live on this board: ${rows.map(hiddenSessionLabel).join(", ")}`;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>

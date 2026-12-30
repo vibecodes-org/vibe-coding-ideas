@@ -44,3 +44,31 @@ export function normalizeDisplayNameInput(raw: string): string | null {
   if (!trimmed) return null;
   return clampToCodePoints(trimmed, DISPLAY_NAME_MAX_CODE_POINTS);
 }
+
+/** The longest automatic name kept. Sessions are asked for 20 characters; the database allows 80. */
+export const AUTO_NAME_MAX_CODE_POINTS = 40;
+
+/**
+ * Cleans the name a session gives itself. It is only ever a label, so anything
+ * that could change how the text around it reads is taken out: line breaks and
+ * tabs become spaces, and terminal escape codes, control characters and
+ * invisible direction-changing characters are dropped. Null when nothing
+ * readable is left.
+ */
+export function cleanAutoName(raw: string): string | null {
+  const text = raw
+    // Whole escape codes first ("ESC [ 31 m", window-title codes), so their visible tail goes too.
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, "")
+    .replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/[\s\u0085]+/g, " ")
+    // Control characters, then format characters: direction marks and overrides, zero-width
+    // characters. The zero-width joiner stays, because joined emoji need it. Half an emoji
+    // (a lone surrogate) goes as well: the database refuses it.
+    .replace(/[\p{Cc}\p{Cs}]/gu, "")
+    .replace(/(?!\u200d)\p{Cf}/gu, "")
+    .replace(/ +/g, " ")
+    .trim();
+  const name = clampToCodePoints(text, AUTO_NAME_MAX_CODE_POINTS).trim();
+  // A name made only of joiners would look blank.
+  return /[^\s\u200d]/u.test(name) ? name : null;
+}
