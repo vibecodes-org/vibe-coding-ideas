@@ -1073,6 +1073,26 @@ describe("deriveChooserSections — per-agent recent rules (card 69f2535f)", () 
     expect(recent.map((r) => r.sid)).toEqual(["codex-new"]);
   });
 
+  it("keeps both Codex rows in one folder once each has its own conversation id (card ea6519ad)", () => {
+    const rows = [
+      row({ sid: "codex-new", status: "ended", endedAt: ended(1), cwd: "/p/a", agent: "codex", claudeSessionId: "0199aaaa-0000-7000-8000-000000000001" }),
+      row({ sid: "codex-old", status: "ended", endedAt: ended(5), cwd: "/p/a", agent: "codex", claudeSessionId: "0199aaaa-0000-7000-8000-000000000002" }),
+    ];
+    const { recent } = deriveChooserSections(rows, IDEA_A, NOW);
+    expect(recent.map((r) => r.sid)).toEqual(["codex-new", "codex-old"]);
+  });
+
+  it("lists a Codex conversation once however often it was reopened, beside a different one in the same folder (cards 93f562ae, ea6519ad)", () => {
+    const again = "0199aaaa-0000-7000-8000-000000000001";
+    const rows = [
+      row({ sid: "codex-reopened", status: "ended", endedAt: ended(1), cwd: "/p/a", agent: "codex", claudeSessionId: again }),
+      row({ sid: "codex-first-run", status: "ended", endedAt: ended(2), cwd: "/p/a", agent: "codex", claudeSessionId: again }),
+      row({ sid: "codex-other", status: "ended", endedAt: ended(3), cwd: "/p/a", agent: "codex", claudeSessionId: "0199aaaa-0000-7000-8000-000000000002" }),
+    ];
+    const { recent } = deriveChooserSections(rows, IDEA_A, NOW);
+    expect(recent.map((r) => r.sid)).toEqual(["codex-reopened", "codex-other"]);
+  });
+
   it("applies RECENT_MAX per agent so a burst of Claude rows cannot push out Codex", () => {
     const rows = [
       ...Array.from({ length: RECENT_MAX + 3 }, (_, i) =>

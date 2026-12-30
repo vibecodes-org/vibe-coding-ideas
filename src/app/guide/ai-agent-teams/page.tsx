@@ -817,7 +817,8 @@ export default function AiAgentTeamsPage() {
               Settings
             </Link>
             {" "}under <strong className="text-foreground">Model Tiers</strong>,
-            separately for Claude and for Codex. See the{" "}
+            separately for Claude Code, Codex and Antigravity, on one tab
+            each. See the{" "}
             <Link href="/guide/settings" className="text-primary hover:underline">
               Settings guide
             </Link>

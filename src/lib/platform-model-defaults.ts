@@ -1,4 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  ANTIGRAVITY_EFFORT_LEVELS,
+  ANTIGRAVITY_TIER_MODELS,
+  antigravityEffortWithin,
+  isAntigravityEffort,
+} from "@/lib/antigravity-models";
 import { replaceRetiredCodexModel } from "@/lib/retired-codex-models";
 import type { Database } from "@/types/database";
 import { logger } from "@/lib/logger";
@@ -134,21 +140,24 @@ export async function getPlatformModelDefaults(
 // degrades to the seed, same posture as getPlatformModelDefaults above.
 // ============================================================
 
-export type AgentKind = "claude" | "codex";
+export type AgentKind = "claude" | "codex" | "antigravity";
+const AGENT_KINDS = ["claude", "codex", "antigravity"] as const;
 
 /**
  * Reasoning-effort ladders — one per agent (Nick, 8 Oct 2026: "I need to be
  * able to set ALL effort levels", replacing the earlier low/medium/high
  * placeholder). Each agent's list is exactly what its own CLI accepts:
  * Claude Code's effort slider is low/medium/high/xhigh/max; Codex's
- * `-c model_reasoning_effort=` is minimal/low/medium/high/xhigh (no "max").
- * Effort is a separate stored field for both agents (Nick's approval-gate
+ * `-c model_reasoning_effort=` is minimal/low/medium/high/xhigh (no "max");
+ * Antigravity's `--effort` is low/medium/high/xhigh, and some of its models
+ * stop at high (see antigravity-models.ts).
+ * Effort is a separate stored field for every agent (Nick's approval-gate
  * note 2). Widening a list is never a breaking change to a stored value.
  */
 export const CLAUDE_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 export const CODEX_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh"] as const;
 
-/** Every level either agent accepts, lowest to highest — the shape of stored
+/** Every level any agent accepts, lowest to highest — the shape of stored
  *  and self-reported values. Use {@link isEffortForAgent} wherever the agent
  *  is known, so Claude is never given "minimal" nor Codex "max". */
 export const REASONING_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -157,6 +166,7 @@ export type ReasoningEffort = (typeof REASONING_EFFORT_LEVELS)[number];
 export const EFFORT_LEVELS_BY_AGENT: Record<AgentKind, readonly ReasoningEffort[]> = {
   claude: CLAUDE_EFFORT_LEVELS,
   codex: CODEX_EFFORT_LEVELS,
+  antigravity: ANTIGRAVITY_EFFORT_LEVELS,
 };
 
 export function isReasoningEffort(value: unknown): value is ReasoningEffort {
@@ -178,6 +188,7 @@ export interface AgentTierEntry {
 export interface AgentAwareTierEntry {
   claude: AgentTierEntry;
   codex: AgentTierEntry;
+  antigravity: AgentTierEntry;
 }
 
 export interface AgentAwarePlatformModelDefaults {
@@ -185,6 +196,7 @@ export interface AgentAwarePlatformModelDefaults {
   fallback: {
     claude: Record<string, string>;
     codex: Record<string, string>;
+    antigravity: Record<string, string>;
   };
 }
 
@@ -194,20 +206,28 @@ export interface AgentAwarePlatformModelDefaults {
  * (Cheap) and GPT-6.2 Sol (the backup). GPT-5.6 Terra and Sol retire on 23 Dec
  * 2026. Effort levels are unchanged by that approval. Free text is always
  * accepted (FR-1), so any user can override.
+ *
+ * The Antigravity values were approved by Nick on card #1187 (29 Dec 2026).
+ * This is the one place they are set: the workflow levels, their backups, and
+ * the model a session starts on when nothing else is chosen (the Standard
+ * level).
  */
 export const SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS: AgentAwarePlatformModelDefaults = {
   defaults: {
     frontier: {
       claude: { model: SEED_PLATFORM_MODEL_DEFAULTS.defaults.frontier, effort: "medium" },
       codex: { model: "gpt-6.2-astra", effort: "high" },
+      antigravity: { model: "gemini-4-neon", effort: "high" },
     },
     standard: {
       claude: { model: SEED_PLATFORM_MODEL_DEFAULTS.defaults.standard, effort: "medium" },
       codex: { model: "gpt-6.1-terra", effort: "medium" },
+      antigravity: { model: "gemini-helium", effort: "medium" },
     },
     cheap: {
       claude: { model: SEED_PLATFORM_MODEL_DEFAULTS.defaults.cheap, effort: "low" },
       codex: { model: "gpt-6-luna", effort: "low" },
+      antigravity: { model: "gemini-4-hydrogen", effort: "low" },
     },
   },
   fallback: {
@@ -219,16 +239,35 @@ export const SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS: AgentAwarePlatformModelDe
       "gpt-6.1-terra": "gpt-6.2-sol",
       "gpt-6-luna": "gpt-6.2-sol",
     },
+    antigravity: {
+      "gemini-4-neon": "gemini-4-carbon",
+      "gemini-4-carbon": "gemini-4-neon",
+      "gemini-helium": "gemini-4-neon",
+      "gemini-4-hydrogen": "gemini-helium",
+    },
   },
 };
 
 function isValidAgentTierEntry(agent: AgentKind, value: unknown): value is AgentTierEntry {
   if (!isPlainObject(value)) return false;
-  return typeof value.model === "string" && value.model.trim().length > 0 && isEffortForAgent(agent, value.effort);
+  if (typeof value.model !== "string" || value.model.trim().length === 0 || !isEffortForAgent(agent, value.effort)) {
+    return false;
+  }
+  // A level hands work to a helper by the model's exact name, so only the known
+  // Gemini models can run, each at an effort it has.
+  if (agent !== "antigravity") return true;
+  return (
+    ANTIGRAVITY_TIER_MODELS.includes(value.model) &&
+    isAntigravityEffort(value.effort) &&
+    antigravityEffortWithin(value.model, value.effort) === value.effort
+  );
 }
 
-/** Structural validation of the full agent-aware shape (both agents, all 3 tiers, effort required). */
-export function isValidAgentAwarePlatformModelDefaults(value: unknown): value is AgentAwarePlatformModelDefaults {
+function isValidFallbackMap(value: unknown): value is Record<string, string> {
+  return isPlainObject(value) && Object.values(value).every((v) => typeof v === "string" && v.trim().length > 0);
+}
+
+function isValidTierShape(value: unknown, agents: readonly AgentKind[]): boolean {
   if (!isPlainObject(value)) return false;
   const { defaults, fallback } = value;
   if (!isPlainObject(defaults) || !isPlainObject(fallback)) return false;
@@ -236,30 +275,51 @@ export function isValidAgentAwarePlatformModelDefaults(value: unknown): value is
   for (const tier of ["frontier", "standard", "cheap"] as const) {
     const entry = defaults[tier];
     if (!isPlainObject(entry)) return false;
-    if (!isValidAgentTierEntry("claude", entry.claude) || !isValidAgentTierEntry("codex", entry.codex)) return false;
+    if (!agents.every((agent) => isValidAgentTierEntry(agent, entry[agent]))) return false;
   }
+  return agents.every((agent) => isValidFallbackMap(fallback[agent]));
+}
 
-  const { claude: claudeFallback, codex: codexFallback } = fallback;
-  if (!isPlainObject(claudeFallback) || !isPlainObject(codexFallback)) return false;
-  for (const map of [claudeFallback, codexFallback]) {
-    for (const [key, val] of Object.entries(map)) {
-      if (typeof key !== "string" || typeof val !== "string" || val.trim().length === 0) return false;
-    }
-  }
-  return true;
+/** Structural validation of the full agent-aware shape (every agent, all 3 tiers, effort required). */
+export function isValidAgentAwarePlatformModelDefaults(value: unknown): value is AgentAwarePlatformModelDefaults {
+  return isValidTierShape(value, AGENT_KINDS);
+}
+
+/** A row saved with Claude and Codex but no (or an unusable) Antigravity block:
+ *  fill only what Antigravity is missing, from the seed. */
+function withAntigravity(row: AgentAwarePlatformModelDefaults): AgentAwarePlatformModelDefaults {
+  const seed = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS;
+  const entry = (tier: ModelTierKey): AgentAwareTierEntry => {
+    const saved: unknown = row.defaults[tier].antigravity;
+    return {
+      ...row.defaults[tier],
+      antigravity: isValidAgentTierEntry("antigravity", saved) ? saved : seed.defaults[tier].antigravity,
+    };
+  };
+  const savedFallback: unknown = row.fallback.antigravity;
+  return {
+    defaults: { frontier: entry("frontier"), standard: entry("standard"), cheap: entry("cheap") },
+    fallback: {
+      ...row.fallback,
+      antigravity: isValidFallbackMap(savedFallback) ? savedFallback : seed.fallback.antigravity,
+    },
+  };
 }
 
 /**
  * Upgrades a stored `model_tier_defaults` row to the agent-aware shape.
  * BACKWARD-COMPATIBLE (FR-2): an already agent-aware row passes through
- * unchanged; an old flat row (isValidPlatformModelDefaults) reads as the
- * Claude block, with the seed effort per tier and the seed Codex block
- * (nothing else is knowable about Codex from a pre-Codex row); anything else
+ * unchanged; a row saved before Antigravity had levels keeps its Claude and
+ * Codex values and takes Antigravity's from the seed; an old flat row
+ * (isValidPlatformModelDefaults) reads as the Claude block, with the seed
+ * effort per tier and the seed Codex and Antigravity blocks (nothing else is
+ * knowable about them from such a row); anything else
  * malformed degrades to the full seed. Never throws — read on the claim hot
  * path.
  */
 export function normalizeToAgentAwarePlatformModelDefaults(value: unknown): AgentAwarePlatformModelDefaults {
   if (isValidAgentAwarePlatformModelDefaults(value)) return value;
+  if (isValidTierShape(value, ["claude", "codex"])) return withAntigravity(value as AgentAwarePlatformModelDefaults);
 
   if (isValidPlatformModelDefaults(value)) {
     const upgraded: AgentAwarePlatformModelDefaults = {
@@ -267,19 +327,23 @@ export function normalizeToAgentAwarePlatformModelDefaults(value: unknown): Agen
         frontier: {
           claude: { model: value.defaults.frontier, effort: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.frontier.claude.effort },
           codex: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.frontier.codex,
+          antigravity: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.frontier.antigravity,
         },
         standard: {
           claude: { model: value.defaults.standard, effort: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.standard.claude.effort },
           codex: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.standard.codex,
+          antigravity: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.standard.antigravity,
         },
         cheap: {
           claude: { model: value.defaults.cheap, effort: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.cheap.claude.effort },
           codex: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.cheap.codex,
+          antigravity: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.cheap.antigravity,
         },
       },
       fallback: {
         claude: value.fallback,
         codex: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.fallback.codex,
+        antigravity: SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.fallback.antigravity,
       },
     };
     return upgraded;
@@ -350,7 +414,7 @@ export function normalizeUserModelTierMap(raw: unknown): AgentAwareUserModelTier
     if (!isPlainObject(tierValue)) continue;
 
     const entry: Partial<Record<AgentKind, Partial<AgentTierEntry>>> = {};
-    for (const agent of ["claude", "codex"] as const) {
+    for (const agent of AGENT_KINDS) {
       const agentValue = tierValue[agent];
       if (!isPlainObject(agentValue)) continue;
       const model = typeof agentValue.model === "string" && agentValue.model.trim().length > 0 ? agentValue.model : undefined;
@@ -359,7 +423,7 @@ export function normalizeUserModelTierMap(raw: unknown): AgentAwareUserModelTier
         entry[agent] = { ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) };
       }
     }
-    if (entry.claude || entry.codex) result[tier] = entry;
+    if (Object.keys(entry).length > 0) result[tier] = entry;
   }
 
   return result;
@@ -376,15 +440,16 @@ export function isStepEffort(value: unknown): value is (typeof STEP_EFFORT_LEVEL
 }
 
 /**
- * A step's own level as one agent runs it. Claude takes it as is. Codex has
- * no "max", so max runs as xhigh there. Returns null when the step has no
- * valid level of its own (the tier's setting then applies).
+ * A step's own level as one agent runs it. Claude takes it as is. Codex and
+ * Antigravity have no "max", so max runs as xhigh there (resolveModelTier then
+ * lowers it for an Antigravity model that stops at high). Returns null when the
+ * step has no valid level of its own (the tier's setting then applies).
  */
 export function stepEffortForAgent(agent: AgentKind, stepEffort: unknown): ReasoningEffort | null {
   if (!isStepEffort(stepEffort)) return null;
   if (agent === "claude") return stepEffort;
   const mapped: ReasoningEffort = stepEffort === "max" ? "xhigh" : stepEffort;
-  return isEffortForAgent("codex", mapped) ? mapped : null;
+  return isEffortForAgent(agent, mapped) ? mapped : null;
 }
 
 /**
@@ -396,7 +461,8 @@ export function stepEffortForAgent(agent: AgentKind, stepEffort: unknown): Reaso
  * fallback chain, and finally to the resolved model itself if neither knows
  * it (never a broken/undefined directive). `stepEffort` is the step's own
  * level (workflow step "Effort" setting); when valid it wins over the tier's
- * effort for either agent (Codex runs max as xhigh). Returns null for an unrecognised
+ * effort for any agent (Codex and Antigravity run max as xhigh). An
+ * Antigravity effort is lowered to one the model has. Returns null for an unrecognised
  * tier (defensive — the enum already constrains stored values).
  *
  * `userModelTierMap` is the RAW `users.model_tier_map` value (either the
@@ -412,18 +478,16 @@ export function stepEffortForAgent(agent: AgentKind, stepEffort: unknown): Reaso
  * Codex overrides are free text (FR-1: no fixed catalogue) — any non-empty
  * string the user configured is honored as-is; the catalogue in
  * src/lib/codex-models.ts drives UI advisories only, never acceptance.
+ * Antigravity overrides must be one of the Gemini models a helper can be
+ * started on.
  */
 export function resolveModelTier(
   tier: "frontier" | "standard" | "cheap",
-  agent: AgentKind | "antigravity" = "claude",
+  agent: AgentKind = "claude",
   userModelTierMap?: unknown,
   platformDefaults: AgentAwarePlatformModelDefaults = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS,
   stepEffort?: string | null
 ): ModelTierAgentResolution | null {
-  // Antigravity has no model or effort mapping in Stage 1 (its agents run on the
-  // session's own model), so a tier resolves to nothing for it. Never fall
-  // through to Claude's mapping.
-  if (agent === "antigravity") return null;
   const tierDefaults = platformDefaults.defaults[tier] ?? SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults[tier];
   if (!tierDefaults) return null;
   const platformAgentDefault = tierDefaults[agent];
@@ -436,14 +500,20 @@ export function resolveModelTier(
     const validOverride =
       agent === "claude"
         ? overrideEntry.model in SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.fallback.claude
-        : true;
+        : agent === "antigravity"
+          ? ANTIGRAVITY_TIER_MODELS.includes(overrideEntry.model)
+          : true;
     if (validOverride) resolvedModel = overrideEntry.model;
   }
   // Safety net: a saved choice that still names a retiring Codex model is
   // swapped for its successor (see retired-codex-models.ts).
   if (agent === "codex") resolvedModel = replaceRetiredCodexModel(resolvedModel);
   const stepLevel = stepEffortForAgent(agent, stepEffort);
-  const resolvedEffort = stepLevel ?? overrideEntry?.effort ?? platformAgentDefault.effort;
+  const wantedEffort = stepLevel ?? overrideEntry?.effort ?? platformAgentDefault.effort;
+  const resolvedEffort =
+    agent === "antigravity" && isAntigravityEffort(wantedEffort)
+      ? antigravityEffortWithin(resolvedModel, wantedEffort)
+      : wantedEffort;
 
   const fallbackMap = platformDefaults.fallback[agent] ?? SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.fallback[agent];
   const rawFallback =

@@ -122,6 +122,8 @@ describe("POST /api/terminal/session/workspace", () => {
         savedFolders: ["/Users/n/vibe-coding-ideas", "/Users/n/old/copy"],
         // Same-Mac row + the unlabelled one; never the MacBook's, never an expired one.
         otherLiveSessionsOnThisMac: 2,
+        // What Codex's list on the phone calls it: the card, else the board (card ea6519ad).
+        label: "VibeCodes",
       },
     });
 

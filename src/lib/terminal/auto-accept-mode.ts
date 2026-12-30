@@ -49,13 +49,32 @@ export function terminalLaunchAutoAcceptChip(autoAccept: boolean): string | null
  *  identical word "Auto-accept" (design review note 3: don't let "requested"
  *  and "Auto-accept" drift apart in the shipped copy). */
 export const AUTO_ACCEPT_BADGE_LABEL = "Auto mode";
-export const AUTO_ACCEPT_BADGE_TITLE =
-  "Launched in auto mode — Claude Code approves routine edits and commands itself. Shift+Tab in the terminal changes the live mode.";
+/** The badge's hover text — the one thing about the badge that differs by agent
+ *  (card 1187, approved mock docs/codex-antigravity-extras-mock.html). */
+export function autoAcceptBadgeTitle(agent: string | null | undefined): string {
+  if (agent === "codex") {
+    return "Launched in auto mode — Codex edits the project's files itself, and a second Codex check approves or refuses anything beyond that. Type /permissions in the terminal to change it.";
+  }
+  if (agent === "antigravity") {
+    return "Launched in auto mode — Antigravity approves routine edits and commands itself and still asks before anything it can't undo. Shift+Tab in the terminal changes the live mode.";
+  }
+  return "Launched in auto mode — Claude Code approves routine edits and commands itself. Shift+Tab in the terminal changes the live mode.";
+}
 
 /** Settings/help copy — fresh-launch-only rule, stated once here so the
- *  Profile dialog, the chooser footer and the per-task dialog can all quote
+ *  Settings dialog, the chooser footer and the per-task dialog can all quote
  *  the same sentence instead of each drifting independently. */
 export const AUTO_ACCEPT_FRESH_ONLY_HELP =
-  "Off = Claude Code asks before each action (recommended). Applies to fresh sessions only — resumed sessions keep asking, and you can switch any session live with Shift+Tab in the terminal.";
+  "Off = no auto mode: each agent follows its own permission settings, and Claude Code asks before each action (recommended). Applies to fresh sessions only — resumed sessions keep their own settings. To change a running session, press Shift+Tab in the terminal (in Codex, type /permissions).";
 export const AUTO_ACCEPT_ON_CONSEQUENCE =
-  "⚡ New sessions run in auto mode — Claude Code edits files and runs routine commands on your machine without confirming each one. The session header shows an Auto mode badge whenever this is active.";
+  "⚡ New sessions run in auto mode — Claude Code, Codex and Antigravity edit files and run routine commands on your machine without confirming each one. The session header shows an Auto mode badge whenever this is active.";
+
+/**
+ * The line on a launch surface, while auto mode is on, saying it only applies to
+ * a fresh session — what a resumed one does differs by agent (card 1187).
+ */
+export function autoAcceptFreshOnlyReminder(agent: string | null | undefined): string {
+  if (agent === "codex") return "Only a fresh session is started in auto mode — a resumed one keeps the mode it last had.";
+  if (agent === "antigravity") return "Only a fresh session is started in auto mode — a resumed one follows Antigravity's own setting.";
+  return "Only a fresh session starts in auto-accept mode — reconnecting or resuming keeps asking.";
+}

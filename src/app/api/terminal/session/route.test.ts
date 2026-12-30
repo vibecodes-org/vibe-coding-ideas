@@ -33,18 +33,23 @@ function makeChain(result: { data?: unknown; error?: unknown; count?: number | n
   return chain;
 }
 
-const { mockFrom, mockGetUser, tableResults, insertSpy, mockGetPlatformTerminalCodexDefault, mockGetPlatformEffort } = vi.hoisted(() => {
+const { mockFrom, mockGetUser, tableResults, insertSpy, mockGetPlatformTerminalCodexDefault, mockGetPlatformAntigravityDefault, mockGetPlatformEffort } = vi.hoisted(() => {
   const mockFrom = vi.fn();
   const mockGetUser = vi.fn();
   const tableResults: Record<string, { data?: unknown; error?: unknown; count?: number | null }> = {};
   const insertSpy = vi.fn();
   const mockGetPlatformTerminalCodexDefault = vi.fn();
   const mockGetPlatformEffort = vi.fn();
-  return { mockFrom, mockGetUser, tableResults, insertSpy, mockGetPlatformTerminalCodexDefault, mockGetPlatformEffort };
+  const mockGetPlatformAntigravityDefault = vi.fn();
+  return { mockFrom, mockGetUser, tableResults, insertSpy, mockGetPlatformTerminalCodexDefault, mockGetPlatformAntigravityDefault, mockGetPlatformEffort };
 });
 
 vi.mock("@/lib/terminal/platform-terminal-codex-model", () => ({
   getPlatformTerminalCodexModelDefault: (...args: unknown[]) => mockGetPlatformTerminalCodexDefault(...args),
+}));
+
+vi.mock("@/lib/terminal/platform-terminal-antigravity-model", () => ({
+  getPlatformTerminalAntigravityModelDefault: (...args: unknown[]) => mockGetPlatformAntigravityDefault(...args),
 }));
 
 vi.mock("@/lib/terminal/platform-terminal-effort", () => ({
@@ -82,6 +87,7 @@ vi.mock("../../../../../terminal/shared/session-token.mjs", () => ({
 import { POST } from "./route";
 import { logger } from "@/lib/logger";
 import { MACHINE_DEFAULT_TERMINAL_MODEL } from "@/lib/terminal/model-resolution";
+import { SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS } from "@/lib/platform-model-defaults";
 
 function req(body: unknown) {
   return new Request("http://localhost/api/terminal/session", {
@@ -96,6 +102,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date(NOW_ISO));
   mockGetUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
   mockGetPlatformTerminalCodexDefault.mockResolvedValue(null);
+  mockGetPlatformAntigravityDefault.mockReset();
+  mockGetPlatformAntigravityDefault.mockResolvedValue(null);
   mockGetPlatformEffort.mockReset();
   mockGetPlatformEffort.mockResolvedValue(null);
   for (const key of Object.keys(tableResults)) delete tableResults[key];
@@ -297,7 +305,7 @@ describe("POST /api/terminal/session — remote control (task 5c8969cc)", () => 
       .filter((chain) => chain?.select)
       .flatMap((chain) => chain.select.mock.calls.map((c: unknown[]) => c[0]));
     expect(selects).toContain(
-      "terminal_model, terminal_codex_model, terminal_codex_effort, terminal_auto_accept, terminal_remote_control, terminal_effort",
+      "terminal_model, terminal_codex_model, terminal_codex_effort, terminal_antigravity_model, terminal_antigravity_effort, terminal_auto_accept, terminal_remote_control, terminal_effort",
     );
   });
 
@@ -308,10 +316,10 @@ describe("POST /api/terminal/session — remote control (task 5c8969cc)", () => 
     expect((await res.json()).remoteControl).toBe(true);
   });
 
-  it("omits it for a Codex launch even when the preference is on", async () => {
+  it.each(["codex", "antigravity"])("the one switch covers %s too (card ea6519ad)", async (agent) => {
     tableResults.users = { data: { terminal_model: null, terminal_remote_control: true }, error: null };
-    const body = await (await POST(req({ ideaId: IDEA_1, agent: "codex" }))).json();
-    expect(body).not.toHaveProperty("remoteControl");
+    const body = await (await POST(req({ ideaId: IDEA_1, agent }))).json();
+    expect(body.remoteControl).toBe(true);
   });
 
   it("a users read error -> omitted, and the mint still succeeds (AC11)", async () => {
@@ -549,6 +557,46 @@ describe("POST /api/terminal/session — Codex support (docs/codex-terminal-requ
     const res = await POST(req({ ideaId: IDEA_1, agent: "chatgpt" }));
     expect(res.status).toBe(400);
     expect(insertSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/terminal/session — Antigravity starting model (card ea6519ad)", () => {
+  const mint = async (user: Record<string, unknown> | null = null) => {
+    if (user) tableResults.users = { data: user, error: null };
+    return (await POST(req({ ideaId: IDEA_1, agent: "antigravity" }))).json();
+  };
+
+  it("sends the person's own model and effort, never Claude's or Codex's", async () => {
+    const body = await mint({
+      terminal_model: "sonnet",
+      terminal_codex_model: "gpt-6-astra",
+      terminal_codex_effort: "high",
+      terminal_antigravity_model: "gemini-4-neon",
+      terminal_antigravity_effort: "xhigh",
+    });
+    expect(body).toMatchObject({ model: "gemini-4-neon", effort: "xhigh" });
+  });
+
+  it("uses the site default when the person has none", async () => {
+    mockGetPlatformAntigravityDefault.mockResolvedValue({ model: "gemini-4-carbon", effort: "low" });
+    expect(await mint()).toMatchObject({ model: "gemini-4-carbon", effort: "low" });
+  });
+
+  it("otherwise starts on the Standard level's model", async () => {
+    const standard = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.standard.antigravity;
+    expect(await mint()).toMatchObject({ model: standard.model, effort: standard.effort });
+  });
+
+  it("sends no effort for a model that sets its own", async () => {
+    const body = await mint({ terminal_antigravity_model: "gemini-pro-orchestrator", terminal_antigravity_effort: null });
+    expect(body.model).toBe("gemini-pro-orchestrator");
+    expect(body).not.toHaveProperty("effort");
+  });
+
+  it("sends nothing for My machine's default", async () => {
+    const body = await mint({ terminal_antigravity_model: MACHINE_DEFAULT_TERMINAL_MODEL });
+    expect(body).not.toHaveProperty("model");
+    expect(body).not.toHaveProperty("effort");
   });
 });
 

@@ -5,7 +5,10 @@
 //   fixed literal `--remote-control` IMMEDIATELY after `claude` — on fresh,
 //   `--resume <id>` and `--continue` launches — so the bootstrap prompt (the
 //   last argv element) is never read as the flag's optional session name.
-//   Without the field the argv is exactly today's. Codex never gets it.
+//   Without the field the argv is exactly today's. Codex never gets the flag
+//   (card 1187: its sessions are shared through a server instead). Antigravity
+//   gets it LAST, after the starting prompt, with its model, effort and auto
+//   mode on a fresh session only.
 //
 // Same harness as worktree-fallback.test.mjs: the REAL bridge entry against the
 // Node stand-in relay, with fake `claude`/`codex` shims on PATH that echo their
@@ -27,7 +30,7 @@ import { startStandinRelay } from "./standin-relay.mjs";
 import { mintSessionTokens } from "../shared/session-token.mjs";
 import { buildLaunchDeepLink } from "../shared/deep-link.mjs";
 
-import { writeFakeAgent, winEnv, killBridge, rmDir, withStartPromptRead } from "./fake-agent.mjs";
+import { writeFakeAgent, winEnv, killBridge, rmDir, withStartPromptRead, testHome } from "./fake-agent.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BRIDGE_ENTRY = path.resolve(__dirname, "../bridge/src/index.js");
 const ARGV_CMD = path.resolve(__dirname, "./argv-cmd.mjs");
@@ -36,10 +39,10 @@ const SECRET = "remote-control-launch-test-secret";
 const RESUME_ID = "99999999-8888-7777-6666-555555555555";
 const PROMPT = "Reply with exactly RC-PROMPT-OK";
 
-/** A PATH dir holding `claude` and `codex` shims that exec the argv echo stand-in. */
+/** A PATH dir holding `claude`, `codex` and `agy` shims that exec the argv echo stand-in. */
 function makeFakeAgentBin() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vc-fake-agents-"));
-  for (const name of ["claude", "codex"]) {
+  for (const name of ["claude", "codex", "agy"]) {
     writeFakeAgent(dir, name, ARGV_CMD);
   }
   return dir;
@@ -59,7 +62,7 @@ function spawnBridge(argv, env = {}) {
     env: {
       ...winEnv(),
       PATH: process.env.PATH,
-      HOME: process.env.HOME,
+      HOME: testHome(),
       BRIDGE_MAX_SECONDS: "60",
       TERMINAL_APP_URL: "http://127.0.0.1:1",
       ...env,
@@ -103,7 +106,7 @@ async function connectBrowserLeg(relayUrl, session, browserToken) {
 
 /** Fire one launch link (extra link params merged in, plus an optional raw
  *  query suffix appended verbatim); resolve the argv the fake agent saw. */
-async function launch(t, linkParams, rawSuffix = "") {
+async function launch(t, linkParams, rawSuffix = "", env = {}, seen = {}) {
   const session = `rc-${Math.random().toString(36).slice(2, 8)}`;
   const owner = "user-RC-" + Math.random().toString(36).slice(2, 8);
   const fakeBin = makeFakeAgentBin();
@@ -128,9 +131,18 @@ async function launch(t, linkParams, rawSuffix = "") {
   bridge = spawnBridge(["--launch-url", launchUrl], {
     PATH: [fakeBin, process.env.PATH].join(path.delimiter),
     SHELL: "/usr/bin/false",
+    ...env,
   });
 
   await waitForText(leg.getBuf, "ARGV_END", HARD_TIMEOUT_MS, "argv marker");
+  seen.screen = leg.getBuf();
+  if (seen.wantReload) {
+    // A reloaded page: the relay's own replay of the hello has no `dropped`.
+    const again = await connectBrowserLeg(relay.url, session, tokens.browser);
+    t.after(() => again.ws.terminate());
+    await waitForText(again.getBuf, '"dropped"', HARD_TIMEOUT_MS, "what was left out, told to the new page");
+    seen.reloaded = again.getBuf();
+  }
   const m = leg.getBuf().match(/ARGV_BEGIN(.*?)ARGV_END/s);
   assert.ok(m, "argv markers present in the PTY stream");
   return withStartPromptRead(JSON.parse(m[1]));
@@ -168,8 +180,67 @@ test("remoteControl absent -> argv[0] is --session-id, no flag (today's launch)"
 });
 
 test("agent=codex + remoteControl -> codex argv never has --remote-control", { timeout: 60000 }, async (t) => {
-  // The builder already refuses to put remoteControl=1 next to agent=codex, so
-  // hand-append it to prove the bridge ignores it for Codex too.
-  const argv = await launch(t, { agent: "codex", prompt: PROMPT, remoteControl: true }, "&remoteControl=1");
+  // Codex is shared through a server, never through this flag; with a fake
+  // codex there is no server to reach, so it starts as usual.
+  const argv = await launch(t, { agent: "codex", prompt: PROMPT, remoteControl: true });
   assert.ok(!argv.includes("--remote-control"), JSON.stringify(argv));
+});
+
+// Card 1187: Antigravity's own model, effort, auto mode and Remote Control.
+test("antigravity fresh launch: model, effort and auto mode are passed, --remote-control is LAST, after the prompt", { timeout: 60000 }, async (t) => {
+  const argv = await launch(t, {
+    agent: "antigravity",
+    model: "gemini-4-neon",
+    effort: "high",
+    permissionMode: "auto",
+    remoteControl: true,
+    prompt: PROMPT,
+  });
+  assert.equal(argv[argv.length - 1], "--remote-control", JSON.stringify(argv));
+  assert.equal(argv.filter((a) => a === "--remote-control").length, 1, "flag appears once");
+  assert.deepEqual(argv.slice(0, 6), ["--model", "gemini-4-neon", "--effort", "high", "--mode", "auto"]);
+  assert.equal(argv[argv.length - 3], "-i", "the prompt still follows -i");
+});
+
+test("antigravity resume: keeps its own model and mode, --remote-control still last", { timeout: 60000 }, async (t) => {
+  const argv = await launch(t, {
+    agent: "antigravity",
+    resumeId: RESUME_ID,
+    model: "gemini-4-neon",
+    effort: "high",
+    permissionMode: "auto",
+    remoteControl: true,
+  });
+  assert.deepEqual(argv.slice(0, 2), ["--conversation", RESUME_ID]);
+  assert.equal(argv[argv.length - 1], "--remote-control", JSON.stringify(argv));
+  assert.ok(!argv.includes("--model") && !argv.includes("--mode"), JSON.stringify(argv));
+});
+
+test("antigravity with nothing chosen: no model, mode or remote flag (today's launch)", { timeout: 60000 }, async (t) => {
+  const argv = await launch(t, { agent: "antigravity", prompt: PROMPT });
+  for (const flag of ["--model", "--effort", "--mode", "--remote-control"]) assert.ok(!argv.includes(flag), flag);
+});
+
+test("an older Antigravity: what it can't do is left out, and the terminal says so", { timeout: 60000 }, async (t) => {
+  const seen = { wantReload: true };
+  const argv = await launch(
+    t,
+    { agent: "antigravity", model: "gemini-4-neon", effort: "high", permissionMode: "auto", remoteControl: true, prompt: PROMPT },
+    "",
+    { VC_FAKE_HELP: "  --mode  Set the mode (accept-edits, plan)\n  --model", VC_FAKE_MODELS: "gemini-helium-low\tGemini Helium (Low)\n" },
+    seen,
+  );
+  for (const flag of ["--model", "--effort", "--mode", "--remote-control"]) assert.ok(!argv.includes(flag), JSON.stringify(argv));
+  assert.equal(argv[argv.length - 2], "-i", "the prompt still follows -i");
+  assert.match(seen.screen, /doesn't have auto mode/);
+  assert.match(seen.screen, /doesn't have Remote Control/);
+  assert.match(seen.screen, /doesn't offer gemini-4-neon at high/);
+  assert.match(seen.reloaded, /"dropped":\["auto","remote-control","model"\]/);
+});
+
+test("an older Codex: auto mode is left out, inline so the note stays on screen", { timeout: 60000 }, async (t) => {
+  const seen = {};
+  const argv = await launch(t, { agent: "codex", permissionMode: "auto", prompt: PROMPT }, "", { VC_FAKE_HELP: "  --no-alt-screen\n" }, seen);
+  assert.ok(!argv.includes("--approve-for-me") && argv.includes("--no-alt-screen"), JSON.stringify(argv));
+  assert.match(seen.screen, /doesn't have auto mode/);
 });

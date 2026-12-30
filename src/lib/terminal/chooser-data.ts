@@ -339,8 +339,9 @@ export function deriveChooserSections(
 
   // Selection rules 1 to 3 (header comment). Rows arrive newest-ended first, so
   // a Map keyed on what Resume would reopen collects each group newest first.
-  // Keyed per agent (card 69f2535f): Codex never reports a conversation id, so
-  // a folder-only key let a newer id-less Claude row swallow every Codex row.
+  // Keyed per agent (card 69f2535f): a folder-only key let a newer id-less
+  // Claude row swallow every Codex row. Codex sessions now report a conversation
+  // id (card ea6519ad), but older rows and sessions that never had a turn don't.
   const groups = new Map<string, EndedRegistryRow[]>();
   for (const r of recentCandidates) {
     const agent = rowAgent(r.agent);

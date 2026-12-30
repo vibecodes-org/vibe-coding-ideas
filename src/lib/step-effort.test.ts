@@ -85,16 +85,17 @@ describe("validateWorkflowTemplateSteps with effort", () => {
 describe("tierResolutionLine", () => {
   const claude = { model: "opus", effort: "high" };
   const codex = { model: "gpt-6-astra", effort: "high" };
+  const antigravity = { model: "gemini-4-neon", effort: "high" };
 
-  it("is unchanged without a step level", () => {
-    expect(tierResolutionLine("frontier", claude, codex)).toBe(
-      "Frontier → Opus (high) on Claude · gpt-6-astra (high) on Codex"
+  it("names all three agents without a step level", () => {
+    expect(tierResolutionLine("frontier", claude, codex, antigravity)).toBe(
+      "Frontier → Opus (high) on Claude · gpt-6-astra (high) on Codex · Gemini Neon (high) on Antigravity"
     );
   });
 
   it("says the level was set on the step", () => {
-    expect(tierResolutionLine("frontier", claude, codex, true)).toBe(
-      "Frontier → Opus (high, set on this step) on Claude · gpt-6-astra (high, set on this step) on Codex"
+    expect(tierResolutionLine("frontier", claude, codex, antigravity, true)).toBe(
+      "Frontier → Opus (high, set on this step) on Claude · gpt-6-astra (high, set on this step) on Codex · Gemini Neon (high, set on this step) on Antigravity"
     );
   });
 });

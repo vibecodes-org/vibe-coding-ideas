@@ -234,9 +234,10 @@ const SEMVER_RE = /^\d+\.\d+\.\d+$/;
  * @param {string | null | undefined} [host]
  * @param {string | null | undefined} [conv]
  * @param {boolean} [e2ee]
+ * @param {string[]} [dropped]
  * @returns {string}
  */
-export function encodeBridgeVersionFrame(version, host, conv, e2ee) {
+export function encodeBridgeVersionFrame(version, host, conv, e2ee, dropped) {
   const msg = { t: "bridge-version" };
   if (version) msg.v = version;
   if (host) msg.host = host;
@@ -251,6 +252,8 @@ export function encodeBridgeVersionFrame(version, host, conv, e2ee) {
   // policy (src/lib/terminal/e2ee-policy.ts) treats missing exactly like
   // false, same graceful-degrade shape as a missing `v`/`host`/`conv`.
   if (e2ee) msg.e2ee = true;
+  // Card 1187: options the agent couldn't be given ("auto" | "remote-control" | "model").
+  if (dropped?.length) msg.dropped = dropped;
   return JSON.stringify(msg);
 }
 

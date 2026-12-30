@@ -1,0 +1,37 @@
+{
+  "title": "Codex and Antigravity now get the same extras as Claude Code",
+  "items": [
+    {
+      "type": "feature",
+      "description": "A Codex or Antigravity session now gets its own copy of the project's files when another session is already working there, so they can't overwrite each other. Update the VibeCodes Mac app to get this and the other new session features."
+    },
+    {
+      "type": "feature",
+      "description": "Auto mode and Remote Control now work for Codex and Antigravity as well as Claude Code. For Codex you link your phone to your Mac once, in the ChatGPT app, and each new session then appears there. Stopping a session puts its conversation in Codex's archive, where it can't be messaged until it's brought back."
+    },
+    {
+      "type": "improvement",
+      "description": "On a Mac, when a Codex session started from VibeCodes ends, it no longer shows in Codex's own resume list. Reopen it from VibeCodes to carry on. Conversations you start yourself in Terminal are left alone."
+    },
+    {
+      "type": "feature",
+      "description": "You can now choose the model and effort Antigravity starts on, and a Gemini model, effort and backup for each workflow tier."
+    },
+    {
+      "type": "improvement",
+      "description": "Settings and Admin now have one tab each for Claude Code, Codex and Antigravity, with workflow tiers at the top and session settings below."
+    },
+    {
+      "type": "improvement",
+      "description": "When a session ends, its copy of the project's files is now removed from your Mac straight away if nothing in it could be lost. Anything not yet saved to GitHub is kept, and reopening the session sets the copy up again."
+    },
+    {
+      "type": "fix",
+      "description": "The effort buttons in Settings and Admin are no longer cut off on phones."
+    },
+    {
+      "type": "fix",
+      "description": "A resumed session no longer shows the Auto mode badge, because it keeps its own earlier settings."
+    }
+  ]
+}

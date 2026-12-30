@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   modelFamily,
   mainMeasuredModel,
+  mainMeasuredAntigravityId,
+  antigravityMismatch,
   measuredModelMismatch,
   modelMismatchComment,
   modelMismatchNotice,
@@ -99,5 +101,50 @@ describe("wording", () => {
     expect(modelMismatchNotice("opus", "sonnet")).toBe(
       "This step's helper ran on opus but your settings ask for sonnet. From now on spawn each helper with the model and effort the claim gives. If your Agent tool can't take them, tell the user: 'Your model setting changed after this session started. Restart or Resume the session to use it.'"
     );
+  });
+});
+
+describe("mainMeasuredAntigravityId", () => {
+  const helper = (model: string, out: number) => ({ ...row(model, out), helper_output_tokens: out });
+
+  it("returns the exact id, effort included", () => {
+    expect(mainMeasuredAntigravityId({ models: [row("gemini-4-neon-xhigh", 900)] })).toBe("gemini-4-neon-xhigh");
+  });
+
+  it("lets only the helpers' output decide when there is any", () => {
+    expect(mainMeasuredAntigravityId({ models: [row("gemini-4-neon-high", 5000), helper("gemini-helium-medium", 200)] })).toBe(
+      "gemini-helium-medium"
+    );
+  });
+
+  it("ignores rows with no model recorded", () => {
+    expect(mainMeasuredAntigravityId({ models: [row("unknown", 5000), row("gemini-helium-low", 10)] })).toBe("gemini-helium-low");
+    expect(mainMeasuredAntigravityId({ models: [row("unknown", 5000)] })).toBeNull();
+    expect(mainMeasuredAntigravityId(null)).toBeNull();
+  });
+});
+
+describe("antigravityMismatch", () => {
+  it("names both models and efforts the way the screens do", () => {
+    expect(antigravityMismatch("gemini-helium-medium", "gemini-4-neon", "xhigh")).toEqual({
+      comment:
+        "This step ran on Gemini Helium (Medium), not Gemini Neon (X-High) as your settings ask. Later steps will be told to use the model your settings ask for; if it happens again, update the VibeCodes Mac app and restart the session.",
+      notice:
+        "This step's helper ran on Gemini Helium (Medium) but your settings ask for Gemini Neon (X-High). From now on, when you hand work to a board helper, pass the exact Model text the claim gives. If it still runs on another model, tell the user to update the VibeCodes Mac app and restart the session.",
+    });
+  });
+
+  it("explains a session that is on a Claude model", () => {
+    const result = antigravityMismatch("claude-opus-5-5-high", "gemini-4-neon", "high");
+    expect(result?.comment).toBe(
+      "This step ran on Claude Opus 5.5 (High), not Gemini Neon (High) as your settings ask. Antigravity can use your level settings only in a session that runs on a Gemini model; start the next session on one."
+    );
+    expect(result?.notice).toContain("Claude model");
+  });
+
+  it("says nothing when the id is the one asked for, or isn't known", () => {
+    expect(antigravityMismatch("gemini-4-neon-high", "gemini-4-neon", "high")).toBeNull();
+    expect(antigravityMismatch("gemini-helium-tiered-xhigh", "gemini-4-neon", "high")).toBeNull();
+    expect(antigravityMismatch(null, "gemini-4-neon", "high")).toBeNull();
   });
 });

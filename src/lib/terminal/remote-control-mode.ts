@@ -6,6 +6,9 @@
 // on every Claude branch, so flipping that constant never needs a helper
 // release. See docs/terminal-remote-control-ux.html.
 //
+// Card 1187: the one switch covers every agent. Codex is shared through the
+// bridge's own Codex server, Antigravity gets `--remote-control`.
+//
 // Framework-agnostic (no "use server", no Next.js-only imports, no Supabase
 // import) — same posture as auto-accept-mode.ts.
 
@@ -14,22 +17,24 @@ export const REMOTE_CONTROL_APPLIES_TO_RESUME = true;
 /** V2 switch — set true if Remote Control needs a claude.ai sign-in (API-key users).
  *  Live check V2 (10 Oct 2026, Claude Code 2.1.296): signed in with an API key,
  *  `claude --remote-control` starts normally but Remote Control never comes on
- *  and Claude prints nothing about it — so the help text has to say so. */
+ *  and Claude prints nothing about it — so the help text has to say so. Codex
+ *  and Antigravity need their own account sign-in too (card 1187). */
 export const REMOTE_CONTROL_NEEDS_CLAUDE_AI_SIGN_IN = true;
 
-// Copy lifted verbatim from the approved mock's COPY object
-// (docs/terminal-remote-control-ux.html).
+// The help lines and sign-in note are lifted verbatim from the approved mock
+// docs/codex-antigravity-extras-mock.html; the label, chip and reminders from
+// docs/terminal-remote-control-ux.html.
 export const REMOTE_CONTROL_SWITCH_LABEL = "Start with Remote Control on";
 export const REMOTE_CONTROL_HELP_OFF =
-  "Lets you carry on a Claude Code session from the Claude app on your phone or at claude.ai/code. Applies to new and resumed sessions. A session that's already running isn't changed — type /remote-control in it instead. Codex isn't affected.";
+  "Lets you carry on a session from your phone or another computer: Claude Code in the Claude app or at claude.ai/code, Codex in the ChatGPT app, and Antigravity from the link it shows in the terminal. Applies to new and resumed sessions. A session that's already running isn't changed.";
 export const REMOTE_CONTROL_HELP_ON =
-  "📱 New and resumed Claude Code sessions can be carried on from the Claude app or claude.ai/code. Anyone signed in to your Claude account can see and continue them there. A session that's already running isn't changed. Codex isn't affected.";
+  "📱 New and resumed sessions can be carried on from another device: Claude Code in the Claude app or at claude.ai/code, Codex in the ChatGPT app, Antigravity from the link it shows. Anyone signed in to your account for that agent can see and continue them there. A session that's already running isn't changed.";
 export const REMOTE_CONTROL_HELP_OFF_NEW_ONLY =
-  "Lets you carry on a Claude Code session from the Claude app on your phone or at claude.ai/code. New sessions only — resumed or already-running sessions aren't changed (type /remote-control in one to turn it on). Codex isn't affected.";
+  "Lets you carry on a session from your phone or another computer: Claude Code in the Claude app or at claude.ai/code, Codex in the ChatGPT app, and Antigravity from the link it shows in the terminal. New sessions only — resumed or already-running sessions aren't changed.";
 export const REMOTE_CONTROL_HELP_ON_NEW_ONLY =
-  "📱 New Claude Code sessions can be carried on from the Claude app or claude.ai/code. Anyone signed in to your Claude account can see and continue them there. Resumed and already-running sessions aren't changed. Codex isn't affected.";
+  "📱 New sessions can be carried on from another device: Claude Code in the Claude app or at claude.ai/code, Codex in the ChatGPT app, Antigravity from the link it shows. Anyone signed in to your account for that agent can see and continue them there. Resumed and already-running sessions aren't changed.";
 export const REMOTE_CONTROL_SIGN_IN_NOTE =
-  "Needs Claude Code signed in with your claude.ai account (not an API key).";
+  "Needs each agent signed in with your own account (not an API key).";
 export const REMOTE_CONTROL_CHIP = "📱 remote control on";
 export const REMOTE_CONTROL_CHOOSER_REMINDER_NEW_ONLY =
   "Only a fresh session starts with Remote Control — resuming doesn't turn it on.";
@@ -69,19 +74,18 @@ export function terminalLaunchRemoteControlReminder(
 }
 
 /**
- * Whether a launch link should carry `remoteControl=1`: the mint/reattach
- * route asked for it, the agent isn't Codex, and — for a resume-shaped link —
- * resumes are covered. `true` or undefined (an omitted link field), never
+ * Whether a launch link should carry `remoteControl=1`, for any agent: the
+ * mint/reattach route asked for it and — for a resume-shaped link — resumes are
+ * covered. `true` or undefined (an omitted link field), never
  * `false`, so an off launch builds a byte-identical link.
  */
 export function remoteControlForLaunch(a: {
   requested: boolean;
-  agent: string | null | undefined;
   isResume: boolean;
   appliesToResume?: boolean;
 }): true | undefined {
   const applies = a.appliesToResume ?? REMOTE_CONTROL_APPLIES_TO_RESUME;
-  if (!a.requested || a.agent === "codex" || a.agent === "antigravity" || (a.isResume && !applies)) return undefined;
+  if (!a.requested || (a.isResume && !applies)) return undefined;
   return true;
 }
 
@@ -90,17 +94,23 @@ export function remoteControlForLaunch(a: {
  * straight away (Nick's decision, 10 Oct 2026). Live check V3: Claude Code
  * 2.0.50 exits at once with "error: unknown option '--remote-control'", and
  * that error is hidden under the ended overlay — so the hint lives on the
- * panel itself, never in the PTY stream.
+ * panel itself, never in the PTY stream. Card 1187: each agent gets its own
+ * name and update command.
  */
-export const REMOTE_CONTROL_EARLY_EXIT_HINT =
-  'Claude Code stopped straight away — if it\'s out of date, run "claude update", or turn off Remote Control in Settings.';
+export function remoteControlEarlyExitHint(agent: string | null | undefined): string {
+  const [name, update] =
+    agent === "codex" ? ["Codex", "codex update"]
+    : agent === "antigravity" ? ["Antigravity", "agy update"]
+    : ["Claude Code", "claude update"];
+  return `${name} stopped straight away — if it's out of date, run "${update}", or turn off Remote Control in Settings.`;
+}
 
-/** How soon after Claude's first output an exit still counts as "straight
+/** How soon after the agent's first output an exit still counts as "straight
  *  away" for {@link shouldShowRemoteControlEarlyExitHint} (V3, 10 Oct 2026). */
 export const REMOTE_CONTROL_EARLY_EXIT_MS = 15_000;
 
 /**
- * Whether the ended panel shows {@link REMOTE_CONTROL_EARLY_EXIT_HINT}: the
+ * Whether the ended panel shows {@link remoteControlEarlyExitHint}: the
  * launch asked for Remote Control, Claude's own process ended the session
  * ("remote"), and it did so within {@link REMOTE_CONTROL_EARLY_EXIT_MS} of its
  * first output (or before any). Nick's decision of 10 Oct 2026, from live

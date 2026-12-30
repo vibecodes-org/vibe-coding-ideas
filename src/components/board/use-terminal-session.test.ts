@@ -325,6 +325,135 @@ describe("useTerminalSession", () => {
     expect(result.current.helperVersion).toBe("0.2.0");
   });
 
+  describe("what an older helper leaves out (card ea6519ad)", () => {
+    async function launchCodex(version: string, sessions: unknown[]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          String(url).includes("/session/list")
+            ? { ok: true, json: async () => ({ sessions }) }
+            : mintResponse({ isolate: true, permissionMode: "auto" }),
+        ),
+      );
+      const utils = setup(); // no on-screen terminal needed: the notices are the hook's own state
+      await act(async () => {
+        await utils.result.current.actions.connect({ autoLaunch: true, agent: "codex" });
+      });
+      expect(utils.result.current.leftOutNotices).toEqual([]); // nothing claimed before the helper answers
+      act(() => latestSocket().simulateOpen());
+      act(() => {
+        latestSocket().onmessage?.({ data: JSON.stringify({ t: "bridge-version", v: version }) });
+      });
+      return utils;
+    }
+    const other = (machineLabel: string) => ({ sid: "other", ideaId: "idea-1", status: "active", machineLabel });
+
+    it("says the folder is shared and auto mode was left out", async () => {
+      const { result } = await launchCodex("0.4.19", [other("nicks-mac")]);
+      await waitFor(() => expect(result.current.leftOutNotices).toHaveLength(2));
+      expect(result.current.leftOutNotices?.[0]).toContain("give Codex its own copy");
+      expect(result.current.leftOutNotices?.[1]).toContain("auto mode with Codex");
+    });
+
+    it("leaves the copy line out when the other session is on another Mac", async () => {
+      const { result } = await launchCodex("0.4.19", [other("another-mac")]);
+      await waitFor(() => expect(result.current.leftOutNotices).toHaveLength(1));
+      expect(result.current.leftOutNotices?.[0]).toContain("auto mode with Codex");
+    });
+
+    it("says nothing to a helper that has the extras", async () => {
+      const { result } = await launchCodex("0.4.20", [other("nicks-mac")]);
+      expect(result.current.leftOutNotices).toEqual([]);
+      expect(result.current.autoAccept).toBe(true);
+    });
+
+    it("shows no Auto mode badge when the helper is too old to pass it", async () => {
+      const { result } = await launchCodex("0.4.19", []);
+      expect(result.current.autoAccept).toBe(false);
+    });
+
+    it("drops the Auto mode badge when the bridge says the program can't do it", async () => {
+      const { result } = await launchCodex("0.4.20", []);
+      act(() => {
+        latestSocket().onmessage?.({
+          data: JSON.stringify({ t: "bridge-version", v: "0.4.20", dropped: ["auto"] }),
+        });
+      });
+      expect(result.current.autoAccept).toBe(false);
+    });
+
+    it("keeps the badge when only something else was left out", async () => {
+      const { result } = await launchCodex("0.4.20", []);
+      act(() => {
+        latestSocket().onmessage?.({
+          data: JSON.stringify({ t: "bridge-version", v: "0.4.20", dropped: ["remote-control"] }),
+        });
+      });
+      expect(result.current.autoAccept).toBe(true);
+    });
+  });
+
+  // Card ea6519ad: an older app drops Antigravity's model and effort without a word.
+  it.each([
+    ["a new session with a chosen model", "0.4.19", {}, { model: "gemini-test", effort: "high" }, true],
+    ["a new session on my machine's default", "0.4.19", {}, {}, false],
+    ["resuming by id", "0.4.19", { resumeId: "11111111-2222-3333-4444-555555555555" }, { model: "gemini-test" }, false],
+    ["resuming the last conversation", "0.4.19", { resume: true, cwd: "/Users/nick/projects/x" }, { model: "gemini-test" }, false],
+    ["a current app", "0.4.20", {}, { model: "gemini-test", effort: "high" }, false],
+  ])("Antigravity's model notice on %s", async (_name, version, parts, mint, said) => {
+    // A launch from a card only fires on a paired desktop Mac.
+    window.localStorage.setItem("vibecodes:terminal:paired-v1", "1");
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+      maxTouchPoints: 0,
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => mintResponse(mint)));
+    const { result } = setup();
+    result.current.containerRef.current = document.createElement("div");
+    await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+    await act(async () => {
+      result.current.actions.launchFromBus({ ...parts, agent: "antigravity" });
+    });
+    await waitFor(() => expect(result.current.pair?.sessionId).toBe("sid-abc123"));
+    await flushEffects();
+    act(() => latestSocket().simulateOpen());
+    act(() => {
+      latestSocket().onmessage?.({ data: JSON.stringify({ t: "bridge-version", v: version }) });
+    });
+    const line =
+      "Your VibeCodes Mac app is too old to start Antigravity on the chosen model and effort, so this session is using Antigravity's own default.";
+    if (said) expect(result.current.leftOutNotices).toContain(line);
+    else expect(result.current.leftOutNotices).not.toContain(line);
+    // Not a pass by default: the older app's other Antigravity line is showing.
+    expect(result.current.leftOutNotices?.some((t) => t.includes("workflow tiers"))).toBe(version === "0.4.19");
+  });
+
+  // Card ea6519ad: the bridge never passes the auto flag on a resume.
+  it.each([
+    ["a fresh launch", {}, true],
+    ["resuming by id", { resumeId: "11111111-2222-3333-4444-555555555555" }, false],
+    ["resuming the last conversation", { resume: true }, false],
+  ])("Auto mode badge on %s", async (_name, parts, badge) => {
+    // A launch from a card only fires on a paired desktop Mac.
+    window.localStorage.setItem("vibecodes:terminal:paired-v1", "1");
+    vi.stubGlobal("navigator", {
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+      maxTouchPoints: 0,
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => mintResponse({ permissionMode: "auto" })));
+    const { result } = setup();
+    result.current.containerRef.current = document.createElement("div");
+    await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+    await act(async () => {
+      result.current.actions.launchFromBus({ ...parts, agent: "claude" });
+    });
+    await waitFor(() => expect(result.current.pair?.sessionId).toBe("sid-abc123"));
+    await flushEffects();
+    expect(result.current.autoAccept).toBe(badge);
+  });
+
   it("a session-named message asks for the names again and never reaches the terminal (card e90cd22f)", async () => {
     const onSessionNamed = vi.fn();
     const { result } = renderHook(() =>
@@ -2421,7 +2550,7 @@ describe("useTerminalSession", () => {
 
   // Task 5c8969cc ("Start with Remote Control on"): the mint/reattach route's
   // `remoteControl` answer rides fresh AND resume-shaped links as
-  // `remoteControl=1` (before `prompt`), never for Codex.
+  // `remoteControl=1` (before `prompt`), for every agent (card 1187).
   describe("Remote Control on the launch link (task 5c8969cc)", () => {
     function mountAndWait(result: { current: { containerRef: { current: HTMLDivElement | null } } }) {
       result.current.containerRef.current = document.createElement("div");
@@ -2480,16 +2609,16 @@ describe("useTerminalSession", () => {
       expect(src).toContain("&remoteControl=1");
     });
 
-    it("a Codex launch never carries it, fresh or resume", async () => {
+    it.each(["codex", "antigravity"] as const)("a %s launch carries it, fresh and resume (card 1187)", async (agent) => {
       vi.mocked(global.fetch).mockImplementation(async () => mintResponse({ remoteControl: true }) as unknown as Response);
       const fresh = setup();
       await mountAndWait(fresh.result);
       await act(async () => {
-        await fresh.result.current.actions.connect({ autoLaunch: true, agent: "codex" });
+        await fresh.result.current.actions.connect({ autoLaunch: true, agent });
       });
       const freshSrc = firedSrc();
-      expect(freshSrc).toContain("agent=codex");
-      expect(freshSrc).not.toContain("remoteControl");
+      expect(freshSrc).toContain(`agent=${agent}`);
+      expect(freshSrc).toContain("&remoteControl=1");
       fresh.unmount();
       document.querySelectorAll("iframe").forEach((f) => f.remove());
 
@@ -2498,16 +2627,16 @@ describe("useTerminalSession", () => {
       await mountAndWait(resumed.result);
       act(() => {
         resumed.result.current.actions.launchFromBus({
-          resumeId: "codex-conv",
+          resumeId: "other-conv",
           cwd: "/Users/nick/projects/x",
-          agent: "codex",
+          agent,
         });
       });
       await waitFor(() => expect(global.fetch).toHaveBeenCalled());
       await flushEffects();
       const resumeSrc = firedSrc();
-      expect(resumeSrc).toContain("agent=codex");
-      expect(resumeSrc).not.toContain("remoteControl");
+      expect(resumeSrc).toContain(`agent=${agent}`);
+      expect(resumeSrc).toContain("&remoteControl=1");
     });
 
     function renderAttach(remoteControl?: boolean) {
@@ -2599,7 +2728,7 @@ describe("useTerminalSession", () => {
   describe("remoteControlEarlyExit (task 5c8969cc, live check V3)", () => {
     const UNKNOWN_OPTION = new TextEncoder().encode("error: unknown option '--remote-control'\r\n");
 
-    async function freshLaunch(mint: Record<string, unknown>, connectOpts: { agent?: "claude" | "codex" } = {}) {
+    async function freshLaunch(mint: Record<string, unknown>, connectOpts: { agent?: "claude" | "codex" | "antigravity" } = {}) {
       vi.mocked(global.fetch).mockImplementation(async () => mintResponse(mint) as unknown as Response);
       const utils = setup();
       utils.result.current.containerRef.current = document.createElement("div");
@@ -2635,10 +2764,10 @@ describe("useTerminalSession", () => {
       expect(result.current.remoteControlEarlyExit).toBe(false);
     });
 
-    it("a Codex launch, even with remoteControl → false", async () => {
-      const { result } = await freshLaunch({ remoteControl: true }, { agent: "codex" });
+    it.each(["codex", "antigravity"] as const)("a %s launch with remoteControl → true (card 1187)", async (agent) => {
+      const { result } = await freshLaunch({ remoteControl: true }, { agent });
       exitAtOnce();
-      expect(result.current.remoteControlEarlyExit).toBe(false);
+      expect(result.current.remoteControlEarlyExit).toBe(true);
     });
 
     it("streams, then closes 16s after its first output → false", async () => {

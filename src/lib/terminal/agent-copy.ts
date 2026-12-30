@@ -14,11 +14,12 @@ export const AGENT_LABEL: Record<LaunchAgent, string> = {
   antigravity: "Antigravity",
 };
 
-/** Antigravity's counterpart of CODEX_SETTINGS_LINE. */
-export const ANTIGRAVITY_SETTINGS_LINE = "Antigravity uses its own model and permission settings.";
-
-/** Design §10: codexSettingsLine — replaces the model/auto-accept lines one-for-one when Codex is selected (§1a annotation 3), keeping the launch-surface block's height stable. */
-export const CODEX_SETTINGS_LINE = "Codex uses its own model and permission settings.";
+/** The agent badge's hover text in the session header and the pop-out. */
+export function agentSessionTitle(agent: LaunchAgent): string {
+  const who = { claude: "Claude Code", codex: "Codex (OpenAI)", antigravity: "Antigravity (Google)" }[agent];
+  const model = agent === "claude" ? "The model follows" : "The model and reasoning effort follow";
+  return `This session runs ${who}. ${model} your Model Tiers for each workflow step; permissions are ${AGENT_LABEL[agent]}'s own settings.`;
+}
 
 /** Design §1a annotation 4 — shown only the first 3 times Codex is selected in this browser. */
 export const CODEX_SIGNIN_HINT =

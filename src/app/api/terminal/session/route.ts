@@ -47,7 +47,12 @@ import {
 } from "@/lib/terminal/relay-budget";
 import { getPlatformTerminalModelDefault } from "@/lib/terminal/platform-terminal-model";
 import { getPlatformTerminalCodexModelDefault } from "@/lib/terminal/platform-terminal-codex-model";
-import { resolveEffectiveTerminalModel, resolveEffectiveTerminalCodexModel } from "@/lib/terminal/model-resolution";
+import { getPlatformTerminalAntigravityModelDefault } from "@/lib/terminal/platform-terminal-antigravity-model";
+import {
+  resolveEffectiveTerminalModel,
+  resolveEffectiveTerminalCodexModel,
+  resolveEffectiveTerminalAntigravityModelWithSource,
+} from "@/lib/terminal/model-resolution";
 import {
   getAgentAwarePlatformModelDefaults,
   SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS,
@@ -403,12 +408,15 @@ export async function POST(req: Request) {
     // Read independent Codex terminal preferences in the same user-row fetch.
     let userTerminalCodexModel: string | null = null;
     let userTerminalCodexEffort: string | null = null;
+    // Antigravity's own pair (card ea6519ad), same fetch.
+    let userTerminalAntigravityModel: string | null = null;
+    let userTerminalAntigravityEffort: string | null = null;
     // Task 18a37612 ("Starting effort") — same row fetch, same fail-soft rule.
     let userTerminalEffort: string | null = null;
     try {
       const { data: userRow, error: userRowErr } = await supabase
         .from("users")
-        .select("terminal_model, terminal_codex_model, terminal_codex_effort, terminal_auto_accept, terminal_remote_control, terminal_effort")
+        .select("terminal_model, terminal_codex_model, terminal_codex_effort, terminal_antigravity_model, terminal_antigravity_effort, terminal_auto_accept, terminal_remote_control, terminal_effort")
         .eq("id", user.id)
         .maybeSingle();
       if (userRowErr) {
@@ -420,6 +428,8 @@ export async function POST(req: Request) {
         userTerminalModel = userRow?.terminal_model ?? null;
         userTerminalCodexModel = userRow?.terminal_codex_model ?? null;
         userTerminalCodexEffort = userRow?.terminal_codex_effort ?? null;
+        userTerminalAntigravityModel = userRow?.terminal_antigravity_model ?? null;
+        userTerminalAntigravityEffort = userRow?.terminal_antigravity_effort ?? null;
         userAutoAccept = userRow?.terminal_auto_accept ?? false;
         userRemoteControl = userRow?.terminal_remote_control ?? false;
         userTerminalEffort = userRow?.terminal_effort ?? null;
@@ -462,8 +472,26 @@ export async function POST(req: Request) {
         effectiveEffort = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.standard.codex.effort;
       }
     }
-    // Antigravity starts on the machine's own default model (Stage 1): never send Claude's.
-    if (effectiveAgent === "antigravity") effectiveModel = undefined;
+    // Antigravity resolves its own pair the same way (card ea6519ad). A model
+    // that sets its own effort travels without one.
+    if (effectiveAgent === "antigravity") {
+      let fallbackPair: { model: string; effort: string } = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.standard.antigravity;
+      try {
+        fallbackPair = (await getAgentAwarePlatformModelDefaults(supabase)).defaults.standard.antigravity;
+      } catch (err) {
+        logger.warn("Terminal session mint: failed to read the Standard Antigravity level — using the seed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      const { pair } = resolveEffectiveTerminalAntigravityModelWithSource({
+        userModel: userTerminalAntigravityModel,
+        userEffort: userTerminalAntigravityEffort,
+        platformPair: await getPlatformTerminalAntigravityModelDefault(supabase),
+        fallbackPair,
+      });
+      effectiveModel = pair?.model;
+      effectiveEffort = pair?.effort ?? undefined;
+    }
     // Task 18a37612: Claude's starting effort, user -> site default -> none, for
     // fresh AND resumed mints. The site read is skipped for Codex (it has its
     // own pair above) and never throws, so it can't block a launch.
@@ -479,9 +507,10 @@ export async function POST(req: Request) {
     // "auto" or undefined (never any other string) so the deep link
     // and the mint response can never carry a forbidden value.
     const effectivePermissionMode = userAutoAccept ? AUTO_PERMISSION_MODE : undefined;
-    // Task 5c8969cc: only the user's own row decides; never Codex. `true` or
-    // undefined (dropped by JSON.stringify) — off = byte-identical response.
-    const effectiveRemoteControl = userRemoteControl === true && effectiveAgent === "claude" ? true : undefined;
+    // Task 5c8969cc: only the user's own row decides, and the one switch covers
+    // every agent (card ea6519ad). `true` or undefined (dropped by
+    // JSON.stringify) — off = byte-identical response.
+    const effectiveRemoteControl = userRemoteControl === true ? true : undefined;
 
     // ── (c.7) CONCURRENT-SESSION ISOLATION ──────────────────────────────────
     // Does this user ALREADY have a live in-app session on this board? If so

@@ -17,6 +17,7 @@ import {
   type AgentTierEntry,
 } from "@/lib/platform-model-defaults";
 import { validateCodexModelValue } from "@/lib/codex-models";
+import { ANTIGRAVITY_TIER_MODELS, antigravityModelLabel, validateAntigravityPair } from "@/lib/antigravity-models";
 
 export async function updateProfile(formData: FormData) {
   const supabase = await createClient();
@@ -225,17 +226,97 @@ export async function updateModelTierMap(map: ModelTierMap): Promise<ModelTierMa
   return toStore;
 }
 
+const TIER_AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
+
+/**
+ * The one check for a user's own workflow levels, used by both saves below.
+ * Never trusts the client: a Claude model must be one of MODEL_ALIASES, a
+ * Codex model must pass validateCodexModelValue (it's later passed to
+ * `codex -m`), an Antigravity model must be one a helper can be started on
+ * with an effort it has, and a model without an effort (or the reverse) is
+ * rejected naming the tier and agent. A tier/agent with neither is left out.
+ */
+function tierMapToStore(map: AgentAwareUserModelTierMap): AgentAwareUserModelTierMap {
+  const toStore: AgentAwareUserModelTierMap = {};
+
+  for (const tier of ["frontier", "standard", "cheap"] as const) {
+    const tierEntry = map[tier];
+    if (tierEntry === undefined) continue;
+    if (typeof tierEntry !== "object" || tierEntry === null || Array.isArray(tierEntry)) {
+      throw new Error(`Invalid model tier map — the ${modelTierLabel(tier)} entry must be an object`);
+    }
+
+    const storedTier: Partial<Record<AgentKind, AgentTierEntry>> = {};
+
+    for (const agent of ["claude", "codex", "antigravity"] as const) {
+      const agentEntry = tierEntry[agent];
+      if (agentEntry === undefined) continue;
+      if (typeof agentEntry !== "object" || agentEntry === null || Array.isArray(agentEntry)) {
+        throw new Error(`Invalid model tier map — the ${modelTierLabel(tier)} (${agent}) entry must be an object`);
+      }
+
+      const model = typeof agentEntry.model === "string" ? agentEntry.model.trim() : "";
+      const effort = agentEntry.effort;
+
+      // Neither field set for this agent — nothing to store, equivalent to
+      // "platform default". Not an error: this is the staged-but-untouched state.
+      if (!model && effort === undefined) continue;
+
+      const agentLabel = TIER_AGENT_LABELS[agent];
+
+      if (!model) {
+        throw new Error(
+          `Invalid model tier map — ${modelTierLabel(tier)} (${agentLabel}) has a reasoning effort but no model. Choose a model, or clear the effort to use the platform default.`
+        );
+      }
+
+      if (agent === "claude") {
+        if (!(MODEL_ALIASES as readonly string[]).includes(model)) {
+          throw new Error(
+            `Invalid model tier map — ${modelTierLabel(tier)} (Claude) must be one of: ${MODEL_ALIASES.join(", ")}`
+          );
+        }
+      } else if (agent === "codex") {
+        const validation = validateCodexModelValue(model);
+        if (!validation.ok) {
+          throw new Error(`Invalid model tier map — ${modelTierLabel(tier)} (Codex): ${validation.reason}`);
+        }
+      } else if (!ANTIGRAVITY_TIER_MODELS.includes(model)) {
+        throw new Error(
+          `Invalid model tier map — ${modelTierLabel(tier)} (Antigravity) must be one of: ${ANTIGRAVITY_TIER_MODELS.map(antigravityModelLabel).join(", ")}`
+        );
+      }
+
+      if (effort === undefined || !isEffortForAgent(agent, effort)) {
+        const modelDisplay =
+          agent === "claude" ? capitalizeModelName(model) : agent === "antigravity" ? antigravityModelLabel(model) : model;
+        throw new Error(`Choose a reasoning effort for ${modelDisplay} — ${modelTierLabel(tier)} (${agentLabel}).`);
+      }
+
+      if (agent === "antigravity") {
+        const validation = validateAntigravityPair(model, effort);
+        if (!validation.ok) {
+          throw new Error(`Invalid model tier map — ${modelTierLabel(tier)} (Antigravity): ${validation.reason}`);
+        }
+      }
+
+      storedTier[agent] = { model: agent === "claude" ? (model as ModelAlias) : model, effort };
+    }
+
+    if (Object.keys(storedTier).length > 0) {
+      toStore[tier] = storedTier;
+    }
+  }
+
+  return toStore;
+}
+
 /**
  * Agent-aware save (Codex model-tier task, FR-7 UI slice) — the Model Tiers
- * dialog's Save button calls this, not updateModelTierMap above. Validates
- * every model+effort server-side (never trust the client): a Claude model
- * must be one of MODEL_ALIASES, a Codex model must pass validateCodexModelValue
- * (shell-safety — it's later passed to `codex -m`), and an entry with a model
- * but no effort is rejected with a message naming the offending tier + agent
- * (AC-3 — "a tier entry with a model but no effort is invalid"). An
- * agent/tier with neither field set is simply omitted (== "platform
- * default"). Empty result (every tier reset) is stored as NULL, matching
- * updateModelTierMap's convention above.
+ * dialog's Save button calls this, not updateModelTierMap above. Every
+ * model+effort is checked server-side (tierMapToStore). Empty result (every
+ * tier reset) is stored as NULL, matching updateModelTierMap's convention
+ * above.
  */
 export async function updateAgentAwareModelTierMap(
   map: AgentAwareUserModelTierMap
@@ -251,66 +332,7 @@ export async function updateAgentAwareModelTierMap(
     throw new Error("Invalid model tier map");
   }
 
-  const toStore: AgentAwareUserModelTierMap = {};
-
-  for (const tier of ["frontier", "standard", "cheap"] as const) {
-    const tierEntry = map[tier];
-    if (tierEntry === undefined) continue;
-    if (typeof tierEntry !== "object" || tierEntry === null || Array.isArray(tierEntry)) {
-      throw new Error(`Invalid model tier map — the ${modelTierLabel(tier)} entry must be an object`);
-    }
-
-    const storedTier: Partial<Record<AgentKind, AgentTierEntry>> = {};
-
-    for (const agent of ["claude", "codex"] as const) {
-      const agentEntry = tierEntry[agent];
-      if (agentEntry === undefined) continue;
-      if (typeof agentEntry !== "object" || agentEntry === null || Array.isArray(agentEntry)) {
-        throw new Error(`Invalid model tier map — the ${modelTierLabel(tier)} (${agent}) entry must be an object`);
-      }
-
-      const model = typeof agentEntry.model === "string" ? agentEntry.model.trim() : "";
-      const effort = agentEntry.effort;
-
-      // Neither field set for this agent — nothing to store, equivalent to
-      // "platform default". Not an error: this is the staged-but-untouched state.
-      if (!model && effort === undefined) continue;
-
-      const agentLabel = agent === "claude" ? "Claude" : "Codex";
-
-      if (!model) {
-        throw new Error(
-          `Invalid model tier map — ${modelTierLabel(tier)} (${agentLabel}) has a reasoning effort but no model. Choose a model, or clear the effort to use the platform default.`
-        );
-      }
-
-      if (agent === "claude") {
-        if (!(MODEL_ALIASES as readonly string[]).includes(model)) {
-          throw new Error(
-            `Invalid model tier map — ${modelTierLabel(tier)} (Claude) must be one of: ${MODEL_ALIASES.join(", ")}`
-          );
-        }
-      } else {
-        const validation = validateCodexModelValue(model);
-        if (!validation.ok) {
-          throw new Error(`Invalid model tier map — ${modelTierLabel(tier)} (Codex): ${validation.reason}`);
-        }
-      }
-
-      if (effort === undefined || !isEffortForAgent(agent, effort)) {
-        const modelDisplay = agent === "claude" ? capitalizeModelName(model) : model;
-        throw new Error(
-          `Choose a reasoning effort for ${modelDisplay} — ${modelTierLabel(tier)} (${agentLabel}).`
-        );
-      }
-
-      storedTier[agent] = { model: agent === "claude" ? (model as ModelAlias) : model, effort };
-    }
-
-    if (storedTier.claude || storedTier.codex) {
-      toStore[tier] = storedTier;
-    }
-  }
+  const toStore = tierMapToStore(map);
 
   const hasAnyOverride = Object.keys(toStore).length > 0;
   const valueToSave = hasAnyOverride ? toStore : null;
@@ -331,6 +353,8 @@ export interface TerminalPreferencesInput {
   terminalModel: string | null;
   terminalCodexModel: string | null;
   terminalCodexEffort: string | null;
+  terminalAntigravityModel: string | null;
+  terminalAntigravityEffort: string | null;
   /** Claude starting effort (users.terminal_effort); null = Default (site level, else Claude's own). */
   terminalEffort: string | null;
   /** Claude memory limit (users.terminal_auto_compact); null = Default. */
@@ -346,6 +370,8 @@ export interface TerminalPreferences {
   terminalModel: string | null;
   terminalCodexModel: string | null;
   terminalCodexEffort: string | null;
+  terminalAntigravityModel: string | null;
+  terminalAntigravityEffort: string | null;
   /** Claude starting effort (users.terminal_effort); null = Default (site level, else Claude's own). */
   terminalEffort: string | null;
   /** Claude memory limit (users.terminal_auto_compact); null = Default. */
@@ -358,7 +384,7 @@ export interface TerminalPreferences {
 
 /**
  * Saves every value owned by the Model Tiers dialog in one row update. The
- * dialog has independent Claude and Codex preferences, but its Save affordance
+ * dialog has independent Claude, Codex and Antigravity preferences, but its Save affordance
  * is one transaction boundary: validate all values before mutating so a failed
  * save never leaves a subset of the dialog persisted.
  */
@@ -383,40 +409,7 @@ export async function updateTerminalPreferences(input: TerminalPreferencesInput)
   if (typeof map !== "object" || map === null || Array.isArray(map)) {
     throw new Error("Invalid model tier map");
   }
-  const normalizedMap: AgentAwareUserModelTierMap = {};
-  for (const tier of ["frontier", "standard", "cheap"] as const) {
-    const tierEntry = map[tier];
-    if (tierEntry === undefined) continue;
-    if (typeof tierEntry !== "object" || tierEntry === null || Array.isArray(tierEntry)) {
-      throw new Error(`Invalid model tier map — the ${modelTierLabel(tier)} entry must be an object`);
-    }
-    const storedTier: Partial<Record<AgentKind, AgentTierEntry>> = {};
-    for (const agent of ["claude", "codex"] as const) {
-      const agentEntry = tierEntry[agent];
-      if (agentEntry === undefined) continue;
-      if (typeof agentEntry !== "object" || agentEntry === null || Array.isArray(agentEntry)) {
-        throw new Error(`Invalid model tier map — the ${modelTierLabel(tier)} (${agent}) entry must be an object`);
-      }
-      const model = typeof agentEntry.model === "string" ? agentEntry.model.trim() : "";
-      const effort = agentEntry.effort;
-      if (!model && effort === undefined) continue;
-      const agentLabel = agent === "claude" ? "Claude" : "Codex";
-      if (!model) throw new Error(`Invalid model tier map — ${modelTierLabel(tier)} (${agentLabel}) has a reasoning effort but no model. Choose a model, or clear the effort to use the platform default.`);
-      if (agent === "claude" && !(MODEL_ALIASES as readonly string[]).includes(model)) {
-        throw new Error(`Invalid model tier map — ${modelTierLabel(tier)} (Claude) must be one of: ${MODEL_ALIASES.join(", ")}`);
-      }
-      if (agent === "codex") {
-        const validation = validateCodexModelValue(model);
-        if (!validation.ok) throw new Error(`Invalid model tier map — ${modelTierLabel(tier)} (Codex): ${validation.reason}`);
-      }
-      if (effort === undefined || !isEffortForAgent(agent, effort)) {
-        const modelDisplay = agent === "claude" ? capitalizeModelName(model) : model;
-        throw new Error(`Choose a reasoning effort for ${modelDisplay} — ${modelTierLabel(tier)} (${agentLabel}).`);
-      }
-      storedTier[agent] = { model: agent === "claude" ? (model as ModelAlias) : model, effort };
-    }
-    if (storedTier.claude || storedTier.codex) normalizedMap[tier] = storedTier;
-  }
+  const normalizedMap = tierMapToStore(map);
 
   let terminalModel: string | null = null;
   if (input.terminalModel !== null) {
@@ -446,6 +439,23 @@ export async function updateTerminalPreferences(input: TerminalPreferencesInput)
     throw new Error("Choose a Codex model with its reasoning effort");
   }
 
+  // Antigravity's pair. A model that sets its own effort is saved without one.
+  let terminalAntigravityModel: string | null = null;
+  let terminalAntigravityEffort: string | null = null;
+  if (input.terminalAntigravityModel !== null) {
+    const model = input.terminalAntigravityModel.trim();
+    if (model === MACHINE_DEFAULT_TERMINAL_MODEL) {
+      if (input.terminalAntigravityEffort !== null) throw new Error("Machine default cannot include a reasoning effort");
+    } else {
+      const validation = validateAntigravityPair(model, input.terminalAntigravityEffort);
+      if (!validation.ok) throw new Error(validation.reason);
+      terminalAntigravityEffort = input.terminalAntigravityEffort;
+    }
+    terminalAntigravityModel = model;
+  } else if (input.terminalAntigravityEffort !== null) {
+    throw new Error("Choose an Antigravity model with its reasoning effort");
+  }
+
   // Task 18a37612: Claude's starting effort. Whitelisted to Claude's ladder
   // (never Codex-only "minimal"); null = Default.
   const terminalEffort = input.terminalEffort ?? null;
@@ -469,6 +479,8 @@ export async function updateTerminalPreferences(input: TerminalPreferencesInput)
     terminal_model: terminalModel,
     terminal_codex_model: terminalCodexModel,
     terminal_codex_effort: terminalCodexEffort,
+    terminal_antigravity_model: terminalAntigravityModel,
+    terminal_antigravity_effort: terminalAntigravityEffort,
     terminal_effort: terminalEffort,
     terminal_auto_compact: terminalAutoCompact,
     terminal_codex_auto_compact: terminalCodexAutoCompact,
@@ -482,6 +494,8 @@ export async function updateTerminalPreferences(input: TerminalPreferencesInput)
     terminalModel,
     terminalCodexModel,
     terminalCodexEffort,
+    terminalAntigravityModel,
+    terminalAntigravityEffort,
     terminalEffort,
     terminalAutoCompact,
     terminalCodexAutoCompact,

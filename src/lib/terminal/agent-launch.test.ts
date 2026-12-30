@@ -107,7 +107,8 @@ describe("resolveAgentLaunch — codex (AC-3)", () => {
       worktree: true,
       mintId: () => MINTED,
     });
-    expect(result.cmd).toBe("codex");
+    // Auto mode is Codex's own flag, never Claude's.
+    expect(result.cmd).toBe("codex --approve-for-me");
     expect(result.cmd).not.toContain("--model");
     expect(result.cmd).not.toContain("--permission-mode");
     expect(result.cmd).not.toContain("--session-id");

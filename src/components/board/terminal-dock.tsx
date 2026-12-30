@@ -103,7 +103,9 @@ import {
 } from "@/lib/terminal/remote-control-mode";
 import { useViewerTerminalAgent, persistViewerTerminalAgent } from "@/hooks/use-viewer-terminal-agent";
 import type { LaunchAgent } from "@/lib/terminal/agent-launch";
-import { ANTIGRAVITY_SETTINGS_LINE, CODEX_SETTINGS_LINE, agentDedupeToast } from "@/lib/terminal/agent-copy";
+import { agentDedupeToast } from "@/lib/terminal/agent-copy";
+import { useTerminalPairStarts } from "@/hooks/use-terminal-pair-starts";
+import { terminalPairModelLine } from "@/lib/terminal/pair-start";
 import {
   generatePopoutNonce,
   popoutChannelName,
@@ -337,6 +339,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // a beat.
   const platformTerminalDefault = usePlatformTerminalModelDefault();
   const viewerTerminalModel = useViewerTerminalModel();
+  const pairStarts = useTerminalPairStarts();
   // Task 18a37612: the resolved Claude starting effort (user's, else the
   // site's) for the launch-surface lines. undefined while either is loading.
   const platformTerminalEffort = usePlatformTerminalEffortDefault();
@@ -3100,18 +3103,21 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // posture.
   const terminalAutoAcceptChip =
     viewerAutoAccept === undefined ? null : terminalLaunchAutoAcceptChip(viewerAutoAccept);
-  // Codex support (design §1a annotation 3): Codex has none of our model/
-  // auto-accept settings — replace both footer lines with one grey line,
-  // keeping the block's height stable (never hide, only replace).
+  // Card 1187: every agent gets the same footer — its own starting model, then
+  // the one auto mode and Remote Control switch they all share.
   const chooserModelLine =
-    chooserAgent === "codex" ? CODEX_SETTINGS_LINE : chooserAgent === "antigravity" ? ANTIGRAVITY_SETTINGS_LINE : terminalModelLine;
-  const chooserAutoAcceptChip = chooserAgent !== "claude" ? null : terminalAutoAcceptChip;
-  // Task 5c8969cc — the violet label straight after the auto chip; hidden for
-  // Codex, null while loading or off. Its reminder only shows when resumes
-  // don't carry Remote Control.
+    chooserAgent === "claude"
+      ? terminalModelLine
+      : pairStarts
+        ? terminalPairModelLine(pairStarts[chooserAgent], "chooser")
+        : null;
+  const chooserAutoAcceptChip = terminalAutoAcceptChip;
+  // Task 5c8969cc — the violet label straight after the auto chip; null while
+  // loading or off. Its reminder only shows when resumes don't carry Remote
+  // Control.
   const terminalRemoteControlChip =
     viewerRemoteControl === undefined ? null : terminalLaunchRemoteControlChip(viewerRemoteControl);
-  const chooserRemoteControlChip = chooserAgent !== "claude" ? null : terminalRemoteControlChip;
+  const chooserRemoteControlChip = terminalRemoteControlChip;
   const chooserRemoteControlReminder = chooserRemoteControlChip ? terminalLaunchRemoteControlReminder("chooser") : null;
   const activeSummary = summaries[activeKey];
   const activeStatus: TerminalStatus = activeSummary?.status ?? "idle";
@@ -3183,17 +3189,17 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // Task d3de150c — same chip, terser dedupe-dialog slot (design §2.2).
   const terminalTaskDialogAutoAcceptChip =
     viewerAutoAccept === undefined ? null : terminalLaunchAutoAcceptChip(viewerAutoAccept);
-  // Codex support (design §1c) — same one-line swap as the chooser's footer,
-  // scoped to "Start fresh anyway" (Reconnect/Resume never read either line).
+  // The same footer as the chooser's, scoped to "Start fresh anyway"
+  // (Reconnect/Resume never read either line).
   const taskDialogModelLine =
-    taskDialogAgent === "codex"
-      ? CODEX_SETTINGS_LINE
-      : taskDialogAgent === "antigravity"
-        ? ANTIGRAVITY_SETTINGS_LINE
-        : terminalTaskDialogModelLine;
-  const taskDialogAutoAcceptChip = taskDialogAgent !== "claude" ? null : terminalTaskDialogAutoAcceptChip;
+    taskDialogAgent === "claude"
+      ? terminalTaskDialogModelLine
+      : pairStarts
+        ? terminalPairModelLine(pairStarts[taskDialogAgent], "dialog")
+        : null;
+  const taskDialogAutoAcceptChip = terminalTaskDialogAutoAcceptChip;
   // Task 5c8969cc — same label and reminder for "Start fresh anyway".
-  const taskDialogRemoteControlChip = taskDialogAgent !== "claude" ? null : terminalRemoteControlChip;
+  const taskDialogRemoteControlChip = terminalRemoteControlChip;
   const taskDialogRemoteControlReminder = taskDialogRemoteControlChip
     ? terminalLaunchRemoteControlReminder("dialog")
     : null;
@@ -3571,7 +3577,6 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             remoteControlReminder={chooserRemoteControlReminder}
             agent={chooserAgent}
             onAgentChange={handleAgentPickerChange}
-            sharesFolderWarning={otherLiveHere.length > 0}
             onRenameSession={renameSession}
             helperStatus={helperStatus}
             onHelperUpdateSettled={refreshAfterHelperUpdate}
@@ -4464,7 +4469,6 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
             remoteControlReminder={chooserRemoteControlReminder}
             agent={chooserAgent}
             onAgentChange={handleAgentPickerChange}
-            sharesFolderWarning={otherLiveHere.length > 0}
             onRenameSession={renameSession}
             helperStatus={helperStatus}
             onHelperUpdateSettled={refreshAfterHelperUpdate}

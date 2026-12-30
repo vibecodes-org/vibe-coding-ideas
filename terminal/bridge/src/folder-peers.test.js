@@ -1,7 +1,7 @@
 // Run: cd terminal/bridge && node --test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countAgentSessionsInFolder, decideWorktree, isAgentCommand, isInsideFolder, parseLsofCwds, parsePsList } from "./folder-peers.js";
+import { countAgentSessionsInFolder, decideWorktree, isAgentCommand, isInsideFolder, lsofEnv, parseLsofCwds, parsePsList } from "./folder-peers.js";
 
 const F = "/p/my app";
 function run(procs, { platform = "darwin", selfPid = 1, ps, lsof, realpath = (p) => p } = {}) {
@@ -79,4 +79,23 @@ test("decideWorktree table", () => {
   assert.equal(d(true, true, null), true);
   assert.equal(d(true, true, 1, true), false);
   assert.equal(d(true, false, null), false);
+});
+
+test("card 1187: lsof is asked for readable names, so a folder with an accent is still found", { skip: process.platform === "win32" }, async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { spawn, spawnSync } = await import("node:child_process");
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lsof é ")));
+  const child = spawn(process.execPath, ["-e", "console.log(1); setInterval(() => {}, 1000)"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    await new Promise((r) => child.stdout.once("data", r));
+    // The helper is started with no language set, which is what broke this.
+    const env = lsofEnv({ PATH: process.env.PATH });
+    const out = spawnSync("lsof", ["-a", "-p", String(child.pid), "-d", "cwd", "-Fpn"], { env, encoding: "utf8" });
+    assert.equal(parseLsofCwds(out.stdout).get(child.pid), dir);
+  } finally {
+    child.kill("SIGKILL");
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

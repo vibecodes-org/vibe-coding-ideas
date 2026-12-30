@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 import {
   buildHookSettings,
@@ -10,6 +11,7 @@ import {
   CODEX_PRE_TOOL_MATCHER,
   codexHookHash,
   codexHookCurlConfig,
+  codexHookConfig,
   codexHookUrl,
   createPeerBridge,
   hookSettingsArgs,
@@ -493,6 +495,15 @@ test("antigravityHooksJson: the five events, no PreToolUse, no secret", () => {
   assert.ok(!antigravityHooksJson().includes("127.0.0.1"));
 });
 
+// Card ea6519ad: the hand-off guard sits beside the message hooks, or alone when messaging is off.
+test("antigravityHooksJson: the model guard is a PreToolUse hook on invoke_subagent only", () => {
+  const guard = { matcher: "invoke_subagent", hooks: [{ type: "command", command: "guard-cmd", timeout: 10 }] };
+  const both = JSON.parse(antigravityHooksJson({ guardCommand: "guard-cmd" }));
+  assert.deepEqual(both["vibecodes-model"], { PreToolUse: [guard] });
+  assert.equal(both["vibecodes-messages"].PreToolUse, undefined);
+  assert.deepEqual(JSON.parse(antigravityHooksJson({ guardCommand: "guard-cmd", messages: false })), { "vibecodes-model": { PreToolUse: [guard] } });
+});
+
 // Card 1139: a Codex helper (spawned subagent) keeps running tools after the
 // main turn ended. Its tool hooks must not flip the tab back to busy, or the
 // tab stays "busy" until the next real turn and messages wait for ever.
@@ -518,4 +529,44 @@ test("card 1139: tool hooks from the main session busy again only from a new pro
   assert.equal(bridge.state.phase, "idle");
   hook(bridge, "UserPromptSubmit");
   assert.equal(bridge.state.phase, "busy");
+});
+
+test("codex: hooks as settings on one conversation name that session's own config file, pre-approved", () => {
+  const file = "/Users/me/it's here/peer-hook.curlrc";
+  const { hooks } = codexHookConfig(file);
+  const command = hooks.Stop[0].hooks[0].command;
+  assert.ok(command.startsWith("curl -K '"), command);
+  assert.ok(!command.includes(`$${CODEX_HOOK_ENV}`), "the shared server has none of the session's environment");
+  const quoted = command.slice("curl -K ".length, command.indexOf(" -s -m "));
+  // Read back with a real shell. Windows has none, and no shared Codex server either.
+  if (process.platform !== "win32") {
+    assert.equal(execFileSync("/bin/sh", ["-c", `printf %s ${quoted}`], { encoding: "utf8" }), file);
+  }
+  for (const [event, label] of [
+    ["UserPromptSubmit", "user_prompt_submit"],
+    ["Stop", "stop"],
+    ["PostToolUse", "post_tool_use"],
+    ["PermissionRequest", "permission_request"],
+    ["SessionStart", "session_start"],
+    ["PreToolUse", "pre_tool_use"],
+  ]) {
+    const [entry] = hooks[event];
+    assert.equal(entry.hooks[0].command, command);
+    const matcher = event === "PreToolUse" ? CODEX_PRE_TOOL_MATCHER : null;
+    assert.equal(entry.matcher ?? null, matcher);
+    assert.equal(hooks.state[`/<session-flags>/config.toml:${label}:0:0`].trusted_hash, codexHookHash(label, matcher, command));
+  }
+  assert.equal(Object.keys(hooks.state).length, 6);
+});
+
+test("Codex conversations are reported with whether SessionStart resumed them (card 1187)", () => {
+  const seen = [];
+  const { bridge } = make({ agent: "codex", onConversation: (id, how) => seen.push([id, how]) });
+  hook(bridge, "SessionStart", { session_id: "01999999-aaaa-7bbb-8ccc-000000000001", source: "resume" });
+  hook(bridge, "UserPromptSubmit", { session_id: "01999999-aaaa-7bbb-8ccc-000000000001" });
+  hook(bridge, "UserPromptSubmit", { session_id: "01999999-aaaa-7bbb-8ccc-000000000002", source: "resume" });
+  assert.deepEqual(seen, [
+    ["01999999-aaaa-7bbb-8ccc-000000000001", { source: "resume" }],
+    ["01999999-aaaa-7bbb-8ccc-000000000002", { source: undefined }],
+  ]);
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Lock, TriangleAlert } from "lucide-react";
 import { cn, formatRelativeTime } from "@/lib/utils";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -27,6 +28,9 @@ import {
   getPlatformTerminalCodexModelDefaultForAdmin,
   updatePlatformTerminalCodexModelDefault,
   type PlatformTerminalCodexModelAudit,
+  getPlatformTerminalAntigravityModelDefaultForAdmin,
+  updatePlatformTerminalAntigravityModelDefault,
+  type PlatformTerminalAntigravityModelAudit,
   getPlatformTerminalEffortDefaultForAdmin,
   updatePlatformTerminalEffortDefault,
   type PlatformTerminalEffortAudit,
@@ -45,14 +49,32 @@ import {
   isAutoCompactStep,
 } from "@/lib/terminal/auto-compact";
 import { setPlatformTerminalCodexModelDefaultCache } from "@/hooks/use-platform-terminal-codex-model-default";
+import { setPlatformTerminalAntigravityModelDefaultCache } from "@/hooks/use-terminal-pair-starts";
+import {
+  ANTIGRAVITY_EFFORT_LEVELS,
+  ANTIGRAVITY_TIER_MODELS,
+  KNOWN_ANTIGRAVITY_MODELS,
+  antigravityEffortWithin,
+  antigravityEffortsFor,
+  antigravityModelLabel,
+  isAntigravityEffort,
+  isKnownAntigravityModel,
+  nextAntigravityEffort,
+  validateAntigravityModelValue,
+} from "@/lib/antigravity-models";
+import { antigravityClaudeModelWarning } from "@/lib/terminal/terminal-settings-copy";
 import {
   SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS,
   type AgentAwarePlatformModelDefaults,
   type AgentTierEntry,
   type AgentKind,
 } from "@/lib/platform-model-defaults";
-import { MODEL_TIER_WHEN_TO_USE, capitalizeModelName, tierResolutionLine, type ModelTierValue } from "@/lib/constants";
-import { validateTerminalModelValue, capitalizeTerminalModelName } from "@/lib/terminal/model-resolution";
+import { MODEL_TIER_WHEN_TO_USE, capitalizeModelName, type ModelTierValue } from "@/lib/constants";
+import {
+  validateTerminalModelValue,
+  capitalizeTerminalModelName,
+  type TerminalAntigravityModelPair,
+} from "@/lib/terminal/model-resolution";
 import { KNOWN_CODEX_MODELS, isKnownCodexModel, validateCodexModelValue, type ReasoningEffort } from "@/lib/codex-models";
 import { AutoCompactSegmentedControl, EffortSegmentedControl } from "@/components/shared/effort-segmented-control";
 
@@ -74,19 +96,17 @@ const TIER_FIELDS: { tier: ModelTierValue; label: string }[] = [
   { tier: "cheap", label: "Cheap" },
 ];
 
-// Fixed set of fallback rows (Panel B) — mirrors the seed's alias/model-keyed
-// chain per agent. The fallback map is keyed by resolved MODEL, not by tier
-// (Design-Review discrepancy note in docs/design-platform-model-defaults.html)
-// — editing a 5th row for a brand-new family is a follow-up, not this MVP.
-// The fallback shape (AgentAwarePlatformModelDefaults["fallback"]) carries no
-// effort field — only the tier defaults (Panel A) do — so fallback rows are
-// model-only, same as the pre-agent-aware UI; this is a deliberate deviation
-// from the mockup's fallback-effort-pair illustration, constrained by the
-// already-built resolution type shared with mcp-server.
-const FALLBACK_ROWS_CLAUDE = ["fable", "opus", "sonnet", "haiku"] as const;
-const FALLBACK_ROWS_CODEX = KNOWN_CODEX_MODELS.map((m) => m.value);
+// Fixed set of fallback rows (Panel B), one per agent's known models, mirroring
+// the seed's chain. The fallback map is keyed by resolved MODEL, not by tier, and
+// carries no effort: the tier defaults above do.
+const FALLBACK_ROWS: Record<AgentKind, readonly string[]> = {
+  claude: ["fable", "opus", "sonnet", "haiku"],
+  codex: KNOWN_CODEX_MODELS.map((m) => m.value),
+  antigravity: ANTIGRAVITY_TIER_MODELS,
+};
 
-const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude", codex: "Codex" };
+const AGENT_KINDS: AgentKind[] = ["claude", "codex", "antigravity"];
+const AGENT_NAMES: Record<AgentKind, string> = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
 
 type StagedState = AgentAwarePlatformModelDefaults;
 
@@ -94,31 +114,51 @@ function stateEquals(a: StagedState, b: StagedState): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function allStagedModelValues(state: StagedState): { agent: AgentKind; value: string }[] {
-  const values: { agent: AgentKind; value: string }[] = [];
-  for (const tier of ["frontier", "standard", "cheap"] as const) {
-    values.push({ agent: "claude", value: state.defaults[tier].claude.model });
-    values.push({ agent: "codex", value: state.defaults[tier].codex.model });
-  }
-  for (const v of Object.values(state.fallback.claude)) values.push({ agent: "claude", value: v });
-  for (const v of Object.values(state.fallback.codex)) values.push({ agent: "codex", value: v });
-  return values;
+/** `base` with one agent's tiers and fallback chain taken from `from`: each tab saves only its own. */
+function withAgent(base: StagedState, from: StagedState, agent: AgentKind): StagedState {
+  const tier = (t: ModelTierValue) => ({ ...base.defaults[t], [agent]: from.defaults[t][agent] });
+  return {
+    defaults: { frontier: tier("frontier"), standard: tier("standard"), cheap: tier("cheap") },
+    fallback: { ...base.fallback, [agent]: from.fallback[agent] },
+  };
+}
+
+function agentDirty(staged: StagedState, persisted: StagedState, agent: AgentKind): boolean {
+  return !stateEquals(withAgent(persisted, staged, agent), persisted);
+}
+
+function agentModelValues(state: StagedState, agent: AgentKind): string[] {
+  return [
+    ...TIER_FIELDS.map(({ tier }) => state.defaults[tier][agent].model),
+    ...Object.values<string>(state.fallback[agent]),
+  ];
 }
 
 function isKnownAgentModel(agent: AgentKind, value: string): boolean {
-  return agent === "claude" ? KNOWN_MODEL_VALUES.has(value) : isKnownCodexModel(value);
+  if (agent === "claude") return KNOWN_MODEL_VALUES.has(value);
+  return agent === "codex" ? isKnownCodexModel(value) : ANTIGRAVITY_TIER_MODELS.includes(value);
 }
 
-/** One tier-default or fallback-chain model field, agent-aware: a known
- *  Select (Claude aliases, or the Codex model catalogue) with a "Custom…"
- *  escape hatch that swaps to a free-text Input (novel model family, no
- *  schema change). Codex custom values are also shell-safety validated
- *  (FR-1) — a structural error blocks Save independently of the novel-value
- *  confirm checkbox. */
+function agentModelOptions(agent: AgentKind): readonly { value: string; label: string; gloss?: string }[] {
+  if (agent === "claude") return KNOWN_MODEL_OPTIONS;
+  if (agent === "codex") return KNOWN_CODEX_MODELS;
+  return ANTIGRAVITY_TIER_MODELS.map((value) => ({ value, label: antigravityModelLabel(value) }));
+}
+
+function agentModelLabel(agent: AgentKind, value: string): string {
+  return agentModelOptions(agent).find((o) => o.value === value)?.label ?? value;
+}
+
+/** One tier-default or fallback-chain model field: a Select of the agent's known
+ *  models, plus a "Custom…" free-text escape hatch for Claude and Codex.
+ *  Antigravity has none: a level runs only a known Gemini model. Codex custom
+ *  values are also shell-safety validated, which blocks Save on its own. */
 function AgentModelField({
   id,
   agent,
   label,
+  ariaLabel,
+  exclude,
   value,
   onChange,
   forceCustom,
@@ -127,46 +167,48 @@ function AgentModelField({
 }: {
   id: string;
   agent: AgentKind;
-  label: string;
+  /** Visible label; the tier grid has column headers instead and passes `ariaLabel`. */
+  label?: string;
+  ariaLabel?: string;
+  /** A fallback can't be the model it backs up. */
+  exclude?: string;
   value: string;
   onChange: (v: string) => void;
   forceCustom: boolean;
   onToggleCustom: (custom: boolean) => void;
   disabled: boolean;
 }) {
-  const isCustom = forceCustom || (value.length > 0 && !isKnownAgentModel(agent, value));
+  const hasCustom = agent !== "antigravity";
+  const isCustom = hasCustom && (forceCustom || (value.length > 0 && !isKnownAgentModel(agent, value)));
   const isNovel = value.trim().length > 0 && !isKnownAgentModel(agent, value);
   const codexValidation = agent === "codex" && isCustom ? validateCodexModelValue(value) : { ok: true as const };
-  const codexBlocked = agent === "codex" && isCustom && !codexValidation.ok;
+  const codexBlocked = !codexValidation.ok;
 
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id} className="text-xs">
-        {label}
-      </Label>
+      {label && (
+        <Label htmlFor={id} className="text-xs">
+          {label}
+        </Label>
+      )}
       {isCustom ? (
         <div className="flex flex-wrap items-center gap-2">
           <Input
             id={id}
+            aria-label={ariaLabel}
             value={value}
             onChange={(e) => onChange(e.target.value)}
             placeholder={agent === "claude" ? "e.g. opus-5.5" : "e.g. gpt-6.2-astra"}
             disabled={disabled}
             aria-invalid={codexBlocked || undefined}
-            aria-describedby={codexBlocked ? `${id}-error` : isNovel ? `${id}-novel-warning` : undefined}
+            aria-describedby={codexBlocked ? `${id}-error` : isNovel ? "platform-defaults-novel-warning" : undefined}
             className={cn(
               "min-w-[10rem] flex-1",
               codexBlocked && "border-rose-500 focus-visible:ring-rose-500/30",
               !codexBlocked && isNovel && "border-amber-500 focus-visible:ring-amber-500/30 dark:border-amber-500"
             )}
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={disabled}
-            onClick={() => onToggleCustom(false)}
-          >
+          <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onToggleCustom(false)}>
             Choose known…
           </Button>
         </div>
@@ -183,30 +225,28 @@ function AgentModelField({
             }
           }}
         >
-          <SelectTrigger id={id} className="w-full">
-            <SelectValue>
-              {agent === "claude"
-                ? KNOWN_MODEL_OPTIONS.find((o) => o.value === value)?.label ?? value
-                : KNOWN_CODEX_MODELS.find((o) => o.value === value)?.label ?? value}
-            </SelectValue>
+          <SelectTrigger id={id} aria-label={ariaLabel} className="w-full">
+            <SelectValue>{agentModelLabel(agent, value)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {agent === "claude"
-              ? KNOWN_MODEL_OPTIONS.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>
-                    {o.label} <span className="text-muted-foreground">— {o.gloss}</span>
-                  </SelectItem>
-                ))
-              : KNOWN_CODEX_MODELS.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>
-                    {o.label}
-                  </SelectItem>
-                ))}
-            <SelectItem value={CUSTOM_VALUE}>Custom… (type a new family)</SelectItem>
+            {agentModelOptions(agent)
+              .filter((o) => o.value !== exclude)
+              .map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                  {o.gloss && <span className="text-muted-foreground"> — {o.gloss}</span>}
+                </SelectItem>
+              ))}
+            {hasCustom && (
+              <>
+                <SelectSeparator />
+                <SelectItem value={CUSTOM_VALUE}>Custom… (type a new family)</SelectItem>
+              </>
+            )}
           </SelectContent>
         </Select>
       )}
-      {codexBlocked && !codexValidation.ok && (
+      {!codexValidation.ok && (
         <p id={`${id}-error`} role="alert" className="flex items-center gap-1.5 text-xs text-rose-500">
           <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
           {codexValidation.reason}
@@ -216,12 +256,10 @@ function AgentModelField({
   );
 }
 
-/** One tier default's agent cell (Panel A): AgentModelField stacked over the
- *  reasoning-effort segmented control — the same vertical-pair shape as the
- *  Profile dialog's agent-aware grid (design §2: "the same grid as Profile,
- *  on purpose"). */
-function AgentTierDefaultCell({
+/** One tier's row in Panel A: model and effort as two grid cells, stacked on a phone. */
+function AdminTierCells({
   tier,
+  tierLabel,
   agent,
   entry,
   onModelChange,
@@ -231,6 +269,7 @@ function AgentTierDefaultCell({
   disabled,
 }: {
   tier: ModelTierValue;
+  tierLabel: string;
   agent: AgentKind;
   entry: AgentTierEntry;
   onModelChange: (model: string) => void;
@@ -240,20 +279,59 @@ function AgentTierDefaultCell({
   disabled: boolean;
 }) {
   return (
-    <div className="space-y-1.5">
-      <AgentModelField
-        id={`platform-default-${tier}-${agent}`}
-        agent={agent}
-        label={`${AGENT_LABELS[agent]} model`}
-        value={entry.model}
-        onChange={onModelChange}
-        forceCustom={forceCustom}
-        onToggleCustom={onToggleCustom}
-        disabled={disabled}
-      />
-      <div className="space-y-1">
-        <span className="block text-[10px] text-muted-foreground">Effort</span>
-        <EffortSegmentedControl agent={agent} value={entry.effort} disabled={disabled} onChange={onEffortChange} />
+    <>
+      <div className="min-w-0">
+        <AgentModelField
+          id={`platform-default-${tier}-${agent}`}
+          agent={agent}
+          ariaLabel={`${tierLabel} model for ${AGENT_NAMES[agent]}`}
+          value={entry.model}
+          onChange={onModelChange}
+          forceCustom={forceCustom}
+          onToggleCustom={onToggleCustom}
+          disabled={disabled}
+        />
+      </div>
+      <div className="min-w-0 space-y-1">
+        <span className="block text-[10px] text-muted-foreground sm:hidden">Effort</span>
+        <EffortSegmentedControl
+          agent={agent}
+          value={entry.effort}
+          // Carbon has no X-High, so Antigravity's strip follows the chosen model.
+          availableLevels={agent === "antigravity" ? antigravityEffortsFor(entry.model) : undefined}
+          groupLabel={`${tierLabel} effort for ${AGENT_NAMES[agent]}`}
+          disabled={disabled}
+          onChange={onEffortChange}
+        />
+      </div>
+    </>
+  );
+}
+
+/** The amber "check this before you save" box for a model VibeCodes doesn't know. */
+function NovelModelWarning({
+  id,
+  models,
+  confirmed,
+  onConfirm,
+}: {
+  id: string;
+  models: string[];
+  confirmed: boolean;
+  onConfirm: (confirmed: boolean) => void;
+}) {
+  return (
+    <div id={id} className="flex items-start gap-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+      <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+      <div className="min-w-0 space-y-2">
+        <p className="break-words">
+          <b>{models.join(", ")}</b> isn&apos;t a model VibeCodes knows. Check it before you save, because it applies to
+          everyone.
+        </p>
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <Checkbox checked={confirmed} onCheckedChange={(c) => onConfirm(c === true)} />
+          I&apos;ve verified this value is valid
+        </label>
       </div>
     </div>
   );
@@ -272,22 +350,33 @@ function PlatformAccessDenied() {
 }
 
 /**
- * Super-admin-only "Platform" tab (docs/design-platform-model-defaults.html) —
- * Panel A (per-tier platform defaults) + Panel B (alias fallback chain).
+ * Super-admin-only "Platform" tab, first card of the open agent's tab: Panel A
+ * (per-tier platform defaults) + Panel B (fallback chain). One instance serves
+ * all three agents so unsaved changes survive a tab switch; Save, Cancel and
+ * Reset touch only the open agent.
  * Self-fetches via a server action (mirrors TierAdherenceDashboard's pattern)
  * rather than the page-level SSR prop pattern the rest of /admin uses, so
  * this card gets its own genuine loading/error states. The server action
  * independently re-checks is_super_admin on save (defence in depth) — the
  * `isSuperAdmin` prop here only controls what this tab RENDERS.
  */
-export function AdminPlatformDashboard({ isSuperAdmin }: { isSuperAdmin: boolean }) {
+export function AdminPlatformDashboard({
+  isSuperAdmin,
+  agent,
+  onDirtyChange,
+}: {
+  isSuperAdmin: boolean;
+  agent: AgentKind;
+  /** The agents with unsaved tier changes, comma separated. */
+  onDirtyChange?: (dirtyAgents: string) => void;
+}) {
   const [loadState, setLoadState] = useState<"loading" | "error" | "ready">("loading");
   const [reloadToken, setReloadToken] = useState(0);
   const [audit, setAudit] = useState<AgentAwarePlatformModelDefaultsAudit | null>(null);
   const [persisted, setPersisted] = useState<StagedState>(SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS);
   const [staged, setStaged] = useState<StagedState>(SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS);
   const [customFields, setCustomFields] = useState<Record<string, boolean>>({});
-  const [confirmedNovel, setConfirmedNovel] = useState(false);
+  const [confirmedNovel, setConfirmedNovel] = useState<Partial<Record<AgentKind, boolean>>>({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -311,11 +400,16 @@ export function AdminPlatformDashboard({ isSuperAdmin }: { isSuperAdmin: boolean
     };
   }, [isSuperAdmin, reloadToken]);
 
+  const dirtyAgents = AGENT_KINDS.filter((a) => agentDirty(staged, persisted, a)).join(",");
+  useEffect(() => {
+    onDirtyChange?.(dirtyAgents);
+  }, [dirtyAgents, onDirtyChange]);
+
   if (!isSuperAdmin) return <PlatformAccessDenied />;
 
   if (loadState === "loading") {
     return (
-      <div className="space-y-4 rounded-lg border p-6">
+      <div className="space-y-4 rounded-lg border p-4 sm:p-6">
         <Skeleton className="h-5 w-48" />
         {Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -338,76 +432,83 @@ export function AdminPlatformDashboard({ isSuperAdmin }: { isSuperAdmin: boolean
     );
   }
 
-  const isDirty = !stateEquals(staged, persisted);
-  const hasNovelValue = allStagedModelValues(staged).some(
-    ({ agent, value }) => value.trim().length > 0 && !isKnownAgentModel(agent, value)
-  );
-  const hasBlockedCodexValue = allStagedModelValues(staged).some(
-    ({ agent, value }) => agent === "codex" && !validateCodexModelValue(value).ok
-  );
-  const saveDisabled = saving || !isDirty || hasBlockedCodexValue || (hasNovelValue && !confirmedNovel);
+  const name = AGENT_NAMES[agent];
+  const isDirty = agentDirty(staged, persisted, agent);
+  const values = agentModelValues(staged, agent);
+  const novelValues = [...new Set(values.filter((v) => v.trim().length > 0 && !isKnownAgentModel(agent, v)))];
+  const hasNovelValue = novelValues.length > 0;
+  const isConfirmed = confirmedNovel[agent] ?? false;
+  const hasBlockedCodexValue = agent === "codex" && values.some((v) => !validateCodexModelValue(v).ok);
+  const hasEmptyValue = values.some((v) => !v.trim());
+  const saveDisabled =
+    saving || !isDirty || hasBlockedCodexValue || hasEmptyValue || (hasNovelValue && !isConfirmed);
 
   function setFieldCustom(id: string, custom: boolean) {
     setCustomFields((prev) => ({ ...prev, [id]: custom }));
   }
 
-  function handleDefaultModelChange(tier: ModelTierValue, agent: AgentKind, model: string) {
+  function setTierEntry(tier: ModelTierValue, entry: AgentTierEntry) {
     setStaged((prev) => ({
       ...prev,
-      defaults: {
-        ...prev.defaults,
-        [tier]: { ...prev.defaults[tier], [agent]: { ...prev.defaults[tier][agent], model } },
-      },
+      defaults: { ...prev.defaults, [tier]: { ...prev.defaults[tier], [agent]: entry } },
     }));
   }
 
-  function handleDefaultEffortChange(tier: ModelTierValue, agent: AgentKind, effort: ReasoningEffort) {
-    setStaged((prev) => ({
-      ...prev,
-      defaults: {
-        ...prev.defaults,
-        [tier]: { ...prev.defaults[tier], [agent]: { ...prev.defaults[tier][agent], effort } },
-      },
-    }));
+  function handleModelChange(tier: ModelTierValue, model: string) {
+    const current = staged.defaults[tier][agent];
+    const effort =
+      agent === "antigravity" && isAntigravityEffort(current.effort)
+        ? antigravityEffortWithin(model, current.effort)
+        : current.effort;
+    setTierEntry(tier, { ...current, model, effort });
   }
 
-  function handleFallbackChange(agent: AgentKind, key: string, value: string) {
+  function handleFallbackChange(key: string, value: string) {
     setStaged((prev) => ({
       ...prev,
       fallback: { ...prev.fallback, [agent]: { ...prev.fallback[agent], [key]: value } },
     }));
   }
 
+  /** Forget this agent's typed-model and tick-box state; the other tabs keep theirs. */
+  function clearFieldState() {
+    setCustomFields((prev) =>
+      Object.fromEntries(Object.entries(prev).filter(([key]) => !key.split(":").includes(agent)))
+    );
+    setConfirmedNovel((prev) => ({ ...prev, [agent]: false }));
+  }
+
   function handleCancel() {
-    setStaged(persisted);
-    setCustomFields({});
-    setConfirmedNovel(false);
+    setStaged((prev) => withAgent(prev, persisted, agent));
+    clearFieldState();
   }
 
   function handleResetToSeed() {
     // Local staging only — like the per-user Models dialog's "Reset to
-    // defaults", this doesn't persist until Save is clicked. "(both agents)"
-    // in the button label (AC-4) so nobody expects a Claude-only reset.
-    setStaged(SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS);
-    setCustomFields({});
-    setConfirmedNovel(false);
+    // defaults", this doesn't persist until Save is clicked.
+    setStaged((prev) => withAgent(prev, SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS, agent));
+    clearFieldState();
   }
 
   async function handleSave() {
     setSaving(true);
     try {
-      await updateAgentAwarePlatformModelDefaults(staged);
+      // The three agents share one row: send what's saved, with only this agent's part replaced.
+      await updateAgentAwarePlatformModelDefaults(withAgent(persisted, staged, agent));
       const fresh = await getAgentAwarePlatformModelDefaultsForAdmin();
       setAudit(fresh);
       setPersisted(fresh.value);
-      setStaged(fresh.value);
-      setCustomFields({});
-      setConfirmedNovel(false);
-      setPlatformAgentAwareModelDefaultsCache(fresh.value);
-      const frontier = fresh.value.defaults.frontier;
-      toast.success(
-        `Model tier defaults saved · frontier now runs on ${capitalizeModelName(frontier.claude.model)} (${frontier.claude.effort}) · ${frontier.codex.model} (${frontier.codex.effort})`
+      setStaged((prev) =>
+        AGENT_KINDS.filter((a) => a !== agent && agentDirty(prev, persisted, a)).reduce(
+          (next, a) => withAgent(next, prev, a),
+          fresh.value
+        )
       );
+      clearFieldState();
+      setPlatformAgentAwareModelDefaultsCache(fresh.value);
+      const frontier = fresh.value.defaults.frontier[agent];
+      const model = agent === "claude" ? capitalizeModelName(frontier.model) : agentModelLabel(agent, frontier.model);
+      toast.success(`Model tier defaults saved · ${name} frontier now runs on ${model} (${frontier.effort})`);
     } catch (err) {
       // Staged values are retained on error so the super-admin can retry
       // without re-entering everything.
@@ -417,52 +518,47 @@ export function AdminPlatformDashboard({ isSuperAdmin }: { isSuperAdmin: boolean
     }
   }
 
+  const why = !isDirty
+    ? "Save enables when you change a value."
+    : hasBlockedCodexValue
+      ? "Fix the invalid Codex model to enable Save."
+      : hasNovelValue && !isConfirmed
+        ? "Confirm the checkbox above to enable Save."
+        : null;
+
   return (
-    <div className="space-y-6 rounded-lg border p-6">
+    <div className="space-y-6 rounded-lg border p-4 sm:p-6">
       <div>
         <h3 className="font-semibold">Model tier defaults</h3>
         <p className="text-sm text-muted-foreground">
-          The model and reasoning effort each workflow tier runs on platform-wide, for Claude Code and for Codex.
-          Changing a value takes effect on the <b>next</b> claim — no deploy. Per-user overrides in Profile → Model
-          Tiers are unaffected.
+          The model and reasoning effort each workflow tier runs on platform-wide, for {name}. Changing a value takes
+          effect on the <b>next</b> claim — no deploy. Per-user overrides in Profile → Model Tiers are unaffected.
         </p>
       </div>
 
       <div className="space-y-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Panel A · Tier defaults</p>
-        <div className="grid grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-3">
-          <div />
-          <div className="border-b pb-1 text-xs font-semibold text-muted-foreground">Claude</div>
-          <div className="border-b pb-1 text-xs font-semibold text-muted-foreground">Codex</div>
+        <div className="grid grid-cols-1 gap-x-3 gap-y-1.5 sm:grid-cols-[110px_minmax(0,340px)_minmax(0,420px)] sm:gap-y-3">
+          <div className="hidden sm:block" />
+          <div className="hidden border-b pb-1 text-xs font-semibold text-muted-foreground sm:block">Model</div>
+          <div className="hidden border-b pb-1 text-xs font-semibold text-muted-foreground sm:block">Effort</div>
           {TIER_FIELDS.map(({ tier, label }) => (
-            <div key={tier} className="contents">
-              <div className="pt-1.5">
+            <div key={`${agent}-${tier}`} className="contents">
+              <div className="pt-1.5 not-first:mt-2.5 sm:not-first:mt-0">
                 <p className="text-sm font-semibold">{label}</p>
                 <p className="text-[11px] text-muted-foreground">{MODEL_TIER_WHEN_TO_USE[tier]}</p>
               </div>
-              <AgentTierDefaultCell
+              <AdminTierCells
                 tier={tier}
-                agent="claude"
-                entry={staged.defaults[tier].claude}
-                onModelChange={(v) => handleDefaultModelChange(tier, "claude", v)}
-                onEffortChange={(e) => handleDefaultEffortChange(tier, "claude", e)}
-                forceCustom={customFields[`default:${tier}:claude`] ?? false}
-                onToggleCustom={(c) => setFieldCustom(`default:${tier}:claude`, c)}
+                tierLabel={label}
+                agent={agent}
+                entry={staged.defaults[tier][agent]}
+                onModelChange={(model) => handleModelChange(tier, model)}
+                onEffortChange={(effort) => setTierEntry(tier, { ...staged.defaults[tier][agent], effort })}
+                forceCustom={customFields[`default:${tier}:${agent}`] ?? false}
+                onToggleCustom={(c) => setFieldCustom(`default:${tier}:${agent}`, c)}
                 disabled={saving}
               />
-              <AgentTierDefaultCell
-                tier={tier}
-                agent="codex"
-                entry={staged.defaults[tier].codex}
-                onModelChange={(v) => handleDefaultModelChange(tier, "codex", v)}
-                onEffortChange={(e) => handleDefaultEffortChange(tier, "codex", e)}
-                forceCustom={customFields[`default:${tier}:codex`] ?? false}
-                onToggleCustom={(c) => setFieldCustom(`default:${tier}:codex`, c)}
-                disabled={saving}
-              />
-              <p className="col-span-3 border-b border-dashed pb-2 text-[11px] text-muted-foreground">
-                {tierResolutionLine(tier, staged.defaults[tier].claude, staged.defaults[tier].codex)}
-              </p>
             </div>
           ))}
         </div>
@@ -476,105 +572,72 @@ export function AdminPlatformDashboard({ isSuperAdmin }: { isSuperAdmin: boolean
             carry the effort)
           </span>
         </p>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-4">
-            <p className="text-[11px] font-medium text-muted-foreground">Claude</p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {FALLBACK_ROWS_CLAUDE.map((alias) => (
-                <AgentModelField
-                  key={alias}
-                  id={`platform-fallback-claude-${alias}`}
-                  agent="claude"
-                  label={`${alias} falls back to`}
-                  value={staged.fallback.claude[alias] ?? ""}
-                  onChange={(v) => handleFallbackChange("claude", alias, v)}
-                  forceCustom={customFields[`fallback:claude:${alias}`] ?? false}
-                  onToggleCustom={(c) => setFieldCustom(`fallback:claude:${alias}`, c)}
-                  disabled={saving}
-                />
-              ))}
-            </div>
-          </div>
-          <div className="space-y-4">
-            <p className="text-[11px] font-medium text-muted-foreground">Codex</p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {FALLBACK_ROWS_CODEX.map((model) => (
-                <AgentModelField
-                  key={model}
-                  id={`platform-fallback-codex-${model}`}
-                  agent="codex"
-                  label={`${model} falls back to`}
-                  value={staged.fallback.codex[model] ?? ""}
-                  onChange={(v) => handleFallbackChange("codex", model, v)}
-                  forceCustom={customFields[`fallback:codex:${model}`] ?? false}
-                  onToggleCustom={(c) => setFieldCustom(`fallback:codex:${model}`, c)}
-                  disabled={saving}
-                />
-              ))}
-            </div>
-          </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {FALLBACK_ROWS[agent].map((key) => (
+            <AgentModelField
+              key={`${agent}-${key}`}
+              id={`platform-fallback-${agent}-${key}`}
+              agent={agent}
+              label={`${agent === "claude" ? capitalizeModelName(key) : agentModelLabel(agent, key)} falls back to`}
+              exclude={key}
+              value={(staged.fallback[agent] as Record<string, string>)[key] ?? ""}
+              onChange={(v) => handleFallbackChange(key, v)}
+              forceCustom={customFields[`fallback:${agent}:${key}`] ?? false}
+              onToggleCustom={(c) => setFieldCustom(`fallback:${agent}:${key}`, c)}
+              disabled={saving}
+            />
+          ))}
         </div>
       </div>
 
-      {hasNovelValue && (
-        <div
-          id="platform-defaults-novel-warning"
-          className="flex items-start gap-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
-        >
-          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-          <div className="space-y-2">
-            <p>
-              A value above isn&apos;t a known model. It will be sent verbatim (as the Task-tool{" "}
-              <code className="rounded bg-muted px-1 py-0.5 text-xs">model</code> for Claude, or{" "}
-              <code className="rounded bg-muted px-1 py-0.5 text-xs">-m</code> for Codex) on every affected step. If
-              it&apos;s a typo, steps fall back at claim time.
-            </p>
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <Checkbox checked={confirmedNovel} onCheckedChange={(c) => setConfirmedNovel(c === true)} />
-              I&apos;ve verified this value is valid
-            </label>
-          </div>
-        </div>
-      )}
-
       {audit && (
-        <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+        <div className="rounded-md border px-3 py-2 text-xs text-muted-foreground">
           {audit.isSeed ? (
             <span>Using code defaults — nothing saved yet. Saving writes the first row.</span>
           ) : (
             <span>
               Last changed by <b className="text-foreground">{audit.updatedBy?.full_name ?? "a super-admin"}</b>
-              {audit.updatedAt ? ` · ${formatRelativeTime(audit.updatedAt)}` : ""} · Claude and Codex blocks are
-              saved together as one row.
+              {audit.updatedAt ? ` · ${formatRelativeTime(audit.updatedAt)}` : ""} (any agent)
             </span>
           )}
         </div>
       )}
 
+      {hasNovelValue && (
+        <NovelModelWarning
+          id="platform-defaults-novel-warning"
+          models={novelValues}
+          confirmed={isConfirmed}
+          onConfirm={(c) => setConfirmedNovel((prev) => ({ ...prev, [agent]: c }))}
+        />
+      )}
+
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-        {!isDirty && (
+        {why && (
           <span id="platform-defaults-save-why" className="mr-auto text-xs text-muted-foreground">
-            Save enables when you change a value.
+            {why}
           </span>
         )}
-        {isDirty && hasNovelValue && !confirmedNovel && !hasBlockedCodexValue && (
-          <span className="mr-auto text-xs text-muted-foreground">Confirm the checkbox above to enable Save.</span>
-        )}
-        {isDirty && hasBlockedCodexValue && (
-          <span className="mr-auto text-xs text-muted-foreground">Fix the invalid Codex model to enable Save.</span>
-        )}
-        <Button type="button" variant="destructive" size="sm" onClick={handleResetToSeed} disabled={saving}>
-          Reset to seed (both agents)
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          className={cn("px-2.5 sm:px-3", !why && "ml-auto")}
+          onClick={handleResetToSeed}
+          disabled={saving}
+        >
+          Reset to seed ({name})
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={handleCancel} disabled={saving || !isDirty}>
+        <Button type="button" variant="outline" size="sm" className="px-2.5 sm:px-3" onClick={handleCancel} disabled={saving || !isDirty}>
           Cancel
         </Button>
         <Button
           type="button"
           size="sm"
+          className="px-2.5 sm:px-3"
           onClick={handleSave}
           disabled={saveDisabled}
-          aria-describedby={!isDirty ? "platform-defaults-save-why" : undefined}
+          aria-describedby={why ? "platform-defaults-save-why" : undefined}
         >
           {saving ? "Saving…" : "Save"}
         </Button>
@@ -585,6 +648,7 @@ export function AdminPlatformDashboard({ isSuperAdmin }: { isSuperAdmin: boolean
 
 const NO_TERMINAL_DEFAULT_VALUE = "__no_default__";
 const NO_CODEX_TERMINAL_DEFAULT = "__no_codex_default__";
+const NO_ANTIGRAVITY_TERMINAL_DEFAULT = "__no_antigravity_default__";
 
 type CardLoadState = "loading" | "error" | "ready";
 type AuditStamp = { updatedBy: { full_name: string | null } | null; updatedAt: string | null };
@@ -642,7 +706,7 @@ function TerminalSettingsCard({
   );
 }
 
-/** One setting inside a card: label, control (max 420px), then its own small audit line. */
+/** One setting inside a card: label, control, then its own small audit line. */
 function TerminalSettingRow({
   label,
   htmlFor,
@@ -657,7 +721,7 @@ function TerminalSettingRow({
   audit: React.ReactNode;
 }) {
   return (
-    <div className="max-w-[420px] space-y-1.5">
+    <div className="space-y-1.5">
       {htmlFor ? (
         <Label htmlFor={htmlFor} id={labelId} className="block text-xs font-medium">
           {label}
@@ -753,6 +817,16 @@ const CODEX_TERMINAL_DESCRIPTION = (
   </>
 );
 
+const ANTIGRAVITY_TERMINAL_DESCRIPTION = (
+  <>
+    What new in-browser Antigravity sessions start with, site-wide. Takes effect on the <b>next</b> session launched,
+    with no deploy, and running sessions untouched. Users can choose their own in Settings → Model Tiers, and theirs
+    wins.
+  </>
+);
+
+type TerminalCardProps = { isSuperAdmin: boolean; onDirtyChange?: (isDirty: boolean) => void };
+
 /**
  * Admin "Claude Code terminal sessions" card (task fae2ce4f): the site-wide
  * starting model, starting effort and memory limit for in-browser Claude Code
@@ -762,7 +836,7 @@ const CODEX_TERMINAL_DESCRIPTION = (
  * choice of every control (there is no seed and no Clear button): resolution
  * then omits the value and Claude Code decides.
  */
-export function AdminClaudeTerminalCard({ isSuperAdmin }: { isSuperAdmin: boolean }) {
+export function AdminClaudeTerminalCard({ isSuperAdmin, onDirtyChange }: TerminalCardProps) {
   const [loadState, setLoadState] = useState<CardLoadState>("loading");
   const [reloadToken, setReloadToken] = useState(0);
   const [modelAudit, setModelAudit] = useState<PlatformTerminalModelAudit | null>(null);
@@ -809,12 +883,16 @@ export function AdminClaudeTerminalCard({ isSuperAdmin }: { isSuperAdmin: boolea
     };
   }, [isSuperAdmin, reloadToken]);
 
-  if (!isSuperAdmin) return <PlatformAccessDenied />;
-
   const modelDirty = stagedModel !== persistedModel;
   const effortDirty = stagedEffort !== persistedEffort;
   const memoryDirty = stagedMemory !== persistedMemory;
   const isDirty = modelDirty || effortDirty || memoryDirty;
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  if (!isSuperAdmin) return <PlatformAccessDenied />;
+
   const isCustom = forceCustom || (stagedModel.length > 0 && !KNOWN_MODEL_VALUES.has(stagedModel));
   const structuralValidation = isCustom ? validateTerminalModelValue(stagedModel) : { ok: true as const };
   const structurallyBlocked = isCustom && !structuralValidation.ok;
@@ -1054,7 +1132,7 @@ type CodexPair = { model: string; effort: ReasoningEffort };
  * key, so the effort strip is only live once a model is chosen, and "Not set"
  * on the model clears both.
  */
-export function AdminCodexTerminalCard({ isSuperAdmin }: { isSuperAdmin: boolean }) {
+export function AdminCodexTerminalCard({ isSuperAdmin, onDirtyChange }: TerminalCardProps) {
   const [loadState, setLoadState] = useState<CardLoadState>("loading");
   const [reloadToken, setReloadToken] = useState(0);
   const [pairAudit, setPairAudit] = useState<PlatformTerminalCodexModelAudit | null>(null);
@@ -1064,6 +1142,7 @@ export function AdminCodexTerminalCard({ isSuperAdmin }: { isSuperAdmin: boolean
   const [persistedMemory, setPersistedMemory] = useState<number | null>(null);
   const [stagedMemory, setStagedMemory] = useState<number | null>(null);
   const [forceCustom, setForceCustom] = useState(false);
+  const [confirmedModel, setConfirmedModel] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -1089,15 +1168,22 @@ export function AdminCodexTerminalCard({ isSuperAdmin }: { isSuperAdmin: boolean
     };
   }, [isSuperAdmin, reloadToken]);
 
-  if (!isSuperAdmin) return <PlatformAccessDenied />;
-
   const pairDirty = JSON.stringify(stagedPair) !== JSON.stringify(persistedPair);
   const memoryDirty = stagedMemory !== persistedMemory;
   const isDirty = pairDirty || memoryDirty;
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  if (!isSuperAdmin) return <PlatformAccessDenied />;
+
   const validation = stagedPair ? validateCodexModelValue(stagedPair.model) : { ok: true as const };
   const blocked = !validation.ok;
   const custom = forceCustom || Boolean(stagedPair && !isKnownCodexModel(stagedPair.model));
-  const saveDisabled = saving || !isDirty || blocked;
+  // The tick is for one exact name: editing it asks again.
+  const isNovel = Boolean(stagedPair && !blocked && !isKnownCodexModel(stagedPair.model));
+  const isConfirmed = confirmedModel === stagedPair?.model;
+  const saveDisabled = saving || !isDirty || blocked || (isNovel && !isConfirmed);
 
   function selectModel(value: string) {
     if (value === CUSTOM_VALUE) {
@@ -1113,6 +1199,7 @@ export function AdminCodexTerminalCard({ isSuperAdmin }: { isSuperAdmin: boolean
     setStagedPair(persistedPair);
     setStagedMemory(persistedMemory);
     setForceCustom(false);
+    setConfirmedModel(null);
   }
 
   async function handleSave() {
@@ -1215,6 +1302,15 @@ export function AdminCodexTerminalCard({ isSuperAdmin }: { isSuperAdmin: boolean
         )}
       </TerminalSettingRow>
 
+      {isNovel && stagedPair && (
+        <NovelModelWarning
+          id="platform-terminal-codex-model-novel-warning"
+          models={[stagedPair.model]}
+          confirmed={isConfirmed}
+          onConfirm={(c) => setConfirmedModel(c ? stagedPair.model : null)}
+        />
+      )}
+
       <TerminalSettingRow
         label="Starting effort"
         labelId="platform-terminal-codex-effort-label"
@@ -1258,12 +1354,283 @@ export function AdminCodexTerminalCard({ isSuperAdmin }: { isSuperAdmin: boolean
       <TerminalCardFooter
         whyId="platform-terminal-codex-save-why"
         isDirty={isDirty}
-        hint={blocked ? "Fix the model name to enable Save." : null}
+        hint={
+          blocked
+            ? "Fix the model name to enable Save."
+            : isNovel && !isConfirmed
+              ? "Confirm the checkbox above to enable Save."
+              : null
+        }
         saving={saving}
         saveDisabled={saveDisabled}
         onCancel={handleCancel}
         onSave={handleSave}
       />
     </TerminalSettingsCard>
+  );
+}
+
+/**
+ * Admin "Antigravity terminal sessions" card: the same model-and-effort pair as
+ * the Codex card. An orchestrator model sets its own effort, so its pair has
+ * none. Antigravity has no memory limit, so there is no third row.
+ */
+export function AdminAntigravityTerminalCard({ isSuperAdmin, onDirtyChange }: TerminalCardProps) {
+  const [loadState, setLoadState] = useState<CardLoadState>("loading");
+  const [reloadToken, setReloadToken] = useState(0);
+  const [audit, setAudit] = useState<PlatformTerminalAntigravityModelAudit | null>(null);
+  const [persisted, setPersisted] = useState<TerminalAntigravityModelPair | null>(null);
+  const [staged, setStaged] = useState<TerminalAntigravityModelPair | null>(null);
+  const [forceCustom, setForceCustom] = useState(false);
+  const [confirmedModel, setConfirmedModel] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    let cancelled = false;
+    setLoadState("loading");
+    getPlatformTerminalAntigravityModelDefaultForAdmin()
+      .then((pair) => {
+        if (cancelled) return;
+        setAudit(pair);
+        setPersisted(pair.value);
+        setStaged(pair.value);
+        setLoadState("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setLoadState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSuperAdmin, reloadToken]);
+
+  const isDirty = JSON.stringify(staged) !== JSON.stringify(persisted);
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  if (!isSuperAdmin) return <PlatformAccessDenied />;
+
+  const validation = staged ? validateAntigravityModelValue(staged.model) : { ok: true as const };
+  const blocked = !validation.ok;
+  const known = !staged || isKnownAntigravityModel(staged.model);
+  const custom = forceCustom || !known;
+  const isNovel = !blocked && !known;
+  const isConfirmed = confirmedModel === staged?.model;
+  const levels = staged ? antigravityEffortsFor(staged.model) : ANTIGRAVITY_EFFORT_LEVELS;
+  const effort = staged && isAntigravityEffort(staged.effort) ? staged.effort : null;
+  const saveDisabled = saving || !isDirty || blocked || (isNovel && !isConfirmed);
+  const claudeWarning = antigravityClaudeModelWarning(staged?.model);
+
+  /** A new model keeps the chosen effort where it has it, otherwise the nearest it offers. */
+  function pairFor(model: string): TerminalAntigravityModelPair {
+    return { model, effort: nextAntigravityEffort(model, effort, null) };
+  }
+
+  function selectModel(value: string) {
+    if (value === CUSTOM_VALUE) {
+      setForceCustom(true);
+      return;
+    }
+    setForceCustom(false);
+    setStaged(value === NO_ANTIGRAVITY_TERMINAL_DEFAULT ? null : pairFor(value));
+  }
+
+  function handleCancel() {
+    setStaged(persisted);
+    setForceCustom(false);
+    setConfirmedModel(null);
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      await updatePlatformTerminalAntigravityModelDefault(staged && { model: staged.model.trim(), effort: staged.effort });
+      const fresh = await getPlatformTerminalAntigravityModelDefaultForAdmin();
+      setAudit(fresh);
+      setPersisted(fresh.value);
+      setStaged(fresh.value);
+      setForceCustom(false);
+      setConfirmedModel(null);
+      setPlatformTerminalAntigravityModelDefaultCache(fresh.value);
+      const saved = fresh.value;
+      const text = !saved
+        ? "model not set"
+        : `model ${antigravityModelLabel(saved.model)}` +
+          (isAntigravityEffort(saved.effort) ? `, effort ${EFFORT_LABELS[saved.effort]}` : "");
+      toast.success(`Antigravity site defaults saved · ${text}`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? `Couldn't save the starting model and effort — ${err.message}`
+          : "Couldn't save the starting model and effort — try again"
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <TerminalSettingsCard
+      title="Antigravity terminal sessions"
+      description={ANTIGRAVITY_TERMINAL_DESCRIPTION}
+      loadState={loadState}
+      loadError="Failed to load the Antigravity terminal settings."
+      onRetry={() => setReloadToken((t) => t + 1)}
+    >
+      <TerminalSettingRow
+        label="Starting model"
+        htmlFor="platform-terminal-antigravity-model"
+        audit={auditText(audit?.value != null, audit, "Not set: using the Standard tier's Antigravity model.")}
+      >
+        {custom ? (
+          <div className="flex gap-2">
+            <Input
+              id="platform-terminal-antigravity-model"
+              value={staged?.model ?? ""}
+              disabled={saving}
+              aria-invalid={blocked || undefined}
+              onChange={(e) => setStaged(pairFor(e.target.value))}
+              placeholder="e.g. gemini-4-neon"
+            />
+            <Button type="button" variant="ghost" size="sm" onClick={() => setForceCustom(false)}>
+              Choose known…
+            </Button>
+          </div>
+        ) : (
+          <Select value={staged?.model ?? NO_ANTIGRAVITY_TERMINAL_DEFAULT} disabled={saving} onValueChange={selectModel}>
+            <SelectTrigger id="platform-terminal-antigravity-model" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_ANTIGRAVITY_TERMINAL_DEFAULT}>Not set — the Standard tier&apos;s model</SelectItem>
+              <SelectSeparator />
+              {KNOWN_ANTIGRAVITY_MODELS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+              <SelectSeparator />
+              <SelectItem value={CUSTOM_VALUE}>Custom…</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
+        {!validation.ok && (
+          <p role="alert" className="text-xs text-rose-500">
+            {validation.reason}
+          </p>
+        )}
+        {claudeWarning && (
+          <p className="flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+            <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
+            {claudeWarning}
+          </p>
+        )}
+      </TerminalSettingRow>
+
+      {isNovel && staged && (
+        <NovelModelWarning
+          id="platform-terminal-antigravity-model-novel-warning"
+          models={[staged.model]}
+          confirmed={isConfirmed}
+          onConfirm={(c) => setConfirmedModel(c ? staged.model : null)}
+        />
+      )}
+
+      <TerminalSettingRow
+        label="Starting effort"
+        labelId="platform-terminal-antigravity-effort-label"
+        audit={
+          !staged
+            ? "Saved together with the model: pick a model to choose an effort."
+            : levels.length > 0
+              ? "Saved together with the model."
+              : `${antigravityModelLabel(staged.model)} sets its own effort.`
+        }
+      >
+        <EffortSegmentedControl
+          agent="antigravity"
+          value={effort}
+          disabled={saving}
+          levelsDisabled={!staged}
+          availableLevels={levels}
+          onChange={(next) => isAntigravityEffort(next) && staged && setStaged({ ...staged, effort: next })}
+          groupLabel="Antigravity starting effort, site default"
+          defaultOption={{ label: "Not set", subLabel: "with model", disabled: !!staged, onSelect: () => setStaged(null) }}
+        />
+      </TerminalSettingRow>
+
+      <TerminalCardFooter
+        whyId="platform-terminal-antigravity-save-why"
+        isDirty={isDirty}
+        hint={
+          blocked
+            ? "Fix the model name to enable Save."
+            : isNovel && !isConfirmed
+              ? "Confirm the checkbox above to enable Save."
+              : null
+        }
+        saving={saving}
+        saveDisabled={saveDisabled}
+        onCancel={handleCancel}
+        onSave={handleSave}
+      />
+    </TerminalSettingsCard>
+  );
+}
+
+/**
+ * The whole Platform tab: one tab per agent, its tier card on top and its
+ * session card below, matching the Settings screen. Every card stays mounted,
+ * so unsaved changes survive a tab switch and show as a dot on the tab.
+ */
+export function AdminPlatformSettings({ isSuperAdmin }: { isSuperAdmin: boolean }) {
+  const [agent, setAgent] = useState<AgentKind>("claude");
+  const [dirtyTiers, setDirtyTiers] = useState("");
+  const [dirtySessions, setDirtySessions] = useState<Partial<Record<AgentKind, boolean>>>({});
+
+  // Stable per agent: the cards report from an effect.
+  const report = useCallback((kind: AgentKind, isDirty: boolean) => {
+    setDirtySessions((prev) => (prev[kind] === isDirty ? prev : { ...prev, [kind]: isDirty }));
+  }, []);
+  const reportClaude = useCallback((isDirty: boolean) => report("claude", isDirty), [report]);
+  const reportCodex = useCallback((isDirty: boolean) => report("codex", isDirty), [report]);
+  const reportAntigravity = useCallback((isDirty: boolean) => report("antigravity", isDirty), [report]);
+
+  if (!isSuperAdmin) return <PlatformAccessDenied />;
+
+  const unsaved = (kind: AgentKind) => dirtyTiers.split(",").includes(kind) || dirtySessions[kind];
+
+  return (
+    <Tabs value={agent} onValueChange={(value) => setAgent(value as AgentKind)} className="gap-6">
+      <TabsList aria-label="Agent" className="w-full max-w-[480px]">
+        {AGENT_KINDS.map((kind) => (
+          <TabsTrigger key={kind} value={kind}>
+            {AGENT_NAMES[kind]}
+            {unsaved(kind) && (
+              <span
+                role="img"
+                aria-label="Unsaved changes"
+                title="Unsaved changes"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+              />
+            )}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      <TabsContent value={agent} className="space-y-6">
+        <AdminPlatformDashboard isSuperAdmin agent={agent} onDirtyChange={setDirtyTiers} />
+        <div hidden={agent !== "claude"}>
+          <AdminClaudeTerminalCard isSuperAdmin onDirtyChange={reportClaude} />
+        </div>
+        <div hidden={agent !== "codex"}>
+          <AdminCodexTerminalCard isSuperAdmin onDirtyChange={reportCodex} />
+        </div>
+        <div hidden={agent !== "antigravity"}>
+          <AdminAntigravityTerminalCard isSuperAdmin onDirtyChange={reportAntigravity} />
+        </div>
+      </TabsContent>
+    </Tabs>
   );
 }

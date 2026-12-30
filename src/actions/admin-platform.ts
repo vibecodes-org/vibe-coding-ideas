@@ -18,6 +18,12 @@ import {
   type AgentAwarePlatformModelDefaults,
 } from "@/lib/platform-model-defaults";
 import {
+  ANTIGRAVITY_EFFORT_LEVELS,
+  ANTIGRAVITY_TIER_MODELS,
+  antigravityEffortsFor,
+  validateAntigravityPair,
+} from "@/lib/antigravity-models";
+import {
   getPlatformTerminalModelDefault,
   isValidPlatformTerminalModelDefault,
   TERMINAL_MODEL_DEFAULT_KEY,
@@ -33,7 +39,12 @@ import {
   TERMINAL_AUTO_COMPACT_DEFAULT_KEYS,
 } from "@/lib/terminal/platform-terminal-auto-compact";
 import { isAutoCompactStep, type AutoCompactAgent } from "@/lib/terminal/auto-compact";
-import { validateTerminalModelValue } from "@/lib/terminal/model-resolution";
+import { validateTerminalModelValue, type TerminalAntigravityModelPair } from "@/lib/terminal/model-resolution";
+import {
+  getPlatformTerminalAntigravityModelDefault,
+  isValidPlatformTerminalAntigravityModelDefault,
+  TERMINAL_ANTIGRAVITY_MODEL_DEFAULT_KEY,
+} from "@/lib/terminal/platform-terminal-antigravity-model";
 import { validateCodexModelValue } from "@/lib/codex-models";
 import {
   getPlatformTerminalCodexModelDefault,
@@ -168,15 +179,29 @@ const codexTierEntryInputSchema = z.object({
   effort: z.enum(CODEX_EFFORT_LEVELS),
 });
 
+const antigravityTierEntryInputSchema = z
+  .object({ model: z.enum(ANTIGRAVITY_TIER_MODELS as [string, ...string[]]), effort: z.enum(ANTIGRAVITY_EFFORT_LEVELS) })
+  .refine((entry) => antigravityEffortsFor(entry.model).includes(entry.effort), {
+    message: "That Antigravity model doesn't have that effort",
+    path: ["effort"],
+  });
+
+const tierInputSchema = z.object({
+  claude: claudeTierEntryInputSchema,
+  codex: codexTierEntryInputSchema,
+  antigravity: antigravityTierEntryInputSchema,
+});
+
 const agentAwarePlatformModelDefaultsInputSchema = z.object({
   defaults: z.object({
-    frontier: z.object({ claude: claudeTierEntryInputSchema, codex: codexTierEntryInputSchema }),
-    standard: z.object({ claude: claudeTierEntryInputSchema, codex: codexTierEntryInputSchema }),
-    cheap: z.object({ claude: claudeTierEntryInputSchema, codex: codexTierEntryInputSchema }),
+    frontier: tierInputSchema,
+    standard: tierInputSchema,
+    cheap: tierInputSchema,
   }),
   fallback: z.object({
     claude: z.record(z.string(), z.string().trim().min(1).max(100)),
     codex: z.record(z.string(), z.string().trim().min(1).max(100)),
+    antigravity: z.record(z.string(), z.enum(ANTIGRAVITY_TIER_MODELS as [string, ...string[]])),
   }),
 });
 
@@ -565,6 +590,71 @@ export async function updatePlatformTerminalCodexModelDefault(
   if (error) {
     logger.error("Failed to save platform Codex terminal default", { error: error.message, userId });
     throw new Error("Failed to save the Codex terminal starting model — try again");
+  }
+  return saved;
+}
+
+export type PlatformTerminalAntigravityModelAudit = {
+  value: TerminalAntigravityModelPair | null;
+  updatedBy: { id: string; full_name: string | null } | null;
+  updatedAt: string | null;
+};
+
+/** Public read used by Settings and session launch resolution. */
+export async function getPlatformTerminalAntigravityModelDefaultAction(): Promise<TerminalAntigravityModelPair | null> {
+  const supabase = await createClient();
+  return getPlatformTerminalAntigravityModelDefault(supabase);
+}
+
+export async function getPlatformTerminalAntigravityModelDefaultForAdmin(): Promise<PlatformTerminalAntigravityModelAudit> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("platform_settings")
+    .select("value, updated_at, updated_by:users!platform_settings_updated_by_fkey(id, full_name)")
+    .eq("key", TERMINAL_ANTIGRAVITY_MODEL_DEFAULT_KEY)
+    .maybeSingle();
+
+  // Unreadable must not look like "not set": the screen would offer to overwrite it.
+  if (error) {
+    logger.error("Failed to read platform Antigravity terminal default", { error: error.message });
+    throw new Error("Failed to load the Antigravity terminal starting model — try again");
+  }
+  if (!data) return { value: null, updatedBy: null, updatedAt: null };
+  const updatedBy = Array.isArray(data.updated_by) ? data.updated_by[0] ?? null : data.updated_by ?? null;
+  return {
+    value: isValidPlatformTerminalAntigravityModelDefault(data.value) ? data.value : null,
+    updatedBy,
+    updatedAt: data.updated_at,
+  };
+}
+
+/** Saves model and effort as one JSON value so launch resolution never mixes sources. */
+export async function updatePlatformTerminalAntigravityModelDefault(
+  value: TerminalAntigravityModelPair | null
+): Promise<TerminalAntigravityModelPair | null> {
+  const { supabase, userId } = await requireSuperAdmin();
+  if (value === null) {
+    const { error } = await supabase.from("platform_settings").delete().eq("key", TERMINAL_ANTIGRAVITY_MODEL_DEFAULT_KEY);
+    if (error) {
+      logger.error("Failed to clear platform Antigravity terminal default", { error: error.message, userId });
+      throw new Error("Failed to clear the Antigravity terminal starting model — try again");
+    }
+    return null;
+  }
+
+  const saved = { model: value.model.trim(), effort: value.effort };
+  const validation = validateAntigravityPair(saved.model, saved.effort);
+  if (!validation.ok) throw new Error(validation.reason);
+
+  const { error } = await supabase.from("platform_settings").upsert({
+    key: TERMINAL_ANTIGRAVITY_MODEL_DEFAULT_KEY,
+    value: saved,
+    updated_by: userId,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) {
+    logger.error("Failed to save platform Antigravity terminal default", { error: error.message, userId });
+    throw new Error("Failed to save the Antigravity terminal starting model — try again");
   }
   return saved;
 }

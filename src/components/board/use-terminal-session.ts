@@ -37,7 +37,7 @@
 // src/lib/terminal/connection.ts — UNCHANGED, not touched by this refactor.
 
 import "@xterm/xterm/css/xterm.css";
-import { useCallback, useEffect, useReducer, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 import { toast } from "sonner";
 import { usePostHog } from "posthog-js/react";
 import { logger } from "@/lib/logger";
@@ -90,6 +90,7 @@ import {
   parseBridgeVersionHost,
   parseBridgeVersionConv,
   parseBridgeVersionE2ee,
+  parseBridgeVersionDropped,
   relayBaseUrl,
   shouldDeclareAfterProbe,
   shouldDeclareLinkSilent,
@@ -132,6 +133,12 @@ import {
 } from "@/lib/terminal/platform";
 import { isBrowserPaired, markBrowserPaired, resolveFirstRunEntry } from "@/lib/terminal/paired-flag";
 import { addMachineIdentity, getMachineIdentities } from "@/lib/terminal/machine-identity";
+import {
+  copyIsElsewhere,
+  helperIsTooOldForAgentExtras,
+  olderHelperNotices,
+  type LaunchAsks,
+} from "@/lib/terminal/helper-extras-notice";
 import { type LaunchPhase, nextLaunchPhaseOnTimeout } from "@/lib/terminal/first-run-flow";
 import { consumeRecentHelperIdleQuit } from "@/lib/terminal/helper-relaunch-signal";
 import {
@@ -638,6 +645,8 @@ export interface UseTerminalSessionResult {
    * helper-version.ts) to decide whether to show the update notice.
    */
   helperVersion: string | null;
+  /** Card ea6519ad: what an older helper app left out of this launch, one line each. */
+  leftOutNotices?: string[];
   /**
    * Terminal P2 (E2EE) — Phase A "not encrypted yet" signal (design doc,
    * Nick's binding decision 1: no persistent lock icon — this is the ONLY
@@ -814,9 +823,9 @@ export function useTerminalSession(
   /**
    * Task 5c8969cc (Nick, 10 Oct 2026): the launch this tab last fired asked
    * for Remote Control — set when its link actually opens, with the time of
-   * Claude's first PTY output. Feeds `remoteControlEarlyExit`, the one-line
+   * the agent's first PTY output. Feeds `remoteControlEarlyExit`, the one-line
    * hint on the "Session ended" panel when such a launch stops straight away
-   * (live check V3: an old Claude Code's "unknown option" error is hidden
+   * (live check V3: an old agent's "unknown option" error is hidden
    * under the ended overlay). Reset by connect() and attachToExisting.
    */
   const rcLaunchRef = useRef<{ sessionId: string; firstOutputAt: number | null } | null>(null);
@@ -875,6 +884,10 @@ export function useTerminalSession(
   // pre-2a helper, which never sends one at all; the dock treats that identically
   // to "known stale" (src/lib/terminal/helper-version.ts).
   const [helperVersion, setHelperVersion] = useState<string | null>(null);
+  // Card ea6519ad: what the last launch link asked this Mac's helper to do, so
+  // an older helper's silent gaps can be said out loud.
+  const [launchAsks, setLaunchAsks] = useState<LaunchAsks | null>(null);
+  const [copyElsewhere, setCopyElsewhere] = useState<{ sid: string; value: boolean } | null>(null);
   // Terminal P2 (E2EE): true once the CURRENT attach's bridge has announced
   // `e2ee:true` on its bridge-version frame. Reset to false at the start of
   // every openBrowserLeg() attach (see that function).
@@ -1834,7 +1847,7 @@ export function useTerminalSession(
         }
         // Task 5c8969cc: Remote Control only lasts one run of claude, so a
         // resume asks for it again (gated by REMOTE_CONTROL_APPLIES_TO_RESUME).
-        const resumeRc = remoteControlForLaunch({ requested: opts?.remoteControl === true, agent, isResume: true });
+        const resumeRc = remoteControlForLaunch({ requested: opts?.remoteControl === true, isResume: true });
         let link: string;
         try {
           link = buildLaunchDeepLink({
@@ -1873,7 +1886,18 @@ export function useTerminalSession(
           urlChars: link.length,
         });
         if (!openLaunchLinkAndArmTimeout(link)) setLaunchPhase("helper-timeout");
-        else rcLaunchRef.current = resumeRc === true ? { sessionId, firstOutputAt: null } : null;
+        else {
+          rcLaunchRef.current = resumeRc === true ? { sessionId, firstOutputAt: null } : null;
+          // A resume never asks for a copy or auto mode.
+          setLaunchAsks({
+            sid: sessionId,
+            agent: agent === "codex" || agent === "antigravity" ? agent : "claude",
+            copy: false,
+            auto: false,
+            remoteControl: resumeRc === true,
+            model: false,
+          });
+        }
         return;
       }
 
@@ -1894,11 +1918,7 @@ export function useTerminalSession(
 
       // Task 5c8969cc: computed once — the link and the early-exit tracking
       // below must agree on whether this launch asked for Remote Control.
-      const freshRc = remoteControlForLaunch({
-        requested: opts?.remoteControl === true,
-        agent: promptPartsRef.current?.agent,
-        isResume: false,
-      });
+      const freshRc = remoteControlForLaunch({ requested: opts?.remoteControl === true, isResume: false });
       let link: string;
       let urlChars = 0;
       let hasCwd = false;
@@ -1997,7 +2017,7 @@ export function useTerminalSession(
               // the launch button/chooser built). Absent/"claude" is dropped
               // entirely by buildLaunchDeepLink (byte-identical link, AC-1).
               agent: (promptPartsRef.current?.agent === "codex" || promptPartsRef.current?.agent === "antigravity" ? promptPartsRef.current?.agent : undefined),
-              // Task 5c8969cc: never Codex; off = field omitted (byte-identical).
+              // Task 5c8969cc: off = field omitted (byte-identical).
               remoteControl: freshRc,
             }),
         });
@@ -2070,7 +2090,18 @@ export function useTerminalSession(
         helperTokenDroppedForBudget,
       });
       if (!openLaunchLinkAndArmTimeout(link)) setLaunchPhase("helper-timeout");
-      else rcLaunchRef.current = freshRc === true ? { sessionId, firstOutputAt: null } : null;
+      else {
+        rcLaunchRef.current = freshRc === true ? { sessionId, firstOutputAt: null } : null;
+        const launched = promptPartsRef.current?.agent;
+        setLaunchAsks({
+          sid: sessionId,
+          agent: launched === "codex" || launched === "antigravity" ? launched : "claude",
+          copy: opts?.isolate === true,
+          auto: opts?.permissionMode === "auto",
+          remoteControl: freshRc === true,
+          model: !!opts?.model,
+        });
+      }
     },
     [resolveLaunchPromptParts, openLaunchLinkAndArmTimeout, currentLaunchDims],
   );
@@ -2273,6 +2304,8 @@ export function useTerminalSession(
               setHelperVersion(v);
               helperVersionRef.current = v;
             }
+            // Card ea6519ad: auto mode the installed program can't do was left out.
+            if (parseBridgeVersionDropped(ev.data).includes("auto")) setAutoAccept(false);
             // Machine identity (Nick's sign-off change 2): the SAME frame
             // optionally carries the bridge's hostname. Recorded once per
             // session (see machineIdentityAnnouncedSidRef's doc) — (1) ADDED
@@ -2850,6 +2883,7 @@ export function useTerminalSession(
     redrawOnConnectedRef.current = false;
     setHelperVersion(null);
     helperVersionRef.current = null;
+    setLaunchAsks(null);
     dispatch({ type: "connect" });
 
     // Hook-initiated launch (no payload carried from the launch button, which
@@ -3035,7 +3069,11 @@ export function useTerminalSession(
     // "auto" or omits the field entirely (see session/route.ts) — no
     // further validation needed here, but the exact-literal check stays as
     // defense in depth against a future response shape drifting.
-    setAutoAccept(data.permissionMode === "auto");
+    // A resumed conversation is launched without the auto flag (the bridge only
+    // passes it on a fresh start), so it gets no Auto mode badge.
+    setAutoAccept(
+      data.permissionMode === "auto" && !promptPartsRef.current?.resume && !promptPartsRef.current?.resumeId,
+    );
 
     // Same-machine: hand the bridge token to the local helper via the deep link.
     if (autoLaunch)
@@ -3686,12 +3724,61 @@ export function useTerminalSession(
       .catch(() => toast.error("Couldn't copy the command"));
   }, [pair]);
 
+  // "Sharing the folder" isn't true when the other session is on another Mac,
+  // so ask the registry before saying it. Unanswered = say nothing yet.
+  const checkCopySid =
+    launchAsks?.copy && helperIsTooOldForAgentExtras(helperVersion) ? launchAsks.sid : null;
+  useEffect(() => {
+    if (!checkCopySid) return;
+    let cancelled = false;
+    void (async () => {
+      let value = false;
+      try {
+        const res = await fetch("/api/terminal/session/list");
+        if (!res.ok) throw new Error(`list answered ${res.status}`);
+        const body = (await res.json()) as { sessions?: Parameters<typeof copyIsElsewhere>[0] };
+        value = copyIsElsewhere(body.sessions ?? [], {
+          sid: checkCopySid,
+          ideaId,
+          myMachines: getMachineIdentities(),
+        });
+      } catch (err) {
+        // Can't tell: warn about the shared folder rather than stay quiet.
+        logger.warn("Terminal copy notice: couldn't read the session list", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      if (!cancelled) setCopyElsewhere({ sid: checkCopySid, value });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [checkCopySid, ideaId]);
+  const leftOutNotices = useMemo(
+    () =>
+      launchAsks && launchAsks.sid === pair?.sessionId
+        ? olderHelperNotices(launchAsks, helperVersion, {
+            copyElsewhere: copyElsewhere?.sid === launchAsks.sid ? copyElsewhere.value : true,
+          })
+        : [],
+    [launchAsks, pair?.sessionId, helperVersion, copyElsewhere],
+  );
+
+  // An older Mac app leaves auto mode out without saying so in its hello.
+  const autoLeftOutByHelper =
+    launchAsks !== null &&
+    launchAsks.sid === pair?.sessionId &&
+    launchAsks.auto &&
+    launchAsks.agent !== "claude" &&
+    helperIsTooOldForAgentExtras(helperVersion);
+
   return {
     state,
     launchPhase,
     peerDegraded,
     longWait,
     helperVersion,
+    leftOutNotices,
     // Terminal P2 (E2EE) — Phase A "not encrypted yet" signal (design doc,
     // Nick's binding decision 1: NO persistent lock icon — this is true ONLY
     // while connected, this session has a key, and the bridge hasn't (yet,
@@ -3712,7 +3799,7 @@ export function useTerminalSession(
     canCarryOn: helperCanCarryOn(helperVersion) && !readOnly,
     claudeSessionId,
     readOnly,
-    autoAccept,
+    autoAccept: autoAccept && !autoLeftOutByHelper,
     // Task 5c8969cc — show the "stopped straight away" line on the ended panel.
     remoteControlEarlyExit,
     setupAction,

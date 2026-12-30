@@ -14,10 +14,14 @@
 // the prompt positionally and inherits its cwd from the spawning process —
 // identical mechanism to Claude's, which is why the bridge's existing
 // "prompt as one argv element" / "cwd via PTY spawn opts" plumbing needs no
-// change. What does NOT carry over: pre-assigned session ids, worktree
-// isolation, the auto-accept flag and Remote Control — none of those are ever safe to forward
-// to Codex (they're either meaningless or actively wrong), so this resolver
-// refuses to emit them regardless of what the caller passes in (AC-3).
+// change. What does NOT carry over: pre-assigned session ids and Claude's own
+// flags (`--model`, `--permission-mode`, `--worktree`, `--remote-control`) —
+// none of those is ever forwarded to Codex, whatever the caller passes (AC-3).
+// Card ea6519ad: Codex and Antigravity have their own auto mode flag
+// (`--approve-for-me`, `--mode auto`), added on a fresh session only. Separate
+// copies are made by the bridge (session-copy.js), and Codex's Remote Control
+// comes from the shared Codex server (codex-server.js), so neither is a flag in
+// the Codex command.
 //
 // MODEL (FR-4, agent-aware model tiers): a FRESH Codex launch MAY open on a
 // chosen Codex model + reasoning effort via `codex -m <model> -c
@@ -31,6 +35,7 @@
 // metacharacters, so they ride as their own argv elements exactly like
 // Claude's `--model` (AC-8: one element per value, fixed `codex` binary).
 
+import { isAntigravityEffort, validateAntigravityModelValue } from "@/lib/antigravity-models";
 import { validateCodexModelValue, validateReasoningEffort } from "@/lib/codex-models";
 import { CLAUDE_EFFORT_LEVELS } from "@/lib/platform-model-defaults";
 
@@ -89,20 +94,24 @@ export interface AgentLaunchOptions {
    * one without the other emits neither.
    */
   codexEffort?: string | null;
-  /** Claude-only. Same posture as `model`. */
+  /**
+   * Auto mode, only the literal "auto", on a fresh session only: each agent gets
+   * its own flag (card ea6519ad). Never emitted on a resume.
+   */
   permissionMode?: string | null;
   /**
-   * Claude-only (native `--worktree`). Same posture as `model`. Codex has no
-   * isolation flag (FR-9) — a second concurrent session just shares the
-   * folder, warned about elsewhere, never enforced here.
+   * Claude-only (native `--worktree`). Same posture as `model`. Codex and
+   * Antigravity have no such flag: the bridge makes their copy and starts them
+   * in it (card ea6519ad).
    */
   worktree?: boolean;
   /**
-   * Claude-only; never emitted for Codex (task 5c8969cc). Inserts the fixed
-   * literal `--remote-control` immediately after `claude` on the fresh,
-   * `--resume` and `--continue` branches — the flag's name argument is
-   * optional, so anywhere later the bootstrap prompt would be read as the
-   * session name. Strict `=== true`.
+   * Claude and Antigravity (tasks 5c8969cc, ea6519ad); never in the Codex
+   * command. Claude: the fixed literal `--remote-control` immediately after
+   * `claude` on the fresh, `--resume` and `--continue` branches — the flag's
+   * name argument is optional, so anywhere later the bootstrap prompt would be
+   * read as the session name. Antigravity: the same literal as `tail`, after
+   * the starting prompt. Strict `=== true`.
    */
   remoteControl?: boolean;
   /**
@@ -119,6 +128,10 @@ export interface AgentLaunchOptions {
    * session id (§2.2), so a fresh Codex launch's `conv` is always null.
    */
   mintId: () => string;
+  /** Antigravity-only: the model for a fresh session (`agy --model <model>`). */
+  antigravityModel?: string | null;
+  /** Antigravity-only: its effort. Absent for a model that sets its own. */
+  antigravityEffort?: string | null;
 }
 
 export interface ResolvedAgentLaunch {
@@ -132,6 +145,8 @@ export interface ResolvedAgentLaunch {
   cmd: string;
   /** The conversation id to announce upstream, or null when none is known. */
   conv: string | null;
+  /** Arguments that must come after the starting prompt; absent when none. */
+  tail?: string[];
 }
 
 /**
@@ -153,6 +168,17 @@ function codexModelFlags(
   return ` -m ${model} -c model_reasoning_effort=${effort}`;
 }
 
+/** ` --model <model> [--effort <effort>]` or "". A bad value drops both, never half a choice. */
+function antigravityModelFlags(
+  model: string | null | undefined,
+  effort: string | null | undefined
+): string {
+  if (!model || !validateAntigravityModelValue(model).ok) return "";
+  if (!effort) return ` --model ${model}`;
+  if (!isAntigravityEffort(effort)) return "";
+  return ` --model ${model} --effort ${effort}`;
+}
+
 /**
  * Resolve the command to spawn for a launch, agent-aware. See the file header
  * for what does and doesn't carry over to Codex. Claude's own branching is
@@ -169,16 +195,19 @@ export function resolveAgentLaunch(opts: AgentLaunchOptions): ResolvedAgentLaunc
   if (agent === "antigravity") {
     // Antigravity (`agy`): only explicit resume shapes; the starting prompt,
     // --add-dir and --settings are added by the bridge (session-agents.js).
-    // None of the Claude-only options are ever read.
-    if (resumeId) return { cmd: `agy --conversation ${resumeId}`, conv: resumeId };
-    if (resume) return { cmd: "agy -c", conv: null };
-    return { cmd: "agy", conv: null };
+    // Claude's model, effort and worktree options are never read.
+    const rc = opts.remoteControl === true ? { tail: ["--remote-control"] } : {};
+    if (resumeId) return { cmd: `agy --conversation ${resumeId}`, conv: resumeId, ...rc };
+    if (resume) return { cmd: "agy -c", conv: null, ...rc };
+    const auto = permissionMode === "auto" ? " --mode auto" : "";
+    const modelFlags = antigravityModelFlags(opts.antigravityModel, opts.antigravityEffort);
+    return { cmd: `agy${modelFlags}${auto}`, conv: null, ...rc };
   }
 
   if (agent === "codex") {
     // Never emit the Claude-only --model / --permission-mode / --session-id /
-    // --worktree / --remote-control for Codex, no matter what the caller passed in — AC-3. They
-    // aren't read past this point. (The Codex-native model rides codexModel.)
+    // --worktree / --remote-control for Codex, no matter what the caller passed in — AC-3.
+    // (The Codex-native model rides codexModel; auto mode is Codex's own flag.)
     if (resumeId) return { cmd: `codex resume ${resumeId}`, conv: resumeId };
     if (resume) return { cmd: "codex resume --last", conv: null };
     // Fresh Codex launch: no pre-assignable session id (§2.2) — conv is
@@ -186,7 +215,8 @@ export function resolveAgentLaunch(opts: AgentLaunchOptions): ResolvedAgentLaunc
     // FR-4: open on the chosen Codex model + effort, but ONLY when BOTH pass
     // the shell-safe validators — otherwise drop both and launch bare `codex`.
     const modelFlags = codexModelFlags(opts.codexModel, opts.codexEffort);
-    return { cmd: `codex${modelFlags}`, conv: null };
+    const auto = permissionMode === "auto" ? " --approve-for-me" : "";
+    return { cmd: `codex${modelFlags}${auto}`, conv: null };
   }
 
   // Claude — unchanged from resolveClaudeLaunch's four branches.

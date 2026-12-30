@@ -23,6 +23,7 @@
  * "asked not to." Mirrors model-tier-settings.tsx's `__platform_default__`
  * sentinel one level up (Radix Select can't hold `""` as an item value).
  */
+import { validateAntigravityPair } from "@/lib/antigravity-models";
 import { replaceRetiredCodexModel } from "@/lib/retired-codex-models";
 import { EFFORT_LABELS, isClaudeEffort } from "./claude-effort";
 
@@ -94,6 +95,42 @@ export function resolveEffectiveTerminalCodexModelWithSource({
       pair: { model: replaceRetiredCodexModel(fallbackPair.model), effort: fallbackPair.effort },
       source: "fallback",
     };
+  }
+  return { pair: undefined, source: "fallback" };
+}
+
+/** Antigravity's override: a model and its effort, or no effort for a model that sets its own. */
+export interface TerminalAntigravityModelPair {
+  model: string;
+  effort: string | null;
+}
+
+export interface ResolvedTerminalAntigravityModel {
+  pair: TerminalAntigravityModelPair | undefined;
+  source: TerminalCodexModelSource;
+}
+
+/** Same precedence as Codex: the person's pair, else the site's, else the
+ *  Standard level's. A bad or half-saved pair counts as not set. */
+export function resolveEffectiveTerminalAntigravityModelWithSource({
+  userModel,
+  userEffort,
+  platformPair,
+  fallbackPair,
+}: {
+  userModel: string | null | undefined;
+  userEffort: string | null | undefined;
+  platformPair: TerminalAntigravityModelPair | null | undefined;
+  fallbackPair: TerminalAntigravityModelPair;
+}): ResolvedTerminalAntigravityModel {
+  if (userModel === MACHINE_DEFAULT_TERMINAL_MODEL) return { pair: undefined, source: "machine" };
+  const candidates = [
+    { model: userModel, effort: userEffort ?? null, source: "user" },
+    { model: platformPair?.model, effort: platformPair?.effort ?? null, source: "platform" },
+    { model: fallbackPair.model, effort: fallbackPair.effort, source: "fallback" },
+  ] as const;
+  for (const { model, effort, source } of candidates) {
+    if (model && validateAntigravityPair(model, effort).ok) return { pair: { model, effort }, source };
   }
   return { pair: undefined, source: "fallback" };
 }

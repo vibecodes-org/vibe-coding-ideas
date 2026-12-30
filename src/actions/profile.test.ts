@@ -264,6 +264,27 @@ describe("updateAgentAwareModelTierMap", () => {
     ).rejects.toThrow();
   });
 
+  it("accepts a valid Antigravity override on a level", async () => {
+    mockSupabase.from.mockImplementation(() => ({
+      update: () => ({ eq: () => Promise.resolve({ error: null }) }),
+    }));
+
+    await expect(
+      updateAgentAwareModelTierMap({ cheap: { antigravity: { model: "gemini-helium", effort: "low" } } })
+    ).resolves.toEqual({ cheap: { antigravity: { model: "gemini-helium", effort: "low" } } });
+  });
+
+  it.each([
+    ["claude-opus-5-5", "high", /\(Antigravity\) must be one of: Gemini Neon/],
+    ["gemini-4-carbon", "xhigh", /Gemini Carbon has no X-High/],
+    ["gemini-4-neon", undefined, /Choose a reasoning effort for Gemini Neon — Cheap \(Antigravity\)/],
+  ])("rejects an Antigravity level of %s at %s", async (model, effort, message) => {
+    await expect(
+      updateAgentAwareModelTierMap({ cheap: { antigravity: { model, effort: effort as never } } })
+    ).rejects.toThrow(message);
+    expect(mockSupabase.from).not.toHaveBeenCalled();
+  });
+
   it("rejects a non-object payload", async () => {
     await expect(updateAgentAwareModelTierMap("opus" as never)).rejects.toThrow("Invalid model tier map");
     await expect(updateAgentAwareModelTierMap(null as never)).rejects.toThrow("Invalid model tier map");
@@ -464,6 +485,8 @@ describe("updateTerminalPreferences", () => {
       terminalModel: "opus",
       terminalCodexModel: "gpt-6-astra",
       terminalCodexEffort: "high",
+      terminalAntigravityModel: "gemini-4-neon",
+      terminalAntigravityEffort: "xhigh",
       terminalEffort: "xhigh",
       terminalAutoCompact: 300_000,
       terminalCodexAutoCompact: 150_000,
@@ -476,6 +499,8 @@ describe("updateTerminalPreferences", () => {
       terminal_model: "opus",
       terminal_codex_model: "gpt-6-astra",
       terminal_codex_effort: "high",
+      terminal_antigravity_model: "gemini-4-neon",
+      terminal_antigravity_effort: "xhigh",
       terminal_effort: "xhigh",
       terminal_auto_compact: 300_000,
       terminal_codex_auto_compact: 150_000,
@@ -492,6 +517,8 @@ describe("updateTerminalPreferences", () => {
       terminalModel: null,
       terminalCodexModel: "gpt-6-astra",
       terminalCodexEffort: null,
+      terminalAntigravityModel: null,
+      terminalAntigravityEffort: null,
       terminalEffort: null,
       terminalAutoCompact: null,
       terminalCodexAutoCompact: null,
@@ -501,10 +528,60 @@ describe("updateTerminalPreferences", () => {
     expect(mockSupabase.from).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["machine default with an effort", "__machine_default__", "high"],
+    ["an effort with no model", null, "high"],
+    ["a model with no effort", "gemini-4-neon", null],
+    ["an effort the model doesn't have", "gemini-4-carbon", "xhigh"],
+    ["a name that reads as an option", "--dangerously-skip-permissions", "high"],
+  ])("rejects an Antigravity starting model: %s", async (_name, model, effort) => {
+    await expect(updateTerminalPreferences({
+      agentAwareModelTierMap: {}, terminalModel: null, terminalCodexModel: null, terminalCodexEffort: null, terminalEffort: null, terminalAutoCompact: null, terminalCodexAutoCompact: null, terminalAutoAccept: false, terminalRemoteControl: false,
+      terminalAntigravityModel: model, terminalAntigravityEffort: effort,
+    })).rejects.toThrow();
+    expect(mockSupabase.from).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["My machine's default", "__machine_default__", null],
+    ["a model that sets its own effort", "gemini-pro-orchestrator", null],
+  ])("saves an Antigravity starting model: %s", async (_name, model, effort) => {
+    let updatedWith: unknown;
+    mockSupabase.from.mockImplementation(() => ({
+      update: (data: unknown) => {
+        updatedWith = data;
+        return { eq: () => Promise.resolve({ error: null }) };
+      },
+    }));
+    await updateTerminalPreferences({
+      agentAwareModelTierMap: {}, terminalModel: null, terminalCodexModel: null, terminalCodexEffort: null, terminalEffort: null, terminalAutoCompact: null, terminalCodexAutoCompact: null, terminalAutoAccept: false, terminalRemoteControl: false,
+      terminalAntigravityModel: model, terminalAntigravityEffort: effort,
+    });
+    expect(updatedWith).toMatchObject({ terminal_antigravity_model: model, terminal_antigravity_effort: effort });
+  });
+
+  it("keeps an Antigravity level saved with the whole dialog", async () => {
+    let updatedWith: unknown;
+    mockSupabase.from.mockImplementation(() => ({
+      update: (data: unknown) => {
+        updatedWith = data;
+        return { eq: () => Promise.resolve({ error: null }) };
+      },
+    }));
+    await updateTerminalPreferences({
+      terminalModel: null, terminalCodexModel: null, terminalCodexEffort: null, terminalEffort: null, terminalAutoCompact: null, terminalCodexAutoCompact: null, terminalAutoAccept: false, terminalRemoteControl: false,
+      terminalAntigravityModel: null, terminalAntigravityEffort: null,
+      agentAwareModelTierMap: { frontier: { antigravity: { model: "gemini-4-neon", effort: "xhigh" } } },
+    });
+    expect(updatedWith).toMatchObject({
+      model_tier_map: { frontier: { antigravity: { model: "gemini-4-neon", effort: "xhigh" } } },
+    });
+  });
+
   it("rejects unauthenticated callers without writing another user's row", async () => {
     mockSupabase.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
     await expect(updateTerminalPreferences({
-      agentAwareModelTierMap: {}, terminalModel: null, terminalCodexModel: null, terminalCodexEffort: null, terminalEffort: null, terminalAutoCompact: null, terminalCodexAutoCompact: null, terminalAutoAccept: false, terminalRemoteControl: false,
+      agentAwareModelTierMap: {}, terminalModel: null, terminalCodexModel: null, terminalCodexEffort: null, terminalAntigravityModel: null, terminalAntigravityEffort: null, terminalEffort: null, terminalAutoCompact: null, terminalCodexAutoCompact: null, terminalAutoAccept: false, terminalRemoteControl: false,
     })).rejects.toThrow("Not authenticated");
     expect(mockSupabase.from).not.toHaveBeenCalled();
   });
@@ -512,7 +589,7 @@ describe("updateTerminalPreferences", () => {
   it("rejects a non-boolean terminalRemoteControl ('yes', undefined, 1) before any write (task 5c8969cc)", async () => {
     for (const terminalRemoteControl of ["yes", undefined, 1]) {
       await expect(updateTerminalPreferences({
-        agentAwareModelTierMap: {}, terminalModel: null, terminalCodexModel: null, terminalCodexEffort: null, terminalEffort: null, terminalAutoCompact: null, terminalCodexAutoCompact: null, terminalAutoAccept: false,
+        agentAwareModelTierMap: {}, terminalModel: null, terminalCodexModel: null, terminalCodexEffort: null, terminalAntigravityModel: null, terminalAntigravityEffort: null, terminalEffort: null, terminalAutoCompact: null, terminalCodexAutoCompact: null, terminalAutoAccept: false,
         terminalRemoteControl: terminalRemoteControl as unknown as boolean,
       })).rejects.toThrow("Invalid terminal preferences");
     }
@@ -526,6 +603,8 @@ describe("updateTerminalPreferences — Claude effort (task 18a37612)", () => {
     terminalModel: null,
     terminalCodexModel: null,
     terminalCodexEffort: null,
+    terminalAntigravityModel: null,
+    terminalAntigravityEffort: null,
     terminalAutoCompact: null,
     terminalCodexAutoCompact: null,
     terminalAutoAccept: false,
@@ -563,6 +642,8 @@ describe("updateTerminalPreferences — memory limits (task 5e654dd1)", () => {
     terminalModel: null,
     terminalCodexModel: null,
     terminalCodexEffort: null,
+    terminalAntigravityModel: null,
+    terminalAntigravityEffort: null,
     terminalEffort: null,
     terminalAutoAccept: false,
     terminalRemoteControl: false,

@@ -357,14 +357,15 @@ describe("buildLaunchDeepLink with remoteControl (task 5c8969cc)", () => {
     expect(base).not.toContain("remoteControl");
   });
 
-  it("is never emitted alongside agent=codex", () => {
+  it("rides a codex link too (card 1187: one switch for every agent)", () => {
     const url = buildLaunchDeepLink({ ...SAMPLE, agent: "codex", remoteControl: true });
     expect(url).toContain("agent=codex");
-    expect(url).not.toContain("remoteControl");
+    expect(url).toContain("&remoteControl=1");
+    expect(parseLaunchDeepLink(url)?.remoteControl).toBe(true);
   });
 
-  it("TS and shared builders produce the identical string (claude/codex x on/off, every param set)", () => {
-    for (const agent of ["claude", "codex"] as const) {
+  it("TS and shared builders produce the identical string (every agent x on/off, every param set)", () => {
+    for (const agent of ["claude", "codex", "antigravity"] as const) {
       for (const remoteControl of [true, false]) {
         const params = {
           ...SAMPLE,
@@ -723,5 +724,54 @@ describe("antigravity deep link", () => {
     expect(url).toContain("agent=antigravity");
     expect(parseLaunchDeepLink(url)).toEqual({ ...SAMPLE, agent: "antigravity" });
     expect(buildSharedLaunchDeepLink({ ...SAMPLE, agent: "antigravity" })).toBe(url);
+  });
+
+  // Card ea6519ad: Antigravity's own model, effort, auto mode and Remote Control.
+  it("carries each Antigravity effort level, auto mode and Remote Control, the same from both builders", () => {
+    for (const effort of ["low", "medium", "high", "xhigh"]) {
+      const params = {
+        ...SAMPLE,
+        agent: "antigravity" as const,
+        model: "gemini-4-neon",
+        effort,
+        permissionMode: "auto",
+        remoteControl: true,
+      };
+      const url = buildLaunchDeepLink(params);
+      expect(parseLaunchDeepLink(url)).toEqual(params);
+      expect(buildSharedLaunchDeepLink(params)).toBe(url);
+    }
+  });
+
+  it("never sends another agent's effort level on an Antigravity link", () => {
+    for (const effort of ["minimal", "max", "ultracode"]) {
+      const params = { ...SAMPLE, agent: "antigravity" as const, model: "gemini-4-neon", effort };
+      expect(buildLaunchDeepLink(params)).not.toContain("effort=");
+      expect(buildSharedLaunchDeepLink(params)).not.toContain("effort=");
+    }
+  });
+
+  it("an Antigravity launch with every option and a full prompt stays within the link limit", () => {
+    const { head, tail } = buildCompactBootstrapPromptParts({
+      appUrl: "https://vibecodes.co.uk",
+      ideaId: "22222222-3333-4444-5555-666666666666",
+      ideaTitle: "A reasonably long board title for a real project",
+      mode: "existing",
+      repoUrl: null,
+      taskId: "33333333-4444-5555-6666-777777777777",
+    });
+    const params = {
+      ...SAMPLE,
+      agent: "antigravity" as const,
+      model: "gemini-pro-orchestrator-neon",
+      effort: "xhigh",
+      permissionMode: "auto",
+      remoteControl: true,
+      worktree: true,
+      prompt: head + tail,
+    };
+    const url = buildLaunchDeepLink(params);
+    expect(url.length).toBeLessThanOrEqual(MAX_LAUNCH_URL_LENGTH);
+    expect(parseLaunchDeepLink(url)).toEqual(params);
   });
 });

@@ -23,7 +23,8 @@
 import { useTerminalOs } from "@/lib/terminal/use-terminal-os";
 import { useEffect } from "react";
 import { CircleAlert, Loader2, Lock, LockOpen, Power, Shield, ShieldAlert, Square, Undo2, Zap } from "lucide-react";
-import { AUTO_ACCEPT_BADGE_LABEL, AUTO_ACCEPT_BADGE_TITLE } from "@/lib/terminal/auto-accept-mode";
+import { AUTO_ACCEPT_BADGE_LABEL, autoAcceptBadgeTitle } from "@/lib/terminal/auto-accept-mode";
+import { agentSessionTitle } from "@/lib/terminal/agent-copy";
 import { e2eeCopyFor } from "@/lib/terminal/e2ee-copy";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -253,7 +254,7 @@ export function TerminalPopoutView({ payload, onSessionActions, onBringBack, bri
         {payload.agent === "codex" && (
           <span
             className="inline-flex flex-none items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] font-semibold text-zinc-300"
-            title="This session runs Codex (OpenAI). Permissions are Codex's own settings. The model and reasoning effort follow your Model Tiers for each workflow step; new sessions start on your Standard tier's Codex model."
+            title={agentSessionTitle("codex")}
             tabIndex={0}
           >
             Codex
@@ -262,7 +263,7 @@ export function TerminalPopoutView({ payload, onSessionActions, onBringBack, bri
         {payload.agent === "antigravity" && (
           <span
             className="inline-flex flex-none items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] font-semibold text-zinc-300"
-            title="This session runs Antigravity (Google). Model and permissions are Antigravity's own settings."
+            title={agentSessionTitle("antigravity")}
             tabIndex={0}
           >
             Antigravity
@@ -274,7 +275,7 @@ export function TerminalPopoutView({ payload, onSessionActions, onBringBack, bri
         {autoAccept && (
           <span
             className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/55 bg-amber-500/10 px-2 py-1 text-[11px] font-bold text-amber-300"
-            title={AUTO_ACCEPT_BADGE_TITLE}
+            title={autoAcceptBadgeTitle(payload.agent)}
           >
             <Zap className="h-3 w-3" /> {AUTO_ACCEPT_BADGE_LABEL}
           </span>

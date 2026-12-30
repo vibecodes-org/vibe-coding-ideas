@@ -475,3 +475,11 @@ test("sanitizeWorkspace drops a repo whose owner or name starts with '-' (it cou
   assert.equal(sanitizeWorkspace({ ...base, repo: { owner: "acme", name: "--upload-pack=x", cloneUrl: "u" } }).repo, null);
   assert.equal(sanitizeWorkspace({ ...base, repoFolderName: "-x", repo: null }).repoFolderName, null);
 });
+
+test("sanitizeWorkspace keeps the session's name, on one line and no longer than 80 characters", () => {
+  const base = { newFolderName: "x" };
+  assert.equal(sanitizeWorkspace({ ...base, label: " Fix\u001b[31m the\nlogin " }).label, "Fix [31m the login");
+  assert.equal(sanitizeWorkspace({ ...base, label: "a".repeat(200) }).label.length, 80);
+  assert.equal(sanitizeWorkspace(base).label, "");
+  assert.equal(sanitizeWorkspace({ ...base, label: 7 }).label, "");
+});

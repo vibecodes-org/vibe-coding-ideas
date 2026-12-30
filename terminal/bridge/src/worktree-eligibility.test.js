@@ -95,3 +95,8 @@ test("banner: every fallback reason yields one plain-English line ending in a bl
   assert.match(worktreeFallbackBanner("not-a-repo"), /isn't a git project/);
   assert.match(worktreeFallbackBanner("git-missing"), /git isn't installed/);
 });
+
+test("card 1187: a copy that couldn't be made says why", () => {
+  assert.match(worktreeFallbackBanner("symlinked"), /\.claude folder is a shortcut to somewhere else, so this session couldn't get its own/);
+  assert.match(worktreeFallbackBanner("copy-failed"), /the copy couldn't be made, so this session couldn't get its own/);
+});

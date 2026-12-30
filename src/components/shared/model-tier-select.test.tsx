@@ -82,6 +82,26 @@ describe("ModelTierBadge", () => {
   });
 });
 
+describe("ModelTierBadge - whose default the mismatch names (card 1187)", () => {
+  const tooltip = async (executedModel: string) => {
+    renderBadge({ tier: "frontier", executedModel, tierHonored: false });
+    fireEvent.focus(screen.getByLabelText(/not honored/i));
+    return (await screen.findByRole("tooltip")).textContent;
+  };
+
+  it("names Antigravity's default for a step Antigravity ran", async () => {
+    const text = await tooltip("gemini-helium-low");
+    expect(text).toContain("Gemini Neon");
+    expect(text).not.toContain("Opus");
+  });
+
+  it("names Codex's default for a step Codex ran", async () => {
+    const text = await tooltip("gpt-6-luna");
+    expect(text).toContain("defaults to gpt-6.2-astra");
+    expect(text).not.toContain("Opus");
+  });
+});
+
 describe("ModelTierBadge - step effort", () => {
   it("shows the level next to the tier only when the step has its own", () => {
     renderBadge({ tier: "frontier", effort: "high" });
@@ -108,6 +128,11 @@ describe("ModelTierSelect - Effort", () => {
     expect(screen.getByLabelText("Effort")).toHaveTextContent("Tier's own");
     expect(screen.getByText(/Frontier → Opus \(medium\) on Claude · gpt-6.2-astra \(high\) on Codex/)).toBeInTheDocument();
     expect(screen.queryByText(/set on this step/)).not.toBeInTheDocument();
+  });
+
+  it("names Antigravity's model in the help line too", () => {
+    render(<ModelTierSelect value="frontier" onChange={() => {}} effort={null} onEffortChange={() => {}} />);
+    expect(screen.getByText(/on Codex · Gemini Neon \(high\) on Antigravity/)).toBeInTheDocument();
   });
 
   it("shows the step's level and says it was set on the step", () => {

@@ -330,4 +330,12 @@ describe("buildStepPerformanceReport", () => {
     }));
     expect(r.templates[0].current[0].model).toBe("opus · high");
   });
+
+  it("names an Antigravity model once, without the effort on the end of its recorded id", () => {
+    const r = buildStepPerformanceReport(input({
+      steps: [step("r1", "Plan", { executed_model: "gemini-4-neon-high", reasoning_effort_used: "high" })],
+      runs: done("r1"),
+    }));
+    expect(r.templates[0].current[0].model).toBe("gemini-4-neon · high");
+  });
 });

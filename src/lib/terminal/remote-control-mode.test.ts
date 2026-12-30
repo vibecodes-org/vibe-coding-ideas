@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   REMOTE_CONTROL_APPLIES_TO_RESUME,
-  REMOTE_CONTROL_EARLY_EXIT_HINT,
+  remoteControlEarlyExitHint,
   REMOTE_CONTROL_EARLY_EXIT_MS,
   shouldShowRemoteControlEarlyExitHint,
   REMOTE_CONTROL_CHIP,
@@ -66,45 +66,50 @@ describe("terminalLaunchRemoteControlReminder", () => {
 });
 
 describe("remoteControlForLaunch", () => {
-  it("is true for a requested Claude launch, fresh or (while covered) resume", () => {
-    expect(remoteControlForLaunch({ requested: true, agent: "claude", isResume: false })).toBe(true);
-    expect(remoteControlForLaunch({ requested: true, agent: undefined, isResume: false })).toBe(true);
-    expect(remoteControlForLaunch({ requested: true, agent: null, isResume: true, appliesToResume: true })).toBe(true);
+  it("is true for a requested launch, fresh or (while covered) resume, whatever the agent", () => {
+    expect(remoteControlForLaunch({ requested: true, isResume: false })).toBe(true);
+    expect(remoteControlForLaunch({ requested: true, isResume: true, appliesToResume: true })).toBe(true);
   });
 
-  it("is undefined when not requested, for Codex, or for a resume that isn't covered", () => {
-    expect(remoteControlForLaunch({ requested: false, agent: "claude", isResume: false })).toBeUndefined();
-    expect(remoteControlForLaunch({ requested: true, agent: "codex", isResume: false })).toBeUndefined();
-    expect(remoteControlForLaunch({ requested: true, agent: "codex", isResume: true })).toBeUndefined();
-    expect(
-      remoteControlForLaunch({ requested: true, agent: "claude", isResume: true, appliesToResume: false }),
-    ).toBeUndefined();
-    expect(
-      remoteControlForLaunch({ requested: true, agent: "claude", isResume: false, appliesToResume: false }),
-    ).toBe(true);
+  it("is undefined when not requested, or for a resume that isn't covered", () => {
+    expect(remoteControlForLaunch({ requested: false, isResume: false })).toBeUndefined();
+    expect(remoteControlForLaunch({ requested: true, isResume: true, appliesToResume: false })).toBeUndefined();
+    expect(remoteControlForLaunch({ requested: true, isResume: false, appliesToResume: false })).toBe(true);
   });
 });
 
-describe("copy matches the approved mock (docs/terminal-remote-control-ux.html) verbatim", () => {
-  const mock = fs.readFileSync(path.resolve(__dirname, "../../../docs/terminal-remote-control-ux.html"), "utf8");
-  const copy = (key: string): string => {
+describe("copy matches the approved mocks verbatim", () => {
+  const read = (file: string) => fs.readFileSync(path.resolve(__dirname, "../../../docs", file), "utf8");
+  const oldMock = read("terminal-remote-control-ux.html");
+  const newMock = read("codex-antigravity-extras-mock.html");
+  const copy = (mock: string, key: string): string => {
     const m = mock.match(new RegExp(`\\n\\s*${key}: "((?:[^"\\\\]|\\\\.)*)"`));
-    if (!m) throw new Error(`COPY.${key} not found in the mock`);
+    if (!m) throw new Error(`${key} not found in the mock`);
     return m[1];
   };
 
   it.each([
     ["label", REMOTE_CONTROL_SWITCH_LABEL],
-    ["offHelp", REMOTE_CONTROL_HELP_OFF],
-    ["onHelp", REMOTE_CONTROL_HELP_ON],
-    ["offHelpNewOnly", REMOTE_CONTROL_HELP_OFF_NEW_ONLY],
-    ["onHelpNewOnly", REMOTE_CONTROL_HELP_ON_NEW_ONLY],
-    ["signIn", REMOTE_CONTROL_SIGN_IN_NOTE],
     ["chip", REMOTE_CONTROL_CHIP],
     ["chooserReminderNewOnly", REMOTE_CONTROL_CHOOSER_REMINDER_NEW_ONLY],
     ["dialogReminderNewOnly", REMOTE_CONTROL_DIALOG_REMINDER_NEW_ONLY],
   ])("COPY.%s", (key, value) => {
-    expect(value).toBe(copy(key));
+    expect(value).toBe(copy(oldMock, key));
+  });
+
+  it.each([
+    ["rcOff", false],
+    ["rcOn", true],
+  ] as const)("card 1187 TXT.%s is the help line with the sign-in note", (key, on) => {
+    expect(terminalRemoteControlHelp(on, { appliesToResume: true, needsSignIn: true })).toBe(copy(newMock, key));
+  });
+
+  it("the 'new sessions only' lines name every agent and no longer leave Codex out", () => {
+    for (const line of [REMOTE_CONTROL_HELP_OFF_NEW_ONLY, REMOTE_CONTROL_HELP_ON_NEW_ONLY]) {
+      expect(line).toContain("Codex");
+      expect(line).toContain("Antigravity");
+      expect(line).not.toContain("isn't affected");
+    }
   });
 });
 
@@ -142,9 +147,12 @@ describe("shouldShowRemoteControlEarlyExitHint (task 5c8969cc, live check V3)", 
     expect(shouldShowRemoteControlEarlyExitHint({ ...base, endedReason, endedAt: T + 1 })).toBe(false);
   });
 
-  it("copy matches the approved wording exactly", () => {
-    expect(REMOTE_CONTROL_EARLY_EXIT_HINT).toBe(
+  it("names the agent that stopped and its own update command", () => {
+    expect(remoteControlEarlyExitHint("claude")).toBe(
       'Claude Code stopped straight away — if it\'s out of date, run "claude update", or turn off Remote Control in Settings.',
     );
+    expect(remoteControlEarlyExitHint(undefined)).toBe(remoteControlEarlyExitHint("claude"));
+    expect(remoteControlEarlyExitHint("codex")).toMatch(/^Codex stopped straight away .*"codex update"/);
+    expect(remoteControlEarlyExitHint("antigravity")).toMatch(/^Antigravity stopped straight away .*"agy update"/);
   });
 });

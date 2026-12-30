@@ -3,7 +3,21 @@
 // Run: cd terminal/bridge && node --test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { displayPath, progressLine, failureLines, earlyExitLine, agentEndLine, promptFolderNote } from "./bridge-copy.js";
+import {
+  local,
+  displayPath,
+  progressLine,
+  failureLines,
+  earlyExitLine,
+  agentEndLine,
+  promptFolderNote,
+  copyMadeLines,
+  copyRestoredLine,
+  copyGoneLine,
+  ownCopyNote,
+  codexRemoteLine,
+  optionLeftOutLine,
+} from "./bridge-copy.js";
 
 const HOME = "/Users/you";
 const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
@@ -85,6 +99,7 @@ test("no line ever says token, relay or port", () => {
 
 test("the early-exit line names the agent and the exit code", () => {
   assert.equal(strip(earlyExitLine("claude", 1)), "Claude Code stopped straight away (exit code 1).\r\n");
+  assert.equal(strip(earlyExitLine("antigravity", 1)), "Antigravity stopped straight away (exit code 1).\r\n");
   assert.equal(strip(earlyExitLine("codex", 127)), "Codex stopped straight away (exit code 127).\r\n");
 });
 
@@ -109,4 +124,42 @@ test("the prompt note tells the agent it is already in the folder", { skip: proc
   assert.match(promptFolderNote({ path: "/p/x", how: "cloned" }), /\(downloaded it\)/);
   assert.match(promptFolderNote({ path: "/p/x", how: "created" }), /\(created it\)/);
   assert.match(promptFolderNote({ path: "/p/x", how: "saved" }), /\(this Mac's saved folder\)/);
+});
+
+test("card 1187: a session in its own copy is told where it is, on screen and in its start prompt", () => {
+  assert.equal(
+    strip(copyMadeLines({ id: "abc", branch: "worktree-abc" })),
+    "Another session is working in this project, so this one has its own copy of the files:\r\n.claude/worktrees/abc  (branch worktree-abc)\r\n",
+  );
+  const note = ownCopyNote({ copy: "/p/x/.claude/worktrees/abc", branch: "worktree-abc", project: "/p/x" });
+  assert.match(note, /your own copy of its files/);
+  assert.match(note, /\/p\/x\/\.claude\/worktrees\/abc \(branch worktree-abc\)/);
+  assert.match(note, /Don't edit the main folder at \/p\/x/);
+  assert.match(strip(copyRestoredLine({ lost: false })), /set up again\. Its saved work is all here\./);
+  assert.match(strip(copyRestoredLine({ lost: true })), /couldn't be brought back/);
+  assert.doesNotMatch(strip(copyRestoredLine({ lost: true })), /all here/);
+  assert.match(strip(copyGoneLine()), /couldn't be set up again, so it is running in the project folder/);
+});
+
+test("card 1187: the phone code is shown only when there is one to show", () => {
+  assert.equal(
+    strip(codexRemoteLine({ kind: "code", code: "ABCD-EFGH" })),
+    "Remote Control is on. To link your phone: open ChatGPT on it, choose Codex, add a computer and enter ABCD-EFGH.\r\n",
+  );
+  for (const kind of ["linked", "unknown"]) {
+    assert.equal(strip(codexRemoteLine({ kind })), "Remote Control is on. To carry on from your phone, open ChatGPT and choose Codex.\r\n");
+  }
+  assert.match(strip(codexRemoteLine({ kind: "no-code" })), /couldn't be made/);
+});
+
+test("card 1187: an option that can't be given is said, naming the right agent", () => {
+  assert.match(strip(optionLeftOutLine("auto", { agent: "codex" })), /version of Codex doesn't have auto mode.*Update Codex/);
+  assert.match(strip(optionLeftOutLine("auto", { agent: "antigravity" })), /version of Antigravity doesn't have auto mode/);
+  assert.match(strip(optionLeftOutLine("remote-control", { agent: "codex" })), /signed in with your ChatGPT account/);
+  assert.match(strip(optionLeftOutLine("remote-control", { agent: "antigravity" })), /version of Antigravity doesn't have Remote Control/);
+  assert.equal(
+    strip(optionLeftOutLine("model", { agent: "antigravity", model: "Gemini Neon", effort: "X-High" })),
+    local("Note: Antigravity doesn't offer Gemini Neon at X-High on this Mac, so it started on its own default model. You can pick another in Settings → Model Tiers.\r\n"),
+  );
+  assert.match(strip(optionLeftOutLine("model", { agent: "antigravity", model: "Orchestrator (Neon)" })), /offer Orchestrator \(Neon\) on this (Mac|PC)/);
 });

@@ -52,18 +52,22 @@ import { isWake, reconnectDelay, endCourtesyMs, WAKE_TICK_MS } from "./link-poli
 import { resolveAgentLaunch } from "./resume-cmd.js";
 import { autoCompactArgs, parseAutoCompactWindow } from "./auto-compact.js";
 import { parseStepUsageScript, saveStepUsageScript, stepUsageScriptDir } from "./step-usage-script.js";
-import { agentsForClaudeVersion, antigravityAgentFiles, antigravityLaunchFlags, antigravityMailboxAllowRule, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents, antigravityProjectNote } from "./session-agents.js";
+import { agentsForClaudeVersion, ANTIGRAVITY_GUARD_FILE, antigravityGuardCommand, antigravityGuardScript, antigravityAgentFiles, antigravityLaunchFlags, antigravityMailboxAllowRule, buildSpawnArgs, promptOffCommandLine, codexAgentConfigArgs, codexAgentFiles, planClaudeAgents, tomlEscapedString, wantsSessionAgents, antigravityProjectNote } from "./session-agents.js";
 import { antigravityConnectorArgs, antigravityConnectorDiffers, antigravityConnectorPlan, antigravityMcpUrl, ANTIGRAVITY_MCP_CONFIG_PARTS } from "./antigravity-connector.js";
 import { createPrivateFiles } from "./private-files.js";
 import { placeAntigravitySessionFolder } from "./agy-session-folder.js";
 import { resolveSpawnDims } from "./spawn-dims.js";
 import { checkWorktreeEligibility, worktreeFallbackBanner } from "./worktree-eligibility.js";
-import { countAgentSessionsInFolder, decideWorktree } from "./folder-peers.js";
+import { countAgentSessionsInFolder, decideWorktree, lsofEnv } from "./folder-peers.js";
 import { agentNotInstalledBanner } from "./agent-copy.js";
 import { setupCommand, setupIntroLines, setupOutroLines, checkSignedIn, setupEndReason } from "./agent-setup.js";
 import { resolveResumeFolder, resolveWorkspaceFolder, sanitizeWorkspace } from "./folder-resolve.js";
 import { cloneRepo } from "./git-clone.js";
-import { progressLine, failureLines, earlyExitLine, agentEndLine, promptFolderNote, freshInsteadOfResumeLine } from "./bridge-copy.js";
+import { checkAgentOptions, programRunner } from "./agent-abilities.js";
+import { progressLine, failureLines, earlyExitLine, agentEndLine, promptFolderNote, freshInsteadOfResumeLine, optionLeftOutLine, codexRemoteStoppedLine, copyMadeLines, copyRestoredLine, copyGoneLine, ownCopyNote } from "./bridge-copy.js";
+import { antigravityTrusts, createSessionCopies } from "./copy-launch.js";
+import { createCodexRemote } from "./codex-remote.js";
+import { codexArchived, createSharedCodexServer, unarchiveCodexConversation } from "./codex-server.js";
 import { findConversationFolder } from "./transcript-folder.js";
 import { agyConversationsDir, createAgyConversationFinder } from "./agy-conversation.js";
 import { withoutFolderRecordStep } from "../../shared/launch-prompt.mjs";
@@ -355,6 +359,9 @@ let WORKTREE_FALLBACK_BANNER = null;
 // before the folder is known (for the relay URL's `conv`) and again after it
 // (prepareLaunch, which may add --worktree) — both must name the same id.
 const CONV_ID = crypto.randomUUID();
+// Options this Mac's Codex or Antigravity can't be given (see agent-abilities.js).
+let droppedOptions = [];
+const leftOut = (option) => droppedOptions.includes(option);
 /** @param {boolean} worktree */
 function computeLaunch(worktree) {
   return resolveAgentLaunch({
@@ -368,17 +375,21 @@ function computeLaunch(worktree) {
     // only one fires per AGENT, so passing MODEL to both is safe.
     codexModel: MODEL,
     codexEffort: EFFORT,
+    antigravityModel: leftOut("model") ? null : MODEL,
+    antigravityEffort: leftOut("model") ? null : EFFORT,
     // Task 18a37612: Claude's `--effort` (the claude branch re-whitelists it;
     // the codex branch never reads this one).
     effort: EFFORT,
-    permissionMode: PERMISSION_MODE,
+    permissionMode: leftOut("auto") ? null : PERMISSION_MODE,
     worktree,
-    remoteControl: REMOTE_CONTROL,
+    remoteControl: leftOut("remote-control") ? false : REMOTE_CONTROL,
     mintId: () => CONV_ID,
   });
 }
 const INITIAL_LAUNCH = computeLaunch(false);
 let CMD = INITIAL_LAUNCH.cmd;
+// What has to follow the starting prompt (Antigravity's `--remote-control`).
+let AFTER_PROMPT = SETUP ? [] : (INITIAL_LAUNCH.tail ?? []);
 const CONV = INITIAL_LAUNCH.conv;
 // Antigravity (card 377f98b6): a fresh session has no id up front (agy picks
 // it), so the bridge finds it once agy has written the conversation (see
@@ -662,6 +673,10 @@ let usageFinal = Promise.resolve();
 // stay off the command line: the peer-hook settings (they hold a secret), the
 // messaging note, and a big Windows board's agent prompts (private-files.js).
 const privateFiles = createPrivateFiles();
+// The Codex role files by name, for the settings a shared-server conversation carries.
+let codexAgentsWritten = [];
+// The guard's hook command once its file is written; the message hooks file must keep it.
+let antigravityGuard = null;
 function removeAgentFiles() {
   privateFiles.remove();
 }
@@ -685,6 +700,13 @@ function sessionAgentArgs(body) {
     if (!files) return [];
     try {
       for (const f of files) privateFiles.writeNested(f.relPath, f.text);
+      // The hand-off guard (card ea6519ad), written here so it's there with or without messaging.
+      // Its command is for `sh`, so not on Windows.
+      if (process.platform !== "win32") {
+        privateFiles.writeNested(`.agents/${ANTIGRAVITY_GUARD_FILE}`, antigravityGuardScript());
+        antigravityGuard = antigravityGuardCommand(process.execPath);
+        privateFiles.writeNested(".agents/hooks.json", antigravityHooksJson({ guardCommand: antigravityGuard, messages: false }));
+      }
       // The folder itself is already passed by antigravityLaunchFlags.
       return [];
     } catch (e) {
@@ -698,6 +720,7 @@ function sessionAgentArgs(body) {
     if (!files) return [];
     try {
       const written = files.map(({ name, fileName, toml }) => ({ name, path: privateFiles.write(fileName, toml) }));
+      codexAgentsWritten = written;
       return codexAgentConfigArgs(written);
     } catch (e) {
       log("warn", "couldn't write codex agent files — launching without them", { err: String(e?.message || e) });
@@ -832,9 +855,23 @@ process.on("exit", () => {
 // (setup sessions and explicit commands excepted).
 // Extra allow rules for this session's Antigravity settings (the mailbox command).
 let antigravityExtraAllow = [];
+// ── This session's own copy of the project (card 1187) ──────────────────────
+/** The folder the agent runs in when that is its own copy. CWD stays the main folder. */
+let RUN_DIR = null;
+/** Antigravity trusts folders by exact path, so its copy is named when the main folder is already trusted. */
+let copyFlags = [];
+/** A fresh Claude launch that carries `--worktree`: the folder it makes is recorded. */
+let claudeCopyWanted = false;
 const antigravityFlags = () =>
   AGENT === "antigravity" && !explicitCmd && !SETUP ? antigravityLaunchFlags(privateFiles.pathFor(""), antigravityExtraAllow) : [];
-const launchFlags = () => [...antigravityFlags(), ...autoCompactFlags, ...sessionAgentFlags, ...peerHookFlags];
+const launchFlags = () => [...copyFlags, ...antigravityFlags(), ...autoCompactFlags, ...sessionAgentFlags, ...peerHookFlags];
+// ── Codex Remote Control and put-away conversations (card 1187) ──────────────
+/** @type {((prompt: string) => string[]) | null} */
+let codexScreen = null;
+/** @type {ReturnType<typeof createCodexRemote> | null} */
+let codexRemote = null;
+/** @type {{ leave: () => Promise<void>, note: (id: string, hook?: { source?: string }) => Promise<unknown> } | null} a session with Remote Control off */
+let codexTracked = null;
 /**
  * argv for the agent. The starting prompt goes into a private file and only a
  * short pointer rides on the command line, so another session's `pkill -f
@@ -858,7 +895,9 @@ function buildLaunchArgs() {
       off = { prompt: PROMPT, flags: [], fileText: null };
     }
   }
-  return buildSpawnArgs(cmdArgs, [...launchFlags(), ...off.flags], off.prompt);
+  // A screen on the shared Codex server drops settings given here; codex-remote.js puts them on the conversation.
+  if (codexScreen) return codexScreen(off.prompt);
+  return [...buildSpawnArgs(cmdArgs, [...launchFlags(), ...off.flags], off.prompt), ...AFTER_PROMPT];
 }
 /**
  * Antigravity only (card 1107): it runs shell commands in the first workspace
@@ -881,54 +920,66 @@ function placeAntigravityFolder(project) {
     agentNotice += "Couldn't make this session's private folder inside the project, so Antigravity may run its commands in the wrong folder.\r\n";
   }
 }
-if (MODE === "resume" && CWD) placeAntigravityFolder(CWD);
+// A resume by id waits: its own copy may hold the folder (startResume).
+if (MODE === "resume" && CWD && !RESUME_ID) placeAntigravityFolder(CWD);
 let spawnArgs = buildLaunchArgs();
 
 /**
- * Build the final launch for a FRESH session once its folder is known:
- * the worktree decision (decision 8: only when another live session runs on
- * THIS Mac — `isolateHere`), its eligibility check on the real folder, then
- * the command and argv (with the possibly-noted prompt).
- * @param {string} folder @param {{ isolateHere: boolean }} opts
+ * Whether a FRESH session gets its own copy of the project (decision 8: only
+ * when another live session runs on THIS Mac), and whether the folder can
+ * host one.
+ * @param {string} folder @param {{ isolateHere: boolean, localPeers?: number | null }} opts
  */
-function prepareLaunch(folder, { isolateHere, localPeers = null }) {
-  const wantWorktree = decideWorktree({ requested: WORKTREE_REQUESTED, isolateHere, localPeers, explicitCmd });
+function decideCopy(folder, { isolateHere, localPeers = null }) {
+  const wanted = decideWorktree({ requested: WORKTREE_REQUESTED, isolateHere, localPeers, explicitCmd });
   if ((localPeers ?? 0) > 0) {
     log("info", "another agent session is already working in this folder on this Mac — starting this one in its own working copy", { count: localPeers });
   }
-  const eligibility = wantWorktree ? checkWorktreeEligibility(folder, { run: runGitSync }) : { eligible: true, reason: /** @type {const} */ ("ok") };
-  WORKTREE_FALLBACK_BANNER = wantWorktree ? worktreeFallbackBanner(eligibility.reason) : null;
-  if (WORKTREE_REQUESTED && !isolateHere && !wantWorktree) {
+  if (WORKTREE_REQUESTED && !isolateHere && !wanted) {
     log("info", "worktree isolation requested, but no other live session runs on this Mac — using the main folder");
   }
+  const eligibility = wanted ? checkWorktreeEligibility(folder, { run: runGitSync }) : { eligible: true, reason: "ok" };
+  return { wanted, eligibility };
+}
+
+/**
+ * Build the final launch for a FRESH session once its folder is known: the
+ * copy decision's note, then the command and argv (with the possibly-noted prompt).
+ * @param {string} folder
+ * @param {ReturnType<typeof decideCopy>} copy
+ */
+function prepareLaunch(folder, { wanted, eligibility }) {
+  WORKTREE_FALLBACK_BANNER = wanted ? worktreeFallbackBanner(eligibility.reason) : null;
   if (WORKTREE_FALLBACK_BANNER) {
     log("warn", "worktree isolation requested but the folder can't host one — launching in the main folder", {
       cwd: folder,
       reason: eligibility.reason,
     });
   }
-  ({ cmd: CMD } = computeLaunch(wantWorktree && eligibility.eligible));
+  // Only Claude's command changes: it makes its own copy (`--worktree`).
+  ({ cmd: CMD } = computeLaunch(wanted && eligibility.eligible));
+  claudeCopyWanted = AGENT === "claude" && wanted && eligibility.eligible;
   [file, ...cmdArgs] = shellSplit(CMD);
   // Antigravity: make the session folder inside the project first. The
   // board-connector set-up (card 1109) runs later, in spawnPty right before
   // pty.spawn.
-  placeAntigravityFolder(folder);
+  placeAntigravityFolder(RUN_DIR ?? folder);
   spawnArgs = buildLaunchArgs();
 }
 
 /**
  * Other claude/codex/agy processes already working in `folder` on this Mac
- * (card c30487ef), for a FRESH Claude launch only; null when not applicable or
- * the scan failed (the caller then uses today's rule). Read-only: ps + lsof.
+ * (card c30487ef), for a FRESH launch only; null when not applicable or the
+ * scan failed (the caller then uses today's rule). Read-only: ps + lsof.
  */
 function scanLocalPeers(folder) {
-  if (AGENT !== "claude" || IS_RESUME || explicitCmd) return null;
+  if (IS_RESUME || explicitCmd) return null;
   const { spawnSync } = require("node:child_process");
   const { count, reason } = countAgentSessionsInFolder(folder, {
     platform: process.platform,
     selfPid: process.pid,
     runPs: () => spawnSync("ps", ["-axo", "pid=,comm="], { timeout: 2000, encoding: "utf8" }),
-    runLsof: (pids) => spawnSync("lsof", ["-a", "-d", "cwd", "-Fn", "-p", pids.join(",")], { timeout: 2000, encoding: "utf8" }),
+    runLsof: (pids) => spawnSync("lsof", ["-a", "-d", "cwd", "-Fn", "-p", pids.join(",")], { timeout: 2000, encoding: "utf8", env: lsofEnv() }),
     realpath: (p) => fs.realpathSync(p),
   });
   if (count === null) log("info", "couldn't check for other sessions in this folder — using the usual rule", { reason });
@@ -1164,6 +1215,59 @@ async function main() {
     },
   });
 
+  // ── This session's own copy of the project (card 1187) ────────────────────
+  /** @type {ReturnType<typeof createSessionCopies> | null} */
+  let copiesMade = null;
+  const sessionCopies = () =>
+    (copiesMade ||= createSessionCopies({ agent: AGENT, id: CONV_ID, env: (cachedSpawnEnv ||= resolveSpawnEnv()), log }));
+  /** Work in a copy instead of the main folder. */
+  function enterCopy(mainDir, runDir) {
+    RUN_DIR = runDir;
+    copyFlags = AGENT === "antigravity" && antigravityTrusts(mainDir, os.homedir()) ? ["--add-dir", runDir] : [];
+  }
+  /** Codex and Antigravity can't make a copy themselves (`claude --worktree` does): make theirs. */
+  async function makeOwnCopy(folder, copy) {
+    if (AGENT === "claude" || !copy.wanted || !copy.eligibility.eligible) return null;
+    const made = await sessionCopies().make(folder);
+    if (!made.ok) {
+      copy.eligibility = { eligible: false, reason: made.reason };
+      return null;
+    }
+    writeLines(copyMadeLines({ id: CONV_ID, branch: made.branch }));
+    enterCopy(folder, made.runDir);
+    return made;
+  }
+  /** A resumed conversation goes back into the copy it ran in, set up again if it was tidied away. */
+  async function reopenOwnCopy() {
+    if (explicitCmd || !RESUME_ID || !CWD) return;
+    const main = stripClaudeWorktreeSuffix(CWD);
+    const found = await sessionCopies().reopen({ conversationId: RESUME_ID, project: main });
+    if (found.kind === "gone") writeLines(copyGoneLine());
+    if (found.kind !== "ready") return;
+    sessionCopies().seen(RESUME_ID);
+    if (found.restored) writeLines(copyRestoredLine(found));
+    // Claude finds its own folder again; the others have to be started in it.
+    if (AGENT !== "claude") {
+      CWD = main;
+      enterCopy(main, found.runDir);
+    } else if (TRANSCRIPT_FOLDER && isDirectoryHere(TRANSCRIPT_FOLDER)) {
+      CWD = TRANSCRIPT_FOLDER;
+    }
+  }
+  let resumeStarted = false;
+  /** A resume by id: find its copy first, then start. */
+  async function startResume() {
+    if (resumeStarted || term || shuttingDown) return;
+    resumeStarted = true;
+    await reopenOwnCopy();
+    if (shuttingDown) return;
+    if (CWD) {
+      placeAntigravityFolder(RUN_DIR ?? CWD);
+      spawnArgs = buildLaunchArgs();
+    }
+    spawnPty();
+  }
+
   // Antigravity conversation id (card 377f98b6). Polls for the conversation
   // file that names this session's own private folder; once found, tells the
   // page with the same bridge-version frame Claude's id travels in (the page
@@ -1173,9 +1277,10 @@ async function main() {
   let agyWatchStartedAt = 0;
   const AGY_WATCH_LIMIT_MS = 20 * 60 * 1000;
   let agyFinder = null;
-  function agyConversationFound(id) {
+  function announceConversation(id) {
     discoveredConv = id;
-    log("info", "antigravity conversation id found", { conv: id });
+    copiesMade?.seen(id);
+    log("info", "conversation id found", { conv: id });
     if (ws && ws.readyState === WebSocket.OPEN) {
       try { outputBatcher.sendControl(encodeBridgeVersionFrame(HELPER_VERSION, HOST, id)); } catch { /* the next reconnect carries it in the URL */ }
     }
@@ -1187,7 +1292,7 @@ async function main() {
     if (Date.now() - agyWatchStartedAt > AGY_WATCH_LIMIT_MS) return stopAgyConversationWatch(false);
     let id = null;
     try { id = agyFinder.find(); } catch (e) { log("warn", "antigravity conversation lookup failed", { err: String(e?.message || e) }); }
-    if (id) { stopAgyConversationWatch(false); agyConversationFound(id); }
+    if (id) { stopAgyConversationWatch(false); announceConversation(id); }
   }
   function startAgyConversationWatch(spawnedAt) {
     if (AGENT !== "antigravity" || explicitCmd || SETUP || CONV || agyFinder || !privateFiles.dir) return;
@@ -1206,6 +1311,7 @@ async function main() {
     if (lastLook && agyFinder && !discoveredConv) {
       try { const id = agyFinder.find(); if (id) discoveredConv = id; } catch { /* best effort */ }
       if (discoveredConv) log("info", "antigravity conversation id found at exit", { conv: discoveredConv });
+      copiesMade?.seen(discoveredConv);
     }
   }
 
@@ -1319,6 +1425,16 @@ async function main() {
       sessionEvents?.flush() ?? Promise.resolve(),
       new Promise((r) => setTimeout(r, 1500).unref()),
     ]);
+    // Note when the copy was last used; the helper decides later whether it can go.
+    const copyNoted = Promise.race([
+      copiesMade?.ended({ codexHome: cachedSpawnEnv?.CODEX_HOME || path.join(os.homedir(), ".codex") }) ?? Promise.resolve(),
+      new Promise((r) => setTimeout(r, SHUTDOWN_CAP_MS).unref()),
+    ]);
+    // Stops this session's work on the shared Codex server and leaves it.
+    const codexLeft = Promise.race([
+      codexRemote?.close() ?? Promise.resolve(),
+      new Promise((r) => setTimeout(r, SHUTDOWN_CAP_MS).unref()),
+    ]);
     try { ws?.close(1000, why); } catch { /* ignore */ }
     // Record the code first: with NO PTY (a blocked prompt launch) the event
     // loop can drain before the unref'd hard-exit timer fires, and the process
@@ -1327,7 +1443,12 @@ async function main() {
     process.exitCode = code;
     // give sockets a tick to flush their close frame, then exit
     const exitSoon = () => {
-      Promise.all([usageFinal, eventsSent]).then(() => setTimeout(() => process.exit(code), 200).unref());
+      // Only once Codex is gone, so a conversation isn't moved while it is still being written.
+      const codexPutAway = Promise.race([
+        codexTracked?.leave().catch((e) => log("warn", "couldn't put the codex conversations away", { err: String(e?.message || e) })) ?? Promise.resolve(),
+        new Promise((r) => setTimeout(r, SHUTDOWN_CAP_MS).unref()),
+      ]);
+      Promise.all([usageFinal, eventsSent, codexLeft, copyNoted, codexPutAway]).then(() => setTimeout(() => process.exit(code), 200).unref());
     };
 
     // No PTY (blocked prompt launch): nothing to kill, just the short flush window.
@@ -1446,7 +1567,131 @@ async function main() {
   // Team chat hand-over (card 1158): null until the message helper below is built.
   /** @type {ReturnType<typeof createChatHandover> | null} */
   let chatHandover = null;
-  function spawnPty(cwd = CWD) {
+  // What a shared-server conversation needs that a normal launch puts on the command line.
+  const codexSettings = { curlrcPath: null, note: null, autoCompactWindow: null, sessionVars: {} };
+  // "no" until the first spawn; then "preparing", then "done".
+  let codexPrepared = "no";
+  const wantsCodexRemote = () => AGENT === "codex" && REMOTE_CONTROL && !leftOut("remote-control") && !explicitCmd && !SETUP;
+  // "no" until the first spawn; then "checking", then "done".
+  let optionsChecked = "no";
+  /** What was asked for that this Mac's Codex or Antigravity may not be able to do; null when nothing was. */
+  function optionsToCheck() {
+    if ((AGENT !== "codex" && AGENT !== "antigravity") || explicitCmd || SETUP) return null;
+    // Only a fresh session is given auto mode or a model.
+    const fresh = !RESUME && !RESUME_ID;
+    const asked = {
+      auto: fresh && PERMISSION_MODE === "auto",
+      remoteControl: REMOTE_CONTROL,
+      model: fresh && AGENT === "antigravity" ? MODEL : null,
+      effort: EFFORT,
+    };
+    return asked.auto || asked.remoteControl || asked.model ? asked : null;
+  }
+  /** The version frame again, naming what was left out, so the page shows no false badge. */
+  function sendDroppedOptions() {
+    if (droppedOptions.length === 0 || !ws || ws.readyState !== WebSocket.OPEN) return;
+    try {
+      outputBatcher.sendControl(encodeBridgeVersionFrame(HELPER_VERSION, HOST, CONV ?? discoveredConv, !!E2EE_KEY, droppedOptions));
+    } catch { /* the next reconnect sends it */ }
+  }
+  /** Ask the program what it can do, leave the rest out and say so; then spawn. */
+  async function checkOptions(cwd, asked) {
+    optionsChecked = "checking";
+    try {
+      const run = programRunner({
+        execFile: require("node:child_process").execFile,
+        target: (args) => ptySpawnTarget(file, args, cachedSpawnEnv.PATH),
+        env: cachedSpawnEnv,
+      });
+      const can = await checkAgentOptions({ agent: AGENT, ...asked, run });
+      if (shuttingDown) return;
+      if (can.dropped.length > 0) {
+        droppedOptions = can.dropped;
+        log("warn", "options this program can't be given were left out", { agent: AGENT, dropped: can.dropped });
+        const launch = computeLaunch(false);
+        CMD = launch.cmd;
+        AFTER_PROMPT = launch.tail ?? [];
+        [file, ...cmdArgs] = shellSplit(CMD);
+        // Codex's full screen would hide the note, so this one time it starts inline.
+        if (can.inline) cmdArgs = [...cmdArgs, "--no-alt-screen"];
+        spawnArgs = buildLaunchArgs();
+        for (const option of can.dropped) writeLines(`${optionLeftOutLine(option, { agent: AGENT, model: MODEL, effort: EFFORT })}\r\n`);
+        sendDroppedOptions();
+      }
+    } catch (e) {
+      log("warn", "couldn't check what the program can do", { err: String(e?.message || e) });
+    }
+    optionsChecked = "done";
+    spawnPty(cwd);
+  }
+  /** Whether something has to happen before Codex can start. */
+  function codexNeedsPreparing() {
+    if (AGENT !== "codex" || explicitCmd || SETUP) return false;
+    cachedSpawnEnv = cachedSpawnEnv || resolveSpawnEnv();
+    return true;
+  }
+  /** With Remote Control off: note the session, so what it starts is put away when it ends. */
+  async function trackCodex() {
+    const server = createSharedCodexServer({ env: cachedSpawnEnv, log });
+    // An archive still owed from last time must not happen under a resumed session.
+    if (RESUME_ID) await server.keep(RESUME_ID);
+    const tracked = await server.track(SESSION);
+    if (!tracked.ok) {
+      log("warn", "this codex session's conversations won't be put away when it ends", { reason: tracked.reason });
+      return;
+    }
+    codexTracked = tracked;
+    if (RESUME_ID) await tracked.note(RESUME_ID, { source: "resume" });
+  }
+  /** Join the shared server for Remote Control, or note the session and bring a put-away conversation back; then spawn. */
+  async function prepareCodex(cwd) {
+    codexPrepared = "preparing";
+    try {
+      if (wantsCodexRemote()) {
+        const main = RUN_DIR ? CWD : stripClaudeWorktreeSuffix(cwd);
+        const remote = createCodexRemote({ sessionId: SESSION, env: cachedSpawnEnv, log });
+        codexRemote = remote;
+        const started = await remote.start({
+          cmdArgs,
+          mainDir: main,
+          runDir: cwd,
+          ...codexSettings,
+          agents: codexAgentsWritten,
+          name: [WORKSPACE?.label, path.basename(main)].filter(Boolean).join(" \u00b7 "),
+        });
+        if (started.ok) {
+          codexScreen = started.screenArgs;
+          spawnArgs = buildLaunchArgs();
+          log("info", "codex remote control: joined the shared server", {});
+        } else {
+          codexRemote = null;
+          log("warn", "codex remote control left out", { reason: started.reason });
+          // Codex's full screen would hide the note, so this one time it starts inline.
+          if (!cmdArgs.includes("--no-alt-screen")) cmdArgs = [...cmdArgs, "--no-alt-screen"];
+          spawnArgs = buildLaunchArgs();
+          writeLines(`${optionLeftOutLine("remote-control", { agent: AGENT })}\r\n`);
+        }
+      }
+      if (!codexScreen) await trackCodex().catch((e) => log("warn", "couldn't note the codex session", { err: String(e?.message || e) }));
+      if (!codexScreen && RESUME_ID && codexArchived(RESUME_ID, cachedSpawnEnv)) {
+        const ok = await unarchiveCodexConversation(RESUME_ID, { env: cachedSpawnEnv });
+        log(ok ? "info" : "warn", "brought the put-away codex conversation back", { ok });
+      }
+    } catch (e) {
+      log("warn", "couldn't prepare codex", { err: String(e?.message || e) });
+    }
+    codexPrepared = "done";
+    spawnPty(cwd);
+  }
+  /** A Codex conversation has had a turn (reported by its hooks). */
+  function codexConversationSeen(id, hook) {
+    if (codexRemote?.owns(id)) codexRemote.conversationSeen(id);
+    codexTracked?.note(id, hook).catch((e) => log("warn", "couldn't note the codex conversation", { err: String(e?.message || e) }));
+    copiesMade?.seen(id);
+    // Resume has to name it: `resume --last` skips conversations run in a copy.
+    if (!CONV && !discoveredConv) announceConversation(id);
+  }
+  function spawnPty(cwd = RUN_DIR ?? CWD) {
     if (term || shuttingDown || agentMissing || folderFailure) return;
     if (!cwd) {
       // Never "/" or the helper's own folder (card 6b2cb8ac): no folder, no spawn.
@@ -1466,6 +1711,17 @@ async function main() {
       // "open" handler below flushes the banner and ends the session once
       // both have happened (it checks `agentMissing` for exactly this case).
       if (open) shutdown(1, "agent-not-installed");
+      return;
+    }
+    if (codexPrepared === "preparing" || optionsChecked === "checking") return;
+    const asked = optionsChecked === "no" ? optionsToCheck() : null;
+    if (asked) {
+      cachedSpawnEnv = cachedSpawnEnv || resolveSpawnEnv();
+      void checkOptions(cwd, asked);
+      return;
+    }
+    if (codexPrepared === "no" && codexNeedsPreparing()) {
+      void prepareCodex(cwd);
       return;
     }
     ensureAntigravityConnector(cachedSpawnEnv); // after the session folder exists, right before the spawn
@@ -1498,6 +1754,14 @@ async function main() {
     term = spawned;
     const spawnedAt = Date.now();
     startAgyConversationWatch(spawnedAt);
+    if (AGENT === "claude" && !explicitCmd && !SETUP) {
+      const main = stripClaudeWorktreeSuffix(CWD ?? cwd);
+      if (CONV) {
+        sessionCopies().noteClaude({ sessionId: CONV, project: main });
+        sessionCopies().seen(CONV);
+      }
+      if (claudeCopyWanted) sessionCopies().watchClaudeCopy(main, CONV_ID);
+    }
     if (USAGE_CONVERSATION_ID && !usageTimer) {
       usageTimer = setInterval(() => void usageReporter.send(), USAGE_SEND_INTERVAL_MS);
       usageTimer.unref();
@@ -1546,6 +1810,11 @@ async function main() {
       // on screen, gets a plain line and its own end reason, so the page shows
       // "stopped on your Mac straight away" (with no Resume) instead of a
       // generic end.
+      if (!shuttingDown && codexRemote?.stopped) {
+        writeLines(codexRemoteStoppedLine());
+        shutdown(0, ptyExitReason({ exitCode, signal }));
+        return;
+      }
       if (!shuttingDown && Date.now() - spawnedAt < EARLY_EXIT_MS) {
         const code = Number.isInteger(exitCode) ? exitCode : 0;
         const line = Buffer.from(earlyExitLine(AGENT, code), "utf8");
@@ -1671,6 +1940,7 @@ async function main() {
       claudeVersionText: CLAUDE_VERSION_TEXT,
     });
     autoCompactFlags = flags;
+    if (AGENT === "codex" && flags.length > 0) codexSettings.autoCompactWindow = window;
     if (flags.length > 0) {
       spawnArgs = buildLaunchArgs();
       log("info", "auto-compact applied", { agent: AGENT, window });
@@ -1698,6 +1968,7 @@ async function main() {
   // and the workflow tools tell which session is calling. Made from the session key.
   const envValue = E2EE_KEY && !term ? buildSessionEnvValue(E2EE_KEY, SESSION) : null;
   if (envValue) cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), VIBECODES_SESSION: envValue };
+  if (envValue) codexSettings.sessionVars.VIBECODES_SESSION = envValue;
   // Session-to-session messages (card f0a13bde), only inside the Mac app: it
   // passes messages between its own sessions, never over the network. Claude
   // and Codex get hooks that report their state (so a message is never typed
@@ -1786,6 +2057,7 @@ async function main() {
         sessionNamer.check();
       }
       cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), ...mailbox.env };
+      Object.assign(codexSettings.sessionVars, mailbox.env);
     } catch (e) {
       log("warn", "session mailbox unavailable — this session cannot send messages", { err: String(e?.message || e) });
     }
@@ -1819,7 +2091,7 @@ async function main() {
       // Codex's team chat post names the session with a short-lived pass, never the session value.
       chatPassFor: () => (E2EE_KEY ? buildChatPass(E2EE_KEY, SESSION) : null),
       sendOwnerSpoke: () => { chatHandover?.ownerSpoke(); },
-      onConversation: () => { chatHandover?.poke(); },
+      onConversation: (id, hook) => { codexConversationSeen(id, hook); chatHandover?.poke(); },
       onReached: (n) => {
         messagesReached += n;
         log("info", "session message count sent", { n: messagesReached });
@@ -1830,6 +2102,7 @@ async function main() {
       try {
         const secret = newHookSecret();
         let firstHook = true;
+        let claudeConversation = CONV;
         const hooks = await startHookServer({
           secret,
           onEvent: (j) => {
@@ -1839,6 +2112,15 @@ async function main() {
               log("info", "peer message hooks reporting", { event: typeof j?.hook_event_name === "string" ? j.hook_event_name : typeof j?.hookEventName === "string" ? j.hookEventName : null });
             }
             const answer = peerBridge.handleHook(j);
+            // `/clear` and `/resume` move Claude to another conversation in the same folder.
+            if (AGENT === "claude" && typeof j?.session_id === "string") {
+              const id = sanitizeConversationId(j.session_id);
+              if (id && id !== claudeConversation) {
+                claudeConversation = id;
+                sessionCopies().noteClaude({ sessionId: id, project: stripClaudeWorktreeSuffix(CWD ?? "") });
+                sessionCopies().seen(id);
+              }
+            }
             // A turn ended: once the screen has been quiet a moment, a waiting chat message may go in.
             const ev = j?.hook_event_name ?? j?.hookEventName;
             if (ev === "Stop") setTimeout(() => chatHandover?.poke(), CHAT_QUIET_MS + 200).unref?.();
@@ -1856,7 +2138,7 @@ async function main() {
           const curlCfg = path.join(cfgDir, "peer-hook.curlrc");
           fs.writeFileSync(curlCfg, codexHookCurlConfig(hooks.port, secret), { mode: 0o600 });
           cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), [CODEX_HOOK_ENV]: curlCfg };
-          const hooksFile = privateFiles.writeNested(".agents/hooks.json", antigravityHooksJson());
+          const hooksFile = privateFiles.writeNested(".agents/hooks.json", antigravityHooksJson({ guardCommand: antigravityGuard }));
           const rule = mailbox ? antigravityMailboxAllowRule(mailbox.scriptPath) : null;
           antigravityExtraAllow = rule ? [rule] : [];
           log("info", "antigravity peer hooks file written", { exists: fs.existsSync(hooksFile) });
@@ -1864,6 +2146,7 @@ async function main() {
           // Codex hooks are commands; the env holds the PATH of an owner-only curl config with the secret address, never the address.
           const curlCfg = privateFiles.write("peer-hook.curlrc", codexHookCurlConfig(hooks.port, secret));
           cachedSpawnEnv = { ...(cachedSpawnEnv || resolveSpawnEnv()), [CODEX_HOOK_ENV]: curlCfg };
+          Object.assign(codexSettings, { curlrcPath: curlCfg, note });
           // The note is written as \uXXXX escapes: Codex reads the same text, the command line holds none of it.
           peerHookFlags = [...codexHookArgs(), ...(note ? ["-c", `developer_instructions=${tomlEscapedString(note)}`] : [])];
         } else {
@@ -2042,16 +2325,21 @@ async function main() {
     if (ws && ws.readyState === WebSocket.OPEN) {
       try { outputBatcher.sendControl(encodeBridgeCwdFrame(res.path)); } catch { /* best effort */ }
     }
-    // The page's prompt may still say "cd into your clone, or git clone…";
-    // tell the agent it is already in the right place (local argv only).
-    if (PROMPT && res.path !== realHint()) PROMPT = `${promptFolderNote(res)}\n\n${PROMPT}`;
-    // Goes into the start-prompt file (promptOffCommandLine), not onto the command line.
-    if (PROMPT && AGENT === "antigravity" && !explicitCmd) PROMPT = `${antigravityProjectNote(res.path)}\n\n${PROMPT}`;
-    prepareLaunch(res.path, {
+    const copy = decideCopy(res.path, {
       isolateHere: WORKSPACE ? WORKSPACE.otherLiveSessionsOnThisMac > 0 : true,
       localPeers: scanLocalPeers(res.path),
     });
-    spawnPty(res.path);
+    // Made before the notes below, which name the folder the agent is in.
+    const own = await makeOwnCopy(res.path, copy);
+    if (shuttingDown) return;
+    // The page's prompt may still say "cd into your clone, or git clone…";
+    // tell the agent it is already in the right place (local argv only).
+    if (PROMPT && own) PROMPT = `${ownCopyNote({ copy: own.runDir, branch: own.branch, project: res.path })}\n\n${PROMPT}`;
+    else if (PROMPT && res.path !== realHint()) PROMPT = `${promptFolderNote(res)}\n\n${PROMPT}`;
+    // Goes into the start-prompt file (promptOffCommandLine), not onto the command line.
+    if (PROMPT && AGENT === "antigravity" && !explicitCmd) PROMPT = `${antigravityProjectNote(RUN_DIR ?? res.path)}\n\n${PROMPT}`;
+    prepareLaunch(res.path, copy);
+    spawnPty();
   }
   /**
    * SETUP SESSION (card 63a60792), run once on the relay's `attached` frame
@@ -2382,7 +2670,16 @@ async function main() {
         chatHandover?.poke();
         // A resume starts here, once the relay has accepted the token (no-op
         // when it's already running, e.g. on a reconnect).
-        if (MODE === "resume") spawnPty();
+        if (MODE === "resume") {
+          // Without an id there is no copy to look for.
+          if (!RESUME_ID) spawnPty();
+          else {
+            startResume().catch((e) => {
+              log("error", "resume failed", { err: String(e?.stack || e) });
+              shutdown(1, "fatal");
+            });
+          }
+        }
         if (MODE === "setup") {
           startSetup().catch((e) => {
             log("error", "setup session failed", { err: String(e?.stack || e) });
@@ -2445,6 +2742,8 @@ async function main() {
         // The browser is back (maybe a fresh page): resend the running count.
         if (messagesReached > 0) sendMessagesReached();
         peerBridge?.reannounceCarryOn();
+        // The relay's own replay of the hello doesn't carry what was left out.
+        sendDroppedOptions();
         return;
       }
       // An old-style session message frame (card f0a13bde). Messages now pass
@@ -2487,6 +2786,7 @@ async function main() {
       openedAtLeastOnce = true;
       clearTimeout(connectTimer);
       log("info", "relay connected (bridge leg)", { session: SESSION });
+      sendDroppedOptions();
       missedPongs = 0;
       pingTimer = setInterval(() => {
         if (!ws || ws.readyState !== WebSocket.OPEN) return;

@@ -39,6 +39,7 @@ import {
 } from "@/lib/terminal/chooser-data";
 import { AGENT_LABEL, CODEX_SIGNIN_HINT, hiddenRunningLine, resumeConfirmLine } from "@/lib/terminal/agent-copy";
 import type { LaunchAgent } from "@/lib/terminal/agent-launch";
+import { autoAcceptFreshOnlyReminder } from "@/lib/terminal/auto-accept-mode";
 import { TerminalAgentPicker } from "./terminal-agent-picker";
 import { updateNudgeCopy, type HelperStatus } from "@/lib/terminal/helper-row";
 import { MINIMUM_RECOMMENDED_HELPER_VERSION, shouldShowChooserHelperNudge } from "@/lib/terminal/helper-version";
@@ -175,13 +176,6 @@ export interface TerminalSessionChooserProps {
    */
   agent?: LaunchAgent;
   onAgentChange?: (agent: LaunchAgent) => void;
-  /**
-   * Design §6 — true when another of this user's sessions is already live on
-   * THIS board (mirrors the mint route's own "isolate" condition). Only ever
-   * shown while `agent === "codex"`: Claude isolates into a worktree
-   * automatically, so this warning is Codex-specific (it can't isolate).
-   */
-  sharesFolderWarning?: boolean;
 }
 
 export function TerminalSessionChooser({
@@ -206,7 +200,6 @@ export function TerminalSessionChooser({
   onRenamingActiveChange,
   agent,
   onAgentChange,
-  sharesFolderWarning = false,
 }: TerminalSessionChooserProps) {
   const os = useTerminalOs();
   const [confirmingResumeSid, setConfirmingResumeSid] = useState<string | null>(null);
@@ -470,22 +463,6 @@ export function TerminalSessionChooser({
         {agent === "codex" && (
           <p className="mt-1.5 text-[11px] text-zinc-500">{forMachine(CODEX_SIGNIN_HINT, os)}</p>
         )}
-        {/* Design §6 — Codex-only: it can't isolate into a worktree the way
-            Claude does, so a second session on this board genuinely shares
-            files. Appears the instant Codex is selected under that
-            condition; disappears the instant Claude Code is (warn, don't
-            block — Start stays enabled). */}
-        {(agent === "codex" || agent === "antigravity") && sharesFolderWarning && (
-          <div className="mt-2.5 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11.5px] text-amber-200">
-            <span aria-hidden="true">⚠</span>
-            <span>
-              <b className="text-amber-300">This one will share the project folder.</b> A session is
-              already running on this board. Claude Code can work in a separate copy of the folder;
-              {AGENT_LABEL[agent]} can&apos;t — so both sessions will be editing the same files. Fine for reading and
-              asking questions; take care if both are making changes.
-            </span>
-          </div>
-        )}
         {/* Task c4ca2d95: passive launch-surface visibility (design §4.2) —
             no dialog, no "Change" link in v1 (kept intentionally terse; see
             the implementation report for the scope trim). */}
@@ -503,9 +480,7 @@ export function TerminalSessionChooser({
             never carries the flag, and this is the one place that matters
             for a reader deciding whether to reconnect or start fresh. */}
         {autoAcceptChip && (
-          <p className="mt-1 text-[11px] text-zinc-500">
-            Only a fresh session starts in auto-accept mode — reconnecting or resuming keeps asking.
-          </p>
+          <p className="mt-1 text-[11px] text-zinc-500">{autoAcceptFreshOnlyReminder(agent ?? "claude")}</p>
         )}
         {remoteControlReminder && <p className="mt-1 text-[11px] text-zinc-500">{remoteControlReminder}</p>}
       </div>

@@ -217,6 +217,7 @@ describe("per-agent effort ladders (Nick, 8 Oct 2026: all levels, not 3)", () =>
       defaults: {
         ...SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults,
         frontier: {
+          ...SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.frontier,
           claude: { ...SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.frontier.claude, effort: claude },
           codex: { ...SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS.defaults.frontier.codex, effort: codex },
         },
@@ -400,11 +401,95 @@ describe("normalizeUserModelTierMap", () => {
   });
 });
 
-describe("resolveModelTier for antigravity", () => {
-  it("resolves to nothing and never falls back to Claude's mapping", async () => {
-    const { resolveModelTier } = await import("./platform-model-defaults");
-    expect(resolveModelTier("frontier", "antigravity")).toBeNull();
-    expect(resolveModelTier("cheap", "antigravity")).toBeNull();
+describe("Antigravity tiers", () => {
+  const seed = SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS;
+  // A row saved before Antigravity had tiers: only Claude and Codex.
+  const oldRow = {
+    defaults: {
+      frontier: { claude: { model: "fable", effort: "max" }, codex: { model: "gpt-6-luna", effort: "xhigh" } },
+      standard: { claude: { model: "opus", effort: "high" }, codex: { model: "gpt-6.2-sol", effort: "low" } },
+      cheap: { claude: { model: "sonnet", effort: "high" }, codex: { model: "gpt-6.1-terra", effort: "minimal" } },
+    },
+    fallback: { claude: { fable: "sonnet" }, codex: { "gpt-6-luna": "gpt-6.2-astra" } },
+  };
+
+  it("resolves each level to a real Gemini model, effort and backup", () => {
+    expect(resolveModelTier("frontier", "antigravity")).toEqual({
+      resolved: "gemini-4-neon",
+      effort: "high",
+      fallback: "gemini-4-carbon",
+    });
+    expect(resolveModelTier("standard", "antigravity")).toEqual({
+      resolved: "gemini-helium",
+      effort: "medium",
+      fallback: "gemini-4-neon",
+    });
+    expect(resolveModelTier("cheap", "antigravity")).toEqual({
+      resolved: "gemini-4-hydrogen",
+      effort: "low",
+      fallback: "gemini-helium",
+    });
+    expect(seed.fallback.antigravity["gemini-4-carbon"]).toBe("gemini-4-neon");
+  });
+
+  it("runs a step's own effort, lowered to what the model offers", () => {
+    expect(resolveModelTier("frontier", "antigravity", undefined, seed, "max")?.effort).toBe("xhigh");
+    const carbon = { frontier: { antigravity: { model: "gemini-4-carbon" } } };
+    expect(resolveModelTier("frontier", "antigravity", carbon, seed, "max")?.effort).toBe("high");
+    expect(resolveModelTier("frontier", "antigravity", carbon, seed, "xhigh")?.effort).toBe("high");
+    expect(resolveModelTier("frontier", "antigravity", carbon, seed, "low")?.effort).toBe("low");
+  });
+
+  it("honours a user's own model and effort, and ignores a model helpers can't use", () => {
+    const map = { cheap: { antigravity: { model: "gemini-4-neon", effort: "xhigh" } } };
+    expect(resolveModelTier("cheap", "antigravity", map)).toEqual({
+      resolved: "gemini-4-neon",
+      effort: "xhigh",
+      fallback: "gemini-4-carbon",
+    });
+    const claudeModel = { cheap: { antigravity: { model: "claude-opus-5-5" } } };
+    expect(resolveModelTier("cheap", "antigravity", claudeModel)?.resolved).toBe("gemini-4-hydrogen");
+  });
+
+  it("fills a row saved without Antigravity from the seed and leaves Claude and Codex as saved", () => {
+    const upgraded = normalizeToAgentAwarePlatformModelDefaults(oldRow);
+    for (const tier of ["frontier", "standard", "cheap"] as const) {
+      expect(upgraded.defaults[tier].claude).toEqual(oldRow.defaults[tier].claude);
+      expect(upgraded.defaults[tier].codex).toEqual(oldRow.defaults[tier].codex);
+      expect(upgraded.defaults[tier].antigravity).toEqual(seed.defaults[tier].antigravity);
+    }
+    expect(upgraded.fallback.claude).toEqual(oldRow.fallback.claude);
+    expect(upgraded.fallback.codex).toEqual(oldRow.fallback.codex);
+    expect(upgraded.fallback.antigravity).toEqual(seed.fallback.antigravity);
+  });
+
+  it("keeps a saved Antigravity block, and replaces only an entry that can't run", () => {
+    const row = {
+      defaults: {
+        frontier: { ...oldRow.defaults.frontier, antigravity: { model: "claude-opus-5-5", effort: "high" } },
+        standard: { ...oldRow.defaults.standard, antigravity: { model: "gemini-4-neon", effort: "low" } },
+        cheap: { ...oldRow.defaults.cheap, antigravity: { model: "gemini-4-hydrogen", effort: "medium" } },
+      },
+      fallback: { ...oldRow.fallback, antigravity: { "gemini-4-neon": "gemini-helium" } },
+    };
+    const read = normalizeToAgentAwarePlatformModelDefaults(row);
+    expect(read.defaults.frontier.antigravity).toEqual(seed.defaults.frontier.antigravity);
+    expect(read.defaults.standard.antigravity).toEqual({ model: "gemini-4-neon", effort: "low" });
+    expect(read.defaults.cheap.antigravity).toEqual({ model: "gemini-4-hydrogen", effort: "medium" });
+    expect(read.fallback.antigravity).toEqual({ "gemini-4-neon": "gemini-helium" });
+    expect(read.defaults.frontier.claude).toEqual(oldRow.defaults.frontier.claude);
+  });
+
+  it("keeps a user's Antigravity choice when reading their saved levels", () => {
+    expect(normalizeUserModelTierMap({ standard: { antigravity: { model: "gemini-4-neon", effort: "low" } } })).toEqual({
+      standard: { antigravity: { model: "gemini-4-neon", effort: "low" } },
+    });
+  });
+
+  it("accepts Antigravity's four efforts only", () => {
+    expect(isEffortForAgent("antigravity", "xhigh")).toBe(true);
+    expect(isEffortForAgent("antigravity", "max")).toBe(false);
+    expect(isEffortForAgent("antigravity", "minimal")).toBe(false);
   });
 });
 

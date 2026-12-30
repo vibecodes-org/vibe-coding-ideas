@@ -639,3 +639,40 @@ describe("own-agent hook (card 24936814)", () => {
     expect(sessionAgentTag("p", "opus", "high")).not.toBe(`[vc ${personaHash("p")} opus high]`);
   });
 });
+
+// Card ea6519ad: Antigravity takes the model when it hands work over, so its helpers carry none.
+describe("Antigravity helpers", () => {
+  const off = { model: null, effort: null };
+  const build = () =>
+    buildSessionAgents(
+      [input({ tier: "frontier", ...off }), input({ tier: "cheap", stepEffort: "high", ...off })],
+      undefined,
+      { agent: "antigravity" },
+    )!;
+
+  it("are one plain helper per agent, with no level in the name and no model fixed", () => {
+    const agents = build();
+    expect(Object.keys(agents)).toEqual(["vc-atlas-37e8ffb2"]);
+    const def = agents["vc-atlas-37e8ffb2"];
+    expect(def.model).toBeUndefined();
+    expect(def.effort).toBeUndefined();
+    expect(def.description).toContain("for workflow steps.");
+    expect(def.description).not.toMatch(/tier/);
+  });
+
+  it("the claim hint names that helper with its tag and the exact Model text", () => {
+    const hint = sessionAgentClaimHint({
+      bot: ATLAS, tier: "frontier", model: "gemini-4-neon", effort: "xhigh", stepEffort: "xhigh", agent: "antigravity",
+    });
+    expect(hint.name).toBe("vc-atlas-37e8ffb2");
+    expect(build()[hint.name].description.endsWith(hint.tag)).toBe(true);
+    expect(hint.instruction).toContain('"Model" set to exactly "Gemini Neon (XHigh)"');
+    expect(hint.instruction).toContain('model_used "gemini-4-neon", reasoning_effort_used "xhigh"');
+  });
+
+  it("an Auto step passes inherit", () => {
+    const hint = sessionAgentClaimHint({ bot: ATLAS, tier: null, ...off, agent: "antigravity" });
+    expect(hint.instruction).toContain('"Model" set to exactly "inherit"');
+    expect(hint.instruction).toContain("the model it actually ran on");
+  });
+});

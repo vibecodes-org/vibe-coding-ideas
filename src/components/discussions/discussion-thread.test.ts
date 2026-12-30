@@ -44,6 +44,8 @@ function makeReply(
       terminal_model: null,
       terminal_codex_model: null,
       terminal_codex_effort: null,
+      terminal_antigravity_model: null,
+      terminal_antigravity_effort: null,
       terminal_auto_accept: false,
       terminal_remote_control: false,
       terminal_effort: null,

@@ -22,7 +22,8 @@
 // Pure decision over an injectable `run` so it's unit-testable without git;
 // the real caller passes a `spawnSync`-backed runner.
 
-/** @typedef {"ok" | "not-a-repo" | "no-commits" | "git-missing" | "check-failed"} WorktreeEligibilityReason */
+// "symlinked" and "copy-failed" come from making the copy itself (session-copy.js).
+/** @typedef {"ok" | "not-a-repo" | "no-commits" | "git-missing" | "check-failed" | "symlinked" | "copy-failed"} WorktreeEligibilityReason */
 
 /**
  * @param {string} cwd
@@ -85,6 +86,12 @@ export function worktreeFallbackBanner(reason) {
       break;
     case "git-missing":
       why = "git isn't installed on this machine";
+      break;
+    case "symlinked":
+      why = "this project's .claude folder is a shortcut to somewhere else";
+      break;
+    case "copy-failed":
+      why = "the copy couldn't be made";
       break;
     default:
       why = "the folder couldn't be checked";

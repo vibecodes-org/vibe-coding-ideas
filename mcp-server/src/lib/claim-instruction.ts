@@ -212,8 +212,8 @@ function codexIdentity(i: ClaimInstructionInput): string {
  * Antigravity: a fresh subagent through Antigravity's own subagent tool. Its
  * hand-off tool is not documented, so this never names a tool: it says what to
  * do and what not to claim. Never the Claude "Agent" tool wording, never Codex's
- * spawn_agent wording, and never a model promise (Stage 1 agents inherit the
- * session's model).
+ * spawn_agent wording. The model is named by the MODEL line (card ea6519ad);
+ * this only says to pass it, and to pass "inherit" when there is none.
  */
 function antigravityIdentity(i: ClaimInstructionInput): string {
   const pick = i.assigned
@@ -233,9 +233,9 @@ function antigravityIdentity(i: ClaimInstructionInput): string {
     pick +
     `1. Keep claim_token to yourself. Never forward the entire claim response, because it contains this completion credential.\n` +
     personaItem +
-    `3. Start a fresh subagent with a worker message holding: this step's description, ${priorLine}the work_token, and this line word for word: ${saveLine(i.stepId)}\n` +
+    `3. Start a fresh subagent and set its "Model" to exactly the text the MODEL line above gives, or "inherit" when there is none. Give it a worker message holding: this step's description, ${priorLine}the work_token, and this line word for word: ${saveLine(i.stepId)}\n` +
     `4. The subagent does this step's work, comments with work_token, saves its deliverable with save_step_output, and returns a short summary and any failure or rework request. It must not claim another step, complete or fail this step, or approve anything. You own those transitions.\n` +
-    `5. Wait for it to finish; retry or resume the same subagent if interrupted, or if it reports having no VibeCodes board tools (point it at them once; if it still has none, take its full deliverable and pass it as output). Complete only after it reports the save: first run the usage_command (swap AGENT_ID for the subagent's conversation id, the one the hand-off returned; it reads Antigravity's own session records and changes nothing). If it prints NO_TRANSCRIPT <id>, that subagent's record is outside your sandbox: ask that subagent to run the usage_command as it is, as its last action, and reply with the one line it prints, then run yours again with AGENT_ID left as it is. Pass every line printed as usage, one per line, NO_TRANSCRIPT included; they are added up. Then use agent: "antigravity", claim_token, usage, no output, and persona_used (verbatim/adapted/none). Report the model the session is actually running on as model_used; never claim a model or effort that was not applied. On failure use fail_step with the same reporting fields; preserve any requested reset_to_step_id. Respect human_check_required and stop at awaiting_approval.\n` +
+    `5. Wait for it to finish; retry or resume the same subagent if interrupted, or if it reports having no VibeCodes board tools (point it at them once; if it still has none, take its full deliverable and pass it as output). Complete only after it reports the save: first run the usage_command (swap AGENT_ID for the subagent's conversation id, the one the hand-off returned; it reads Antigravity's own session records and changes nothing). If it prints NO_TRANSCRIPT <id>, that subagent's record is outside your sandbox: ask that subagent to run the usage_command as it is, as its last action, and reply with the one line it prints, then run yours again with AGENT_ID left as it is. Pass every line printed as usage, one per line, NO_TRANSCRIPT included; they are added up. Then use agent: "antigravity", claim_token, usage, no output, and persona_used (verbatim/adapted/none). Report the model the subagent actually ran on as model_used, with reasoning_effort_used when the MODEL line gave an effort; never claim a model or effort that was not applied. On failure use fail_step with the same reporting fields; preserve any requested reset_to_step_id. Respect human_check_required and stop at awaiting_approval.\n` +
     `NO SUBAGENT CAPABILITY: if Antigravity offers no way to start a subagent, do the step inline as that persona, pass the work_token on comments, and call complete_step with the claim_token and your full write-up as output, stating verbatim in your output: "Completed inline - no subagent capability." and reporting persona_used "adapted".`
   );
 }

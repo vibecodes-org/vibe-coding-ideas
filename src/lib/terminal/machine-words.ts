@@ -43,6 +43,7 @@ const WINDOWS_PHRASES: ReadonlyArray<readonly [string, string]> = [
   ],
   ["starts when you log in to your Mac", "starts when you sign in to your PC"],
   ["It shows an icon in your menu bar", "It shows an icon by the clock"],
+  ["Your VibeCodes Mac app", "Your VibeCodes PC app"],
   ["your Mac may ask", "your browser may ask"],
   ["If your Mac asks", "If your browser asks"],
   ["when your Mac asked", "when your browser asked"],

@@ -79,7 +79,16 @@ vi.mock("@/hooks/use-platform-terminal-codex-model-default", () => ({
   usePlatformTerminalCodexModelDefault: () => mockUsePlatformTerminalCodexModelDefault(),
 }));
 
+const mockUsePlatformTerminalAntigravityModelDefault = vi.fn(
+  (): { model: string; effort: "low" | "medium" | "high" | "xhigh" | null } | null => null
+);
+vi.mock("@/hooks/use-terminal-pair-starts", () => ({
+  usePlatformTerminalAntigravityModelDefault: () => mockUsePlatformTerminalAntigravityModelDefault(),
+  setViewerTerminalPairsCache: vi.fn(),
+}));
+
 import { ModelTierSettings } from "./model-tier-settings";
+import { setViewerTerminalPairsCache } from "@/hooks/use-terminal-pair-starts";
 import { setViewerTerminalRemoteControlCache } from "@/hooks/use-viewer-terminal-remote-control";
 import { REMOTE_CONTROL_HELP_OFF, REMOTE_CONTROL_HELP_ON } from "@/lib/terminal/remote-control-mode";
 import { MACHINE_DEFAULT_TERMINAL_MODEL } from "@/lib/terminal/model-resolution";
@@ -88,12 +97,29 @@ afterEach(cleanup);
 
 const DEFAULT_AGENT_AWARE_DEFAULTS = {
   defaults: {
-    frontier: { claude: { model: "opus", effort: "high" }, codex: { model: "gpt-5.1-codex", effort: "high" } },
-    standard: { claude: { model: "sonnet", effort: "medium" }, codex: { model: "gpt-5.1-codex-mini", effort: "medium" } },
-    cheap: { claude: { model: "haiku", effort: "low" }, codex: { model: "gpt-5.1-codex-mini", effort: "low" } },
+    frontier: {
+      claude: { model: "opus", effort: "high" },
+      codex: { model: "gpt-5.1-codex", effort: "high" },
+      antigravity: { model: "gemini-4-neon", effort: "high" },
+    },
+    standard: {
+      claude: { model: "sonnet", effort: "medium" },
+      codex: { model: "gpt-5.1-codex-mini", effort: "medium" },
+      antigravity: { model: "gemini-helium", effort: "medium" },
+    },
+    cheap: {
+      claude: { model: "haiku", effort: "low" },
+      codex: { model: "gpt-5.1-codex-mini", effort: "low" },
+      antigravity: { model: "gemini-4-hydrogen", effort: "low" },
+    },
   },
-  fallback: { claude: {}, codex: {} },
+  fallback: { claude: {}, codex: {}, antigravity: {} },
 };
+
+/** Radix tabs switch on mouse down. The name may end with the unsaved dot's label. */
+function openTab(name: "Claude Code" | "Codex" | "Antigravity") {
+  fireEvent.mouseDown(screen.getByRole("tab", { name: new RegExp(`^${name}`) }), { button: 0 });
+}
 
 function renderDialog(props: Partial<ComponentProps<typeof ModelTierSettings>> = {}) {
   return render(
@@ -117,7 +143,10 @@ describe("ModelTierSettings — agent-aware workflow tiers (Codex model-tier tas
   it("shows the LIVE platform default (e.g. Opus) as the Claude frontier placeholder, not a hard-coded label", () => {
     renderDialog();
     expect(screen.getByText("Opus (default)")).toBeInTheDocument();
+    openTab("Codex");
     expect(screen.getByText("gpt-5.1-codex (default)")).toBeInTheDocument();
+    openTab("Antigravity");
+    expect(screen.getByText("Gemini Neon (default)")).toBeInTheDocument();
   });
 
   it("reflects a super-admin-changed live default (e.g. frontier Claude -> Fable) with no code change", () => {
@@ -161,6 +190,9 @@ describe("ModelTierSettings — agent-aware workflow tiers (Codex model-tier tas
     // AC-3 state (user picked a model, hasn't picked an effort yet).
     renderDialog({ agentAwareMap: { frontier: { codex: { model: "gpt-5.1-codex" } } } });
 
+    // The footer names the tier and agent even from another tab.
+    expect(screen.getByText(/Set Frontier's Codex effort to enable Save/)).toBeInTheDocument();
+    openTab("Codex");
     const alerts = screen.getAllByRole("alert");
     expect(alerts.some((el) => /Choose a reasoning effort for gpt-5.1-codex/.test(el.textContent ?? ""))).toBe(true);
 
@@ -169,9 +201,13 @@ describe("ModelTierSettings — agent-aware workflow tiers (Codex model-tier tas
     expect(screen.getByText(/Set Frontier's Codex effort to enable Save/)).toBeInTheDocument();
   });
 
-  it("shows a fully-resolved tier's resolution line with both agents' model and effort", () => {
+  it("shows only the open agent's tiers", () => {
     renderDialog();
-    expect(screen.getByText(/Frontier → Opus \(high\) on Claude · gpt-5\.1-codex \(high\) on Codex/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Claude model — frontier" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Codex model — frontier" })).not.toBeInTheDocument();
+    openTab("Codex");
+    expect(screen.getByRole("combobox", { name: "Codex model — frontier" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Claude model — frontier" })).not.toBeInTheDocument();
   });
 });
 
@@ -191,11 +227,13 @@ describe("ModelTierSettings — Terminal sessions group (task c4ca2d95)", () => 
   it("shows the resolved organization Codex pair and its source", () => {
     mockUsePlatformTerminalCodexModelDefault.mockReturnValue({ model: "gpt-5.1-codex-mini", effort: "medium" });
     renderDialog();
+    openTab("Codex");
     expect(screen.getByText(/Uses the site default: new Codex sessions start on gpt-5\.1-codex-mini\./)).toBeInTheDocument();
   });
 
   it("shows the user's saved Codex pair as the resolved source", () => {
     renderDialog({ terminalCodexModel: "gpt-6-astra", terminalCodexEffort: "high" });
+    openTab("Codex");
     expect(screen.getByText(/New Codex sessions start on gpt-6-astra \(your setting\)\./)).toBeInTheDocument();
   });
 
@@ -255,6 +293,8 @@ describe("ModelTierSettings — Terminal sessions group (task c4ca2d95)", () => 
       terminalModel: null,
       terminalCodexModel: null,
       terminalCodexEffort: null,
+      terminalAntigravityModel: null,
+      terminalAntigravityEffort: null,
       terminalEffort: null,
       terminalAutoCompact: null,
       terminalCodexAutoCompact: null,
@@ -279,6 +319,8 @@ describe("ModelTierSettings — Terminal sessions group (task c4ca2d95)", () => 
       terminalModel: null,
       terminalCodexModel: "gpt-6-astra",
       terminalCodexEffort: "high",
+      terminalAntigravityModel: null,
+      terminalAntigravityEffort: null,
       terminalEffort: null,
       terminalAutoCompact: null,
       terminalCodexAutoCompact: null,
@@ -412,6 +454,8 @@ describe("ModelTierSettings — Remote Control switch (task 5c8969cc)", () => {
       terminalModel: null,
       terminalCodexModel: null,
       terminalCodexEffort: null,
+      terminalAntigravityModel: null,
+      terminalAntigravityEffort: null,
       terminalEffort: null,
       terminalAutoCompact: null,
       terminalCodexAutoCompact: null,
@@ -461,6 +505,8 @@ describe("ModelTierSettings — Claude starting effort (task 18a37612)", () => {
     terminalModel: null,
     terminalCodexModel: null,
     terminalCodexEffort: null,
+    terminalAntigravityModel: null,
+    terminalAntigravityEffort: null,
     terminalEffort: null,
     terminalAutoCompact: null,
     terminalCodexAutoCompact: null,
@@ -474,7 +520,7 @@ describe("ModelTierSettings — Claude starting effort (task 18a37612)", () => {
 
   it("renders the row with Default + six-level strip, Default pressed", () => {
     renderDialog();
-    expect(screen.getAllByText("Starting effort")).toHaveLength(2);
+    expect(screen.getAllByText("Starting effort")).toHaveLength(1);
     const names = within(effortGroup()).getAllByRole("button").map((b) => b.textContent);
     expect(names).toEqual(["Default" + "Claude's own", "Low", "Medium", "High", "X-High", "Max"]);
     expect(within(effortGroup()).getByRole("button", { name: /^Default/ })).toHaveAttribute("aria-pressed", "true");
@@ -549,6 +595,8 @@ describe("ModelTierSettings — memory limits (task 5e654dd1)", () => {
     terminalModel: null,
     terminalCodexModel: null,
     terminalCodexEffort: null,
+    terminalAntigravityModel: null,
+    terminalAntigravityEffort: null,
     terminalEffort: null,
     terminalAutoCompact: null,
     terminalCodexAutoCompact: null,
@@ -561,33 +609,31 @@ describe("ModelTierSettings — memory limits (task 5e654dd1)", () => {
 
   it("renders both rows with the approved steps and a leading Default button", () => {
     renderDialog();
-    expect(screen.getAllByText("Memory limit")).toHaveLength(2);
+    expect(screen.getAllByText("Memory limit")).toHaveLength(1);
     const claude = within(claudeGroup()).getAllByRole("button").map((b) => b.textContent);
     expect(claude).toEqual(["Defaultsite: 300k", "150k", "200k", "300k", "400k", "1M"]);
+    expect(within(claudeGroup()).getByRole("button", { name: /^Default/ })).toHaveAttribute("aria-pressed", "true");
+    openTab("Codex");
     const codex = within(codexGroup()).getAllByRole("button").map((b) => b.textContent);
     expect(codex).toEqual(["DefaultCodex's own", "100k", "150k", "200k"]);
-    expect(within(claudeGroup()).getByRole("button", { name: /^Default/ })).toHaveAttribute("aria-pressed", "true");
     expect(within(codexGroup()).getByRole("button", { name: /^Default/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("sits under its agent's existing rows", () => {
     renderDialog();
-    const order = (el: HTMLElement) => el;
-    const effort = order(screen.getByRole("group", { name: "Claude starting effort" }));
-    const limit = order(claudeGroup());
-    const codexModel = screen.getByRole("combobox", { name: /Codex starting model/ });
-    const codexLimit = codexGroup();
-    expect(effort.compareDocumentPosition(limit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(limit.compareDocumentPosition(codexModel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(codexModel.compareDocumentPosition(codexLimit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const follows = (a: HTMLElement, b: HTMLElement) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(screen.getByRole("group", { name: "Claude starting effort" }), claudeGroup())).toBe(true);
+    openTab("Codex");
+    expect(follows(screen.getByRole("combobox", { name: /Codex starting model/ }), codexGroup())).toBe(true);
   });
 
   it("shows the Default help lines, and the user's own wording after a pick", () => {
     renderDialog();
     expect(screen.getByText(/Uses the site default: new and resumed Claude Code sessions tidy up their memory when it reaches 300,000 tokens/)).toBeInTheDocument();
-    expect(screen.getByText(/Codex decides: about 245,000 tokens/)).toBeInTheDocument();
     fireEvent.click(within(claudeGroup()).getByRole("button", { name: "400k" }));
     expect(screen.getByText(/reaches 400,000 tokens \(your setting\)\. Board agents tidy up at 400,000 tokens, or sooner if your memory limit is lower/)).toBeInTheDocument();
+    openTab("Codex");
+    expect(screen.getByText(/Codex decides: about 245,000 tokens/)).toBeInTheDocument();
     fireEvent.click(within(codexGroup()).getByRole("button", { name: "200k" }));
     expect(screen.getByText(/reaches 200,000 tokens \(your setting\)\. Takes effect from your next launch or resume/)).toBeInTheDocument();
   });
@@ -596,6 +642,7 @@ describe("ModelTierSettings — memory limits (task 5e654dd1)", () => {
     vi.mocked(updateTerminalPreferences).mockResolvedValue({ ...savedResult, terminalAutoCompact: 400_000, terminalCodexAutoCompact: 150_000 });
     renderDialog();
     fireEvent.click(within(claudeGroup()).getByRole("button", { name: "400k" }));
+    openTab("Codex");
     fireEvent.click(within(codexGroup()).getByRole("button", { name: "150k" }));
     fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
     await waitFor(() =>
@@ -662,33 +709,32 @@ describe("ModelTierSettings — Claude and Codex terminal rows match (task fae2c
 
   const codexEffort = () => screen.getByRole("group", { name: "Codex starting effort" });
 
-  it("has a Claude Code and a Codex heading, each with the same three rows in order", () => {
+  it("gives the Claude Code and Codex tabs the same three rows in order", () => {
     renderDialog();
-    expect(screen.getByText("Claude Code")).toBeInTheDocument();
-    expect(screen.getByText("Codex", { selector: "p" })).toBeInTheDocument();
-    expect(screen.getAllByText("Starting model")).toHaveLength(2);
-    expect(screen.getAllByText("Starting effort")).toHaveLength(2);
-    expect(screen.getAllByText("Memory limit")).toHaveLength(2);
-    const claudeModel = screen.getByRole("combobox", { name: "Claude starting model" });
-    const claudeMem = screen.getByRole("group", { name: "Claude memory limit" });
-    const codexModel = screen.getByRole("combobox", { name: "Codex starting model" });
-    const codexMem = screen.getByRole("group", { name: "Codex memory limit" });
     const before = (a: HTMLElement, b: HTMLElement) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(before(claudeModel, screen.getByRole("group", { name: "Claude starting effort" }))).toBe(true);
-    expect(before(screen.getByRole("group", { name: "Claude starting effort" }), claudeMem)).toBe(true);
-    expect(before(claudeMem, codexModel)).toBe(true);
-    expect(before(codexModel, codexEffort())).toBe(true);
-    expect(before(codexEffort(), codexMem)).toBe(true);
+    for (const [tab, agent] of [["Claude Code", "Claude"], ["Codex", "Codex"]] as const) {
+      openTab(tab);
+      expect(screen.getAllByText("Starting model")).toHaveLength(1);
+      expect(screen.getAllByText("Starting effort")).toHaveLength(1);
+      expect(screen.getAllByText("Memory limit")).toHaveLength(1);
+      const model = screen.getByRole("combobox", { name: `${agent} starting model` });
+      const effort = screen.getByRole("group", { name: `${agent} starting effort` });
+      const memory = screen.getByRole("group", { name: `${agent} memory limit` });
+      expect(before(model, effort)).toBe(true);
+      expect(before(effort, memory)).toBe(true);
+    }
   });
 
   it("both model lists lead with 'Default (site: ...)'", () => {
     renderDialog();
     expect(screen.getByRole("combobox", { name: "Claude starting model" })).toHaveTextContent("Default (site: Opus)");
+    openTab("Codex");
     expect(screen.getByRole("combobox", { name: "Codex starting model" })).toHaveTextContent("Default (site: gpt-5.6-terra)");
   });
 
   it("Codex effort has a Default segment, pressed with the levels greyed and the site level shown, while the model is on Default", () => {
     renderDialog();
+    openTab("Codex");
     const def = within(codexEffort()).getByRole("button", { name: /^Default/ });
     expect(def).toHaveAttribute("aria-pressed", "true");
     expect(def).toHaveTextContent("site: Medium");
@@ -703,6 +749,7 @@ describe("ModelTierSettings — Claude and Codex terminal rows match (task fae2c
   it("with no site pair the Codex Default says Standard tier", () => {
     mockUsePlatformTerminalCodexModelDefault.mockReturnValue(null);
     renderDialog();
+    openTab("Codex");
     expect(within(codexEffort()).getByRole("button", { name: /^Default/ })).toHaveTextContent("Standard tier");
     expect(screen.getByRole("combobox", { name: "Codex starting model" })).toHaveTextContent("Default (Standard tier: gpt-5.1-codex-mini)");
   });
@@ -713,6 +760,8 @@ describe("ModelTierSettings — Claude and Codex terminal rows match (task fae2c
       terminalModel: null,
       terminalCodexModel: null,
       terminalCodexEffort: null,
+      terminalAntigravityModel: null,
+      terminalAntigravityEffort: null,
       terminalEffort: null,
       terminalAutoCompact: null,
       terminalCodexAutoCompact: null,
@@ -720,6 +769,7 @@ describe("ModelTierSettings — Claude and Codex terminal rows match (task fae2c
       terminalRemoteControl: false,
     });
     renderDialog({ terminalCodexModel: "gpt-6-astra", terminalCodexEffort: "high" });
+    openTab("Codex");
     expect(within(codexEffort()).getByRole("button", { name: "High" })).toHaveAttribute("aria-pressed", "true");
     expect(within(codexEffort()).getByRole("button", { name: "High" })).not.toBeDisabled();
     expect(screen.getByText(/New Codex sessions start at High \(your setting\)\. Resumed sessions keep theirs/)).toBeInTheDocument();
@@ -735,6 +785,7 @@ describe("ModelTierSettings — Claude and Codex terminal rows match (task fae2c
 
   it("with 'My machine's default' every Codex effort segment is disabled", () => {
     renderDialog({ terminalCodexModel: MACHINE_DEFAULT_TERMINAL_MODEL, terminalCodexEffort: null });
+    openTab("Codex");
     for (const b of within(codexEffort()).getAllByRole("button")) expect(b).toBeDisabled();
     expect(within(codexEffort()).getByRole("button", { name: /^Default/ })).toHaveTextContent("your machine");
     expect(screen.getByText("Your machine decides the Codex model and effort.")).toBeInTheDocument();
@@ -745,5 +796,174 @@ describe("ModelTierSettings — Claude and Codex terminal rows match (task fae2c
     expect(
       screen.getByText(/Uses the site default: new Claude Code sessions start on Opus\. Resumed sessions keep their model\./)
     ).toBeInTheDocument();
+  });
+});
+
+
+describe("ModelTierSettings — one tab per agent, and Antigravity (card 1187)", () => {
+  const savedResult = {
+    agentAwareModelTierMap: null,
+    terminalModel: null,
+    terminalCodexModel: null,
+    terminalCodexEffort: null,
+    terminalAntigravityModel: null,
+    terminalAntigravityEffort: null,
+    terminalEffort: null,
+    terminalAutoCompact: null,
+    terminalCodexAutoCompact: null,
+    terminalAutoAccept: false,
+    terminalRemoteControl: false,
+  };
+
+  beforeEach(() => {
+    mockUsePlatformAgentAwareModelDefaults.mockReturnValue({ defaults: DEFAULT_AGENT_AWARE_DEFAULTS, isLoading: false });
+    mockUsePlatformTerminalModelDefault.mockReturnValue(null);
+    mockUsePlatformTerminalCodexModelDefault.mockReturnValue(null);
+    mockUsePlatformTerminalAntigravityModelDefault.mockReturnValue(null);
+    mockUsePlatformAutoCompact.mockReset();
+    mockUsePlatformAutoCompact.mockImplementation(() => null);
+    vi.mocked(updateTerminalPreferences).mockReset();
+    vi.mocked(updateTerminalPreferences).mockResolvedValue(savedResult);
+    vi.mocked(setViewerTerminalPairsCache).mockClear();
+  });
+
+  const effort = () => screen.getByRole("group", { name: "Antigravity starting effort" });
+  const save = () => screen.getByRole("button", { name: /^Save$/i });
+  const pick = (combobox: string, option: RegExp | string) => {
+    fireEvent.click(screen.getByRole("combobox", { name: combobox }));
+    fireEvent.click(screen.getByRole("option", { name: option }));
+  };
+
+  it("has the three agents as tabs, with the switches under each", () => {
+    renderDialog();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Claude Code", "Codex", "Antigravity"]);
+    for (const tab of ["Claude Code", "Codex", "Antigravity"] as const) {
+      openTab(tab);
+      expect(screen.getByRole("switch", { name: "Start in auto mode" })).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Start with Remote Control on" })).toBeInTheDocument();
+    }
+  });
+
+  it("marks only the tab whose settings have changed, and never for a shared switch", () => {
+    renderDialog();
+    const dirtyTabs = () =>
+      screen.getAllByRole("tab").filter((tab) => tab.querySelector('[title="Unsaved changes"]')).map((tab) => tab.textContent);
+    fireEvent.click(screen.getByRole("switch", { name: "Start in auto mode" }));
+    expect(dirtyTabs()).toEqual([]);
+    openTab("Antigravity");
+    pick("Antigravity starting model", "Gemini Neon");
+    expect(dirtyTabs()).toEqual(["Antigravity"]);
+  });
+
+  it("offers the four Gemini models for a tier, with no custom entry", () => {
+    renderDialog();
+    openTab("Antigravity");
+    fireEvent.click(screen.getByRole("combobox", { name: "Antigravity model — frontier" }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Platform default (Gemini Neon)",
+      "Gemini Neon",
+      "Gemini Carbon",
+      "Gemini Helium",
+      "Gemini Hydrogen",
+    ]);
+  });
+
+  it("disables X-High for Carbon, and saves a tier's model and effort", async () => {
+    renderDialog();
+    openTab("Antigravity");
+    pick("Antigravity model — frontier", "Gemini Carbon");
+    const strip = screen.getAllByRole("group", { name: "Antigravity reasoning effort" })[0];
+    expect(within(strip).getByRole("button", { name: "X-High" })).toBeDisabled();
+    expect(save()).toBeDisabled();
+    fireEvent.click(within(strip).getByRole("button", { name: "High" }));
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(updateTerminalPreferences).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentAwareModelTierMap: { frontier: { antigravity: { model: "gemini-4-carbon", effort: "high" } } },
+        })
+      )
+    );
+  });
+
+  it("starts on the Standard tier until a model is picked, then saves the model and effort together", async () => {
+    renderDialog();
+    openTab("Antigravity");
+    expect(screen.getByRole("combobox", { name: "Antigravity starting model" })).toHaveTextContent(
+      "Default (Standard tier: Gemini Helium)"
+    );
+    expect(within(effort()).getByRole("button", { name: "Medium" })).toBeDisabled();
+    pick("Antigravity starting model", "Gemini Neon");
+    expect(within(effort()).getByRole("button", { name: "Medium" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/New Antigravity sessions start on Gemini Neon \(your setting\)/)).toBeInTheDocument();
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(updateTerminalPreferences).toHaveBeenCalledWith(
+        expect.objectContaining({ terminalAntigravityModel: "gemini-4-neon", terminalAntigravityEffort: "medium" })
+      )
+    );
+    await waitFor(() =>
+      expect(setViewerTerminalPairsCache).toHaveBeenCalledWith({
+        codex: { model: null, effort: null },
+        antigravity: { model: null, effort: null },
+      })
+    );
+  });
+
+  it("uses the site's Antigravity default when one is set", () => {
+    mockUsePlatformTerminalAntigravityModelDefault.mockReturnValue({ model: "gemini-4-neon", effort: "high" });
+    renderDialog();
+    openTab("Antigravity");
+    expect(screen.getByRole("combobox", { name: "Antigravity starting model" })).toHaveTextContent("Default (site: Gemini Neon)");
+    expect(within(effort()).getByRole("button", { name: /^Default/ })).toHaveTextContent("site: High");
+  });
+
+  it("warns that tiers won't apply from a Claude model, which keeps no effort for an Orchestrator", () => {
+    renderDialog();
+    openTab("Antigravity");
+    expect(screen.queryByText(/Your workflow tiers won't apply/)).not.toBeInTheDocument();
+    pick("Antigravity starting model", "Claude Opus 5.5");
+    expect(screen.getByText(/Your workflow tiers won't apply in these sessions/)).toBeInTheDocument();
+    pick("Antigravity starting model", "Orchestrator (Neon)");
+    for (const level of ["Low", "Medium", "High", "X-High"]) {
+      expect(within(effort()).getByRole("button", { name: level })).toBeDisabled();
+    }
+    expect(screen.getByText("Orchestrator (Neon) sets its own effort.")).toBeInTheDocument();
+    expect(save()).not.toBeDisabled();
+  });
+
+  it("sends no effort with 'My machine's default'", async () => {
+    renderDialog({ terminalAntigravityModel: "gemini-4-neon", terminalAntigravityEffort: "high" });
+    openTab("Antigravity");
+    pick("Antigravity starting model", "My machine's default");
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(updateTerminalPreferences).toHaveBeenCalledWith(
+        expect.objectContaining({ terminalAntigravityModel: MACHINE_DEFAULT_TERMINAL_MODEL, terminalAntigravityEffort: null })
+      )
+    );
+  });
+
+  it("blocks Save for a stored pair Antigravity can't run", () => {
+    renderDialog({ terminalAntigravityModel: "gemini-4-carbon", terminalAntigravityEffort: "xhigh" });
+    fireEvent.click(screen.getByRole("switch", { name: "Start in auto mode" }));
+    expect(save()).toBeDisabled();
+    expect(screen.getByText("Fix the Antigravity starting model to enable Save.")).toBeInTheDocument();
+    openTab("Antigravity");
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose a valid Antigravity model and reasoning effort.");
+  });
+
+  it("keeps a change staged while another tab is open, and Reset to defaults clears every agent", async () => {
+    renderDialog({ terminalAntigravityModel: "gemini-4-neon", terminalAntigravityEffort: "high" });
+    openTab("Codex");
+    fireEvent.click(screen.getByRole("button", { name: /Reset to defaults/i }));
+    openTab("Antigravity");
+    expect(screen.getByRole("combobox", { name: "Antigravity starting model" })).toHaveTextContent("Default (Standard tier");
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(updateTerminalPreferences).toHaveBeenCalledWith(
+        expect.objectContaining({ terminalAntigravityModel: null, terminalAntigravityEffort: null })
+      )
+    );
   });
 });

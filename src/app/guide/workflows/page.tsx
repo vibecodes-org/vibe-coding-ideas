@@ -92,8 +92,8 @@ export default function WorkflowsPage() {
               needs a tier) — how hard the step thinks: Low, Medium, High,
               X-High or Max. &quot;Tier&apos;s own&quot; (the default) follows
               your Model Tiers setting, so only pick a level for a step that
-              needs to differ from its tier. Codex has no Max and runs it as
-              X-High
+              needs to differ from its tier. Codex and Antigravity have no
+              Max and run it as their highest level
             </li>
           </ul>
           <p className="text-sm text-muted-foreground">

@@ -163,7 +163,7 @@ cd terminal/bridge && RELAY_URL=ws://127.0.0.1:8787 SESSION_ID=a3f9 \
 | `--cwd <dir>` | `BRIDGE_CWD` | cwd | PTY working directory |
 | — (via `--launch-url`'s `model` param) | `BRIDGE_MODEL` | — | appended as `--model <value>` on a FRESH spawn only (task c4ca2d95); never on `--resume`/`--continue`/`--cmd` — see resume-cmd.js |
 | — (via `--launch-url`'s `worktree` param) | `BRIDGE_WORKTREE` | — | when set (`worktree=1` / `BRIDGE_WORKTREE=1`), appends `--worktree <session-id>` on a FRESH spawn only (concurrent-terminal isolation, Claude Code's native worktree flag); never on `--resume`/`--continue`/`--cmd` — see resume-cmd.js. **Gated on the folder being able to host a worktree** (a git repo with ≥1 commit — `--worktree` branches off HEAD): a no-commits repo or a non-repo folder launches in the main folder WITHOUT the flag and writes a one-line plain-English note into the terminal ahead of Claude's output (task 5b8a3865; see worktree-eligibility.js + test/worktree-fallback.test.mjs) |
-| — (via `--launch-url`'s `remoteControl` param) | `BRIDGE_REMOTE_CONTROL` | — | when `1`, inserts `--remote-control` immediately after `claude` on fresh, `--resume` and `--continue` spawns; never `--cmd` or Codex (task 5c8969cc) |
+| — (via `--launch-url`'s `remoteControl` param) | `BRIDGE_REMOTE_CONTROL` | — | when `1`, inserts `--remote-control` immediately after `claude` on fresh, `--resume` and `--continue` spawns; never `--cmd` (task 5c8969cc). Antigravity takes it at the end of its command; Codex joins the Mac's shared server instead (below) |
 | `--max-seconds <n>` | `BRIDGE_MAX_SECONDS` | `90000` (25h) | hard self-kill safety cap — 1h above the relay's 24h backstop |
 | `--connect-timeout-ms <n>` | — | `30000` | fail if relay never opens |
 
@@ -265,6 +265,26 @@ Helper control legs are per Mac: the helper connects with `machineLabel`
 Tests: `terminal/test/fresh-mac-folder.test.mjs` (real bridge process, temp
 HOME, stand-in app), `bridge/src/folder-resolve.test.js`,
 `bridge/src/git-clone.test.js`, and the relay's bridge-end / helper-leg tests.
+
+## Copies, Codex Remote Control and the other agents (card 1187)
+
+- **Copies.** A second session in a busy folder gets its own copy for all three
+  agents. Claude makes its own (`--worktree`); the bridge makes Codex's and
+  Antigravity's. Each has a record in `~/.vibecodes/copies`.
+- **Removal** is a separate run, `bridge/src/copy-tidy-run.js`, which the
+  helper starts at start-up, after each session ends and every six hours. It
+  only touches recorded copies and keeps one on any doubt. A helper run from
+  source does not start it unless `VIBECODES_COPY_TIDY=1`.
+- **Codex Remote Control** uses one `codex app-server` per Mac, shared by the
+  sessions that have it on, each behind its own pass-through
+  (`codex-server.js`, `codex-passthrough.js`, `codex-watch.js`). With it off,
+  no server is used. Start any hand trial with
+  `-c check_for_update_on_startup=false`.
+- **Options** a program doesn't list in its `--help` are left out, with a line
+  in the terminal (`agent-abilities.js`). Auto mode is `--approve-for-me`
+  (Codex) or `--mode auto` (Antigravity), on new sessions only.
+- **Before testing** `terminal/` from inside a helper session, unset
+  `VIBECODES_PACKAGED`.
 
 ## Stubbed for later slices
 

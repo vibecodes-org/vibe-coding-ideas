@@ -6,6 +6,7 @@ import {
   validateTerminalModelValue,
   resolveEffectiveTerminalModel,
   resolveEffectiveTerminalCodexModel,
+  resolveEffectiveTerminalAntigravityModelWithSource,
   resolveEffectiveTerminalCodexModelWithSource,
   resolveTerminalModelSource,
   terminalLaunchModelLine,
@@ -141,6 +142,37 @@ describe("resolveEffectiveTerminalCodexModel", () => {
       userModel: null, userEffort: null, platformPair: { model: "broken", effort: "high" }, fallbackPair,
       isValidModel: validModel, isValidEffort: validEffort,
     })).toEqual({ pair: fallbackPair, source: "fallback" });
+  });
+});
+
+describe("resolveEffectiveTerminalAntigravityModel", () => {
+  const platform = { model: "gemini-4-carbon", effort: "high" };
+  const fallback = { model: "gemini-helium", effort: "medium" };
+  const resolve = (userModel: string | null, userEffort: string | null, platformPair: typeof platform | { model: string; effort: string | null } | null = platform) =>
+    resolveEffectiveTerminalAntigravityModelWithSource({ userModel, userEffort, platformPair, fallbackPair: fallback });
+
+  it("uses the person's own pair, then the site's, then the Standard level's", () => {
+    expect(resolve("gemini-4-neon", "xhigh")).toEqual({ pair: { model: "gemini-4-neon", effort: "xhigh" }, source: "user" });
+    expect(resolve(null, null)).toEqual({ pair: platform, source: "platform" });
+    expect(resolve(null, null, null)).toEqual({ pair: fallback, source: "fallback" });
+  });
+
+  it("sends nothing when the person picked their machine's default", () => {
+    expect(resolve(MACHINE_DEFAULT_TERMINAL_MODEL, null)).toEqual({ pair: undefined, source: "machine" });
+  });
+
+  it("keeps a model that sets its own effort without one", () => {
+    expect(resolve("gemini-pro-orchestrator", null)).toEqual({
+      pair: { model: "gemini-pro-orchestrator", effort: null },
+      source: "user",
+    });
+  });
+
+  it("treats a bad or half-saved pair as not set", () => {
+    expect(resolve("gemini-4-carbon", "xhigh").source).toBe("platform");
+    expect(resolve("gemini-4-neon", null).source).toBe("platform");
+    expect(resolve("-oops", "high").source).toBe("platform");
+    expect(resolve(null, null, { model: "gemini-4-neon", effort: null }).source).toBe("fallback");
   });
 });
 

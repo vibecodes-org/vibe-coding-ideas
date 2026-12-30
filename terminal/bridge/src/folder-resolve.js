@@ -409,6 +409,7 @@ export function sanitizeWorkspace(raw) {
     repo,
     repoFolderName: folderName && REPO_PART_RE.test(folderName) ? folderName : null,
     newFolderName: w.newFolderName,
+    label: typeof w.label === "string" ? w.label.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 80) : "",
     savedFolders: Array.isArray(w.savedFolders) ? w.savedFolders.filter((p) => typeof p === "string").slice(0, 10) : [],
     otherLiveSessionsOnThisMac: Number.isFinite(w.otherLiveSessionsOnThisMac) ? Number(w.otherLiveSessionsOnThisMac) : 0,
   };
@@ -416,7 +417,7 @@ export function sanitizeWorkspace(raw) {
 
 /**
  * @typedef {{ repo: { owner: string, name: string, cloneUrl: string } | null, repoFolderName: string | null,
- *   newFolderName: string, savedFolders: string[], otherLiveSessionsOnThisMac: number }} Workspace
+ *   newFolderName: string, label: string, savedFolders: string[], otherLiveSessionsOnThisMac: number }} Workspace
  * @typedef {{ ok: true, path: string, how: "saved"|"found"|"cloned"|"created", alsoFound: string[] }
  *   | { ok: false, reason: string, detail?: string | null }} Resolution
  */

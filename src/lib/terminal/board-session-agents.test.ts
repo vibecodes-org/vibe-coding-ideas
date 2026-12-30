@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { buildSkillsSection } from "@/lib/skills-section";
 import { sessionAgentClaimHint } from "@/lib/terminal/session-agents";
-import { isBoardMember, loadRunSessionAgents, loadStepSessionAgent } from "./board-session-agents";
+import { isBoardMember, loadBoardSessionAgents, loadRunSessionAgents, loadStepSessionAgent } from "./board-session-agents";
+import { logger } from "@/lib/logger";
 
 vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
@@ -52,6 +53,25 @@ beforeEach(() => {
   tables.agent_skills = { data: [{ bot_id: ATLAS.id, name: "testing", content: "Test first." }] };
   tables.users = { data: { model_tier_map: null } };
   tables.platform_settings = { data: null };
+});
+
+// Card ea6519ad: Antigravity has one helper per board agent, so two levels of one agent are one helper.
+describe("loadBoardSessionAgents — Antigravity", () => {
+  it("counts both levels of one agent as delivered and warns about nothing", async () => {
+    tables.task_workflow_steps = {
+      data: null,
+      list: [
+        { bot_id: ATLAS.id, model_tier: "frontier", effort_override: null },
+        { bot_id: ATLAS.id, model_tier: "cheap", effort_override: "high" },
+      ],
+    };
+    tables.workflow_templates = { data: [] };
+    tables.idea_agents = { data: [] };
+    vi.mocked(logger.warn).mockClear();
+    const agents = await loadBoardSessionAgents(makeSupabase(), { ideaId: IDEA, userId: USER, agent: "antigravity" });
+    expect(Object.keys(agents!)).toEqual(["vc-atlas-37e8ffb2"]);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
 });
 
 describe("loadStepSessionAgent", () => {

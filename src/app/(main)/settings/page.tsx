@@ -39,6 +39,8 @@ type OwnProfileSettings = Pick<
   | "terminal_effort"
   | "terminal_auto_compact"
   | "terminal_codex_auto_compact"
+  | "terminal_antigravity_model"
+  | "terminal_antigravity_effort"
 >;
 
 export default async function SettingsPage() {
@@ -47,7 +49,7 @@ export default async function SettingsPage() {
   const { data: settings } = await supabase
     .from("users")
     .select(
-      "id, full_name, avatar_url, bio, github_username, contact_info, notification_preferences, default_board_columns, has_anthropic_key, model_tier_map, terminal_model, terminal_codex_model, terminal_codex_effort, terminal_auto_accept, terminal_remote_control, terminal_effort, terminal_auto_compact, terminal_codex_auto_compact"
+      "id, full_name, avatar_url, bio, github_username, contact_info, notification_preferences, default_board_columns, has_anthropic_key, model_tier_map, terminal_model, terminal_codex_model, terminal_codex_effort, terminal_auto_accept, terminal_remote_control, terminal_effort, terminal_auto_compact, terminal_codex_auto_compact, terminal_antigravity_model, terminal_antigravity_effort"
     )
     .eq("id", user.id)
     .single();
@@ -98,7 +100,7 @@ export default async function SettingsPage() {
           <SettingsRow
             icon={Cpu}
             title="Model Tiers"
-            description="Which model and effort each tier and the in-app terminal use, for Claude and Codex."
+            description="Which model and effort each tier and the in-app terminal use, for Claude Code, Codex and Antigravity."
             action={
               <ModelTierSettings
                 // model_tier_map's stored type is agent-aware now (Codex
@@ -110,6 +112,8 @@ export default async function SettingsPage() {
                 terminalModel={ownSettings.terminal_model}
                 terminalCodexModel={ownSettings.terminal_codex_model}
                 terminalCodexEffort={ownSettings.terminal_codex_effort}
+                terminalAntigravityModel={ownSettings.terminal_antigravity_model}
+                terminalAntigravityEffort={ownSettings.terminal_antigravity_effort}
                 terminalAutoAccept={ownSettings.terminal_auto_accept}
                 terminalRemoteControl={ownSettings.terminal_remote_control}
                 terminalEffort={ownSettings.terminal_effort}

@@ -3,7 +3,10 @@ import {
   claudeModelHelp,
   codexModelHelp,
   codexEffortHelp,
-  codexEffortDefaultSubLabel,
+  antigravityModelHelp,
+  antigravityEffortHelp,
+  antigravityClaudeModelWarning,
+  pairEffortDefaultSubLabel,
   siteModelOptionLabel,
   codexPrefillEffort,
 } from "./terminal-settings-copy";
@@ -62,10 +65,10 @@ describe("codex help lines", () => {
 
 describe("labels", () => {
   it("codex effort Default sub-label", () => {
-    expect(codexEffortDefaultSubLabel(undefined)).toBeNull();
-    expect(codexEffortDefaultSubLabel({ model: "m", effort: "xhigh" })).toBe("site: X-High");
-    expect(codexEffortDefaultSubLabel(null)).toBe("Standard tier");
-    expect(codexEffortDefaultSubLabel({ model: "m", effort: "low" }, true)).toBe("your machine");
+    expect(pairEffortDefaultSubLabel(undefined)).toBeNull();
+    expect(pairEffortDefaultSubLabel({ model: "m", effort: "xhigh" })).toBe("site: X-High");
+    expect(pairEffortDefaultSubLabel(null)).toBe("Standard tier");
+    expect(pairEffortDefaultSubLabel({ model: "m", effort: "low" }, true)).toBe("your machine");
   });
   it("site model option label", () => {
     expect(siteModelOptionLabel("Opus", "your machine decides")).toBe("Default (site: Opus)");
@@ -80,5 +83,34 @@ describe("codexPrefillEffort", () => {
     expect(codexPrefillEffort(null, { model: "b", effort: "low" }, ok)).toBe("low");
     expect(codexPrefillEffort({ model: "a", effort: "bogus" }, { model: "b", effort: "bogus" }, ok)).toBe("medium");
     expect(codexPrefillEffort(undefined, undefined, ok)).toBe("medium");
+  });
+});
+
+describe("Antigravity terminal lines (card 1187)", () => {
+  const pair = { model: "gemini-4-neon", effort: "high" };
+
+  it("reads the same as Codex's, naming the model the way Antigravity does", () => {
+    expect(antigravityModelHelp({ pair, source: "user" })).toBe(
+      "New Antigravity sessions start on Gemini Neon (your setting). Resumed sessions keep their model. Change it any time by typing /model in the terminal."
+    );
+    expect(antigravityModelHelp({ pair, source: "fallback" })).toBe(
+      "Uses the Standard tier: new Antigravity sessions start on Gemini Neon. Resumed sessions keep their model."
+    );
+    expect(antigravityEffortHelp({ pair, source: "platform" })).toBe(
+      "Uses the site default: new Antigravity sessions start at High, with the site's model. Pick a model above to choose your own effort."
+    );
+    expect(antigravityModelHelp(null)).toBe("Checking the Antigravity terminal default…");
+  });
+
+  it("says an Orchestrator sets its own effort", () => {
+    const orchestrator = { model: "gemini-pro-orchestrator-neon", effort: null };
+    expect(antigravityEffortHelp({ pair: orchestrator, source: "user" })).toBe("Orchestrator (Neon) sets its own effort.");
+    expect(pairEffortDefaultSubLabel(orchestrator)).toBe("site");
+  });
+
+  it("warns only for a Claude model", () => {
+    expect(antigravityClaudeModelWarning("claude-opus-5-5")).toContain("Steps run on Claude Opus 5.5 instead");
+    expect(antigravityClaudeModelWarning("gemini-4-neon")).toBeNull();
+    expect(antigravityClaudeModelWarning(undefined)).toBeNull();
   });
 });

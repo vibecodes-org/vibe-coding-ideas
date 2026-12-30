@@ -84,4 +84,20 @@ describe("TierAdherenceDashboard", () => {
     });
     expect(screen.getByText(/Self-reported by the orchestrator/i)).toBeInTheDocument();
   });
+
+  it("names each program's model its own way", async () => {
+    getTierAdherenceReport.mockResolvedValue({
+      summary: emptySummary,
+      steps: [
+        stepRow({ step_id: "s1", executed_model: "opus" }),
+        stepRow({ step_id: "s2", executed_model: "gpt-6.2-sol" }),
+        stepRow({ step_id: "s3", executed_model: "gemini-4-neon-xhigh" }),
+      ],
+    });
+    render(<TierAdherenceDashboard />);
+
+    expect(await screen.findByText("Opus")).toBeInTheDocument();
+    expect(screen.getByText("gpt-6.2-sol")).toBeInTheDocument();
+    expect(screen.getByText("Gemini Neon")).toBeInTheDocument();
+  });
 });

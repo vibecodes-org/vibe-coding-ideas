@@ -1,6 +1,7 @@
 import type { IdeaStatus, CommentType, SortOption } from "@/types";
 import type { AgentInstructions } from "@/lib/agent-instructions";
 import { PLATFORM_AGENTS } from "@/lib/platform-agents";
+import { antigravityIdLabel, antigravityModelLabel, parseAntigravityModelId } from "@/lib/antigravity-models";
 import type { HelperAgents, ToolAccess } from "@/lib/agent-tool-access";
 
 export const VIBECODES_USER_ID = "a0000000-0000-4000-a000-000000000001";
@@ -171,9 +172,10 @@ export function tierMismatchSentence(
   tier: string,
   executedModel: string,
   platformDefaultModel?: string,
-  agent: "claude" | "codex" = "claude"
+  agent: "claude" | "codex" | "antigravity" = "claude"
 ): string {
   const label = modelTierLabel(tier);
+  if (agent === "antigravity") return antigravityMismatchSentence(label, tier, executedModel, platformDefaultModel);
   const cased = agent === "codex" ? (s: string) => s : capitalizeModelName;
   const defaultModel = platformDefaultModel
     ? cased(platformDefaultModel)
@@ -181,6 +183,21 @@ export function tierMismatchSentence(
       ? tier
       : (MODEL_TIER_PLATFORM_DEFAULT_MODEL[tier as ModelTierValue] ?? tier);
   return `Tier not honored — this ${label} step defaults to ${defaultModel}, but the orchestrator reported running on ${cased(executedModel)}. ${TIER_ADHERENCE_DISCLOSURE}`;
+}
+
+/**
+ * The Antigravity form. A recorded id (model plus effort) comes from
+ * Antigravity's own records, so it is stated as fact; a bare name is only what
+ * the orchestrator said, and carries the usual disclosure.
+ */
+function antigravityMismatchSentence(label: string, tier: string, executedModel: string, defaultModel?: string): string {
+  const start = `Tier not honored — this ${label} step defaults to ${defaultModel ? antigravityModelLabel(defaultModel) : tier}, but`;
+  const ran = parseAntigravityModelId(executedModel);
+  if (!ran) return `${start} the orchestrator reported running on ${antigravityModelLabel(executedModel)}. ${TIER_ADHERENCE_DISCLOSURE}`;
+  if (ran.model.startsWith("claude-")) return `${start} this session was started on a Claude model, and Antigravity can't use your tiers from one.`;
+  // The same model at another effort names the effort, or the sentence would contradict itself.
+  const got = ran.model === defaultModel ? antigravityIdLabel(executedModel) : antigravityModelLabel(ran.model);
+  return `${start} Antigravity's records show it ran on ${got}.`;
 }
 
 /**
@@ -195,7 +212,7 @@ export interface AgentResolvedEntry {
 
 /**
  * "<Tier> → <Claude model> (<effort>) on Claude · <codex model> (<effort>) on
- * Codex" — the recurring resolution line (Codex model-tier task FR-7 design,
+ * Codex · <Gemini model> (<effort>) on Antigravity" — the recurring resolution line (Codex model-tier task FR-7 design,
  * docs/codex-model-tiers-ux-design.html §overview): shown under each tier row
  * in Settings → Model Tiers and the admin Platform card, and in the step tier
  * picker's helper text. Claude models keep their capitalised family-alias
@@ -207,12 +224,13 @@ export function tierResolutionLine(
   tier: string,
   claude: AgentResolvedEntry,
   codex: AgentResolvedEntry,
+  antigravity: AgentResolvedEntry,
   stepEffort?: boolean
 ): string {
   const label = modelTierLabel(tier);
   // When the step carries its own level, each agent's brackets say so.
   const note = stepEffort ? ", set on this step" : "";
-  return `${label} → ${capitalizeModelName(claude.model)} (${claude.effort}${note}) on Claude · ${codex.model} (${codex.effort}${note}) on Codex`;
+  return `${label} → ${capitalizeModelName(claude.model)} (${claude.effort}${note}) on Claude · ${codex.model} (${codex.effort}${note}) on Codex · ${antigravityModelLabel(antigravity.model)} (${antigravity.effort}${note}) on Antigravity`;
 }
 
 /**

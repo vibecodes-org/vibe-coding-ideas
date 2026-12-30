@@ -24,6 +24,7 @@ import { logger } from "../logger";
 import { buildSkillsSection, personaWithSkills } from "../skills-section";
 import { SYNC_MARKER } from "./session-agent-files";
 import { agentPersonaBody, disallowedToolsFor, type HelperAgents, type ToolAccess } from "../agent-tool-access";
+import { antigravityEffortWithin, antigravityHandOffName, type AntigravityEffort } from "../antigravity-models";
 import { OWN_AGENT_HOOK_VERSION, buildOwnAgentHooks, type OwnAgentHooks } from "../workflow/own-agent";
 
 export type SessionAgentTier = "frontier" | "standard" | "cheap";
@@ -64,6 +65,20 @@ export function sessionAgentName(
   const idPart = bot.id.replace(/[^a-z0-9]/gi, "").slice(0, 8).toLowerCase();
   const level = tier && stepEffort && /^[a-z]+$/.test(stepEffort) ? `-${stepEffort}` : "";
   return `vc-${slug}-${idPart}${tier ? `-${tier}` : ""}${level}`;
+}
+
+/**
+ * The helper's name for one of the three agents. Antigravity takes the model
+ * and effort when it hands work over (card ea6519ad), so it has one helper per
+ * board agent: no level and no effort in the name.
+ */
+export function sessionAgentNameFor(
+  agent: "claude" | "codex" | "antigravity",
+  bot: { id: string; name: string },
+  tier: SessionAgentTier | null,
+  stepEffort?: string | null,
+): string {
+  return agent === "antigravity" ? sessionAgentName(bot, null) : sessionAgentName(bot, tier, stepEffort);
 }
 
 /**
@@ -150,9 +165,14 @@ function definitionFor(
   autoCompactWindow?: number,
   agent: "claude" | "codex" | "antigravity" = "claude",
 ): ClaudeCodeAgentDefinition {
-  const { bot, tier, model, effort, skills } = input;
+  const { bot, skills } = input;
+  // An Antigravity helper pins no model or effort (see sessionAgentNameFor).
+  const pinsModel = agent !== "antigravity";
+  const tier = pinsModel ? input.tier : null;
+  const model = pinsModel ? input.model : null;
+  const effort = pinsModel ? input.effort : null;
   const role = bot.role ? ` (${bot.role})` : "";
-  const scope = tier ? `${tier}-tier` : "untiered";
+  const scope = !pinsModel ? "" : tier ? `${tier}-tier ` : "untiered ";
   const skillsSection = buildSkillsSection(bot.id, skills);
   // The persona as delivered, exactly as claim_next_step sends it: the stored
   // prompt, the Tools note for a Read-only agent, and (Claude only) the Waiting
@@ -182,7 +202,7 @@ function definitionFor(
   }
 
   const description =
-    `VibeCodes agent ${bot.name}${role} for ${scope} workflow steps. ` +
+    `VibeCodes agent ${bot.name}${role} for ${scope}workflow steps. ` +
     `Use only when a VibeCodes claim_next_step response names this subagent. ${tag}`;
 
   const disallowedTools = disallowedToolsFor(bot.tool_access, bot.helper_agents, agent);
@@ -206,7 +226,7 @@ function build(
   const agents: Record<string, ClaudeCodeAgentDefinition> = {};
   for (const input of inputs) {
     if (!input.bot.system_prompt.trim()) continue;
-    agents[sessionAgentName(input.bot, input.tier, input.stepEffort)] = definitionFor(input, withSkillContent, autoCompactWindow, agent);
+    agents[sessionAgentNameFor(agent, input.bot, input.tier, input.stepEffort)] = definitionFor(input, withSkillContent, autoCompactWindow, agent);
   }
   return agents;
 }
@@ -283,11 +303,13 @@ export function sessionAgentClaimHint(input: {
   ideaId?: string;
   stepId?: string;
 }): { name: string; tag: string; instruction: string; spawnModel: string | null; spawnEffort: string | null } {
-  const name = sessionAgentName(input.bot, input.tier, input.stepEffort);
+  const agent = input.agent ?? "claude";
+  const pinsModel = agent !== "antigravity";
+  const name = sessionAgentNameFor(agent, input.bot, input.tier, input.stepEffort);
   const tag = sessionAgentTag(
     agentPersonaBody(input.bot.system_prompt, input.bot.tool_access, input.agent, input.bot.helper_agents),
-    input.model,
-    input.effort,
+    pinsModel ? input.model : null,
+    pinsModel ? input.effort : null,
     input.skillsText ?? "",
   );
   const reportTier = input.model
@@ -295,17 +317,23 @@ export function sessionAgentClaimHint(input: {
     : "";
   if (input.agent === "antigravity") {
     // Antigravity (`agy`) loads the board agents from a private folder as agent
-    // files with `model: inherit`, so the child runs on the starting model
-    // (Stage 1; per-tier Pro/Flash comes later). Without a matching agent the
-    // persona goes in the hand-off message, as for Codex.
+    // files. The files fix no model: the hand-off names it (card ea6519ad).
+    // Without a matching agent the persona goes in the hand-off message, as for Codex.
+    const used =
+      input.model && input.effort ? antigravityEffortWithin(input.model, input.effort as AntigravityEffort) : null;
+    const handOff = input.model && used ? antigravityHandOffName(input.model, used) : "inherit";
+    const report =
+      input.model && used
+        ? `model_used "${input.model}", reasoning_effort_used "${used}"`
+        : `as model_used the model it actually ran on`;
     const instruction =
       `NATIVE SUBAGENT: If your subagent tool offers an agent named "${name}" whose description ends with ` +
-      `${tag}, hand this step to that agent. Its instructions already are this step's persona: don't put ` +
-      `persona_prompt in its message. Give it everything else listed above (task requirements, step details, ` +
-      `the earlier-steps pointer, expected_deliverables, work_token, working directory, and where to find its ` +
-      `board tools), wait for it to finish, then complete the step. When completing, report agent "antigravity", ` +
-      `persona_used "verbatim" and the model actually used. If no agent with that exact name and tag is ` +
-      `available, ignore this note and follow the steps above.`;
+      `${tag}, hand this step to that agent with "Model" set to exactly "${handOff}". Its instructions already ` +
+      `are this step's persona: don't put persona_prompt in its message. Give it everything else listed above ` +
+      `(task requirements, step details, the earlier-steps pointer, expected_deliverables, work_token, working ` +
+      `directory, and where to find its board tools), wait for it to finish, then complete the step. When ` +
+      `completing, report agent "antigravity", persona_used "verbatim" and ${report}. If no agent with that ` +
+      `exact name and tag is available, ignore this note and follow the steps above.`;
     return { name, tag, instruction, spawnModel: null, spawnEffort: null };
   }
   if (input.agent === "codex") {

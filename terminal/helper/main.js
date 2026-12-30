@@ -43,7 +43,7 @@ const {
   shell,
   Tray,
 } = require("electron");
-const { fork, execFile } = require("node:child_process");
+const { fork, spawn, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -55,6 +55,7 @@ const { TRAY_ICON_PNG_BASE64, TRAY_ICON_WIN_PNG_BASE64 } = require("./tray-icon"
 const { urlFromArgv: urlFromArgvImpl } = require("./launch-argv");
 const { createPeerRouter } = require("./peer-router");
 const { signOutLabel, wrongAccountNotice } = require("./helper-copy");
+const { createCopyTidyRunner, TIDY_EVERY_MS } = require("./copy-tidy-runner");
 
 const LAUNCH_PREFIX = "vibecodes://";
 
@@ -74,6 +75,9 @@ const HELPER_VERSION = require("./package.json").version;
 const BRIDGE_ENTRY = app.isPackaged
   ? path.join(process.resourcesPath, "bridge", "src", "index.js")
   : path.resolve(__dirname, "..", "bridge", "src", "index.js");
+
+// Removes the copies of the project that ended sessions no longer need (card 1187).
+const COPY_TIDY_ENTRY = path.join(path.dirname(BRIDGE_ENTRY), "copy-tidy-run.js");
 
 const SHARED_DEEPLINK = app.isPackaged
   ? path.join(process.resourcesPath, "shared", "deep-link.mjs")
@@ -533,11 +537,28 @@ function updateLingerTimer() {
     lingerTimer = null;
     if (activeReaps.size > 0) return; // still verifying a grandchild; its own
     // completion below calls updateLingerTimer() again, which re-arms us.
+    if (copyTidy.busy()) return; // the tidy calls it again when it's done
     if (!lifecycle.shouldQuitOnLingerExpiry({ bridgeCount: children.size, alwaysOn })) return;
     log("info", "idle for the linger window — quitting", { ms: lifecycle.LINGER_MS });
     beginCleanQuit("idle-quit");
   }, lifecycle.LINGER_MS);
   lingerTimer.unref?.();
+}
+
+// A development app leaves copies alone unless asked (VIBECODES_COPY_TIDY=1).
+const tidiesCopies = app.isPackaged || process.env.VIBECODES_COPY_TIDY === "1";
+const copyTidy = createCopyTidyRunner({
+  spawn,
+  execPath: process.execPath,
+  entry: COPY_TIDY_ENTRY,
+  env: process.env,
+  output: (text) => process.stderr.write(text),
+  log: (level, msg, data) => log(level, msg, data),
+  onIdle: () => updateLingerTimer(),
+});
+/** @param {boolean} [afterEnd] */
+function tidyCopies(afterEnd) {
+  if (tidiesCopies) copyTidy.request(afterEnd);
 }
 
 /**
@@ -701,7 +722,9 @@ async function handleLaunchUrl(rawUrl) {
     // before the verification completes).
     const ptyPid = ptyPids.get(child);
     ptyPids.delete(child);
-    if (ptyPid) reapGrandchild(ptyPid, `bridge-exit code=${code} signal=${signal}`);
+    const reaped = ptyPid ? reapGrandchild(ptyPid, `bridge-exit code=${code} signal=${signal}`) : null;
+    // The session has ended: its copy can go, once what ran in it has gone.
+    void Promise.resolve(reaped).then(() => tidyCopies(true));
     updateLingerTimer();
     refreshTray();
   });
@@ -1613,6 +1636,9 @@ if (!gotLock) {
     // covers a LaunchAgent restart, and repairs drift if the OS-level login
     // item state ever fell out of sync with our own settings file.
     applyAlwaysOnEffects();
+    // Copies left by sessions a restart, a crash or a shutdown ended (card 1187).
+    tidyCopies(false);
+    setInterval(() => tidyCopies(false), TIDY_EVERY_MS).unref?.();
     // Reconnect the control connection from a persisted credential (the
     // LaunchAgent-restart path with no deep link at all). A deep link that
     // arrives moments later (below) will simply no-op against this if its
@@ -1651,6 +1677,7 @@ if (!gotLock) {
     // — and Electron hands this listener a FRESH event object on every fire,
     // so the guard has to live on the module, not on `event`).
     if (cleanupStarted) return;
+    copyTidy.stop();
     for (const child of children) {
       try { child.kill(); } catch { /* ignore */ }
     }
