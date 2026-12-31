@@ -44,7 +44,10 @@ const PASTE_SETTLE_MS = 150;
 // Antigravity runs its hooks synchronously, so typing inside the Stop hook would
 // race its own turn end: answer first, type this long after (0 and 300 ms both worked live).
 export const AGY_TYPE_AFTER_STOP_MS = 300;
-const MAX_HOOK_BODY = 256 * 1024;
+// Card f71a07ec: the agent posts whole tool results, so an opened picture is about 0.7 MB, a batch of
+// screenshots 1.7 MB and a PDF 12 MB or more. A bigger body is never refused (Claude prints every refusal
+// in red): past this size it is read to the end but not kept, so memory stays bounded.
+const MAX_HOOK_BODY_KEPT = 8 * 1024 * 1024;
 // Card 1139: a reopened (resumed) tab fires no hook until the person types, so
 // its phase stays "unknown" for good. After this long with no output at all
 // (a working agent redraws its indicator every second) AND with an empty input
@@ -228,8 +231,11 @@ export function antigravityHooksJson({ guardCommand = null, messages = true } = 
 }
 
 /**
- * Loopback-only listener. Accepts only POST /<secret>/<event>, small JSON
- * bodies, and answers within the hook timeout.
+ * Loopback-only listener. Accepts only POST /<secret>/<event> with a JSON body
+ * of any size, and answers within the hook timeout. A body over
+ * MAX_HOOK_BODY_KEPT is not parsed: a tool result is then passed on by its name
+ * alone (from the address; "busy" needs nothing more), any other event is left
+ * out, because half a prompt or question could be misread as the person's.
  * @param {{ secret: string, onEvent: (json: any) => object, log?: Function }} opts
  * @returns {Promise<{ port: number, close: () => void }>}
  */
@@ -242,27 +248,28 @@ export function startHookServer({ secret, onEvent, log = () => {} }) {
       return;
     }
     let size = 0;
-    const chunks = [];
+    let chunks = [];
     req.on("data", (c) => {
       size += c.length;
-      if (size > MAX_HOOK_BODY) {
-        res.statusCode = 413;
-        res.end();
-        req.destroy();
-        return;
-      }
-      chunks.push(c);
+      if (size > MAX_HOOK_BODY_KEPT) chunks = [];
+      else chunks.push(c);
     });
     req.on("end", () => {
+      const tooBig = size > MAX_HOOK_BODY_KEPT;
       let json = {};
-      try {
-        json = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      } catch {
-        json = {};
+      if (tooBig) {
+        json = parts[2] === "PostToolUse" ? { hook_event_name: "PostToolUse" } : null;
+        if (!json) log("warn", "peer hook event left out, too big to read", { event: parts[2], bytes: size });
+      } else {
+        try {
+          json = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {
+          json = {};
+        }
       }
       let out = {};
       try {
-        out = onEvent(json) || {};
+        out = (json && onEvent(json)) || {};
       } catch (e) {
         log("warn", "peer hook handler failed", { err: String(e?.message || e) });
       }
