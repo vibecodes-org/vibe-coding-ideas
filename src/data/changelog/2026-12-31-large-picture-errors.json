@@ -3,7 +3,7 @@
   "items": [
     {
       "type": "fix",
-      "description": "Opening a large picture, PDF or long file in a Claude session no longer fills the terminal with red \"hook failed, HTTP 413\" errors. The files were always read correctly. The fix comes with the next VibeCodes Mac app update, and applies to sessions you start or reopen after it."
+      "description": "Opening a large picture, PDF or long file in a Claude session no longer fills the terminal with red \"hook failed, HTTP 413\" errors. The files were always read correctly. This needs the latest VibeCodes Mac app, and applies to sessions you start or reopen after updating."
     }
   ]
 }
