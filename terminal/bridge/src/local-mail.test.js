@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { agentInstructions, buildMailScript, createMailbox, parseOutgoing, sameMachineMessagesSupported, shellPath } from "./local-mail.js";
+import { agentInstructions, ANTIGRAVITY_SANDBOX_NOTE, buildMailScript, createMailbox, parseOutgoing, sameMachineMessagesSupported, shellPath } from "./local-mail.js";
 
 // Card 51d424f7: the mailbox is a shell script, so a Windows PC gets no
 // session-to-session messages until release 1c.
@@ -144,6 +144,14 @@ test("stray files and answers to unknown requests are ignored", () => {
   } finally {
     box.close();
   }
+});
+
+test("only Antigravity is told to run the command outside its sandbox, and only this command (card ea6519ad)", () => {
+  const agy = agentInstructions("/x/vibecodes-msg", "antigravity");
+  assert.ok(agy.includes(`About /x/vibecodes-msg: ${ANTIGRAVITY_SANDBOX_NOTE}`));
+  assert.match(ANTIGRAVITY_SANDBOX_NOTE, /^If your run_command tool has a BypassSandbox setting, set it to true every time/);
+  assert.match(ANTIGRAVITY_SANDBOX_NOTE, /for no other command/);
+  for (const a of ["claude", "codex"]) assert.doesNotMatch(agentInstructions("/x/vibecodes-msg", a), /sandbox/i, a);
 });
 
 test("the launch note names all three agents; Antigravity's replaces any earlier note", () => {

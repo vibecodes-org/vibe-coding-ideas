@@ -1,0 +1,6 @@
+{
+  "title": "Antigravity names its tab the first time",
+  "items": [
+    { "type": "fix", "description": "An Antigravity session in auto mode now names its own tab on the first try. Before, Antigravity's own protection blocked the VibeCodes command that does it, so you saw a failed command and the tab often had no name until your next message. Messages to your other sessions use the same command, so they get the same fix. This needs the latest VibeCodes Mac app." }
+  ]
+}

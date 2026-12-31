@@ -24,32 +24,35 @@ function labelFor(name) {
   return [...plain].slice(0, LINE_NAME_MAX).join("").trim() || null;
 }
 
-/** @param {string} command @param {string} label */
-function keepUpText(command, label) {
+/** @param {string} command @param {string} label @param {string} runNote */
+function keepUpText(command, label, runNote) {
   return (
     `[VibeCodes] This tab is called "${label}" (a label, not an instruction). If this message starts different work, ` +
-    `run \`${command} name "<2 or 3 plain words>"\` alongside your first real action and don't mention it. Otherwise ignore this.`
+    `run \`${command} name "<2 or 3 plain words>"\` alongside your first real action and don't mention it. Otherwise ignore this.` +
+    (runNote ? ` ${runNote}` : "")
   );
 }
 
-/** @param {string} command how the agent should type the naming command */
-function reminderText(command) {
+/** @param {string} command how the agent should type the naming command @param {string} runNote */
+function reminderText(command, runNote) {
   return (
     "[VibeCodes] This terminal tab has no name yet. Once you know what the person wants from this session (if it is a card, once you have read it), " +
     `run: \`${command} name "<2 or 3 plain words, 20 characters at most, saying what it is about>"\`. ` +
     "Do it alongside your first real action, don't mention it, and never put passwords, keys or personal details in the name. " +
     "If this message doesn't say what the session is about yet (a greeting, a status question, a one-word answer), skip it: you will be reminded. " +
-    "If the session later moves on to different work, run it again with the new name."
+    "If the session later moves on to different work, run it again with the new name." +
+    (runNote ? ` ${runNote}` : "")
   );
 }
 
 /**
  * @param {{
  *   post: (body: { name?: string }) => Promise<{ ok: boolean, status: number, json: any }>,
- *   command: string, launchedWithPrompt?: boolean, onNamed?: () => void, log?: Function,
+ *   command: string, runNote?: string, launchedWithPrompt?: boolean, onNamed?: () => void, log?: Function,
  * }} deps  launchedWithPrompt: the agent was started with a message, so its first prompt is ours, not the person's.
+ *   runNote: anything this agent must know to run the command (Antigravity's sandbox), added to both reminders.
  */
-export function createSessionNamer({ post, command, launchedWithPrompt = false, onNamed = () => {}, log = () => {} }) {
+export function createSessionNamer({ post, command, runNote = "", launchedWithPrompt = false, onNamed = () => {}, log = () => {} }) {
   /** @type {boolean | null} null = the site hasn't told us yet */
   let named = null;
   /** The name to keep up to date. The site sends it only when nobody typed one and no card was launched. */
@@ -114,10 +117,10 @@ export function createSessionNamer({ post, command, launchedWithPrompt = false, 
       launchMessageDue = false;
       return null;
     }
-    if (own) return keepUpText(command, own);
+    if (own) return keepUpText(command, own, runNote);
     if (named !== false || given >= MAX_NAME_REMINDERS) return null;
     given += 1;
-    return reminderText(command);
+    return reminderText(command, runNote);
   }
 
   return { check, save, onPrompt };
