@@ -227,8 +227,12 @@
  *  it: see AGENT_EXTRAS_MIN_HELPER_VERSION for what the page says. Published
  *  but never offered.
  *  0.4.21 (card ea6519ad): Antigravity runs the message command outside its
- *  sandbox from the first try, so it names its tab on the first request. */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.21";
+ *  sandbox from the first try, so it names its tab on the first request.
+ *  0.4.22 (card #1185): a large tool result (a picture, PDF or long file) no
+ *  longer gets a 413 from the bridge's hook listener, which Claude printed in
+ *  red. An older helper still works but keeps showing the errors: same soft
+ *  nudge. */
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.22";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the
