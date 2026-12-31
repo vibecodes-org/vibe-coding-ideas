@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import http from "node:http";
 import {
   buildHookSettings,
@@ -18,6 +18,9 @@ import {
   hookSettingsText,
   startHookServer,
 } from "./peer-bridge.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const NOW = 1_700_000_000_000;
 const FROM = { sid: "s1aaaaaa-1111", agent: "codex", folder: "app" };
@@ -307,6 +310,149 @@ test("the hook server answers only its own secret path", async () => {
   assert.deepEqual(JSON.parse(good.body), { echoed: "Stop" });
   assert.equal((await post("/other/Stop", "{}")).status, 404);
   srv.close();
+});
+
+// Card f71a07ec: Claude posts the whole tool result to the hook, so opening a picture (about 365-665 KB
+// live), a PDF (12 MB live) or editing a long file (424 KB live) went over the old 256 KB limit and Claude
+// printed "HTTP 413 from the hook's server". These bodies have the fields and the order recorded from
+// Claude Code 2.1.358; only the ids, paths and picture data are filler.
+const claudeToolEvent = (tool_name, tool_input, tool_response) => ({
+  session_id: "8d8d2ab2-7e2a-46ab-b4e1-9bee3c5cba82",
+  transcript_path: "/tmp/t.jsonl",
+  cwd: "/tmp/work",
+  prompt_id: "53a14aa3-e354-477e-b197-4a8645e2f872",
+  permission_mode: "acceptEdits",
+  effort: { level: "medium" },
+  model: "claude-haiku-5-5",
+  context_window: { context_window_size: 1000000 },
+  hook_event_name: "PostToolUse",
+  tool_name,
+  tool_input,
+  tool_response,
+  tool_use_id: "toolu_01PT9jGLbzJxnCNrbZEkwc4P",
+  duration_ms: 4,
+});
+const pictureRead = (base64Length) =>
+  claudeToolEvent("Read", { file_path: "/tmp/work/big1.png" }, {
+    type: "image",
+    file: {
+      base64: "A".repeat(base64Length),
+      type: "image/jpeg",
+      originalSize: 900838,
+      dimensions: { originalWidth: 600, originalHeight: 500, displayWidth: 600, displayHeight: 500 },
+    },
+  });
+const pdfRead = (base64Length) =>
+  claudeToolEvent("Read", { file_path: "/tmp/work/big.pdf" }, {
+    type: "pdf",
+    file: { filePath: "/tmp/work/big.pdf", base64: "A".repeat(base64Length), originalSize: 9000624 },
+  });
+const longFileEdit = (fileLength) =>
+  claudeToolEvent("Edit", { file_path: "/tmp/work/code.txt", old_string: "a", new_string: "b", replace_all: false }, {
+    filePath: "/tmp/work/code.txt", oldString: "a", newString: "b", originalFile: "x".repeat(fileLength), structuredPatch: [], userModified: false, replaceAll: false,
+  });
+
+// The real listener in front of the real bridge, posted to at the addresses in the real settings file.
+async function listening(over = {}) {
+  const logs = [];
+  const { bridge, writes } = make(over);
+  const srv = await startHookServer({ secret: "sec", onEvent: (j) => bridge.handleHook(j), log: (level, m, extra) => logs.push({ level, msg: m, extra }) });
+  const settings = buildHookSettings(srv.port, "sec");
+  const post = async (event, body, url = settings.hooks[event][0].hooks[0].url) => {
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, json: res.ok ? await res.json() : null };
+  };
+  return { bridge, writes, logs, srv, post };
+}
+
+for (const [what, body] of [
+  ["a picture", pictureRead(364_068)],
+  ["a larger picture", pictureRead(664_292)],
+  ["a picture result as big as the largest seen live (1.7 MB)", pictureRead(1_695_000)],
+  ["a 9 MB PDF", pdfRead(12_000_832)],
+  ["an edit of a long file", longFileEdit(414_013)],
+]) {
+  test(`opening ${what} is accepted by the hook listener and still counts as busy (card f71a07ec)`, async () => {
+    const { bridge, srv, post } = await listening();
+    try {
+      await post("UserPromptSubmit", { hook_event_name: "UserPromptSubmit", prompt: "look at this" });
+      // The person was asked for leave to open the file; the tool result says it was answered.
+      await post("PermissionRequest", { hook_event_name: "PermissionRequest", tool_name: "Read" });
+      assert.equal(bridge.state.phase, "asking");
+      assert.deepEqual(await post("PostToolUse", body), { status: 200, json: {} });
+      assert.equal(bridge.state.phase, "busy");
+    } finally {
+      srv.close();
+    }
+  });
+}
+
+test("messages still arrive while large pictures and PDFs are being opened, and after (card f71a07ec)", async () => {
+  const { bridge, writes, srv, post } = await listening();
+  try {
+    await post("UserPromptSubmit", { hook_event_name: "UserPromptSubmit", prompt: "look at these" });
+    const reads = [pictureRead(364_068), pdfRead(12_000_832), pictureRead(664_292)].map((b) => post("PostToolUse", b));
+    assert.equal(await bridge.deliver(msg({ id: "during", text: "sent during" })), "waiting");
+    for (const r of await Promise.all(reads)) assert.equal(r.status, 200);
+    assert.deepEqual(writes, []);
+    const stop = await post("Stop", { hook_event_name: "Stop", stop_hook_active: false });
+    assert.equal(stop.json.decision, "block");
+    assert.match(stop.json.reason, /sent during/);
+    await post("Stop", { hook_event_name: "Stop", stop_hook_active: true });
+    const after = bridge.deliver(msg({ id: "after", text: "sent after" }));
+    await waitFor(() => writes.length >= 2);
+    assert.ok(writes[0].includes("sent after"));
+    await post("UserPromptSubmit", { hook_event_name: "UserPromptSubmit", prompt: "sent after" });
+    assert.equal(await after, "delivered");
+  } finally {
+    srv.close();
+  }
+});
+
+test("a body too big to keep is noted by name only for a tool result; any other event is left out and logged (card f71a07ec)", async () => {
+  const seen = [];
+  const logs = [];
+  const srv = await startHookServer({ secret: "sec", onEvent: (j) => { seen.push(j); return {}; }, log: (level, m, extra) => logs.push({ level, msg: m, extra }) });
+  const post = (path, body) => fetch(`http://127.0.0.1:${srv.port}/sec/${path}`, { method: "POST", body: JSON.stringify(body) });
+  try {
+    assert.equal((await post("PostToolUse", pdfRead(12_000_832))).status, 200);
+    assert.deepEqual(seen, [{ hook_event_name: "PostToolUse" }]);
+    assert.deepEqual(logs, []);
+    // Without its words a prompt can't be told from the person's own, so it must not be passed on half-empty.
+    assert.equal((await post("UserPromptSubmit", { hook_event_name: "UserPromptSubmit", prompt: "p".repeat(12_000_000) })).status, 200);
+    assert.equal(seen.length, 1);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].extra.event, "UserPromptSubmit");
+  } finally {
+    srv.close();
+  }
+});
+
+test("Codex and Antigravity's own hook command gets a large tool result through whole (card f71a07ec)", { skip: process.platform === "win32" }, async () => {
+  const seen = [];
+  const srv = await startHookServer({ secret: "sec", onEvent: (j) => { seen.push(j); return {}; } });
+  const dir = mkdtempSync(join(tmpdir(), "vc-hook-test-"));
+  try {
+    const cfg = join(dir, "peer-hook.curlrc");
+    writeFileSync(cfg, codexHookCurlConfig(srv.port, "sec"), { mode: 0o600 });
+    const run = (body) => new Promise((resolve, reject) => {
+      const child = spawn("sh", ["-c", CODEX_HOOK_COMMAND], { env: { ...process.env, [CODEX_HOOK_ENV]: cfg }, stdio: ["pipe", "pipe", "ignore"] });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.on("error", reject);
+      child.on("close", () => resolve(out));
+      child.stdin.on("error", () => {});
+      child.stdin.end(JSON.stringify(body));
+    });
+    for (const n of [664_292, 1_695_000]) {
+      const body = pictureRead(n);
+      assert.equal(await run(body), "{}");
+      assert.deepEqual(seen.at(-1), body);
+    }
+  } finally {
+    srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // Antigravity (card 1117)
