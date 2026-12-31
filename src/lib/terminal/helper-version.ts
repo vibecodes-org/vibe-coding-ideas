@@ -224,10 +224,11 @@
  *  0.4.20 (card ea6519ad): Codex and Antigravity get their own copy, auto mode,
  *  Remote Control and (Antigravity) a chosen model and workflow tiers, and
  *  copies are cleared once their session ends. An older helper ignores all of
- *  it: see AGENT_EXTRAS_MIN_HELPER_VERSION for what the page says. This constant
- *  moves to 0.4.20 only once its 6 files are on the release (see
- *  BUILD-AND-SIGN.md, "The 6-file check"). */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.19";
+ *  it: see AGENT_EXTRAS_MIN_HELPER_VERSION for what the page says. Published
+ *  but never offered.
+ *  0.4.21 (card ea6519ad): Antigravity runs the message command outside its
+ *  sandbox from the first try, so it names its tab on the first request. */
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.21";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the
