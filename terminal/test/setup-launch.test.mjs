@@ -82,6 +82,15 @@ function waitFor(pred, ms, label) {
   });
 }
 
+/**
+ * The bridge logs "shutting down" just after it sends the session's last text, on
+ * a different pipe, so the log line can get here first. Wait for the text.
+ */
+async function assertShows(run, re) {
+  await waitFor(() => re.test(run.getBuf()), 5000, String(re)).catch(() => {});
+  assert.match(run.getBuf(), re);
+}
+
 async function launch(t, { home, binDir, link, badToken = false }) {
   const session = `su-${Math.random().toString(36).slice(2, 8)}`;
   const owner = "user-SU-" + Math.random().toString(36).slice(2, 8);
@@ -142,10 +151,10 @@ test("1: install with the agent missing → the installer runs and the agent app
   const run = await launch(t, { home, binDir, link: { agent: "codex", setup: "install" } });
   await waitFor(() => run.bridge.exitCode !== null || run.shutdownWhy() !== null, 40000, "the setup session to end");
   assert.equal(run.shutdownWhy(), "setup-installed", run.getStderr());
-  assert.match(run.getBuf(), /Installing Codex with OpenAI's installer\./);
-  assert.match(run.getBuf(), /Running: curl -fsSL https:\/\/chatgpt\.com\/codex\/install\.sh \| sh/);
-  assert.match(run.getBuf(), /Installing to ~\/\.local\/bin\/codex/);
-  assert.match(run.getBuf(), /Codex is installed\./);
+  await assertShows(run, /Installing Codex with OpenAI's installer\./);
+  await assertShows(run, /Running: curl -fsSL https:\/\/chatgpt\.com\/codex\/install\.sh \| sh/);
+  await assertShows(run, /Installing to ~\/\.local\/bin\/codex/);
+  await assertShows(run, /Codex is installed\./);
   assert.ok(fs.existsSync(path.join(home, ".local", "bin", "codex")), "the fake installer ran in the temp home");
 });
 
@@ -186,8 +195,8 @@ test("4: Codex sign-in that ends signed in → setup-signed-in (and the code var
   const run = await launch(t, { home, binDir, link: { agent: "codex", setup: "signin" } });
   await waitFor(() => run.bridge.exitCode !== null || run.shutdownWhy() !== null, 40000, "the setup session to end");
   assert.equal(run.shutdownWhy(), "setup-signed-in", run.getStderr());
-  assert.match(run.getBuf(), /Signing in to Codex\./);
-  assert.match(run.getBuf(), /Signed in to Codex\./);
+  await assertShows(run, /Signing in to Codex\./);
+  await assertShows(run, /Signed in to Codex\./);
   const argsLog = fs.readFileSync(path.join(home, "codex-args.log"), "utf8");
   assert.match(argsLog, /^login$/m);
 
@@ -215,7 +224,7 @@ test("6: Claude Code sign-in uses `auth login` and reads `auth status --json`", 
   const run = await launch(t, { home, binDir, link: { setup: "signin" } });
   await waitFor(() => run.bridge.exitCode !== null || run.shutdownWhy() !== null, 40000, "the setup session to end");
   assert.equal(run.shutdownWhy(), "setup-signed-in", run.getStderr());
-  assert.match(run.getBuf(), /Signing in to Claude Code\./);
+  await assertShows(run, /Signing in to Claude Code\./);
   assert.match(fs.readFileSync(path.join(home, "claude-args.log"), "utf8"), /^auth login$/m);
 });
 
@@ -225,7 +234,7 @@ test("7: sign-in with the agent missing → agent-not-installed, nothing run", {
   const run = await launch(t, { home, binDir, link: { agent: "codex", setup: "signin" } });
   await waitFor(() => run.bridge.exitCode !== null || run.shutdownWhy() !== null, 40000, "the setup session to end");
   assert.equal(run.shutdownWhy(), "agent-not-installed", run.getStderr());
-  assert.match(run.getBuf(), /Codex isn't installed on this Mac/);
+  await assertShows(run, /Codex isn't installed on this Mac/);
 });
 
 test("8: a bad token runs nothing at all (R1 gate)", { timeout: 60000 }, async (t) => {
