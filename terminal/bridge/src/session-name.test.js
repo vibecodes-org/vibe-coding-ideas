@@ -229,6 +229,23 @@ test("the reminder gives the command to run and keeps private details out", asyn
   assert.match(text, /moves on to different work, run it again/);
 });
 
+test("both reminders carry the agent's own run note, and nothing extra without one (card ea6519ad)", async () => {
+  const lines = async (runNote) => {
+    let answer = ok({ named: false });
+    const namer = createSessionNamer({ command: "/x/vibecodes-msg", post: async () => answer, ...(runNote ? { runNote } : {}) });
+    await namer.check();
+    const noName = namer.onPrompt();
+    answer = ok({ named: true, ownName: "Empty cart fix" });
+    await namer.save("Empty cart fix");
+    return [noName, namer.onPrompt()];
+  };
+  const plain = await lines();
+  const noted = await lines("RUN NOTE.");
+  assert.match(plain[0], /has no name yet/);
+  assert.match(plain[1], /is called "Empty cart fix"/);
+  assert.deepEqual(noted, plain.map((l) => `${l} RUN NOTE.`));
+});
+
 test("the name is never written to the log", async () => {
   const m = make({ answers: [ok({ named: true })] });
   await m.namer.save("Secret project");
