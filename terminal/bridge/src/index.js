@@ -111,7 +111,7 @@ import { createChatHandover } from "./chat-handover.js";
 import { CHAT_QUIET_MS } from "./peer-delivery.js";
 import { createPictureSender } from "./chat-picture.js";
 import { createSessionNamer } from "./session-name.js";
-import { agentInstructions, createMailbox, sameMachineMessagesSupported, shellPath } from "./local-mail.js";
+import { agentInstructions, ANTIGRAVITY_SANDBOX_NOTE, createMailbox, sameMachineMessagesSupported, shellPath } from "./local-mail.js";
 import {
   antigravityHooksJson,
   CODEX_HOOK_ENV,
@@ -2037,6 +2037,7 @@ async function main() {
         sessionNamer = createSessionNamer({
           log,
           command: shellPath(mailbox.scriptPath),
+          runNote: AGENT === "antigravity" ? ANTIGRAVITY_SANDBOX_NOTE : "",
           launchedWithPrompt: Boolean(PROMPT),
           // The page is told only that a name was saved, never the name.
           onNamed: () => { outputBatcher.sendControl(encodeSessionNamedFrame()); },

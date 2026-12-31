@@ -168,8 +168,17 @@ export function sameMachineMessagesSupported(platform = process.platform) {
 }
 
 /**
+ * In auto mode Antigravity runs commands in a sandbox that refuses the message command ("operation
+ * not permitted"), so its sessions are told to run that one command outside it from the start (card
+ * ea6519ad). The allow rule each session gets for the command means nobody is asked. In its other
+ * modes there is no sandbox and run_command has no BypassSandbox setting, hence the "if".
+ */
+export const ANTIGRAVITY_SANDBOX_NOTE =
+  "If your run_command tool has a BypassSandbox setting, set it to true every time you run this command, from the first try: the sandbox blocks it otherwise. It is already allowed, so the person isn't asked. Do this for no other command.";
+
+/**
  * What the agent is told at launch about messaging.
- * @param {string} scriptPath @param {"claude"|"codex"} agent
+ * @param {string} scriptPath @param {"claude"|"codex"|"antigravity"} agent
  */
 export function agentInstructions(scriptPath, agent) {
   const cmd = shellPath(scriptPath);
@@ -187,6 +196,7 @@ export function agentInstructions(scriptPath, agent) {
   lines.unshift(
     "This note replaces any earlier note about messaging other sessions. If this conversation was resumed, a messaging command quoted earlier in it that names a vibecodes-mail-… folder is out of date and that folder no longer exists: use the command below instead. (The command below keeps working across resumes.)",
   );
+  if (agent === "antigravity") lines.push(`About ${cmd}: ${ANTIGRAVITY_SANDBOX_NOTE}`);
   if (agent === "claude") {
     lines.push("To message another Claude Code session, use your built-in SendMessage tool instead; use the command above for Codex and Antigravity sessions.");
   }
