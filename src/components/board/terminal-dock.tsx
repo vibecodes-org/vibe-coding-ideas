@@ -3319,6 +3319,8 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
       // padding. Without it this fixed overlay covers the last cards of every
       // column with no way to scroll to them (card 534d2049).
       ref={dockInsetRef}
+      // Read by the board freeze recorder (src/lib/board-freeze/recorder.ts).
+      data-terminal-dock={expanded ? "open" : "folded"}
       className="fixed inset-x-0 bottom-0 z-40 lg:right-[var(--vc-chat-inset,0px)] border-t border-zinc-700 bg-[#141417] text-zinc-200 shadow-[0_-8px_30px_rgba(0,0,0,0.4)]"
       style={dockHeight.rootStyle}
     >
