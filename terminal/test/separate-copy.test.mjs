@@ -84,6 +84,19 @@ if (process.env.VC_FAKE_NAME && process.env.VIBECODES_PEER_HOOK) {
   }
   execFileSync("/bin/sh", ["-c", command + ' name "' + process.env.VC_FAKE_NAME + '"'], { stdio: "ignore" });
 }
+// What the first prompt's hook hands this agent, written down: the request it was started with.
+// Not for "agy mcp add": that adds the board connector and starts no conversation.
+if (process.env.VC_FAKE_FIRST_OUT && process.env.VIBECODES_PEER_HOOK && argv[0] !== "mcp") {
+  const url = /url = "([^"]+)"/.exec(fs.readFileSync(process.env.VIBECODES_PEER_HOOK, "utf8"))[1];
+  const prompt = process.env.VC_FAKE === "codex"
+    ? { hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "fix it" }
+    : { hookEventName: "PreInvocation", conversationId: "c1", invocationNum: 0 };
+  // A real agent takes longer to start than the app takes to say what the session is called.
+  await new Promise((r) => setTimeout(r, 1500));
+  const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(prompt) });
+  fs.writeFileSync(process.env.VC_FAKE_FIRST_OUT + ".part", await answer.text());
+  fs.renameSync(process.env.VC_FAKE_FIRST_OUT + ".part", process.env.VC_FAKE_FIRST_OUT);
+}
 process.stdin.resume();
 `;
 const CODEX_ID = "11111111-2222-3333-4444-555555555555";
@@ -268,9 +281,10 @@ test("claude: the copy it makes is written down, and put back before it is resum
 
 /**
  * The app, answering the session key (the bridge sets up its hooks only for a session that has one)
- * and, when `names` is given, keeping the names sessions give themselves.
+ * and, when `names` is given, keeping the names sessions give themselves. `card`: the session
+ * was launched on a card, so it has a name already.
  */
-async function fakeApp(t, names = null) {
+async function fakeApp(t, names = null, { card = false } = {}) {
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -279,7 +293,7 @@ async function fakeApp(t, names = null) {
       if (names && req.url === "/api/terminal/session/name") {
         const { name } = JSON.parse(body);
         if (name) names.push(name);
-        res.end(JSON.stringify({ named: names.length > 0, typed: false, ownName: names.at(-1) ?? null }));
+        res.end(JSON.stringify({ named: card || names.length > 0, typed: false, ownName: names.at(-1) ?? null }));
         return;
       }
       const key = req.url === "/api/terminal/session/key";
@@ -310,6 +324,20 @@ for (const agent of ["codex", "antigravity"]) {
     assert.deepEqual(names, ["Empty cart fix"]);
     await waitFor(() => s.stream().includes('"t":"session-named"'), "the page to be told", s.log);
     assert.ok(onlyCopy(w), "it was working in its own copy");
+  });
+}
+
+// Card 1187: Antigravity is asked to name its tab with the request it was started with.
+for (const [agent, card, asked] of [["antigravity", false, true], ["antigravity", true, false], ["codex", false, false]]) {
+  test(`${agent}${card ? " on a card" : ""}: the starting request ${asked ? "carries" : "carries no"} reminder to name the tab`, { skip, timeout: 90000 }, async (t) => {
+    const w = world(t);
+    const out = path.join(w.root, "first-prompt.json");
+    const env = { VC_FAKE_FIRST_OUT: out, TERMINAL_APP_URL: await fakeApp(t, [], { card }) };
+    const s = await launch(t, w, { agent, cwd: w.project, prompt: "Do the thing" }, env, { started: false, ipc: true });
+    await waitFor(() => fs.existsSync(out), "the first prompt to be answered", s.log);
+    const answer = fs.readFileSync(out, "utf8");
+    if (asked) assert.match(answer, /has no name yet/);
+    else assert.doesNotMatch(answer, /has no name yet/);
   });
 }
 

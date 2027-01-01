@@ -48,11 +48,12 @@ function reminderText(command, runNote) {
 /**
  * @param {{
  *   post: (body: { name?: string }) => Promise<{ ok: boolean, status: number, json: any }>,
- *   command: string, runNote?: string, launchedWithPrompt?: boolean, onNamed?: () => void, log?: Function,
+ *   command: string, runNote?: string, agent?: string, launchedWithPrompt?: boolean, onNamed?: () => void, log?: Function,
  * }} deps  launchedWithPrompt: the agent was started with a message, so its first prompt is ours, not the person's.
+ *   Claude and Codex get no reminder with it; Antigravity does (`agent`).
  *   runNote: anything this agent must know to run the command (Antigravity's sandbox), added to both reminders.
  */
-export function createSessionNamer({ post, command, runNote = "", launchedWithPrompt = false, onNamed = () => {}, log = () => {} }) {
+export function createSessionNamer({ post, command, runNote = "", agent, launchedWithPrompt = false, onNamed = () => {}, log = () => {} }) {
   /** @type {boolean | null} null = the site hasn't told us yet */
   let named = null;
   /** The name to keep up to date. The site sends it only when nobody typed one and no card was launched. */
@@ -115,7 +116,9 @@ export function createSessionNamer({ post, command, runNote = "", launchedWithPr
     if (!named || typed || own) check();
     if (launchMessageDue) {
       launchMessageDue = false;
-      return null;
+      // Antigravity asked only from its second message didn't name its tab in real runs (card 1187),
+      // so its launch message carries the no-name reminder. The line about an existing name waits.
+      if (agent !== "antigravity" || own) return null;
     }
     if (own) return keepUpText(command, own, runNote);
     if (named !== false || given >= MAX_NAME_REMINDERS) return null;

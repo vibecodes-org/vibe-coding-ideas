@@ -806,3 +806,27 @@ test("hooks work: the person's line is reported once, by the prompt hook, not ag
   await sleep(500);
   assert.equal(owner.length, 1);
 });
+
+// Card 1187: while something else types into the session (Antigravity's /remote-control), chat waits.
+test("chat waits while something else is typing, then goes in", async () => {
+  const { bridge, writes } = ready("antigravity");
+  const release = bridge.holdTyping();
+  const p = bridge.typeChat(TEXT);
+  await flush();
+  assert.deepEqual(writes, [], "nothing typed while held");
+  release();
+  await flush();
+  assert.deepEqual(writes, [`\x1b[200~${TEXT}\x1b[201~`, "\r"]);
+  bridge.handleHook({ hookEventName: "PreInvocation", invocationNum: 0 });
+  assert.deepEqual(await p, { outcome: "typed" });
+});
+
+test("chat that waited is not typed over words the person started meanwhile", async () => {
+  const { bridge, writes } = ready("antigravity");
+  const release = bridge.holdTyping();
+  const p = bridge.typeChat(TEXT);
+  bridge.handleInput("my own wo");
+  release();
+  assert.deepEqual(await p, { outcome: "not_typed", why: "draft" });
+  assert.deepEqual(writes, []);
+});

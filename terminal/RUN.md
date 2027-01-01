@@ -280,6 +280,15 @@ HOME, stand-in app), `bridge/src/folder-resolve.test.js`,
   (`codex-server.js`, `codex-passthrough.js`, `codex-watch.js`). With it off,
   no server is used. Start any hand trial with
   `-c check_for_update_on_startup=false`.
+- **Antigravity Remote Control with a starting task.** `agy -i <task>
+  --remote-control` drops the task (1.6.7), so the flag is left off and the
+  bridge types `/remote-control` once, after the conversation finder has found
+  the task's conversation and only into an empty input box
+  (`agy-remote-control.js`). The session record says `antigravity remote control
+  on`, `... waiting to be typed`, `... left off` or `... left to the person`.
+  Reopening and a start with no task still use the flag. A command pasted but
+  not recognised counts as unsent text, so nothing else is typed until the box
+  is cleared.
 - **Options** a program doesn't list in its `--help` are left out, with a line
   in the terminal (`agent-abilities.js`). Auto mode is `--approve-for-me`
   (Codex) or `--mode auto` (Antigravity), on new sessions only.

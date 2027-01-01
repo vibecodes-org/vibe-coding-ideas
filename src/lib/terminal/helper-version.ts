@@ -231,8 +231,11 @@
  *  0.4.22 (card #1185): a large tool result (a picture, PDF or long file) no
  *  longer gets a 413 from the bridge's hook listener, which Claude printed in
  *  red. An older helper still works but keeps showing the errors: same soft
- *  nudge. */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.22";
+ *  nudge.
+ *  0.4.23 (card ea6519ad): with Remote Control on, a new Antigravity session
+ *  runs its starting task and names its tab on the first request. An older
+ *  helper loses that task. */
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.23";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the

@@ -7,13 +7,14 @@ const ok = (json) => ({ ok: true, status: 200, json });
 const NAMED = { named: true, typed: false, ownName: "Empty cart fix" };
 const flush = () => new Promise((r) => setImmediate(r));
 
-function make({ answers = [], launchedWithPrompt = false } = {}) {
+function make({ answers = [], launchedWithPrompt = false, agent } = {}) {
   const calls = [];
   const logs = [];
   let named = 0;
   const namer = createSessionNamer({
     command: "/x/vibecodes-msg",
     launchedWithPrompt,
+    agent,
     log: (...a) => logs.push(a),
     onNamed: () => { named += 1; },
     post: async (body) => {
@@ -159,6 +160,32 @@ test("the launch message gets no reminder; the next prompt does", async () => {
   await m.namer.check();
   assert.equal(m.namer.onPrompt(), null);
   assert.match(m.namer.onPrompt(), /has no name yet/);
+});
+
+// Card 1187: real Antigravity names its tab on the first request only if it is asked then.
+test("antigravity is reminded on its launch message; claude and codex still aren't", async () => {
+  for (const [agent, reminded] of [["antigravity", true], ["claude", false], ["codex", false]]) {
+    const m = make({ answers: [ok({ named: false })], launchedWithPrompt: true, agent });
+    await m.namer.check();
+    const first = m.namer.onPrompt();
+    if (reminded) assert.match(first ?? "", /has no name yet/, agent);
+    else assert.equal(first, null, agent);
+    assert.match(m.namer.onPrompt(), /has no name yet/, agent);
+  }
+});
+
+test("antigravity on a card already has a name, so its launch message gets nothing", async () => {
+  const m = make({ answers: [ok({ named: true })], launchedWithPrompt: true, agent: "antigravity" });
+  await m.namer.check();
+  assert.equal(m.namer.onPrompt(), null);
+});
+
+test("antigravity's launch message still gets no line about a name the session already has", async () => {
+  const m = make({ answers: [ok(NAMED)], launchedWithPrompt: true, agent: "antigravity" });
+  await m.namer.check();
+  assert.equal(m.namer.onPrompt(), null);
+  await flush();
+  assert.match(m.namer.onPrompt(), /"Empty cart fix"/);
 });
 
 test("a session that already has a name (a card's title, say) is never reminded", async () => {

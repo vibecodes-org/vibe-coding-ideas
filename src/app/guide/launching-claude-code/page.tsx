@@ -321,7 +321,11 @@ export default function LaunchingClaudeCodePage() {
             routine edits and commands itself and still asks before anything it
             can&apos;t undo),{" "}
             <strong className="text-foreground">Remote Control</strong> (it
-            shows its own link in the terminal), a{" "}
+            shows its own link in the terminal; in a session that starts on a
+            task, VibeCodes types{" "}
+            <code className="rounded bg-muted px-1.5 py-0.5 text-xs">/remote-control</code>{" "}
+            for you once the task is under way, never over something you are
+            typing), a{" "}
             <strong className="text-foreground">starting model and effort</strong>{" "}
             and its own{" "}
             <strong className="text-foreground">model for each workflow tier</strong>{" "}

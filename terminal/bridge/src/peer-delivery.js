@@ -473,6 +473,24 @@ export function endTyping(state, r) {
   return { ...state, phase: "unknown", draft: state.draft || leftover, ...marked };
 }
 
+/**
+ * Messages taken to be typed were not pasted after all: they go back to the front of the list, to go
+ * in later, and the "typing" they took is given up.
+ * @param {PeerState} state @param {PeerState["inbox"]} messages
+ */
+export function putBack(state, messages) {
+  return { ...state, phase: state.phase === "typing" ? "idle" : state.phase, inbox: [...messages, ...state.inbox] };
+}
+
+/** The same for a carry-on request, which also stops counting as delivered. @param {PeerState} state @param {CarryOnItem} item */
+export function putBackCarryOn(state, item) {
+  return {
+    ...putBack(state, []),
+    carryOn: [item, ...state.carryOn],
+    carryOnDone: state.carryOnDone.filter((d) => d.stepId !== item.stepId),
+  };
+}
+
 /** The reason text a Stop hook hands to Claude for the held messages. */
 export function joinHeld(texts) {
   return texts.join("\n\n");

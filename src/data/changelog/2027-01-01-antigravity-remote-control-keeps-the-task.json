@@ -1,0 +1,7 @@
+{
+  "title": "Antigravity starts your task with Remote Control on",
+  "items": [
+    { "type": "fix", "description": "With Start with Remote Control on, a new Antigravity session started from a task could sit at an empty screen and never begin the task. It now starts the task first and turns Remote Control on just after. You will see /remote-control typed for you. This arrives with the next Mac app update." },
+    { "type": "fix", "description": "A new Antigravity session that starts on a request is now asked to name its tab straight away, instead of only from your second message. Also arrives with the next Mac app update." }
+  ]
+}
