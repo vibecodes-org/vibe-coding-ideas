@@ -32,6 +32,8 @@ async function openBoard(page: Page, { savesStuck = false } = {}) {
   }
   await page.goto(`/ideas/${ideaId}/board`);
   await expect(page.locator("[data-testid^='column-']").first()).toBeVisible({ timeout: EXPECT_TIMEOUT });
+  // The board is on screen before its buttons work. Only once the recorder is running can it see a click.
+  await page.waitForFunction(() => sessionStorage.getItem("vc-board-freeze-beat"), null, { timeout: EXPECT_TIMEOUT });
   await page.waitForTimeout(2_000);
   return reports;
 }
