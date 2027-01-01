@@ -5,7 +5,8 @@
 // "Begun" is the conversation finder naming this session's conversation, never a timer: measured on
 // 1 Jan 2027, the task is already submitted and running by then, while typing at 3 seconds lost it in
 // one of two tries. Typing only happens into an empty input box that holds the cursor, with no
-// half-typed message and no key pressed in the last moment, and only once.
+// half-typed message and no key pressed in the last moment, and only once. If it is pasted and the box
+// never shows it as expected, nothing else is typed until the box has been seen empty.
 //
 // Nothing here logs what is on the screen or what was typed: after the command, the screen holds the
 // session's private Remote Control link.
@@ -37,16 +38,19 @@ export function splitRemoteControl({ agent, hasPrompt, tail }) {
  * @param {{
  *   writePty: (data: string) => void,
  *   screenSize?: () => { cols: number, rows: number } | null,
- *   hold?: () => (() => void) | null,  keeps other automatic typing out; null means "not now"
+ *   hold?: () => ((left?: { unsent: boolean }) => void) | null,  keeps other automatic typing out;
+ *     null means "not now". `unsent`: the command may be sitting in the box.
+ *   boxEmptied?: () => void,  after `unsent`: the box has since been empty for `emptyForMs`
  *   log?: (level: string, msg: string, extra?: object) => void,
  *   now?: () => number, tickMs?: number, keyQuietMs?: number, pasteWaitMs?: number,
- *   confirmMs?: number, waitingMs?: number, flushMs?: number,
+ *   confirmMs?: number, waitingMs?: number, flushMs?: number, emptyForMs?: number,
  * }} deps
  */
 export function createAgyRemoteControl({
   writePty,
   screenSize,
   hold = () => () => {},
+  boxEmptied = () => {},
   log = () => {},
   now = () => Date.now(),
   tickMs = 500,
@@ -55,6 +59,7 @@ export function createAgyRemoteControl({
   confirmMs = 20_000,
   waitingMs = 60_000,
   flushMs = 100,
+  emptyForMs = 10_000,
 }) {
   const size = screenSize?.();
   const vt = new xterm.Terminal({ cols: size?.cols ?? 80, rows: size?.rows ?? 30, scrollback: 0, allowProposedApi: true });
@@ -71,6 +76,7 @@ export function createAgyRemoteControl({
   let release = null;
   let tickTimer = null;
   let confirmTimer = null;
+  let watchTimer = null;
 
   // Runs `fn` once all output received so far is on the screen.
   const settled = (fn) => vt.write("", fn);
@@ -143,13 +149,39 @@ export function createAgyRemoteControl({
     });
   }
 
+  function stopWatching() {
+    clearInterval(watchTimer);
+    watchTimer = null;
+  }
+
+  /**
+   * The command may be sitting unsent in the box. Says when the box has been empty for a while, so a
+   * paste drawn late isn't missed. The words are looked for too: a command is drawn in colour, so with
+   * the cursor at its start the box alone reads as empty.
+   */
+  function watchForEmptyBox() {
+    let since = null;
+    watchTimer = setInterval(() => settled(() => {
+      if (!watchTimer) return;
+      if (!boxEmpty() || text(vt.buffer.active.cursorY).includes(COMMAND)) {
+        since = null;
+        return;
+      }
+      since ??= now();
+      if (now() - Math.max(since, lastKeyAt) < emptyForMs) return;
+      stopWatching();
+      boxEmptied();
+    }), tickMs);
+    watchTimer.unref?.();
+  }
+
   /** Lets the person's keys through again, in the order they were pressed. */
-  function endTyping() {
+  function endTyping(left) {
     const keys = heldKeys ?? [];
     heldKeys = null;
     typing = false;
     for (const { bytes, write } of keys) write(bytes);
-    release?.();
+    release?.(left);
     release = null;
   }
 
@@ -173,7 +205,8 @@ export function createAgyRemoteControl({
       } else {
         // Never a second try: Enter is only pressed on a box that shows exactly the command.
         leaveOff("not-submitted");
-        endTyping();
+        endTyping({ unsent: true });
+        watchForEmptyBox();
       }
     });
     look();
@@ -181,7 +214,7 @@ export function createAgyRemoteControl({
 
   return {
     noteOutput(data) {
-      if (done) return;
+      if (done && !watchTimer) return;
       const at = screenSize?.();
       if (at && (at.cols !== vt.cols || at.rows !== vt.rows)) vt.resize(at.cols, at.rows);
       vt.write(data, () => {
@@ -197,8 +230,9 @@ export function createAgyRemoteControl({
      * @param {string} bytes @param {(bytes: string) => void} write
      */
     personInput(bytes, write) {
-      if (!done && withoutTerminalReplies(bytes)) {
-        lastKeyAt = now();
+      const pressed = withoutTerminalReplies(bytes);
+      if (pressed) lastKeyAt = now();
+      if (!done && pressed) {
         settled(() => {
           // Keys answering a question or working a panel are not a message being typed.
           if (done || !boxMark()) return;
@@ -226,6 +260,7 @@ export function createAgyRemoteControl({
     /** The session is over. Safe to call more than once. */
     end() {
       leaveOff(sent ? "not-confirmed" : foundAt === null ? "conversation-not-found" : "session-ended");
+      stopWatching();
       heldKeys = null;
       typing = false;
     },

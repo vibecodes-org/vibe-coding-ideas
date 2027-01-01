@@ -286,7 +286,9 @@ HOME, stand-in app), `bridge/src/folder-resolve.test.js`,
   the task's conversation and only into an empty input box
   (`agy-remote-control.js`). The session record says `antigravity remote control
   on`, `... waiting to be typed`, `... left off` or `... left to the person`.
-  Reopening and a start with no task still use the flag.
+  Reopening and a start with no task still use the flag. A command pasted but
+  not recognised counts as unsent text, so nothing else is typed until the box
+  is cleared.
 - **Options** a program doesn't list in its `--help` are left out, with a line
   in the terminal (`agent-abilities.js`). Auto mode is `--approve-for-me`
   (Codex) or `--mode auto` (Antigravity), on new sessions only.

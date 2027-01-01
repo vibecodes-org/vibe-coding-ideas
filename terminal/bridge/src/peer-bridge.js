@@ -10,7 +10,7 @@ import { tomlEscapedString } from "./session-agents.js";
 import { cleanChatText, cleanPeerText, formatPeerMessage } from "../../shared/peer-message.mjs";
 import { appendScreen, readScreen } from "./screen-reader.js";
 import { createScreenBox } from "./screen-box.js";
-import { antigravityHookEvent, chatSafe, consumePersonPrompt, noPersonKeys, scanPersonKeys, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld } from "./peer-delivery.js";
+import { antigravityHookEvent, chatSafe, consumePersonPrompt, noPersonKeys, scanPersonKeys, createPeerState, endTyping, holdReason, joinHeld, onCarryOn, onCarryOnCancel, onHook, onInput, onMessage, onTick, safeToSubmit, takeCarryOn, takeHeld, putBack, putBackCarryOn } from "./peer-delivery.js";
 import { carryOnSentence } from "../../shared/carry-on-frames.mjs";
 import { sanitizeConversationId } from "../../shared/control-frames.mjs";
 
@@ -356,8 +356,18 @@ export function createPeerBridge(deps) {
   /** @type {Promise<void> | null} */
   let gate = null;
 
+  /** @returns {Promise<"delivered"|"unconfirmed"|"waiting">} "waiting": nothing was pasted, put it back. */
   async function typeNow(id, formatted) {
-    if (gate) await gate;
+    if (gate) {
+      await gate;
+      // What was safe before the wait may not be now: the person has started typing, a reply has
+      // begun, or the box was left holding unsent text.
+      if (state.draft || (state.phase !== "typing" && state.phase !== "idle")) {
+        log("info", "not typed after waiting, kept for later", { id, phase: state.phase });
+        return "waiting";
+      }
+      state = { ...state, phase: "typing" };
+    }
     // Bracketed paste keeps a multi-line body as ONE message; Enter is a
     // separate write, only when it is still safe.
     writePty(`\x1b[200~${formatted}\x1b[201~`);
@@ -385,11 +395,22 @@ export function createPeerBridge(deps) {
   // so it shows on screen (the Stop "continue" answer does not).
   async function typeHeld() {
     await delay(AGY_TYPE_AFTER_STOP_MS);
+    await typeWaiting("held peer messages typed in");
+  }
+
+  /** Type everything waiting as one message, if it is safe. */
+  async function typeWaiting(done) {
+    const waiting = state.inbox;
     const r = takeHeld(state, now());
     if (!r) return;
     state = r.state;
     const outcome = await typeNow("held", joinHeld(r.texts));
-    log("info", "held peer messages typed in", { count: r.texts.length, outcome });
+    // Anything too old was dropped from the front, so what was taken is the end of the list.
+    if (outcome === "waiting") {
+      state = putBack(state, waiting.slice(-r.texts.length));
+      return;
+    }
+    log("info", done, { count: r.texts.length, outcome });
     notifyReached(r.texts.length);
   }
 
@@ -411,12 +432,7 @@ export function createPeerBridge(deps) {
   // Messages held while the screen was still active: type them once it is quiet.
   async function releaseHeldIfQuiet() {
     if (!settleIfQuiet() || state.inbox.length === 0) return;
-    const r = takeHeld(state, now());
-    if (!r) return;
-    state = r.state;
-    const outcome = await typeNow("held", joinHeld(r.texts));
-    log("info", "held peer messages typed in after a quiet spell", { count: r.texts.length, outcome });
-    notifyReached(r.texts.length);
+    await typeWaiting("held peer messages typed in after a quiet spell");
   }
 
   // ── card 1145: carry-on requests ──────────────────────────────────────────
@@ -448,6 +464,13 @@ export function createPeerBridge(deps) {
       return;
     }
     const outcome = await typeNow(`carry-on`, sentence);
+    if (outcome === "waiting") {
+      state = putBackCarryOn(state, item);
+      const why = holdReason(state);
+      reportedWhy.set(item.stepId, why);
+      reportCarryOn(item.stepId, "held", why);
+      return;
+    }
     log("info", "carry-on typed in", { kind: item.kind, outcome });
     reportCarryOn(item.stepId, outcome === "delivered" ? "delivered" : "unconfirmed");
   }
@@ -669,7 +692,9 @@ export function createPeerBridge(deps) {
       const phase = state.phase;
       const formatted = formatPeerMessage(msg.from, cleaned.text, replyCommand);
       settleIfQuiet();
-      const r = onMessage(state, { id, text: formatted }, now());
+      const waiting = state.inbox;
+      const arrived = now();
+      const r = onMessage(state, { id, text: formatted }, arrived);
       state = r.state;
       if (r.decision === "full") {
         log("info", "peer message refused, too many waiting", { id, phase });
@@ -681,6 +706,11 @@ export function createPeerBridge(deps) {
       }
       // Older waiting messages (kept when a draft blocked typing) go first, in order.
       const outcome = await typeNow(id, r.held.length ? joinHeld([...r.held, formatted]) : formatted);
+      if (outcome === "waiting") {
+        const earlier = waiting.slice(waiting.length - r.held.length);
+        state = putBack(state, [...earlier, { id, text: formatted, at: arrived }]);
+        return outcome;
+      }
       log("info", "peer message typed in", { id, outcome });
       // Pasted, so it is on the screen even when the submit is unconfirmed.
       notifyReached(1 + r.held.length);
@@ -860,17 +890,29 @@ export function createPeerBridge(deps) {
 
     /**
      * Keeps this file's own typing out while someone else types. Returns the function that ends the
-     * hold, or null when something is already being typed or a question is showing.
-     * @returns {(() => void) | null}
+     * hold, or null when something is already being typed or a question is showing. Ending it with
+     * `unsent` says what was typed may still be in the box: it then counts as half-typed text, until
+     * the person clears or sends it or boxEmptied() is called.
+     * @returns {((left?: { unsent: boolean }) => void) | null}
      */
     holdTyping() {
       if (gate || state.phase === "typing" || state.phase === "asking") return null;
       let open;
       gate = new Promise((resolve) => { open = resolve; });
-      return () => {
+      return (left) => {
+        // Before the gate opens, so that what is waiting on it sees the mark.
+        if (left?.unsent) state = { ...state, draft: true, chatDraft: true };
         gate = null;
         open();
       };
+    },
+
+    /** The box that held unsent text has been seen empty: the mark goes and waiting messages go in. */
+    boxEmptied() {
+      state = { ...state, draft: false, chatDraft: false, keyed: false };
+      leftoverText = null;
+      refreshCarryOnReasons();
+      if (state.inbox.length > 0) typeHeld().catch((e) => log("warn", "typing held peer messages failed", { err: String(e?.message || e) }));
     },
 
     /** For tests. */

@@ -3,6 +3,8 @@
 // how the bridge learns the task has begun), and turns Remote Control "on" when
 // `/remote-control` and Enter are typed into it. Like 1.6.7, it loses its
 // starting task when `--remote-control` is on the command line with it.
+// VC_AGY_SLOW_BOX draws the command box late, leaving time to press a key while
+// it is going in; keys that arrive after its Enter are printed as AFTER=.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -32,12 +34,21 @@ if (argv.includes("-i") && !dropped) {
 
 let typed = "";
 let times = 0;
+const PASTE = "\x1b[200~/remote-control\x1b[201~";
+const slow = Boolean(process.env.VC_AGY_SLOW_BOX);
 process.stdin.on("data", (d) => {
   typed += d.toString("utf8");
-  if (typed === "\x1b[200~/remote-control\x1b[201~") process.stdout.write(box("\x1b[94m/remote-control\x1b[39m", 17));
-  if (typed === "\x1b[200~/remote-control\x1b[201~\r") {
+  if (typed === PASTE) {
+    const show = () => process.stdout.write(box("\x1b[94m/remote-control\x1b[39m", 17));
+    if (!slow) return show();
+    process.stdout.write("\x1b[2;1HPASTE_SEEN\x1b[6;3H");
+    setTimeout(show, 800);
+  } else if (typed.startsWith(`${PASTE}\r`)) {
     times += 1;
-    typed = "";
+    typed = typed.slice(PASTE.length + 1);
     process.stdout.write(`${box("", 2)}\x1b[3;1H  ⎿  Remote control on for this session.\x1b[6;3HTYPED_TIMES=${times};\x1b[6;3H`);
+    if (typed) process.stdout.write(`AFTER=${typed};`);
+  } else if (times) {
+    process.stdout.write(`AFTER=${typed};`);
   }
 });

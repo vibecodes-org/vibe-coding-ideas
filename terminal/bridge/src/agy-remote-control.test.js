@@ -22,9 +22,12 @@ const ON = "\x1b[3;1H  ⎿  Remote control on for this session.\x1b[6;3H";
  * A stand-in for the program: a paste shows up in the box and Enter turns Remote Control on, unless
  * told otherwise.
  */
-function make({ paste = COMMAND_TYPED, enter = HINT + ON, hold, screen = HINT } = {}) {
+function make({ paste = COMMAND_TYPED, enter = HINT + ON, hold, screen = HINT, emptyForMs = 60 } = {}) {
   const writes = [];
   const logs = [];
+  /** What each end of a hold said about the box, and how often the box was later seen empty. */
+  const releases = [];
+  let emptied = 0;
   const t = createAgyRemoteControl({
     writePty: (d) => {
       writes.push(d);
@@ -32,7 +35,9 @@ function make({ paste = COMMAND_TYPED, enter = HINT + ON, hold, screen = HINT } 
       else if (d === "\r" && enter !== null) t.noteOutput(enter);
     },
     screenSize: () => ({ cols: 40, rows: 12 }),
-    ...(hold ? { hold } : {}),
+    hold: hold ?? (() => (left) => releases.push(left)),
+    boxEmptied: () => { emptied += 1; },
+    emptyForMs,
     log: (...a) => logs.push(a),
     tickMs: 5,
     keyQuietMs: 60,
@@ -43,7 +48,7 @@ function make({ paste = COMMAND_TYPED, enter = HINT + ON, hold, screen = HINT } 
   if (screen !== null) t.noteOutput(screen);
   const person = (bytes) => t.personInput(bytes, (d) => writes.push(d));
   const messages = () => logs.map(([, msg, extra]) => (extra?.reason ? `${msg}: ${extra.reason}` : msg));
-  return { t, writes, logs, person, messages };
+  return { t, writes, logs, person, messages, releases, emptied: () => emptied };
 }
 
 const PASTE = "\x1b[200~/remote-control\x1b[201~";
@@ -295,4 +300,222 @@ test("no hold while a message is already being typed", async () => {
   assert.equal(pb.state.phase, "typing");
   assert.equal(pb.holdTyping(), null);
   go();
+});
+
+// The command was pasted and never recognised, so it may still be sitting in the box (card 1187).
+const NOT_RECOGNISED = box("\x1b[94m/remote-contr\x1b[39m", 15);
+
+test("command left unsent: the hold ends saying so, and the box seen empty later is reported once", async () => {
+  const m = make({ paste: NOT_RECOGNISED });
+  m.t.conversationFound();
+  await wait(220);
+  assert.deepEqual(m.releases, [{ unsent: true }]);
+  await wait(150);
+  assert.equal(m.emptied(), 0, "not while the text is still there");
+  m.t.noteOutput(HINT);
+  await wait(200);
+  assert.equal(m.emptied(), 1);
+  m.t.noteOutput(NOT_RECOGNISED + HINT);
+  await wait(150);
+  assert.equal(m.emptied(), 1, "and the watch is over");
+  assert.equal(typedCommand(m.writes), 1, "never a second try");
+  m.t.end();
+});
+
+test("command left unsent: a question on screen is not an empty box", async () => {
+  const m = make({ paste: `\x1b[2J\x1b[5;1HAllow this command?\x1b[6;1H> 1. Yes\x1b[9;1H` });
+  m.t.conversationFound();
+  await wait(350);
+  assert.equal(m.emptied(), 0);
+  m.t.noteOutput(HINT);
+  await wait(200);
+  assert.equal(m.emptied(), 1);
+  m.t.end();
+});
+
+test("command left unsent with the cursor moved to its start: still not empty", async () => {
+  // Antigravity colours a slash command, so only the words say it is still there.
+  const m = make({ paste: box("\x1b[94m/remote-control\x1b[39m", 2) });
+  m.t.conversationFound();
+  await wait(350);
+  assert.deepEqual(m.releases, [{ unsent: true }]);
+  assert.equal(m.emptied(), 0);
+  m.t.end();
+});
+
+test("a paste that never showed: the empty box has to stay empty a while before it counts", async () => {
+  const m = make({ paste: null, emptyForMs: 250 });
+  m.t.conversationFound();
+  while (m.releases.length === 0) await wait(5);
+  await wait(60);
+  assert.equal(m.emptied(), 0, "a late redraw could still show it");
+  await wait(350);
+  assert.equal(m.emptied(), 1);
+  m.t.end();
+});
+
+test("command left unsent: the session ending stops the watch", async () => {
+  const m = make({ paste: null, emptyForMs: 150 });
+  m.t.conversationFound();
+  while (m.releases.length === 0) await wait(5);
+  m.t.end();
+  await wait(250);
+  assert.equal(m.emptied(), 0);
+});
+
+test("the command sent properly: the hold ends with nothing left in the box", async () => {
+  const m = make();
+  m.t.conversationFound();
+  await wait(200);
+  assert.deepEqual(m.releases, [undefined]);
+  assert.equal(m.emptied(), 0);
+  m.t.end();
+});
+
+/** A real peer bridge for an idle Antigravity session, with a fake terminal. */
+function idlePeer() {
+  const writes = [];
+  const status = [];
+  let t = 1_700_000_000_000;
+  const pb = createPeerBridge({
+    agent: "antigravity",
+    explicitCmd: false,
+    envValue: null,
+    replyCommand: "vibecodes-msg",
+    writePty: (d) => writes.push(d),
+    sendCarryOnStatus: (f) => status.push(f),
+    now: () => t,
+    delay: () => wait(1),
+    startsIdle: true,
+  });
+  pb.handleHook({ hookEventName: "SessionStart" });
+  const turnStarts = () => pb.handleHook({ hookEventName: "PreInvocation", invocationNum: 0 });
+  const turnEnds = () => pb.handleHook({ hookEventName: "Stop", fullyIdle: true });
+  turnEnds();
+  const say = (text) => pb.deliver({ id: text, from: { sid: "s", agent: "claude" }, text });
+  const at = (ms) => (t += ms);
+  return { pb, writes, status, turnStarts, turnEnds, say, at };
+}
+
+test("unsent text in the box: no message is typed after it, and the waiting one goes in once the box is empty", async () => {
+  const m = idlePeer();
+  const release = m.pb.holdTyping();
+  const sent = m.say("hello");
+  release({ unsent: true });
+  assert.equal(await sent, "waiting", "a message that was already waiting");
+  assert.equal(await m.say("again"), "waiting", "and a new one");
+  await wait(30);
+  assert.deepEqual(m.writes, []);
+  m.pb.boxEmptied();
+  await wait(60);
+  assert.equal(m.writes.length, 2);
+  assert.ok(m.writes[0].indexOf("hello") < m.writes[0].indexOf("again"), "both, in order");
+});
+
+test("unsent text in the box: Ctrl-U clears the mark", async () => {
+  const m = idlePeer();
+  m.pb.holdTyping()({ unsent: true });
+  m.pb.handleInput("\x15");
+  await m.say("hello");
+  assert.equal(m.writes.length, 2);
+});
+
+test("unsent text in the box: team chat and a carry-on wait too, and go once it is empty", async () => {
+  const m = idlePeer();
+  m.pb.holdTyping()({ unsent: true });
+  m.at(2000);
+  assert.deepEqual(m.pb.chatReady(), { ok: false, why: "draft" });
+  await m.pb.requestCarryOn({ kind: "carry-on", taskNumber: 7, stepId: "11111111-1111-1111-1111-111111111111", at: 1, mode: "auto" });
+  assert.equal(m.status.at(-1).why, "draft");
+  m.pb.boxEmptied();
+  m.at(2000);
+  await m.pb.tick();
+  assert.equal(m.writes.length, 2);
+});
+
+test("a message that waited is not typed over words the person started meanwhile, and still arrives", async () => {
+  const m = idlePeer();
+  const release = m.pb.holdTyping();
+  const sent = m.say("hello");
+  m.pb.handleInput("my own wo");
+  release();
+  assert.equal(await sent, "waiting");
+  assert.deepEqual(m.writes, []);
+  assert.equal(await m.say("again"), "waiting");
+  // They send their words; the messages follow that reply, once, in order.
+  m.turnStarts();
+  m.turnEnds();
+  await wait(40);
+  assert.equal(m.writes.length, 2);
+  assert.ok(m.writes[0].indexOf("hello") < m.writes[0].indexOf("again"));
+});
+
+test("held messages being typed after a reply look again after waiting too", async () => {
+  const m = idlePeer();
+  m.turnStarts();
+  await m.say("first");
+  await m.say("second");
+  m.turnEnds();
+  const release = m.pb.holdTyping();
+  await wait(20);
+  assert.equal(m.pb.state.phase, "typing", "taken, and waiting for the hold to end");
+  m.pb.handleInput("x");
+  release();
+  await wait(20);
+  assert.deepEqual(m.writes, []);
+  assert.equal(m.pb.state.inbox.length, 2);
+  m.turnStarts();
+  m.turnEnds();
+  await wait(40);
+  assert.equal(m.writes.length, 2);
+  assert.ok(m.writes[0].indexOf("first") < m.writes[0].indexOf("second"));
+});
+
+test("a message that waited while a reply began is kept for the end of it", async () => {
+  const m = idlePeer();
+  const release = m.pb.holdTyping();
+  const sent = m.say("hello");
+  m.turnStarts();
+  release();
+  assert.equal(await sent, "waiting");
+  assert.deepEqual(m.writes, []);
+  m.turnEnds();
+  await wait(40);
+  assert.equal(m.writes.length, 2);
+});
+
+test("a carry-on that waited is not typed over the person's words, and still arrives", async () => {
+  const m = idlePeer();
+  m.at(2000);
+  const release = m.pb.holdTyping();
+  const asked = m.pb.requestCarryOn({ kind: "carry-on", taskNumber: 7, stepId: "11111111-1111-1111-1111-111111111111", at: 1, mode: "auto" });
+  m.pb.handleInput("x");
+  release();
+  await asked;
+  assert.deepEqual(m.writes, []);
+  assert.deepEqual(m.status.map((f) => [f.s, f.why]), [["held", "draft"]]);
+  m.turnStarts();
+  m.turnEnds();
+  m.at(2000);
+  await m.pb.tick();
+  assert.equal(m.writes.length, 2);
+  assert.match(m.writes[0], /#7/);
+  assert.equal(m.status.at(-1).stepId, "11111111-1111-1111-1111-111111111111");
+  assert.notEqual(m.status.at(-1).s, "held");
+});
+
+test("a new message typed together with held ones: after waiting, all of them are kept, in order", async () => {
+  const m = idlePeer();
+  m.turnStarts();
+  await m.say("first");
+  m.turnEnds();
+  // Before the held one is typed, something takes the keyboard and another message arrives.
+  const release = m.pb.holdTyping();
+  const sent = m.say("second");
+  m.pb.handleInput("x");
+  release();
+  assert.equal(await sent, "waiting");
+  await wait(20);
+  assert.deepEqual(m.writes, []);
+  assert.deepEqual(m.pb.state.inbox.map((i) => i.id), ["first", "second"]);
 });

@@ -1774,6 +1774,7 @@ async function main() {
         screenSize: () => (term ? { cols: term.cols, rows: term.rows } : null),
         // Peer messages (Mac app only) wait while the command goes in.
         hold: () => (peerBridge ? peerBridge.holdTyping() : () => {}),
+        boxEmptied: () => peerBridge?.boxEmptied(),
         log,
       });
       // With no session folder the conversation can never be found.
@@ -2070,6 +2071,7 @@ async function main() {
           log,
           command: shellPath(mailbox.scriptPath),
           runNote: AGENT === "antigravity" ? ANTIGRAVITY_SANDBOX_NOTE : "",
+          agent: AGENT,
           launchedWithPrompt: Boolean(PROMPT),
           // The page is told only that a name was saved, never the name.
           onNamed: () => { outputBatcher.sendControl(encodeSessionNamedFrame()); },

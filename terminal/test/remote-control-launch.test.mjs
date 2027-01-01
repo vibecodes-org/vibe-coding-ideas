@@ -247,6 +247,35 @@ test("antigravity with a task: /remote-control is typed into the session once, a
   assert.match(logs, /conversation id found[\s\S]*antigravity remote control typed/);
 });
 
+// A key pressed while the command is going in must not land between the command and its Enter.
+test("antigravity with a task: the person's key waits until the command's Enter has gone", { timeout: 60000 }, async (t) => {
+  const session = `rc-${Math.random().toString(36).slice(2, 8)}`;
+  const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "vc-fake-agy-"));
+  writeFakeAgent(fakeBin, "agy", AGY_REMOTE_CMD);
+  const cwd = makeCommittedRepo();
+  let relay;
+  let bridge;
+  let browser;
+  t.after(async () => {
+    try { browser?.terminate(); } catch { /* ignore */ }
+    killBridge(bridge);
+    if (relay) await relay.close();
+    rmDir(fakeBin);
+    rmDir(cwd);
+  });
+  const tokens = await mintSessionTokens({ sub: "user-RC-key", idea: "idea-RC", sid: session, secret: SECRET });
+  relay = await startStandinRelay({ port: 0, secret: SECRET });
+  const launchUrl = buildLaunchDeepLink({ relay: relay.url, session, token: tokens.bridge, cwd, agent: "antigravity", remoteControl: true, prompt: PROMPT });
+  const leg = await connectBrowserLeg(relay.url, session, tokens.browser);
+  browser = leg.ws;
+  bridge = spawnBridge(["--launch-url", launchUrl], { PATH: [fakeBin, process.env.PATH].join(path.delimiter), SHELL: "/usr/bin/false", VC_AGY_SLOW_BOX: "1" });
+
+  await waitForText(leg.getBuf, "PASTE_SEEN", HARD_TIMEOUT_MS, "the command being pasted");
+  browser.send(Buffer.from("x"), { binary: true }); // keys are binary frames
+  await waitForText(leg.getBuf, "AFTER=x;", HARD_TIMEOUT_MS, "the key, after the command");
+  assert.match(leg.getBuf(), /TYPED_TIMES=1;[\s\S]*AFTER=x;/);
+});
+
 test("antigravity resume: keeps its own model and mode, --remote-control still last", { timeout: 60000 }, async (t) => {
   const argv = await launch(t, {
     agent: "antigravity",
