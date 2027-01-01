@@ -7,8 +7,10 @@
 //   last argv element) is never read as the flag's optional session name.
 //   Without the field the argv is exactly today's. Codex never gets the flag
 //   (card 1187: its sessions are shared through a server instead). Antigravity
-//   gets it LAST, after the starting prompt, with its model, effort and auto
-//   mode on a fresh session only.
+//   gets it LAST, with its model, effort and auto mode on a fresh session only.
+//   A new Antigravity session with a starting prompt does NOT get it on the
+//   command line (1.6.7 then drops the prompt): the bridge types
+//   `/remote-control` into the session once the task has begun.
 //
 // Same harness as worktree-fallback.test.mjs: the REAL bridge entry against the
 // Node stand-in relay, with fake `claude`/`codex` shims on PATH that echo their
@@ -34,6 +36,7 @@ import { writeFakeAgent, winEnv, killBridge, rmDir, withStartPromptRead, testHom
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BRIDGE_ENTRY = path.resolve(__dirname, "../bridge/src/index.js");
 const ARGV_CMD = path.resolve(__dirname, "./argv-cmd.mjs");
+const AGY_REMOTE_CMD = path.resolve(__dirname, "./agy-remote-cmd.mjs");
 const HARD_TIMEOUT_MS = 20000;
 const SECRET = "remote-control-launch-test-secret";
 const RESUME_ID = "99999999-8888-7777-6666-555555555555";
@@ -187,7 +190,7 @@ test("agent=codex + remoteControl -> codex argv never has --remote-control", { t
 });
 
 // Card 1187: Antigravity's own model, effort, auto mode and Remote Control.
-test("antigravity fresh launch: model, effort and auto mode are passed, --remote-control is LAST, after the prompt", { timeout: 60000 }, async (t) => {
+test("antigravity fresh launch with a task: model, effort and auto mode are passed, --remote-control is NOT", { timeout: 60000 }, async (t) => {
   const argv = await launch(t, {
     agent: "antigravity",
     model: "gemini-4-neon",
@@ -196,10 +199,52 @@ test("antigravity fresh launch: model, effort and auto mode are passed, --remote
     remoteControl: true,
     prompt: PROMPT,
   });
-  assert.equal(argv[argv.length - 1], "--remote-control", JSON.stringify(argv));
-  assert.equal(argv.filter((a) => a === "--remote-control").length, 1, "flag appears once");
+  assert.ok(!argv.includes("--remote-control"), JSON.stringify(argv));
   assert.deepEqual(argv.slice(0, 6), ["--model", "gemini-4-neon", "--effort", "high", "--mode", "auto"]);
-  assert.equal(argv[argv.length - 3], "-i", "the prompt still follows -i");
+  assert.equal(argv[argv.length - 2], "-i", "the prompt follows -i and is last");
+});
+
+test("antigravity fresh launch with no task: --remote-control stays on the command line", { timeout: 60000 }, async (t) => {
+  const argv = await launch(t, { agent: "antigravity", remoteControl: true });
+  assert.equal(argv[argv.length - 1], "--remote-control", JSON.stringify(argv));
+  assert.ok(!argv.includes("-i"), JSON.stringify(argv));
+});
+
+test("antigravity `-c` resume keeps --remote-control", { timeout: 60000 }, async (t) => {
+  const argv = await launch(t, { agent: "antigravity", resume: true, remoteControl: true, prompt: PROMPT });
+  assert.equal(argv[0], "-c", JSON.stringify(argv));
+  assert.equal(argv[argv.length - 1], "--remote-control", JSON.stringify(argv));
+});
+
+test("antigravity with a task: /remote-control is typed into the session once, after the task began", { timeout: 60000 }, async (t) => {
+  const session = `rc-${Math.random().toString(36).slice(2, 8)}`;
+  const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "vc-fake-agy-"));
+  writeFakeAgent(fakeBin, "agy", AGY_REMOTE_CMD);
+  const cwd = makeCommittedRepo();
+  let relay;
+  let bridge;
+  let browser;
+  t.after(async () => {
+    try { browser?.terminate(); } catch { /* ignore */ }
+    killBridge(bridge);
+    if (relay) await relay.close();
+    rmDir(fakeBin);
+    rmDir(cwd);
+  });
+  const tokens = await mintSessionTokens({ sub: "user-RC-typed", idea: "idea-RC", sid: session, secret: SECRET });
+  relay = await startStandinRelay({ port: 0, secret: SECRET });
+  const launchUrl = buildLaunchDeepLink({ relay: relay.url, session, token: tokens.bridge, cwd, agent: "antigravity", remoteControl: true, prompt: PROMPT });
+  const leg = await connectBrowserLeg(relay.url, session, tokens.browser);
+  browser = leg.ws;
+  bridge = spawnBridge(["--launch-url", launchUrl], { PATH: [fakeBin, process.env.PATH].join(path.delimiter), SHELL: "/usr/bin/false" });
+  let logs = "";
+  bridge.stderr.on("data", (d) => { logs += d; });
+
+  await waitForText(leg.getBuf, "TYPED_TIMES=1;", HARD_TIMEOUT_MS, "the typed command");
+  await waitForText(() => logs, "antigravity remote control on", HARD_TIMEOUT_MS, "the record");
+  const argv = JSON.parse(leg.getBuf().match(/ARGV_BEGIN(.*?)ARGV_END/s)[1]);
+  assert.ok(argv.includes("-i") && !argv.includes("--remote-control"), JSON.stringify(argv));
+  assert.match(logs, /conversation id found[\s\S]*antigravity remote control typed/);
 });
 
 test("antigravity resume: keeps its own model and mode, --remote-control still last", { timeout: 60000 }, async (t) => {

@@ -70,6 +70,7 @@ import { createCodexRemote } from "./codex-remote.js";
 import { codexArchived, createSharedCodexServer, unarchiveCodexConversation } from "./codex-server.js";
 import { findConversationFolder } from "./transcript-folder.js";
 import { agyConversationsDir, createAgyConversationFinder } from "./agy-conversation.js";
+import { createAgyRemoteControl, splitRemoteControl } from "./agy-remote-control.js";
 import { withoutFolderRecordStep } from "../../shared/launch-prompt.mjs";
 import { resolveMachineNames } from "../../shared/machine-name.mjs";
 import { stripClaudeWorktreeSuffix } from "../../shared/project-path.mjs";
@@ -390,6 +391,8 @@ const INITIAL_LAUNCH = computeLaunch(false);
 let CMD = INITIAL_LAUNCH.cmd;
 // What has to follow the starting prompt (Antigravity's `--remote-control`).
 let AFTER_PROMPT = SETUP ? [] : (INITIAL_LAUNCH.tail ?? []);
+// Set by buildLaunchArgs: Remote Control is typed into the session, not put on the command line.
+let typeRemoteControl = false;
 const CONV = INITIAL_LAUNCH.conv;
 // Antigravity (card 377f98b6): a fresh session has no id up front (agy picks
 // it), so the bridge finds it once agy has written the conversation (see
@@ -897,7 +900,10 @@ function buildLaunchArgs() {
   }
   // A screen on the shared Codex server drops settings given here; codex-remote.js puts them on the conversation.
   if (codexScreen) return codexScreen(off.prompt);
-  return [...buildSpawnArgs(cmdArgs, [...launchFlags(), ...off.flags], off.prompt), ...AFTER_PROMPT];
+  // Antigravity drops its starting task when `--remote-control` is there too (card 1187).
+  const after = splitRemoteControl({ agent: AGENT, hasPrompt: Boolean(PROMPT), tail: AFTER_PROMPT });
+  typeRemoteControl = after.typeLater;
+  return [...buildSpawnArgs(cmdArgs, [...launchFlags(), ...off.flags], off.prompt), ...after.tail];
 }
 /**
  * Antigravity only (card 1107): it runs shell commands in the first workspace
@@ -1277,10 +1283,14 @@ async function main() {
   let agyWatchStartedAt = 0;
   const AGY_WATCH_LIMIT_MS = 20 * 60 * 1000;
   let agyFinder = null;
+  // Card 1187: types `/remote-control` into a new Antigravity session once its task has begun.
+  /** @type {ReturnType<typeof createAgyRemoteControl> | null} */
+  let remoteControlTyper = null;
   function announceConversation(id) {
     discoveredConv = id;
     copiesMade?.seen(id);
     log("info", "conversation id found", { conv: id });
+    remoteControlTyper?.conversationFound();
     if (ws && ws.readyState === WebSocket.OPEN) {
       try { outputBatcher.sendControl(encodeBridgeVersionFrame(HELPER_VERSION, HOST, id)); } catch { /* the next reconnect carries it in the URL */ }
     }
@@ -1289,7 +1299,10 @@ async function main() {
     if (!agyFinder || discoveredConv) return stopAgyConversationWatch(false);
     // Don't keep re-reading conversation files for the whole session: give up
     // the polling after a while (the look at exit still happens).
-    if (Date.now() - agyWatchStartedAt > AGY_WATCH_LIMIT_MS) return stopAgyConversationWatch(false);
+    if (Date.now() - agyWatchStartedAt > AGY_WATCH_LIMIT_MS) {
+      remoteControlTyper?.leaveOff("conversation-not-found");
+      return stopAgyConversationWatch(false);
+    }
     let id = null;
     try { id = agyFinder.find(); } catch (e) { log("warn", "antigravity conversation lookup failed", { err: String(e?.message || e) }); }
     if (id) { stopAgyConversationWatch(false); announceConversation(id); }
@@ -1391,6 +1404,8 @@ async function main() {
   function shutdown(code, why) {
     if (shuttingDown) return;
     shuttingDown = true;
+    // Before the record's last lines are sent.
+    remoteControlTyper?.end();
     clearTimeout(reconnectTimer);
     clearTimeout(connectTimer);
     stopKeepalive();
@@ -1753,6 +1768,17 @@ async function main() {
     }
     term = spawned;
     const spawnedAt = Date.now();
+    if (typeRemoteControl) {
+      remoteControlTyper = createAgyRemoteControl({
+        writePty: (d) => { if (term) term.write(d); },
+        screenSize: () => (term ? { cols: term.cols, rows: term.rows } : null),
+        // Peer messages (Mac app only) wait while the command goes in.
+        hold: () => (peerBridge ? peerBridge.holdTyping() : () => {}),
+        log,
+      });
+      // With no session folder the conversation can never be found.
+      if (!privateFiles.dir) remoteControlTyper.leaveOff("no-session-folder");
+    }
     startAgyConversationWatch(spawnedAt);
     if (AGENT === "claude" && !explicitCmd && !SETUP) {
       const main = stripClaudeWorktreeSuffix(CWD ?? cwd);
@@ -1797,11 +1823,13 @@ async function main() {
       bytesOut += buf.length;
       busyTracker.output(Date.now());
       peerBridge?.noteOutput(data);
+      remoteControlTyper?.noteOutput(data);
       outputBatcher.queueBinary(buf);
     });
 
     term.onExit(({ exitCode, signal }) => {
       ptyExited = true; // lets an in-flight kill escalation confirm instantly
+      remoteControlTyper?.end();
       log("info", "PTY exited", { exitCode, signal });
       stopAgyConversationWatch(true);
       if (usageTimer) clearInterval(usageTimer);
@@ -1989,8 +2017,12 @@ async function main() {
   // Card 1145: the page's keystroke frames. ONE whole frame in the private carry-on
   // envelope is a request (never written to the terminal); anything else is typed as before.
   // A malformed envelope is dropped, not typed.
-  const handleKeystrokes = (typed) =>
-    routeKeystrokes({ typed, peerBridge, writeTerm: (s) => { if (term) term.write(s); }, sendStatus: sendCarryOnStatus, log });
+  const handleKeystrokes = (typed) => {
+    const write = (s) => { if (term) term.write(s); };
+    // The typer sees the person's keys first, and holds them while its own command goes in.
+    const writeTerm = remoteControlTyper ? (s) => remoteControlTyper.personInput(s, write) : write;
+    return routeKeystrokes({ typed, peerBridge, writeTerm, sendStatus: sendCarryOnStatus, log });
+  };
   const toApp = (m) => {
     if (!process.send || !process.channel) return false;
     try { process.send(m); return true; } catch { return false; }

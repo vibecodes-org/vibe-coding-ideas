@@ -351,7 +351,13 @@ export function createPeerBridge(deps) {
     try { deps.onReached?.(n); } catch { /* best effort */ }
   }
 
+  // Set while something else is typing into the session (card 1187: Antigravity's /remote-control):
+  // messages, carry-ons and chat wait for it, so nothing lands between its paste and its Enter.
+  /** @type {Promise<void> | null} */
+  let gate = null;
+
   async function typeNow(id, formatted) {
+    if (gate) await gate;
     // Bracketed paste keeps a multi-line body as ONE message; Enter is a
     // separate write, only when it is still safe.
     writePty(`\x1b[200~${formatted}\x1b[201~`);
@@ -818,6 +824,7 @@ export function createPeerBridge(deps) {
     async typeChat(text, onLate) {
       const cleaned = cleanChatText(text);
       if (!cleaned.ok) return { outcome: "refused", why: cleaned.reason === "too-long" ? "too_long" : "failed" };
+      if (gate) await gate;
       const ready = api.chatReady();
       if (!ready.ok) return { outcome: "not_typed", why: ready.why };
       const seq = state.keySeq;
@@ -849,6 +856,21 @@ export function createPeerBridge(deps) {
         personKeys = noPersonKeys();
       }
       return result === "match" ? { outcome: "typed" } : { outcome: "unsure" };
+    },
+
+    /**
+     * Keeps this file's own typing out while someone else types. Returns the function that ends the
+     * hold, or null when something is already being typed or a question is showing.
+     * @returns {(() => void) | null}
+     */
+    holdTyping() {
+      if (gate || state.phase === "typing" || state.phase === "asking") return null;
+      let open;
+      gate = new Promise((resolve) => { open = resolve; });
+      return () => {
+        gate = null;
+        open();
+      };
     },
 
     /** For tests. */
