@@ -707,6 +707,14 @@ describe("TerminalSessionView — Remote Control early-exit line (task 5c8969cc 
 });
 
 describe("TerminalSessionView — session-ended resume (Bug A)", () => {
+  it.each(["claude", "codex", "antigravity"] as const)("resumes a %s conversation in the same program", (agent) => {
+    const onResumeEndedSession = vi.fn();
+    installMockEndedSession({ endedReason: "max-duration", cwd: "/projects/recipe-box", claudeSessionId: "conv-1" });
+    renderEndedView(onResumeEndedSession, undefined, { agent });
+    fireEvent.click(screen.getByRole("button", { name: /Resume this conversation/ }));
+    expect(onResumeEndedSession).toHaveBeenCalledWith(expect.objectContaining({ resumeId: "conv-1", agent }), "sess-1");
+  });
+
   it("offers Resume as the primary action for an idle ending with a known cwd + claudeSessionId, wired with the exact-conversation payload shape", () => {
     const onResumeEndedSession = vi.fn();
     installMockEndedSession({
@@ -726,6 +734,7 @@ describe("TerminalSessionView — session-ended resume (Bug A)", () => {
         taskId: undefined,
         taskTitle: undefined,
         ideaId: undefined,
+        agent: "claude",
       },
       "sess-1",
     );
@@ -754,6 +763,7 @@ describe("TerminalSessionView — session-ended resume (Bug A)", () => {
         taskId: undefined,
         taskTitle: undefined,
         ideaId: undefined,
+        agent: "claude",
       },
       "sess-1",
     );
@@ -912,6 +922,7 @@ describe("TerminalSessionView — generic error panel escape hatches (card dccd6
         taskId: undefined,
         taskTitle: undefined,
         ideaId: undefined,
+        agent: "claude",
       },
       "sess-1",
     );

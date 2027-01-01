@@ -60,6 +60,11 @@ claude --[node-pty PTY]--> BRIDGE --ws--> RELAY (CF Worker + DO) --ws--> BROWSER
   resumes it in the folder it really ran in; the launch link carries the resume
   id and no `cwd`. With no transcript on the Mac, a fresh session starts and the
   terminal says so.
+- Every way back into a session opens the program it ran. A launch payload with
+  no `agent` means Claude, so a resume payload must always name one; Start again
+  and relaunches use the hook's `sessionAgentRef`, which outlives the session.
+  A conversation belongs to the program that first ran it (`conversationOwners`
+  in `chooser-data.ts`).
 - **The recorded project folder is always the MAIN checkout, never a worktree.**
   A second concurrent in-app session runs in `<repo>/.claude/worktrees/<id>`
   (Claude makes it with `--worktree`; for Codex and Antigravity the bridge does,

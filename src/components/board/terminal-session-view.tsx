@@ -442,6 +442,7 @@ export function TerminalSessionView({
     helperVersion,
     leftOutNotices,
     setupAction,
+    sessionAgent,
     notEncryptedYet,
     e2eeActive,
     pair,
@@ -692,11 +693,13 @@ export function TerminalSessionView({
     !!sessionCwd &&
     !!onResumeEndedSession;
   // Card 6b2cb8ac: the agent THIS tab launches. Recorded on the tab when it
-  // was created from a launch (terminal-dock.tsx); `agent` (the dock-wide
-  // remembered pick) is only a fallback for a tab that never recorded one.
+  // was created from a launch (terminal-dock.tsx), else what its session ran;
+  // `agent` (the dock-wide remembered pick) is only a fallback for a tab that
+  // has run nothing yet.
   // The Setup / Timeout panels' Connect use this; only the Ready panel, which
   // shows the picker, uses the picker's `agent`.
-  const launchAgent: LaunchAgent = entry.agent ?? agent ?? "claude";
+  const tabAgent: LaunchAgent | undefined = entry.agent ?? sessionAgent ?? undefined;
+  const launchAgent: LaunchAgent = tabAgent ?? agent ?? "claude";
   // Card 6b2cb8ac: what the ended panel says (approved mock, sections 2-4b).
   // The board's repo and new-folder name only when this tab belongs to the
   // board currently open (a cross-board tab's descriptor is another board's).
@@ -826,6 +829,9 @@ export function TerminalSessionView({
         // Cross-board resume fix: this tab's own recorded board, not
         // necessarily the board currently open (see SessionEntry.ideaId).
         ideaId: entry.ideaId,
+        // A conversation only exists in the program that made it, and a payload
+        // with no agent means Claude: always name this tab's own.
+        agent: launchAgent,
       },
       pair?.sessionId ?? null,
     );
@@ -1012,10 +1018,10 @@ export function TerminalSessionView({
               non-coder). */}
           <span
             className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-800/60 px-2 py-1 text-[11px] leading-[14px] font-semibold text-zinc-300"
-            title={agentSessionTitle(entry.agent === "codex" || entry.agent === "antigravity" ? entry.agent : "claude")}
+            title={agentSessionTitle(tabAgent ?? "claude")}
             tabIndex={0}
           >
-            {AGENT_LABEL[(entry.agent === "codex" || entry.agent === "antigravity" ? entry.agent : "claude")]}
+            {AGENT_LABEL[tabAgent ?? "claude"]}
           </span>
           {/* Auto-accept / "auto mode" is deliberately NOT shown as a header
               chip for in-browser terminals (Nick, 7 Sep 2026): the terminal
@@ -1207,7 +1213,7 @@ export function TerminalSessionView({
           <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-[11px] text-amber-300">
             <Info className="h-3 w-3 shrink-0" />
             <span className="flex-1">
-              History from before you reconnected isn&apos;t shown here — it&apos;s still in {AGENT_LABEL[entry.agent === "codex" || entry.agent === "antigravity" ? entry.agent : "claude"]}&apos;s context.
+              History from before you reconnected isn&apos;t shown here — it&apos;s still in {AGENT_LABEL[tabAgent ?? "claude"]}&apos;s context.
             </span>
             <button
               type="button"

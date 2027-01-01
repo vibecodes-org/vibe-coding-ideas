@@ -2413,6 +2413,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         sessionKey: data.sessionKey,
         remoteControl: data.remoteControl === true,
         effort: data.effort,
+        agent: data.agent === "codex" || data.agent === "antigravity" ? data.agent : "claude",
       };
 
       const currentSessions = sessionsRef.current;

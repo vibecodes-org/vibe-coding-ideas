@@ -1777,6 +1777,38 @@ describe("useTerminalSession", () => {
       expect(mockSockets).toHaveLength(1);
     });
 
+    it.each([
+      ["codex", "conv-1"],
+      ["antigravity", "conv-1"],
+      ["codex", undefined],
+      ["antigravity", undefined],
+    ] as const)("relaunches a %s session in the same program on reattach (conversation: %s)", async (agent, claudeSessionId) => {
+      const { result } = renderHook(() =>
+        useTerminalSession(descriptor, {
+          enabled: true,
+          expanded: true,
+          requestExpand: vi.fn(),
+          autoConnectWhenExpanded: false,
+          attachExisting: {
+            sessionId: "sid-reattach-agent",
+            browserToken: "reattach-browser-token",
+            bridgeToken: "reattach-bridge-token",
+            helperToken: "reattach-helper-token",
+            cwd: claudeSessionId ? "/projects/recipe-box" : undefined,
+            claudeSessionId,
+            agent,
+          },
+        }),
+      );
+      mountContainer(result);
+      await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+      await flushEffects();
+      const src = document.querySelector("iframe")?.getAttribute("src") ?? "";
+      expect(src).toContain(`agent=${agent}`);
+      if (claudeSessionId) expect(src).toContain("resume_id=conv-1");
+      expect(result.current.sessionAgent).toBe(agent);
+    });
+
     // Task 18a37612: a resumed conversation does not keep its effort, so the
     // reattach relaunch asks for the resolved level again.
     it("carries the resolved Claude effort on the reattach relaunch link, and none when absent", async () => {
@@ -3311,6 +3343,54 @@ describe("useTerminalSession", () => {
       expect(links.length).toBeGreaterThan(0);
       expect(links.some((src) => src.includes("prompt=") && !src.includes("resume"))).toBe(true);
       expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining("fresh session"));
+    });
+  });
+
+  // Nick, 1 Jan 2027: "Try again" on an ended Antigravity tab opened Claude Code.
+  describe("starting again keeps the tab's own program", () => {
+    const mintBodies = () =>
+      vi
+        .mocked(global.fetch)
+        .mock.calls.filter(([url]) => url === "/api/terminal/session")
+        .map(([, init]) => JSON.parse(String(init?.body)) as { agent?: string });
+
+    it.each(["codex", "antigravity"] as const)("Start again after a %s session ends opens it again", async (agent) => {
+      localStorage.setItem("vibecodes:terminal:paired-v1", "1");
+      vi.stubGlobal("navigator", {
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+        maxTouchPoints: 0,
+      });
+      const { result } = renderHook(() =>
+        useTerminalSession(descriptor, { enabled: true, expanded: true, requestExpand: vi.fn(), autoConnectWhenExpanded: false }),
+      );
+      result.current.containerRef.current = document.createElement("div");
+      await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+      await act(async () => {
+        result.current.actions.launchFromBus({ resumeId: "conv-1", cwd: "/projects/recipe-box", agent });
+      });
+      await waitFor(() => expect(mintBodies()).toHaveLength(1));
+      await flushEffects();
+      act(() => result.current.actions.end());
+      expect(result.current.state.status).toBe("session-ended");
+      await flushEffects();
+
+      await act(async () => {
+        result.current.actions.beginBrowserLaunch();
+      });
+      await waitFor(() => expect(mintBodies()).toHaveLength(2));
+      expect(mintBodies().map((b) => b.agent)).toEqual([agent, agent]);
+      // A fresh start: the finished conversation is not carried along.
+      expect(mintBodies()[1]).not.toHaveProperty("resumeId");
+
+      // A new Claude launch on the same tab is still Claude.
+      act(() => result.current.actions.end());
+      await flushEffects();
+      await act(async () => {
+        result.current.actions.launchFromBus({ resumeId: "conv-2", cwd: "/projects/recipe-box" });
+      });
+      await waitFor(() => expect(mintBodies()).toHaveLength(3));
+      expect(mintBodies()[2].agent).toBeUndefined();
     });
   });
 
