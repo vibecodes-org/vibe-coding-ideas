@@ -21,6 +21,7 @@ import {
 } from "@/lib/launch-claude-code";
 import { MAX_LAUNCH_URL_LENGTH } from "@/lib/terminal/deep-link";
 import { isSameOwnerPreemptedClose, RECONNECT_GRACE_MS } from "@/lib/terminal/connection";
+import { readTabSessionInfos } from "@/lib/terminal/session-snapshot";
 import { clearMachineIdentity, getMachineIdentities } from "@/lib/terminal/machine-identity";
 import { FrameEncryptor, generateSessionKey, DIRECTION_BRIDGE_TO_BROWSER } from "@/lib/terminal/pty-crypto";
 
@@ -1482,6 +1483,54 @@ describe("useTerminalSession", () => {
       act(() => latestSocket().simulateBinaryMessage());
       expect(result.current.state.status).toBe("connected");
       expect(result.current.inputEnabled).toBe(true);
+    });
+
+    // Nick, 1 Jan 2027: of two open sessions, only the busy one came back after a
+    // hard refresh; the one quiet for over a minute was left out.
+    describe("the page going away", () => {
+      const attached = async () => {
+        sessionStorage.clear();
+        renderHook(() =>
+          useTerminalSession(descriptor, {
+            enabled: true,
+            expanded: true,
+            requestExpand: vi.fn(),
+            autoConnectWhenExpanded: false,
+            attachExisting: { sessionId: "sid-quiet", browserToken: "t" },
+          }),
+        );
+        await flushEffects();
+        act(() => latestSocket().simulateOpen());
+        act(() => latestSocket().simulateBinaryMessage());
+      };
+      const leaveTenMinutesLater = () => {
+        const now = Date.now() + 10 * 60_000;
+        const spy = vi.spyOn(Date, "now").mockReturnValue(now);
+        window.dispatchEvent(new Event("pagehide"));
+        spy.mockRestore();
+        return now;
+      };
+
+      it("records a session that has printed nothing for ten minutes as still open here", async () => {
+        await attached();
+        window.dispatchEvent(new Event("pagehide")); // saves everything printed so far
+        const now = leaveTenMinutesLater();
+        expect(readTabSessionInfos()).toEqual([{ sid: "sid-quiet", savedAt: now }]);
+      });
+
+      it("records a session whose link had dropped", async () => {
+        await attached();
+        act(() => latestSocket().simulateAbnormalDrop());
+        const now = leaveTenMinutesLater();
+        expect(readTabSessionInfos()).toEqual([{ sid: "sid-quiet", savedAt: now }]);
+      });
+
+      it("does not claim a session another window took over", async () => {
+        await attached();
+        act(() => latestSocket().close(4001, "preempted by a newer browser leg"));
+        const now = leaveTenMinutesLater();
+        expect(readTabSessionInfos().some((i) => i.savedAt === now)).toBe(false);
+      });
     });
 
     it("reports the relay's 4001 preempted close via closeCode, distinct from every other close", async () => {

@@ -293,6 +293,51 @@ export function rememberTabSid(sid: string, storage: Storage | null = defaultSto
   rememberLastTabSid(sid, storage);
 }
 
+// ── "still open here when the page went away" ─────────────────────────────
+//
+// Nick, 1 Jan 2027: two sessions open, hard refresh, only one came back. The
+// 60s freshness check ran on the snapshot's own save time, and a snapshot is
+// only rewritten when there is new output, so any session quiet for a minute
+// read as stale and was left out. When the page goes away each attached
+// session now stamps its own small key. It is separate from the snapshot so it
+// needs no scrollback write and survives a snapshot lost to the storage quota.
+
+const TAB_HELD_KEY_PREFIX = "vc:term:held:";
+
+/** Stamp `sid` as attached here right now (best-effort, never throws). */
+export function markTabSidHeld(
+  sid: string,
+  nowMs: number = Date.now(),
+  storage: Storage | null = defaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(`${TAB_HELD_KEY_PREFIX}${sid}`, String(nowMs));
+  } catch {
+    /* best-effort only */
+  }
+}
+
+/**
+ * What the page-load decision needs: every remembered sid with the last moment
+ * it was known to be open here, from the stamp or the snapshot, whichever is
+ * later. A sid with neither is left out.
+ */
+export function readTabSessionInfos(
+  storage: Storage | null = defaultStorage(),
+): { sid: string; savedAt: number }[] {
+  return readTabSids(storage).flatMap((sid) => {
+    let held = 0;
+    try {
+      held = Number(storage?.getItem(`${TAB_HELD_KEY_PREFIX}${sid}`)) || 0;
+    } catch {
+      /* fall back to the snapshot alone */
+    }
+    const savedAt = Math.max(held, loadSessionSnapshot(sid, storage)?.savedAt ?? 0);
+    return savedAt > 0 ? [{ sid, savedAt }] : [];
+  });
+}
+
 /**
  * Release `sid` from this tab's set — called when the session ends, so a
  * later reload never tries to reattach a dead session. Deliberately leaves
@@ -302,6 +347,7 @@ export function rememberTabSid(sid: string, storage: Storage | null = defaultSto
 export function forgetTabSid(sid: string, storage: Storage | null = defaultStorage()): void {
   if (!storage) return;
   try {
+    storage.removeItem(`${TAB_HELD_KEY_PREFIX}${sid}`);
     const list = parseTabSids(storage.getItem(TAB_SIDS_KEY));
     const next = list.filter((s) => s !== sid);
     if (next.length !== list.length) storage.setItem(TAB_SIDS_KEY, JSON.stringify(next));

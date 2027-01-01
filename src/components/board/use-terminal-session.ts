@@ -151,6 +151,7 @@ import {
   saveSessionSnapshot,
   clearSessionSnapshot,
   rememberTabSid,
+  markTabSidHeld,
   forgetTabSid,
   SNAPSHOT_SAVE_INTERVAL_MS,
 } from "@/lib/terminal/session-snapshot";
@@ -2812,9 +2813,9 @@ export function useTerminalSession(
   // ── reload-reattach instant-continue (card cbe60db5, design item 5) ────────
   // Mirror this session's live scrollback into THIS TAB's own sessionStorage
   // while connected: every SNAPSHOT_SAVE_INTERVAL_MS (20s) if output arrived
-  // since the last save (snapshotDirtyRef), and unconditionally on pagehide
-  // (a refresh/close is exactly the moment a fresh snapshot matters most —
-  // worth the write even if nothing changed since the last tick). A same-tab
+  // since the last save (snapshotDirtyRef), and again on pagehide if there is
+  // anything new. A quiet session keeps its older snapshot, which is still
+  // accurate; the effect below is what says it was still open. A same-tab
   // reload within SNAPSHOT_FRESHNESS_MS (60s) then lets the dock's
   // `decideEntryBehaviour` skip the chooser and reattach automatically,
   // restoring this buffer with the "reconnected" divider (design's veto
@@ -2837,6 +2838,20 @@ export function useTerminalSession(
       window.removeEventListener("pagehide", doSnapshotNow);
     };
   }, [enabled, state.status, doSnapshotNow]);
+
+  // Stamp this session as open here when the page goes away, quiet or not, so a
+  // refresh brings back every session the tab held. "disconnected" counts too:
+  // a dropped link is a common reason to refresh. A session taken over by
+  // another window is in "error" (duplicate) and must not be taken back.
+  useEffect(() => {
+    if (!enabled || (state.status !== "connected" && state.status !== "disconnected")) return;
+    const stamp = () => {
+      const sid = pairRef.current?.sessionId;
+      if (sid) markTabSidHeld(sid);
+    };
+    window.addEventListener("pagehide", stamp);
+    return () => window.removeEventListener("pagehide", stamp);
+  }, [enabled, state.status]);
 
   // Remember this tab's own sid the moment a pair is established (mint,
   // attach-existing, or a fresh-attach-reset reconnect) — independent of the

@@ -1,0 +1,6 @@
+{
+  "title": "Refreshing brings back every open session",
+  "items": [
+    { "type": "fix", "description": "Refreshing a board with several terminal sessions open now brings all of them back. Before, a session that had been quiet for more than a minute was left out, and you had to reconnect it from the list." }
+  ]
+}

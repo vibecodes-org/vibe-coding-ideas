@@ -15,6 +15,8 @@ import {
   parseTabSids,
   readTabSids,
   rememberTabSid,
+  markTabSidHeld,
+  readTabSessionInfos,
   forgetTabSid,
   toReconnectBuffer,
 } from "./session-snapshot";
@@ -205,6 +207,38 @@ describe("parseTabSids", () => {
     expect(parseTabSids('{"sid":"a"}')).toEqual([]);
     expect(parseTabSids(null)).toEqual([]);
     expect(parseTabSids(undefined)).toEqual([]);
+  });
+});
+
+describe("markTabSidHeld / readTabSessionInfos", () => {
+  it("counts a quiet session as open now, although its snapshot is old", () => {
+    const storage = new FakeStorage();
+    rememberTabSid("quiet", storage);
+    saveSessionSnapshot("quiet", BUFFER, NOW - 10 * 60_000, storage);
+    markTabSidHeld("quiet", NOW, storage);
+    expect(readTabSessionInfos(storage)).toEqual([{ sid: "quiet", savedAt: NOW }]);
+  });
+
+  it("works without a snapshot, keeps attach order, and leaves out a sid with neither", () => {
+    const storage = new FakeStorage();
+    for (const sid of ["held", "nothing", "snap"]) rememberTabSid(sid, storage);
+    markTabSidHeld("held", NOW, storage);
+    saveSessionSnapshot("snap", BUFFER, NOW - 5, storage);
+    expect(readTabSessionInfos(storage)).toEqual([
+      { sid: "held", savedAt: NOW },
+      { sid: "snap", savedAt: NOW - 5 },
+    ]);
+  });
+
+  it("forgetTabSid drops the stamp, and null storage is a no-op", () => {
+    const storage = new FakeStorage();
+    rememberTabSid("a", storage);
+    markTabSidHeld("a", NOW, storage);
+    forgetTabSid("a", storage);
+    rememberTabSid("a", storage);
+    expect(readTabSessionInfos(storage)).toEqual([]);
+    expect(() => markTabSidHeld("a", NOW, null)).not.toThrow();
+    expect(readTabSessionInfos(null)).toEqual([]);
   });
 });
 

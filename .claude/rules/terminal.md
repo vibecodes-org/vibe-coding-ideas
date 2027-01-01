@@ -65,6 +65,9 @@ claude --[node-pty PTY]--> BRIDGE --ws--> RELAY (CF Worker + DO) --ws--> BROWSER
   and relaunches use the hook's `sessionAgentRef`, which outlives the session.
   A conversation belongs to the program that first ran it (`conversationOwners`
   in `chooser-data.ts`).
+- A refresh brings back every live session the tab held. "Held" is stamped when
+  the page goes away (`markTabSidHeld`), never inferred from the age of the saved
+  screen, which is only rewritten when there is new output.
 - **The recorded project folder is always the MAIN checkout, never a worktree.**
   A second concurrent in-app session runs in `<repo>/.claude/worktrees/<id>`
   (Claude makes it with `--worktree`; for Codex and Antigravity the bridge does,
