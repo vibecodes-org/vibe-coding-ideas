@@ -37,6 +37,8 @@ export interface FreezeReport {
   /** The click changed the address or sent a request, but nothing on screen changed. */
   addressChanged?: boolean;
   requestSent?: boolean;
+  /** They hard-refreshed before the wait was over. */
+  reloadedWhileWaiting?: boolean;
   /** Can React still update the screen: for a click, and for background work. */
   screenUpdates?: boolean;
   backgroundUpdates?: boolean;
@@ -108,6 +110,7 @@ const CHECKS: Record<keyof FreezeReport, Check> = {
   pageIgnoringClicks: bool,
   addressChanged: bool,
   requestSent: bool,
+  reloadedWhileWaiting: bool,
   screenUpdates: bool,
   backgroundUpdates: bool,
   focusBefore: word(FOCUS_WORDS),

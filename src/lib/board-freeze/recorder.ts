@@ -26,6 +26,13 @@ const BEAT_KEY = "vc-board-freeze-beat";
 /** A reload this soon after the last beat is just a reload. */
 const MIN_SILENT_MS = 5_000;
 const MAX_SILENT_MS = 10 * 60_000;
+/** Where a click still waiting for its answer is kept across a hard refresh. */
+const PENDING_KEY = "vc-board-freeze-pending";
+const MIN_PENDING_MS = 1_000;
+const MAX_PENDING_AGE_MS = 60_000;
+/** Scrolling or moving the cursor this soon after the person acts is their doing. */
+const OWN_SCROLL_MS = 1_000;
+const OWN_FOCUS_MS = 100;
 const SLEEP_GAP_MS = 20_000;
 const MIN_BETWEEN_MS = 60_000;
 const MAX_PER_PAGE = 5;
@@ -70,6 +77,13 @@ function focusWord(el: Element | null): FocusWord {
   if (!el || el === document.body || el === document.documentElement) return "none";
   const typing = el.matches("input,textarea,[contenteditable=''],[contenteditable=true]");
   return typing ? `${place(el)}:typing` : place(el);
+}
+
+/** How far everything around this element is scrolled. */
+function scrolledTo(el: Element): Map<EventTarget, string> {
+  const at = new Map<EventTarget, string>();
+  for (let e: Element | null = el; e; e = e.parentElement) at.set(e, `${e.scrollLeft},${e.scrollTop}`);
+  return at;
 }
 
 const ignoresPointer = (el: Element) => getComputedStyle(el).pointerEvents === "none";
@@ -163,6 +177,9 @@ interface Watch {
   clicks: number;
   reachedPage: boolean;
   trail: FocusWord[];
+  scrolled: Map<EventTarget, string>;
+  /** When the person last did something else, after the click. */
+  actedAt: number;
   timer: ReturnType<typeof setTimeout>;
   observer: MutationObserver;
 }
@@ -221,40 +238,48 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
     watch = null;
   };
 
+  const clickDetails = (w: Watch): Partial<FreezeReport> => ({
+    ...w.details,
+    ...surroundings(),
+    waitedMs: now() - w.startedAt,
+    clicksWhileWaiting: w.clicks - 1,
+    clickSwallowed: !w.reachedPage,
+    addressChanged: window.location.href !== w.address,
+    requestSent: requestsStarted() > w.requests,
+    focusAfter: focusWord(document.activeElement),
+    focusTrail: w.trail.length ? w.trail : undefined,
+  });
+
   const judge = async (dueAt: number) => {
     const w = watch;
     if (!w) return;
     // Very late: the page was locked up, which the lock-up report covers.
     if (now() - dueAt > 1_000) return endWatch();
-    const addressChanged = window.location.href !== w.address;
-    const requestSent = requestsStarted() > w.requests;
-    const waited = now() - w.startedAt;
-    if ((addressChanged || requestSent) && waited < BUSY_MS) {
-      const rest = BUSY_MS - waited;
+    const details = clickDetails(w);
+    const rest = BUSY_MS - (now() - w.startedAt);
+    if ((details.addressChanged || details.requestSent) && rest > 0) {
       w.timer = setTimeout(() => void judge(dueAt + rest), rest);
       return;
     }
-    const details: Partial<FreezeReport> = {
-      ...w.details,
-      ...surroundings(),
-      waitedMs: waited,
-      clicksWhileWaiting: w.clicks - 1,
-      clickSwallowed: !w.reachedPage,
-      addressChanged,
-      requestSent,
-      focusAfter: focusWord(document.activeElement),
-      focusTrail: w.trail.length ? w.trail : undefined,
-    };
     endWatch();
     const alive = await probe();
     if (!stopped) report("dead_click", path, { ...details, ...alive });
   };
 
+  // What the person does after the click isn't the page responding to it.
+  const acted = () => { if (watch) watch.actedAt = now(); };
+  listen(window, "wheel", acted, { capture: true });
+  listen(window, "touchmove", acted, { capture: true });
+
   listen(window, "pointerdown", (e: PointerEvent) => {
+    acted();
     press = { x: e.clientX, y: e.clientY, focus: focusWord(document.activeElement) };
     cardClickAt = -Infinity;
   }, { capture: true });
-  listen(window, "keydown", () => { cardClickAt = -Infinity; }, { capture: true });
+  listen(window, "keydown", () => {
+    acted();
+    cardClickAt = -Infinity;
+  }, { capture: true });
 
   // Capture on window sees the click even if something cancels it further in.
   listen(window, "click", (e: MouseEvent) => {
@@ -294,6 +319,8 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
       clicks: 1,
       reachedPage: false,
       trail: [],
+      scrolled: scrolledTo(target),
+      actedAt: -Infinity,
       observer,
       timer: setTimeout(() => void judge(startedAt + QUIET_MS), QUIET_MS),
       details: {
@@ -313,7 +340,10 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
 
   // Scrolling to something, or opening a file window or another app, is a response.
   listen(window, "scroll", (e: Event) => {
-    if (watch && !asElement(e.target)?.closest(TERMINAL)) endWatch();
+    const el = e.target === document ? document.scrollingElement : asElement(e.target);
+    if (!watch || !el || el.closest(TERMINAL) || now() - watch.actedAt < OWN_SCROLL_MS) return;
+    // A scroll from just before the click can be announced just after it.
+    if (watch.scrolled.get(el) !== `${el.scrollLeft},${el.scrollTop}`) endWatch();
   }, { capture: true });
   listen(window, "blur", endWatch);
 
@@ -324,7 +354,8 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
     const word = focusWord(el);
     if (watch) {
       if (watch.trail.length < 6) watch.trail.push(word);
-      if (el && el !== watch.clicked && !el.closest(TERMINAL)) endWatch();
+      const own = now() - watch.actedAt < OWN_FOCUS_MS;
+      if (el && el !== watch.clicked && !own && !el.closest(TERMINAL)) endWatch();
     }
     if (now() - cardClickAt > FOCUS_WATCH_MS) {
       typingInCard = false;
@@ -416,6 +447,27 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
     /* unreadable: nothing to report */
   }
 
+  // A hard refresh while a click was still waiting: the last page load kept it.
+  try {
+    const pending = window.sessionStorage.getItem(PENDING_KEY);
+    window.sessionStorage.removeItem(PENDING_KEY);
+    const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+    if (pending && entry?.type === "reload") {
+      const kept = JSON.parse(pending) as { at: number; path: string; details: Partial<FreezeReport> };
+      if (performance.timeOrigin - kept.at < MAX_PENDING_AGE_MS) report("dead_click", kept.path, { ...kept.details, reloadedWhileWaiting: true });
+    }
+  } catch {
+    /* storage blocked or unreadable: nothing to report */
+  }
+  const keepPending = () => {
+    if (!watch || now() - watch.startedAt < MIN_PENDING_MS) return;
+    try {
+      window.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ at: Date.now(), path, details: clickDetails(watch) }));
+    } catch {
+      /* storage blocked: this one is lost */
+    }
+  };
+
   // Leaving normally marks the page as fine. But if it was locked right up to
   // now, leave the last sign of life in place so the next load reports it.
   const leave = () => {
@@ -448,7 +500,11 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
       writeBeat(true);
     } else leave();
   });
-  listen(window, "pagehide", leave);
+  listen(window, "pagehide", () => {
+    keepPending();
+    endWatch();
+    leave();
+  });
   listen(window, "pageshow", () => writeBeat(document.visibilityState === "visible"));
   listen(window, "online", () => {
     lastOnlineAt = now();

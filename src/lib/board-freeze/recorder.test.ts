@@ -52,6 +52,7 @@ beforeEach(() => {
 
 afterEach(() => {
   stop();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -137,6 +138,86 @@ describe("dead clicks", () => {
     expect(sent[0]).toMatchObject({ addressChanged: true, addressChangedWhileWaiting: true, pagesWaiting: 1, screenUpdates: false });
     expect(sent[0].oldestPageMs).toBeGreaterThan(10_000);
     expect(JSON.stringify(sent[0])).not.toContain("taskId");
+  });
+
+  describe("what an annoyed person does next doesn't count as the page responding", () => {
+    const main = () => document.querySelector("main")!;
+    const act = (type: string, on: Element = main()) => on.dispatchEvent(new Event(type, { bubbles: true }));
+
+    it("a scroll that had already happened before the click", async () => {
+      start();
+      main().scrollTop = 40;
+      click("add");
+      act("scroll");
+      await wait(QUIET_MS + 50);
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each(["wheel", "touchmove", "keydown"])("scrolling by %s after the click", async (how) => {
+      start();
+      click("add");
+      await wait(500);
+      act(how);
+      main().scrollTop = 40;
+      act("scroll");
+      await wait(QUIET_MS);
+      expect(sent).toHaveLength(1);
+    });
+
+    it("clicking something else, which moves the cursor there", async () => {
+      start();
+      click("add");
+      await wait(1_000);
+      act("pointerdown", document.getElementById("handle")!);
+      document.getElementById("handle")!.focus();
+      click("handle");
+      await wait(QUIET_MS);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ clicksWhileWaiting: 1, clickedTag: "button" });
+    });
+
+    it("but a click that makes the page scroll does", async () => {
+      start();
+      click("add");
+      main().scrollTop = 40;
+      act("scroll");
+      await wait(BUSY_MS * 2);
+      expect(sent).toHaveLength(0);
+    });
+  });
+
+  describe("a hard refresh before the wait is over", () => {
+    const arriveBy = (type: string) => vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type } as unknown as PerformanceEntry]);
+    const leaveAndReturn = async (after: number, by: string) => {
+      start();
+      click("add");
+      await wait(after);
+      window.dispatchEvent(new Event("pagehide"));
+      stop();
+      resetRecorderForTests();
+      arriveBy(by);
+      start();
+      await wait(50);
+    };
+
+    it("is reported on the next load, once", async () => {
+      await leaveAndReturn(2_000, "reload");
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ kind: "dead_click", reloadedWhileWaiting: true, clickedTag: "button", waitedMs: 2_000 });
+      expect(cleanFreezeReport(sent[0])).toEqual(sent[0]);
+      stop();
+      resetRecorderForTests();
+      start();
+      await wait(50);
+      expect(sent).toHaveLength(1);
+    });
+
+    it("says nothing when the click was only just made, or led to another page", async () => {
+      await leaveAndReturn(300, "reload");
+      stop();
+      await leaveAndReturn(2_000, "navigate");
+      expect(sent).toHaveLength(0);
+    });
   });
 
   it("gets out while saves are stuck, and says so", async () => {

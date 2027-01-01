@@ -67,6 +67,16 @@ for (const savesStuck of [false, true]) {
   });
 }
 
+test("a hard refresh just after a dead click still leaves the report", async ({ userAPage: page }) => {
+  const reports = await openBoard(page);
+  await page.evaluate(() => document.addEventListener("click", (e) => e.stopPropagation(), true));
+  await addTask(page).click();
+  await page.waitForTimeout(1_500);
+  await page.reload();
+  await expect.poll(() => reports.length, { timeout: EXPECT_TIMEOUT }).toBe(1);
+  expect(reports[0].body).toMatchObject({ kind: "dead_click", reloadedWhileWaiting: true });
+});
+
 test("ordinary use leaves no report", async ({ userAPage: page }) => {
   const reports = await openBoard(page);
   await addTask(page).click();
