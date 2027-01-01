@@ -10,6 +10,7 @@ import { getIdeaTeam } from "@/lib/idea-team";
 import { KanbanBoard } from "@/components/board/kanban-board";
 import { STARTER_RUN_COLUMNS, type StarterRun } from "@/lib/starter-tasks";
 import { BoardRealtime } from "@/components/board/board-realtime";
+import { BoardFreezeRecorder } from "@/components/board/board-freeze-recorder";
 import { GuestBoardBanner } from "@/components/board/guest-board-banner";
 import { BoardPageTabs } from "@/components/board/board-page-tabs";
 import { AnnounceBoardIdea } from "@/components/board/terminal-dock-shell";
@@ -301,6 +302,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
     // not bound this root to the viewport (that was a2035c9, reverted).
     <div className="flex h-full flex-col px-4 pb-[var(--vc-term-dock-inset,0px)] sm:px-6 md:pr-[calc(var(--vc-chat-inset,0px)+1.5rem)] lg:px-8 lg:pr-[calc(var(--vc-chat-inset,0px)+2rem)]">
       <BoardRealtime ideaId={id} taskIds={(rawTasks ?? []).map((t) => t.id)} />
+      <BoardFreezeRecorder ideaId={id} />
 
       {/* Breadcrumb header */}
       <nav aria-label="Breadcrumb" className="flex shrink-0 items-center gap-1.5 py-4 text-sm">
