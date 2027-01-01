@@ -5,7 +5,7 @@ const ok = { id: "abc12345", kind: "dead_click", path: "/ideas/62e57071-3645-422
 
 describe("cleanFreezeReport", () => {
   it("keeps allowed fields", () => {
-    const r = { ...ok, clickedTag: "button", clickedRole: "menuitem", clickedPlace: "dialog", pagesWaiting: 2, terminalOpen: true, focusTrail: ["dialog:typing", "terminal"], script: "/_next/static/chunks/a1-b2.js" };
+    const r = { ...ok, clickedTag: "button", clickedRole: "menuitem", clickedPlace: "dialog", pagesWaiting: 2, terminalOpen: true, focusTrail: ["dialog:typing", "terminal"], script: "/_next/static/chunks/a1-b2.js", focusNow: "dialog:typing", secondsSinceWake: 5, wakeUncertain: true, hiddenSeconds: 3600, longestGapSeconds: 3602 };
     expect(cleanFreezeReport(r)).toEqual(r);
   });
 
@@ -13,7 +13,7 @@ describe("cleanFreezeReport", () => {
     const secret = "My secret card title";
     const cleaned = cleanFreezeReport({
       ...ok, text: secret, label: secret, clickedTag: secret, clickedRole: secret, clickedSlot: secret, clickedPlace: secret,
-      focusBefore: secret, focusTrail: [secret, "board"], script: `/_next/${secret}`, scriptFunction: secret, trigger: secret,
+      focusBefore: secret, focusNow: secret, wakeUncertain: secret, hiddenSeconds: secret, longestGapSeconds: secret, focusTrail: [secret, "board"], script: `/_next/${secret}`, scriptFunction: secret, trigger: secret,
       pagesWaiting: secret, terminalOpen: secret,
     });
     expect(JSON.stringify(cleaned)).not.toMatch(/secret/i);

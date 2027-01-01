@@ -62,7 +62,7 @@ for (const savesStuck of [false, true]) {
       }, 0);
     });
     await expect.poll(() => reports.length, { timeout: EXPECT_TIMEOUT + 7_000 }).toBe(1);
-    expect(reports[0].body).toMatchObject({ kind: "locked_up" });
+    expect(reports[0].body).toMatchObject({ kind: "locked_up", focusNow: expect.any(String) });
     expect(await reports[0].status).toBe(200);
   });
 }

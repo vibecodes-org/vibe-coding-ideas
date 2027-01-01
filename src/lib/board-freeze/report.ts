@@ -47,6 +47,8 @@ export interface FreezeReport {
   focusBefore?: FocusWord;
   focusAfter?: FocusWord;
   focusTrail?: FocusWord[];
+  /** Lock-ups: what has the cursor once the page recovers, or had it up to 2 seconds before it stopped for good. */
+  focusNow?: FocusWord;
 
   // Lock-ups
   busyMs?: number;
@@ -77,7 +79,14 @@ export interface FreezeReport {
   menusOpen?: number;
   dragging?: boolean;
   online?: boolean;
+  /** Since the laptop seems to have woken up. */
   secondsSinceWake?: number;
+  /** It may not have slept: the browser may have suspended this hidden tab, or the page may have locked up. */
+  wakeUncertain?: boolean;
+  /** How long the page was hidden, the last time it was. */
+  hiddenSeconds?: number;
+  /** The longest time nothing on the page ran since then. About 2 is normal, up to about 60 while hidden. */
+  longestGapSeconds?: number;
   secondsSinceOnline?: number;
   secondsSinceVisible?: number;
   pageAgeSeconds?: number;
@@ -120,6 +129,7 @@ const CHECKS: Record<keyof FreezeReport, Check> = {
     const ok = v.filter((f) => (FOCUS_WORDS as readonly unknown[]).includes(f)).slice(0, 6);
     return ok.length ? ok : undefined;
   },
+  focusNow: word(FOCUS_WORDS),
   busyMs: num,
   longestMs: num,
   script: shape(/^(?:\/_next\/[\w./%@~-]{1,150}|extension|other)$/),
@@ -143,6 +153,9 @@ const CHECKS: Record<keyof FreezeReport, Check> = {
   dragging: bool,
   online: bool,
   secondsSinceWake: num,
+  wakeUncertain: bool,
+  hiddenSeconds: num,
+  longestGapSeconds: num,
   secondsSinceOnline: num,
   secondsSinceVisible: num,
   pageAgeSeconds: num,

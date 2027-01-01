@@ -33,7 +33,10 @@ const MAX_PENDING_AGE_MS = 60_000;
 /** Scrolling or moving the cursor this soon after the person acts is their doing. */
 const OWN_SCROLL_MS = 1_000;
 const OWN_FOCUS_MS = 100;
+/** Nothing running for this long, with the board on screen, means the laptop slept. */
 const SLEEP_GAP_MS = 20_000;
+/** Hidden pages get their timers only about once a minute, so there it takes longer to mean anything. */
+const HIDDEN_SLEEP_GAP_MS = 90_000;
 const MIN_BETWEEN_MS = 60_000;
 const MAX_PER_PAGE = 5;
 
@@ -55,6 +58,12 @@ export interface Probe {
 let reportsMade = 0;
 let lastReportAt = -Infinity;
 let lastWakeAt: number | undefined;
+let wakeUncertain = false;
+// These use the wall clock: the page's own clock can stop while a laptop sleeps.
+let hiddenSince: number | undefined;
+let hiddenMs: number | undefined;
+/** The longest time nothing ran, since the board was last hidden (or opened). */
+let longestGapMs = 0;
 let lastOnlineAt: number | undefined;
 let lastVisibleAt: number | undefined;
 
@@ -154,6 +163,9 @@ function surroundings(): Partial<FreezeReport> {
     dragging: !!document.querySelector("[aria-pressed=true][aria-roledescription]"),
     online: navigator.onLine,
     secondsSinceWake: ago(lastWakeAt),
+    wakeUncertain: wakeUncertain || undefined,
+    hiddenSeconds: hiddenMs === undefined ? undefined : Math.round(hiddenMs / 1000),
+    longestGapSeconds: Math.round(longestGapMs / 1000),
     secondsSinceOnline: ago(lastOnlineAt),
     secondsSinceVisible: ago(lastVisibleAt),
     pageAgeSeconds: Math.round(t / 1000),
@@ -372,6 +384,8 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
   let busy: { end: number; ms: number; script?: LongFrameScript }[] = [];
   let lockTimer: ReturnType<typeof setTimeout> | undefined;
   let inLock = false;
+  /** Whether this browser times busy work, which is how a lock-up is told from a sleep. */
+  let timesBusy = false;
 
   const noteBusy = (end: number, ms: number, script?: LongFrameScript) => {
     if (ms <= 0 || document.visibilityState !== "visible") return;
@@ -390,6 +404,7 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
       const worst = busy.reduce((a, b) => (b.ms > a.ms ? b : a));
       report("locked_up", path, {
         ...surroundings(),
+        focusNow: focusWord(document.activeElement),
         busyMs: busy.reduce((sum, b) => sum + b.ms, 0),
         longestMs: worst.ms,
         script: scriptName(worst.script?.sourceURL),
@@ -413,6 +428,7 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
       }
     });
     observer.observe({ type: longFrames ? "long-animation-frame" : "longtask" });
+    timesBusy = longFrames || !!PerformanceObserver.supportedEntryTypes?.includes("longtask");
     cleanups.push(() => observer.disconnect());
   } catch {
     /* not supported: the reload check below still works */
@@ -425,7 +441,7 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
     beatWall = Date.now();
     beatShowing = showing;
     try {
-      const beat: Beat = { at: Date.now(), path, showing, state: showing ? surroundings() : {} };
+      const beat: Beat = { at: Date.now(), path, showing, state: showing ? { ...surroundings(), focusNow: focusWord(document.activeElement) } : {} };
       if (showing && lastClickAt !== undefined) beat.state.msSinceClick = now() - lastClickAt;
       window.sessionStorage.setItem(BEAT_KEY, JSON.stringify(beat));
     } catch {
@@ -476,18 +492,29 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
   };
 
   let tickWall = Date.now();
-  const tick = () => {
-    const wall = Date.now();
-    // A visible page ticks every 2 seconds. A long gap with no busy work means the laptop slept.
-    const gap = wall - tickWall - BEAT_MS;
-    tickWall = wall;
+  if (document.visibilityState === "visible") hiddenSince = undefined;
+  else hiddenSince ??= Date.now();
+
+  // A long time with nothing running means the laptop slept. The timer below and the
+  // page being hidden or shown all check, as any of them can be first to run on waking.
+  const lookForSleep = () => {
+    const silent = Math.max(0, Date.now() - tickWall);
+    tickWall = Date.now();
+    longestGapMs = Math.max(longestGapMs, silent);
+    const gap = silent - BEAT_MS;
+    const hidden = hiddenSince !== undefined || document.visibilityState !== "visible";
+    if (gap <= (hidden ? HIDDEN_SLEEP_GAP_MS : SLEEP_GAP_MS)) return;
     const worked = busy.filter((b) => now() - b.end < gap + LOCK_WINDOW_MS).reduce((sum, b) => sum + b.ms, 0);
-    if (document.visibilityState !== "visible") {
-      if (beatShowing) writeBeat(false);
-      return;
-    }
-    if (gap > SLEEP_GAP_MS && worked < gap / 2) lastWakeAt = now();
-    writeBeat(true);
+    if (worked >= gap / 2) return;
+    lastWakeAt = now();
+    // Hidden, the browser may have suspended just this tab. Without timings, it may have been a lock-up.
+    wakeUncertain = hidden || !timesBusy;
+  };
+
+  const tick = () => {
+    lookForSleep();
+    if (document.visibilityState === "visible") writeBeat(true);
+    else if (beatShowing) writeBeat(false);
   };
   const beatTimer = setInterval(tick, BEAT_MS);
   writeBeat(document.visibilityState === "visible");
@@ -496,9 +523,16 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
     endWatch();
     if (document.visibilityState === "visible") {
       lastVisibleAt = now();
-      tickWall = Date.now();
+      lookForSleep();
+      if (hiddenSince !== undefined) hiddenMs = Math.max(0, Date.now() - hiddenSince);
+      hiddenSince = undefined;
       writeBeat(true);
-    } else leave();
+    } else {
+      hiddenSince = Date.now();
+      longestGapMs = 0;
+      lookForSleep();
+      leave();
+    }
   });
   listen(window, "pagehide", () => {
     keepPending();
@@ -527,5 +561,7 @@ export function startBoardFreezeRecorder(boardId: string, probe: Probe, isRealCl
 export function resetRecorderForTests() {
   reportsMade = 0;
   lastReportAt = -Infinity;
-  lastWakeAt = lastOnlineAt = lastVisibleAt = undefined;
+  lastWakeAt = lastOnlineAt = lastVisibleAt = hiddenSince = hiddenMs = undefined;
+  wakeUncertain = false;
+  longestGapMs = 0;
 }

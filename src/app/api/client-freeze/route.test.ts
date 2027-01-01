@@ -24,6 +24,12 @@ describe("POST /api/client-freeze", () => {
     expect(error).toHaveBeenCalledWith("client_error_diag", expect.objectContaining({ source: "board_freeze", kind: "dead_click", url: report.path, pagesWaiting: 1 }));
   });
 
+  it("logs what had the cursor and what is known about a sleep", async () => {
+    const facts = { focusNow: "dialog:typing", secondsSinceWake: 5, wakeUncertain: true, hiddenSeconds: 3600, longestGapSeconds: 3602 };
+    await post({ ...report, kind: "locked_up", ...facts });
+    expect(error).toHaveBeenCalledWith("client_error_diag", expect.objectContaining({ kind: "locked_up", ...facts }));
+  });
+
   it("never logs fields it doesn't know", async () => {
     await post({ ...report, cardTitle: "secret words", clickedTag: "secret words" });
     expect(JSON.stringify(error.mock.calls)).not.toContain("secret");

@@ -1,8 +1,8 @@
 // Counts what the page is waiting for: page requests (navigation and refresh)
 // and saves (server actions). Part of the board freeze recorder (card 677c6ddf).
 //
-// window.fetch is wrapped once and stays wrapped; the wrapper hands back the
-// very same promise, so callers see no difference. Only the kind of request
+// window.fetch is wrapped once, however many boards are opened; the wrapper hands
+// back the very same promise, so callers see no difference. Only the kind of request
 // and its timing are kept, never an address or a body.
 
 type Kind = "page" | "save" | "other";
@@ -16,13 +16,14 @@ interface Waiting {
   replied: boolean;
 }
 
-const WRAPPED = "__vcFreezeFetch";
 /** A reply whose "finished" entry never shows up is forgotten after this long. */
 const REPLY_LIMIT_MS = 10 * 60_000;
 
 let waiting = new Set<Waiting>();
 let started = 0;
+/** The fetch our wrapper sits on. Set once ours is in place. */
 let plainFetch: typeof fetch | null = null;
+let listening = false;
 
 function header(input: RequestInfo | URL, init: RequestInit | undefined, name: string): string | null {
   const h = init?.headers ?? (input instanceof Request ? input.headers : undefined);
@@ -59,12 +60,17 @@ function track(input: RequestInfo | URL, init: RequestInit | undefined, reply: P
   );
 }
 
-/** Safe to call more than once. */
+/**
+ * Safe to call more than once. Another tool may have put its own wrapper on top
+ * of ours since, so looking at window.fetch can't tell whether ours is there:
+ * adding it again would count every request twice. Only when the fetch below
+ * ours is back in place has ours certainly been taken off.
+ */
 export function watchRequests() {
-  const current = window.fetch as typeof fetch & { [WRAPPED]?: true };
-  if (!current || current[WRAPPED]) return;
+  const current = window.fetch;
+  if (!current || (plainFetch && current !== plainFetch)) return;
   plainFetch = current;
-  const wrapped = function (this: unknown, ...args: Parameters<typeof fetch>) {
+  window.fetch = function (this: unknown, ...args: Parameters<typeof fetch>) {
     const reply = current.apply(this ?? window, args);
     try {
       track(args[0], args[1], reply);
@@ -72,10 +78,10 @@ export function watchRequests() {
       /* the count is best effort; the request itself is untouched */
     }
     return reply;
-  } as typeof fetch & { [WRAPPED]?: true };
-  wrapped[WRAPPED] = true;
-  window.fetch = wrapped;
+  } as typeof fetch;
 
+  if (listening) return;
+  listening = true;
   // The browser adds a "resource" entry once a reply has fully arrived.
   try {
     new PerformanceObserver((list) => {
@@ -125,4 +131,6 @@ export function requestSnapshot() {
 export function resetRequestsForTests() {
   waiting = new Set();
   started = 0;
+  plainFetch = null;
+  listening = false;
 }

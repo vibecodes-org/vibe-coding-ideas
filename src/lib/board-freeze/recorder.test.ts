@@ -299,6 +299,17 @@ describe("lock-ups", () => {
     expect(sent[0]).toMatchObject({ kind: "locked_up", busyMs: 7_600, longestMs: 7_000, script: "/_next/static/chunks/a.js", scriptFunction: "loop", trigger: "event-listener" });
   });
 
+  it("says what had the cursor, without any words from it", async () => {
+    document.body.insertAdjacentHTML("beforeend", `<div role="dialog"><textarea id="field">Secret words</textarea></div>`);
+    document.getElementById("field")!.focus();
+    start();
+    feed([frame(7_000)]);
+    await wait(1_000);
+    expect(sent[0]).toMatchObject({ kind: "locked_up", focusNow: "dialog:typing" });
+    expect(JSON.stringify(sent)).not.toMatch(/secret|words/i);
+    expect(cleanFreezeReport(sent[0])?.focusNow).toBe("dialog:typing");
+  });
+
   it("ignores ordinary busy moments and a browser question waiting for an answer", async () => {
     start();
     feed([frame(900), frame(1_200)]);
@@ -315,6 +326,21 @@ describe("lock-ups", () => {
     await wait(50);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ kind: "locked_up_until_reload", silentMs: 12_000, savesWaiting: 2 });
+  });
+
+  it("says what had the cursor in a lock-up that only a reload ended", async () => {
+    document.getElementById("term-input")!.focus();
+    start();
+    await wait(4_000);
+    const last = JSON.parse(sessionStorage.getItem("vc-board-freeze-beat")!);
+    stop();
+    beat({ state: last.state }); // the page hung, so its last sign of life is still there
+    document.getElementById("add")!.focus();
+    start();
+    await wait(50);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "locked_up_until_reload", focusNow: "terminal:typing", terminalOpen: true });
+    expect(cleanFreezeReport(sent[0])?.focusNow).toBe("terminal:typing");
   });
 
   it("still counts as locked up when the page only woke up to be reloaded", async () => {
@@ -341,6 +367,120 @@ describe("lock-ups", () => {
     start();
     await wait(50);
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("had the laptop just woken up", () => {
+  const show = (state: "visible" | "hidden") => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  // Time passes with no timer running, as when the laptop sleeps or the browser suspends the tab.
+  const nothingRunsFor = (ms: number) => vi.setSystemTime(Date.now() + ms);
+  const HOUR = 3_600_000;
+  const nextReport = async () => {
+    click("add");
+    await wait(QUIET_MS + 50);
+    expect(sent).toHaveLength(1);
+    // Everything about it is something the server will keep.
+    expect(cleanFreezeReport(sent[0])).toEqual(sent[0]);
+    return sent[0];
+  };
+
+  it("yes, after a sleep with the board on screen", async () => {
+    start();
+    await wait(4_000);
+    nothingRunsFor(HOUR);
+    await wait(4_000);
+    const r = await nextReport();
+    expect(r).toMatchObject({ secondsSinceWake: 5, longestGapSeconds: 3_602 });
+    expect(r).not.toHaveProperty("wakeUncertain");
+    expect(r).not.toHaveProperty("hiddenSeconds");
+  });
+
+  describe("after a sleep that began with the board already hidden, as when the screen goes off first", () => {
+    const expected = { secondsSinceWake: 5, wakeUncertain: true, secondsSinceVisible: 5, hiddenSeconds: 3_610, longestGapSeconds: 3_602 };
+
+    it("yes, when the timer runs before the board is shown", async () => {
+      start();
+      await wait(4_000);
+      show("hidden");
+      await wait(8_000);
+      nothingRunsFor(HOUR);
+      await wait(2_000);
+      show("visible");
+      await wait(2_000);
+      expect(await nextReport()).toMatchObject(expected);
+    });
+
+    it("yes, when the board is shown before the timer runs", async () => {
+      start();
+      await wait(4_000);
+      show("hidden");
+      await wait(9_000);
+      nothingRunsFor(HOUR);
+      show("visible");
+      await wait(2_000);
+      expect(await nextReport()).toMatchObject({ ...expected, hiddenSeconds: 3_609, longestGapSeconds: 3_601 });
+    });
+  });
+
+  it("yes, when the first thing the page hears on waking is that it is hidden", async () => {
+    start();
+    await wait(4_000);
+    nothingRunsFor(HOUR);
+    show("hidden");
+    await wait(4_000);
+    show("visible");
+    await wait(2_000);
+    expect(await nextReport()).toMatchObject({ secondsSinceWake: 9, wakeUncertain: true, hiddenSeconds: 4, longestGapSeconds: 3_600 });
+  });
+
+  it("no, after a plain switch to another tab, even a long one with its timers slowed to once a minute", async () => {
+    start();
+    show("hidden");
+    for (let minute = 0; minute < 10; minute++) {
+      nothingRunsFor(58_000);
+      await wait(2_000);
+    }
+    nothingRunsFor(50_000);
+    show("visible");
+    await wait(2_000);
+    const r = await nextReport();
+    expect(r).not.toHaveProperty("secondsSinceWake");
+    expect(r).not.toHaveProperty("wakeUncertain");
+    expect(r).toMatchObject({ hiddenSeconds: 650, longestGapSeconds: 60, secondsSinceVisible: 5 });
+  });
+
+  it("no, after a long lock-up, which also stops the timer", async () => {
+    start();
+    await wait(3_900); // the timer is due as soon as the page recovers
+    nothingRunsFor(30_000);
+    feed([{ startTime: performance.now() - 30_000, duration: 30_000, blockingDuration: 30_000 }]);
+    await wait(4_000);
+    expect(sent[0]).toMatchObject({ kind: "locked_up", longestGapSeconds: 32 });
+    expect(sent[0]).not.toHaveProperty("secondsSinceWake");
+  });
+
+  it("says it can't be sure in a browser that doesn't time lock-ups", async () => {
+    vi.stubGlobal("PerformanceObserver", class { observe() { throw new TypeError("not supported"); } disconnect() {} });
+    start();
+    nothingRunsFor(HOUR);
+    await wait(4_000);
+    expect(await nextReport()).toMatchObject({ wakeUncertain: true });
+  });
+
+  it("starts the hidden facts again each time the board is hidden", async () => {
+    start();
+    show("hidden");
+    nothingRunsFor(HOUR);
+    await wait(2_000);
+    show("visible");
+    await wait(10_000);
+    show("hidden");
+    await wait(6_000);
+    show("visible");
+    expect(await nextReport()).toMatchObject({ secondsSinceWake: 19, hiddenSeconds: 6, longestGapSeconds: 2 });
   });
 });
 
@@ -383,4 +523,37 @@ it("hands back the very same reply to every other request on the page", () => {
   const init = { method: "POST", headers: { "next-action": "a" } };
   expect(window.fetch("/x", init)).toBe(reply);
   expect(plain).toHaveBeenCalledWith("/x", init);
+});
+
+describe("counting requests when another tool on the page also wraps them", () => {
+  const save = () => void window.fetch(PATH, { method: "POST", headers: { "next-action": "abc" } });
+  const waitingSaves = async () => {
+    click("add");
+    await wait(BUSY_MS + 100);
+    return sent[0].savesWaiting;
+  };
+
+  it("counts one save once after a second board is opened", async () => {
+    start();
+    const ours = window.fetch;
+    window.fetch = (async (...args) => {
+      await Promise.resolve();
+      return ours(...args);
+    }) as typeof fetch;
+    stop();
+    start();
+    save();
+    await wait(10);
+    expect(await waitingSaves()).toBe(1);
+    expect(network.mock.calls.filter(([url]) => String(url) === PATH)).toHaveLength(1);
+  });
+
+  it("starts counting again when that tool has put the original back", async () => {
+    start();
+    window.fetch = network as unknown as typeof fetch;
+    stop();
+    start();
+    save();
+    expect(await waitingSaves()).toBe(1);
+  });
 });
