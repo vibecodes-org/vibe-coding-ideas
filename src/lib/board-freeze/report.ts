@@ -85,7 +85,7 @@ export interface FreezeReport {
   wakeUncertain?: boolean;
   /** How long the page was hidden, the last time it was. */
   hiddenSeconds?: number;
-  /** The longest time nothing on the page ran since then. About 2 is normal, up to about 60 while hidden. */
+  /** The longest time nothing on the page ran since then. About 2 is normal, and up to about 60 while hidden. */
   longestGapSeconds?: number;
   secondsSinceOnline?: number;
   secondsSinceVisible?: number;
