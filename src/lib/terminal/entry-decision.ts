@@ -54,10 +54,10 @@ function isRecentEnded(row: EntryRegistryRow, nowMs: number): boolean {
 /**
  * `rows` — every one of the caller's registry rows (active + recently-ended,
  * exactly what the extended list route returns: ended rows go back 14 days, and
- * only those within `LAUNCH_ASK_WINDOW_MS` count here). `snapshotInfos` — this tab's own
- * `vc:term:snap:<sid>` metadata for EVERY sid the tab holds (see
- * session-snapshot.ts's `readTabSids`), in attach order; empty when nothing
- * was ever saved in this tab.
+ * only those within `LAUNCH_ASK_WINDOW_MS` count here). `snapshotInfos` — when EVERY
+ * sid this tab holds was last known to be open here (see session-snapshot.ts's
+ * `readTabSessionInfos`), in attach order; empty when nothing was ever saved in
+ * this tab.
  *
  * Multi-terminal reload restore (Nick's field report 2026-08-22): this used
  * to take a single snapshot info (the one `vc:term:last-sid`), so a tab with

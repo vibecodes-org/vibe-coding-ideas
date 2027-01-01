@@ -151,6 +151,7 @@ import {
   saveSessionSnapshot,
   clearSessionSnapshot,
   rememberTabSid,
+  markTabSidHeld,
   forgetTabSid,
   SNAPSHOT_SAVE_INTERVAL_MS,
 } from "@/lib/terminal/session-snapshot";
@@ -463,6 +464,11 @@ export interface AttachExistingPair {
   cwd?: string | null;
   claudeSessionId?: string | null;
   /**
+   * The program this session runs. A relaunch, and a later "Start again" on the
+   * same tab, must open this one and never fall back to Claude.
+   */
+  agent?: "claude" | "codex" | "antigravity";
+  /**
    * Reconnect-relaunch fix: the reattach route (`/api/terminal/session/
    * reattach`) now mints a fresh BRIDGE token alongside the browser token it
    * always minted — the credential `fireLaunchDeepLink` needs to relaunch the
@@ -630,6 +636,8 @@ export interface TerminalSessionActions {
 }
 
 export interface UseTerminalSessionResult {
+  /** The program this tab last ran; null until it has run one. */
+  sessionAgent?: "claude" | "codex" | "antigravity" | null;
   /** Full connection state machine snapshot (status, sessionId, errorKind, endedReason, closeCode). */
   state: TerminalConnectionState;
   /** Same-machine auto-launch phase: "idle" | "opening" | "helper-timeout". */
@@ -1073,6 +1081,13 @@ export function useTerminalSession(
   // via the same shared builder (see resolveLaunchPromptParts), so every launch
   // is primed.
   const promptPartsRef = useRef<BrowserLaunchPayload | null>(null);
+  // The program this tab last ran. Unlike
+  // `promptPartsRef` it survives the session ending, so every way of starting
+  // again on the tab opens the same program unless the caller names another.
+  const sessionAgentRef = useRef<"claude" | "codex" | "antigravity" | null>(null);
+  // The same, for rendering: a session started from the Ready panel's picker has
+  // no program recorded on its tab.
+  const [sessionAgent, setSessionAgent] = useState<"claude" | "codex" | "antigravity" | null>(null);
 
   // ── stuck-pairing recovery watchdog (card cbe60db5, 2026-08-14 incident) ───
   // Nothing re-fires the vibecodes:// deep link for an already-minted sid
@@ -1830,7 +1845,7 @@ export function useTerminalSession(
       // folder it really ran in, so the link carries resume_id and no cwd.
       const forcedResumeId = trigger === "attach-existing" ? opts?.forceResumeId?.trim() || null : null;
       const resumeSource = forcedCwd || forcedResumeId
-        ? { cwd: forcedCwd, resumeId: opts?.forceResumeId ?? undefined, forced: true, agent: carriedForResume?.agent }
+        ? { cwd: forcedCwd, resumeId: opts?.forceResumeId ?? undefined, forced: true, agent: sessionAgentRef.current ?? carriedForResume?.agent }
         : carriedForResume?.resume || carriedForResume?.resumeId
           ? { cwd: carriedForResume.cwd, resumeId: carriedForResume.resumeId, forced: false, agent: carriedForResume.agent }
           : null;
@@ -2798,9 +2813,9 @@ export function useTerminalSession(
   // ── reload-reattach instant-continue (card cbe60db5, design item 5) ────────
   // Mirror this session's live scrollback into THIS TAB's own sessionStorage
   // while connected: every SNAPSHOT_SAVE_INTERVAL_MS (20s) if output arrived
-  // since the last save (snapshotDirtyRef), and unconditionally on pagehide
-  // (a refresh/close is exactly the moment a fresh snapshot matters most —
-  // worth the write even if nothing changed since the last tick). A same-tab
+  // since the last save (snapshotDirtyRef), and again on pagehide if there is
+  // anything new. A quiet session keeps its older snapshot, which is still
+  // accurate; the effect below is what says it was still open. A same-tab
   // reload within SNAPSHOT_FRESHNESS_MS (60s) then lets the dock's
   // `decideEntryBehaviour` skip the chooser and reattach automatically,
   // restoring this buffer with the "reconnected" divider (design's veto
@@ -2823,6 +2838,20 @@ export function useTerminalSession(
       window.removeEventListener("pagehide", doSnapshotNow);
     };
   }, [enabled, state.status, doSnapshotNow]);
+
+  // Stamp this session as open here when the page goes away, quiet or not, so a
+  // refresh brings back every session the tab held. "disconnected" counts too:
+  // a dropped link is a common reason to refresh. A session taken over by
+  // another window is in "error" (duplicate) and must not be taken back.
+  useEffect(() => {
+    if (!enabled || (state.status !== "connected" && state.status !== "disconnected")) return;
+    const stamp = () => {
+      const sid = pairRef.current?.sessionId;
+      if (sid) markTabSidHeld(sid);
+    };
+    window.addEventListener("pagehide", stamp);
+    return () => window.removeEventListener("pagehide", stamp);
+  }, [enabled, state.status]);
 
   // Remember this tab's own sid the moment a pair is established (mint,
   // attach-existing, or a fresh-attach-reset reconnect) — independent of the
@@ -2904,10 +2933,15 @@ export function useTerminalSession(
       // gets; only ever seeds an otherwise-still-null ref (a resume/task
       // launch that somehow also reaches here already carries its own
       // payload and is left untouched).
-      if ((opts?.agent === "codex" || opts?.agent === "antigravity") && !promptPartsRef.current) {
-        promptPartsRef.current = { agent: opts.agent };
+      // No agent named (Start again, a reconnect that has to start over): the
+      // tab's own last program, never a silent switch to Claude.
+      const seedAgent = opts?.agent ?? sessionAgentRef.current;
+      if ((seedAgent === "codex" || seedAgent === "antigravity") && !promptPartsRef.current) {
+        promptPartsRef.current = { agent: seedAgent };
       }
     }
+    sessionAgentRef.current = setupRun?.agent ?? promptPartsRef.current?.agent ?? "claude";
+    setSessionAgent(sessionAgentRef.current);
 
     let data: {
       sessionId: string;
@@ -3152,6 +3186,13 @@ export function useTerminalSession(
       // it already does over connect()'s seeded resumeId.
       setSessionCwd(p.cwd ?? null);
       setClaudeSessionId(p.claudeSessionId ?? null);
+      // The relaunch below and any later "Start again" open this program. With
+      // nothing to resume, the relaunch reads it off `promptPartsRef` instead.
+      if (p.agent) {
+        sessionAgentRef.current = p.agent;
+        setSessionAgent(p.agent);
+        if (!promptPartsRef.current && p.agent !== "claude") promptPartsRef.current = { agent: p.agent };
+      }
       // Terminal P2 (E2EE, FR-1/FR-6): mirror connect()'s own decode — a
       // reattach (My sessions Reconnect, chooser, reload-reattach) is just as
       // entitled to the key as the original mint, per the approved
@@ -3376,6 +3417,7 @@ export function useTerminalSession(
         sessionKey?: string;
         remoteControl?: boolean;
         effort?: string;
+        agent?: "claude" | "codex" | "antigravity";
       } | null;
       if (isConnectSuperseded(gen, connectGenRef.current)) return;
       if (!data?.browserToken || data.sessionId !== sessionId) {
@@ -3401,6 +3443,7 @@ export function useTerminalSession(
         sessionKey: data.sessionKey,
         remoteControl: data.remoteControl === true,
         effort: data.effort,
+        agent: data.agent,
       });
     },
     [attachToExisting, clearReconnectTimer, openBrowserLeg, teardownSocket],
@@ -3514,6 +3557,8 @@ export function useTerminalSession(
   const launchFromBus = useCallback(
     (payload: BrowserLaunchPayload | null) => {
       promptPartsRef.current = payload;
+      // A new launch, not a restart: nothing carries over from the last session.
+      sessionAgentRef.current = null;
       beginBrowserLaunch();
     },
     [beginBrowserLaunch],
@@ -3803,6 +3848,7 @@ export function useTerminalSession(
     // Task 5c8969cc — show the "stopped straight away" line on the ended panel.
     remoteControlEarlyExit,
     setupAction,
+    sessionAgent,
     inputEnabled: isInputEnabled(state, readOnly),
     platform,
     paired,

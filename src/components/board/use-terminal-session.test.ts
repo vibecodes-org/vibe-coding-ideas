@@ -21,6 +21,7 @@ import {
 } from "@/lib/launch-claude-code";
 import { MAX_LAUNCH_URL_LENGTH } from "@/lib/terminal/deep-link";
 import { isSameOwnerPreemptedClose, RECONNECT_GRACE_MS } from "@/lib/terminal/connection";
+import { readTabSessionInfos } from "@/lib/terminal/session-snapshot";
 import { clearMachineIdentity, getMachineIdentities } from "@/lib/terminal/machine-identity";
 import { FrameEncryptor, generateSessionKey, DIRECTION_BRIDGE_TO_BROWSER } from "@/lib/terminal/pty-crypto";
 
@@ -1484,6 +1485,54 @@ describe("useTerminalSession", () => {
       expect(result.current.inputEnabled).toBe(true);
     });
 
+    // Nick, 1 Jan 2027: of two open sessions, only the busy one came back after a
+    // hard refresh; the one quiet for over a minute was left out.
+    describe("the page going away", () => {
+      const attached = async () => {
+        sessionStorage.clear();
+        renderHook(() =>
+          useTerminalSession(descriptor, {
+            enabled: true,
+            expanded: true,
+            requestExpand: vi.fn(),
+            autoConnectWhenExpanded: false,
+            attachExisting: { sessionId: "sid-quiet", browserToken: "t" },
+          }),
+        );
+        await flushEffects();
+        act(() => latestSocket().simulateOpen());
+        act(() => latestSocket().simulateBinaryMessage());
+      };
+      const leaveTenMinutesLater = () => {
+        const now = Date.now() + 10 * 60_000;
+        const spy = vi.spyOn(Date, "now").mockReturnValue(now);
+        window.dispatchEvent(new Event("pagehide"));
+        spy.mockRestore();
+        return now;
+      };
+
+      it("records a session that has printed nothing for ten minutes as still open here", async () => {
+        await attached();
+        window.dispatchEvent(new Event("pagehide")); // saves everything printed so far
+        const now = leaveTenMinutesLater();
+        expect(readTabSessionInfos()).toEqual([{ sid: "sid-quiet", savedAt: now }]);
+      });
+
+      it("records a session whose link had dropped", async () => {
+        await attached();
+        act(() => latestSocket().simulateAbnormalDrop());
+        const now = leaveTenMinutesLater();
+        expect(readTabSessionInfos()).toEqual([{ sid: "sid-quiet", savedAt: now }]);
+      });
+
+      it("does not claim a session another window took over", async () => {
+        await attached();
+        act(() => latestSocket().close(4001, "preempted by a newer browser leg"));
+        const now = leaveTenMinutesLater();
+        expect(readTabSessionInfos().some((i) => i.savedAt === now)).toBe(false);
+      });
+    });
+
     it("reports the relay's 4001 preempted close via closeCode, distinct from every other close", async () => {
       const requestExpand = vi.fn();
       const { result } = renderHook(() =>
@@ -1775,6 +1824,38 @@ describe("useTerminalSession", () => {
       expect(src).not.toContain("resume=1");
       // The browser leg still opens normally alongside the forced relaunch.
       expect(mockSockets).toHaveLength(1);
+    });
+
+    it.each([
+      ["codex", "conv-1"],
+      ["antigravity", "conv-1"],
+      ["codex", undefined],
+      ["antigravity", undefined],
+    ] as const)("relaunches a %s session in the same program on reattach (conversation: %s)", async (agent, claudeSessionId) => {
+      const { result } = renderHook(() =>
+        useTerminalSession(descriptor, {
+          enabled: true,
+          expanded: true,
+          requestExpand: vi.fn(),
+          autoConnectWhenExpanded: false,
+          attachExisting: {
+            sessionId: "sid-reattach-agent",
+            browserToken: "reattach-browser-token",
+            bridgeToken: "reattach-bridge-token",
+            helperToken: "reattach-helper-token",
+            cwd: claudeSessionId ? "/projects/recipe-box" : undefined,
+            claudeSessionId,
+            agent,
+          },
+        }),
+      );
+      mountContainer(result);
+      await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+      await flushEffects();
+      const src = document.querySelector("iframe")?.getAttribute("src") ?? "";
+      expect(src).toContain(`agent=${agent}`);
+      if (claudeSessionId) expect(src).toContain("resume_id=conv-1");
+      expect(result.current.sessionAgent).toBe(agent);
     });
 
     // Task 18a37612: a resumed conversation does not keep its effort, so the
@@ -3311,6 +3392,54 @@ describe("useTerminalSession", () => {
       expect(links.length).toBeGreaterThan(0);
       expect(links.some((src) => src.includes("prompt=") && !src.includes("resume"))).toBe(true);
       expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining("fresh session"));
+    });
+  });
+
+  // Nick, 1 Jan 2027: "Try again" on an ended Antigravity tab opened Claude Code.
+  describe("starting again keeps the tab's own program", () => {
+    const mintBodies = () =>
+      vi
+        .mocked(global.fetch)
+        .mock.calls.filter(([url]) => url === "/api/terminal/session")
+        .map(([, init]) => JSON.parse(String(init?.body)) as { agent?: string });
+
+    it.each(["codex", "antigravity"] as const)("Start again after a %s session ends opens it again", async (agent) => {
+      localStorage.setItem("vibecodes:terminal:paired-v1", "1");
+      vi.stubGlobal("navigator", {
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+        maxTouchPoints: 0,
+      });
+      const { result } = renderHook(() =>
+        useTerminalSession(descriptor, { enabled: true, expanded: true, requestExpand: vi.fn(), autoConnectWhenExpanded: false }),
+      );
+      result.current.containerRef.current = document.createElement("div");
+      await waitFor(() => expect(mockTerminals.length).toBeGreaterThan(0));
+      await act(async () => {
+        result.current.actions.launchFromBus({ resumeId: "conv-1", cwd: "/projects/recipe-box", agent });
+      });
+      await waitFor(() => expect(mintBodies()).toHaveLength(1));
+      await flushEffects();
+      act(() => result.current.actions.end());
+      expect(result.current.state.status).toBe("session-ended");
+      await flushEffects();
+
+      await act(async () => {
+        result.current.actions.beginBrowserLaunch();
+      });
+      await waitFor(() => expect(mintBodies()).toHaveLength(2));
+      expect(mintBodies().map((b) => b.agent)).toEqual([agent, agent]);
+      // A fresh start: the finished conversation is not carried along.
+      expect(mintBodies()[1]).not.toHaveProperty("resumeId");
+
+      // A new Claude launch on the same tab is still Claude.
+      act(() => result.current.actions.end());
+      await flushEffects();
+      await act(async () => {
+        result.current.actions.launchFromBus({ resumeId: "conv-2", cwd: "/projects/recipe-box" });
+      });
+      await waitFor(() => expect(mintBodies()).toHaveLength(3));
+      expect(mintBodies()[2].agent).toBeUndefined();
     });
   });
 

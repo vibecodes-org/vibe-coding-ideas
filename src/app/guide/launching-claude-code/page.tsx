@@ -382,10 +382,11 @@ export default function LaunchingClaudeCodePage() {
               <strong className="text-foreground">
                 Sessions running out of view
               </strong>{" "}
-              — a session keeps running if you close or reload the browser tab
-              that started it. The terminal bar then shows an amber note such
-              as &quot;2 more running here, not in this window&quot;. Press it
-              to see those sessions and bring each one back as a tab with
+              — reloading the browser tab brings back every session that was
+              open in it. If you close the tab instead, its sessions keep
+              running. The terminal bar then shows an amber note such as
+              &quot;2 more running here, not in this window&quot;. Press it to
+              see those sessions and bring each one back as a tab with
               Reconnect, or stop it with End.
             </li>
             <li>

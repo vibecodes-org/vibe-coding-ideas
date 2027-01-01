@@ -566,7 +566,7 @@ vi.mock("./terminal-task-launch-choice", () => ({
 import { TerminalDock } from "./terminal-dock";
 import { requestBrowserLaunch } from "@/lib/terminal/launch-mode";
 import { buildCompactPromptEssentials } from "@/lib/launch-claude-code";
-import { rememberLastTabSid, rememberTabSid, saveSessionSnapshot } from "@/lib/terminal/session-snapshot";
+import { markTabSidHeld, rememberLastTabSid, rememberTabSid, saveSessionSnapshot } from "@/lib/terminal/session-snapshot";
 import { toast } from "sonner";
 
 // Pop-out fix (2 Sep 2026): capture the dock's hand-off payload builder so a
@@ -3357,6 +3357,47 @@ describe("TerminalDock — multi-terminal reload restore", () => {
     rememberTabSid("own-sid-2");
     saveSessionSnapshot("own-sid-1", { data: "one\r\n", truncated: false });
     saveSessionSnapshot("own-sid-2", { data: "two\r\n", truncated: false });
+    const reattached: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (url === "/api/terminal/session/list") {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              sessions: [
+                { ...liveHereRow(), sid: "own-sid-1" },
+                { ...liveHereRow(), sid: "own-sid-2" },
+              ],
+            }),
+          });
+        }
+        if (url === "/api/terminal/session/reattach") {
+          const sid = (JSON.parse(String(init?.body)) as { sid: string }).sid;
+          reattached.push(sid);
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ sessionId: sid, browserToken: `token-${sid}` }),
+          });
+        }
+        return Promise.resolve({ ok: false, json: async () => ({}) });
+      }),
+    );
+
+    render(<TerminalDock ideaId="idea-1" ideaTitle="My Idea" ideaGithubUrl={null} />);
+
+    await waitFor(() => expect(screen.getAllByTestId("session-view")).toHaveLength(2));
+    expect(reattached.sort()).toEqual(["own-sid-1", "own-sid-2"]);
+    expect(screen.queryByText(/running here, not in this window/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chooser")).not.toBeInTheDocument();
+  });
+
+  it("brings back a session that had been quiet for ten minutes beside a busy one", async () => {
+    rememberTabSid("own-sid-1");
+    rememberTabSid("own-sid-2");
+    saveSessionSnapshot("own-sid-1", { data: "one\r\n", truncated: false });
+    saveSessionSnapshot("own-sid-2", { data: "two\r\n", truncated: false }, Date.now() - 10 * 60_000);
+    markTabSidHeld("own-sid-2");
     const reattached: string[] = [];
     vi.stubGlobal(
       "fetch",

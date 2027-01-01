@@ -71,8 +71,11 @@
 // a place each time, so a busy board pushed a quiet one's sessions out of its
 // own list (card 93f562ae, 2026-12-29; Nick's three decisions are rules 1 and 4
 // and the 14-day window):
-//   1. ONE ROW PER CONVERSATION. Rows sharing a `claudeSessionId` (per agent)
-//      all resume the same thing, so only the newest-ended one is kept. If the
+//   1. ONE ROW PER CONVERSATION. Rows sharing a `claudeSessionId` all resume
+//      the same thing, so only the newest-ended one is kept. A conversation
+//      belongs to the program that first ran it (`conversationOwners`): a row
+//      for the same id under another program is a failed attempt to open it
+//      there, so it is never listed and never stands in for the real one. If the
 //      newest has no recorded folder, the newest one that has is kept instead:
 //      a folderless row is never displayed (`visibleRecentRows`), so keeping it
 //      would hide the whole conversation. A kept row with no task or no name of
@@ -259,6 +262,22 @@ function conversationRow(sessions: EndedRegistryRow[]): EndedRegistryRow {
 }
 
 /**
+ * Which program each conversation belongs to: the one that ran it first.
+ * Programs can't open each other's conversations, so a later session recorded
+ * under a different program only failed to (1 Jan 2027: Resume on an ended
+ * Antigravity tab opened Claude Code with the Antigravity conversation's id).
+ */
+function conversationOwners(rows: readonly ChooserRegistryRow[]): Map<string, LaunchAgent> {
+  const first = new Map<string, ChooserRegistryRow>();
+  for (const r of rows) {
+    if (!r.claudeSessionId) continue;
+    const seen = first.get(r.claudeSessionId);
+    if (!seen || Date.parse(r.createdAt) < Date.parse(seen.createdAt)) first.set(r.claudeSessionId, r);
+  }
+  return new Map([...first].map(([id, r]) => [id, rowAgent(r.agent)]));
+}
+
+/**
  * Split the registry's raw rows into the chooser's sections (design
  * §3). `tabSids` (optional — this tab's own remembered sid(s), see
  * session-snapshot.ts's `readTabSids`/`readLastTabSid`; a single string is
@@ -318,10 +337,13 @@ export function deriveChooserSections(
     live.map((r) => r.claudeSessionId).filter((id): id is string => !!id),
   );
 
+  const owners = conversationOwners(rows);
+
   const recentCandidates = rows
     .filter((r): r is EndedRegistryRow => {
       if (r.status !== "ended") return false;
       if (r.claudeSessionId && liveConversationIds.has(r.claudeSessionId)) return false;
+      if (r.claudeSessionId && owners.get(r.claudeSessionId) !== rowAgent(r.agent)) return false;
       // Null-cwd fix (bug 9fb9fced): no cwd check here any more — a row with
       // no recorded folder still belongs in Recent, just without Resume. See
       // this module's header comment.
@@ -602,8 +624,7 @@ export function findRecentRowToResume(
     sections.recent.find(
       (r) =>
         r.claudeSessionId === asked.claudeSessionId &&
-        r.ideaId === asked.ideaId &&
-        rowAgent(r.agent) === rowAgent(asked.agent),
+        r.ideaId === asked.ideaId,
     ) ?? null
   );
 }

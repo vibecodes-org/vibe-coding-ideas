@@ -133,7 +133,7 @@ import {
 } from "@/lib/terminal/chooser-data";
 import { decideEntryBehaviour, hasSessionChoice, type EntryDecision } from "@/lib/terminal/entry-decision";
 import { computeWakeRecheck, type WakeResumeMaterial, type WakeTabSid } from "@/lib/terminal/wake-recheck";
-import { loadSessionSnapshot, readTabSids, toReconnectBuffer } from "@/lib/terminal/session-snapshot";
+import { loadSessionSnapshot, readTabSessionInfos, readTabSids, toReconnectBuffer } from "@/lib/terminal/session-snapshot";
 import { readDockOpen, writeDockOpen } from "@/lib/terminal/dock-open-persistence";
 import {
   type PaneAssignment,
@@ -917,12 +917,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
   // it had attached, not just the last), read once; a tab doesn't gain NEW
   // sids mid-session except by attaching another session itself, at which
   // point the chooser is long since resolved.
-  const [entrySnapshotInfos] = useState(() =>
-    readTabSids().flatMap((sid) => {
-      const snap = loadSessionSnapshot(sid);
-      return snap ? [{ sid, savedAt: snap.savedAt }] : [];
-    }),
-  );
+  const [entrySnapshotInfos] = useState(() => readTabSessionInfos());
 
   const entryDecision: EntryDecision | null = useMemo(() => {
     if (registryRows === null) return null; // still loading
@@ -2413,6 +2408,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
         sessionKey: data.sessionKey,
         remoteControl: data.remoteControl === true,
         effort: data.effort,
+        agent: data.agent === "codex" || data.agent === "antigravity" ? data.agent : "claude",
       };
 
       const currentSessions = sessionsRef.current;

@@ -97,6 +97,8 @@ export function TerminalPopoutView({ payload, onSessionActions, onBringBack, bri
     // Terminal P2 (E2EE): present only on a reload-reattach hand-off (see
     // PopoutPayload's doc) — the ordinary dock→popout hand-off omits it.
     sessionKey: payload.sessionKey,
+    // A relaunch from this window must open the program the session runs.
+    agent: payload.agent,
   };
 
   const session = useTerminalSession(descriptor, {

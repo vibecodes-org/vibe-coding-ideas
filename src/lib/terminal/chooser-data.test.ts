@@ -1259,12 +1259,16 @@ describe("finished sessions go missing from a board's list (card 93f562ae)", () 
     expect(recentHere).toEqual([]);
   });
 
-  it("keeps two agents' sessions apart even if they carry the same conversation id", () => {
-    const rows = [
-      conversation("claude", QUIET, "same", 1),
-      { ...conversation("codex", QUIET, "same", 2), agent: "codex" as const },
-    ];
-    expect(sids(deriveChooserSections(rows, QUIET, NOW).recentHere)).toEqual(["claude", "codex"]);
+  // 1 Jan 2027: Resume on an ended Antigravity tab opened Claude Code with the
+  // Antigravity conversation's id, leaving a row that could never be resumed.
+  it("lists a conversation under the program that first ran it, not one that failed to open it", () => {
+    const wrong = { ...conversation("wrong", QUIET, "same", 1), createdAt: new Date(NOW - HOUR).toISOString(), agent: "claude" as const };
+    const real = { ...conversation("real", QUIET, "same", 2), createdAt: new Date(NOW - 26 * HOUR).toISOString(), agent: "antigravity" as const };
+    for (const rows of [[wrong, real], [real, wrong]]) {
+      const sections = deriveChooserSections(rows, QUIET, NOW);
+      expect(sections.recentHere.map((r) => [r.sid, r.agent])).toEqual([["real", "antigravity"]]);
+      expect(findRecentRowToResume(sections, rows, "wrong")?.sid).toBe("real");
+    }
   });
 
   it("keeps the newest session WITH a folder, so a folderless one can't hide the conversation", () => {

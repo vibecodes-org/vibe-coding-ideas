@@ -1,0 +1,7 @@
+{
+  "title": "Resume and Start again open the same agent",
+  "items": [
+    { "type": "fix", "description": "When a Codex or Antigravity session ends, Resume this conversation and Start again now open Codex or Antigravity again. Before, both opened Claude Code, which could not find the conversation and stopped. Reconnecting after a page reload is fixed the same way." },
+    { "type": "fix", "description": "If Resume opened the wrong agent for you, the recent sessions list now shows only the real session, so you can pick your conversation up from there." }
+  ]
+}
