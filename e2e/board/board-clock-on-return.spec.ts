@@ -53,6 +53,10 @@ async function openBoard(page: Page) {
   await page.clock.install();
   await page.goto(`/ideas/${ideaId}/board`);
   await expect(working(page)).toBeVisible({ timeout: EXPECT_TIMEOUT });
+  // A link clicked in the board's first moments can be ignored, a separate fault that was there
+  // before this card: wait as board-stuck-refresh.spec.ts does.
+  await page.waitForFunction(() => sessionStorage.getItem("vc-board-freeze-beat"), null, { timeout: EXPECT_TIMEOUT });
+  await page.waitForTimeout(2_000);
 }
 
 /** Notes every "working" label put on the page from now on, however briefly. */
