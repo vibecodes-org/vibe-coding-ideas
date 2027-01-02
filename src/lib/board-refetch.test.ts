@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  boardContentKey,
   composeBoardColumns,
   composeSuggestionsByTask,
   composeCoverImageUrls,
@@ -52,6 +53,21 @@ function makeTask(overrides: Partial<BoardTask> & { assignee?: unknown } = {}): 
     ...overrides,
   } as unknown as BoardTask & { assignee: unknown };
 }
+
+// Card 1202: an open board kept its first copy of a card's activity time, so a card whose agent
+// kept reporting turned "stale" on screen after two hours although the fetched row was up to date.
+describe("boardContentKey", () => {
+  const key = (task: Partial<BoardTask>) =>
+    boardContentKey(composeBoardColumns([makeColumn()], [makeTask({ workflow_step_in_progress: 1, ...task })], []));
+
+  it.each(["last_activity_at", "workflow_step_started_at", "working_started_at"] as const)("differs when only %s moved on", (field) => {
+    expect(key({ [field]: "2027-01-02T12:00:00Z" })).not.toBe(key({ [field]: "2027-01-02T10:00:00Z" }));
+  });
+
+  it("is the same when nothing a card shows has changed", () => {
+    expect(key({ updated_at: "2027-01-02T12:00:00Z" })).toBe(key({ updated_at: "2027-01-02T10:00:00Z" }));
+  });
+});
 
 describe("composeBoardColumns", () => {
   it("happy path: buckets tasks into their column, attaches assignee and labels", () => {
