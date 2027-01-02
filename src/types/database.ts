@@ -517,6 +517,7 @@ export type Database = {
           cover_image_path: string | null;
           discussion_id: string | null;
           working_started_at: string | null;
+          last_activity_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -543,6 +544,7 @@ export type Database = {
           cover_image_path?: string | null;
           discussion_id?: string | null;
           working_started_at?: string | null;
+          last_activity_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -569,6 +571,7 @@ export type Database = {
           cover_image_path?: string | null;
           discussion_id?: string | null;
           working_started_at?: string | null;
+          last_activity_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -4273,6 +4276,10 @@ export type Database = {
           reply_body: string | null;
           reply_was_mine: boolean | null;
         }[];
+      };
+      touch_cards_for_busy_session: {
+        Args: { p_sid: string };
+        Returns: number;
       };
       finish_team_chat_handover: {
         Args: { p_id: string; p_claim_id: string; p_result: string; p_reason?: string };

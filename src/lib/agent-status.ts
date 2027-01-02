@@ -5,13 +5,15 @@
  * the board task cards always agree on what an agent is doing.
  */
 
-const STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000;
+import { getWorkState, lastSignOfLife } from "@/lib/workflow-status";
 
 export interface AgentWorkflowStep {
   stepId: string;
   stepTitle: string;
   status: "pending" | "in_progress" | "failed" | "awaiting_approval";
   startedAt: string | null;
+  /** Last sign of life on the step's card (board_tasks.last_activity_at). */
+  lastActivityAt: string | null;
   completedAt: string | null;
   position: number;
   taskId: string;
@@ -46,8 +48,8 @@ interface StatusWithStep extends BaseStatus {
 export type AgentStatus =
   | (StatusWithStep & { type: "failed"; failedAt: string | null })
   | (StatusWithStep & { type: "approval"; submittedAt: string | null })
-  | (StatusWithStep & { type: "stale"; startedAt: string; ageHours: number })
-  | (StatusWithStep & { type: "active"; startedAt: string })
+  | (StatusWithStep & { type: "stale"; startedAt: string; timeLabel: string })
+  | (StatusWithStep & { type: "active"; startedAt: string; timeLabel: string })
   | (StatusWithStep & { type: "pending" })
   | (BaseStatus & { type: "assigned"; columnTitle: string })
   | { type: "none" };
@@ -86,17 +88,15 @@ export function getAgentStatus(
     return { ...stepBase(approval[0]), type: "approval", submittedAt: approval[0].startedAt };
   }
 
+  // Most recent sign of life first, so a newer step that went quiet can't hide the
+  // one this agent is still working on.
   const inProgress = steps
-    .filter((s) => s.status === "in_progress" && s.startedAt)
-    .sort(byTimestampDesc("startedAt"));
+    .flatMap((s) => (s.status === "in_progress" && s.startedAt ? [{ ...s, startedAt: s.startedAt }] : []))
+    .sort((a, b) => lastSignOfLife(b.startedAt, b.lastActivityAt) - lastSignOfLife(a.startedAt, a.lastActivityAt));
   if (inProgress[0]) {
-    const startedAt = inProgress[0].startedAt!;
-    const elapsedMs = now.getTime() - new Date(startedAt).getTime();
-    if (elapsedMs >= STALE_THRESHOLD_MS) {
-      const ageHours = Math.floor(elapsedMs / (60 * 60 * 1000));
-      return { ...stepBase(inProgress[0]), type: "stale", startedAt, ageHours };
-    }
-    return { ...stepBase(inProgress[0]), type: "active", startedAt };
+    const { startedAt, lastActivityAt } = inProgress[0];
+    const { stale, timeLabel } = getWorkState(startedAt, lastActivityAt, now.getTime());
+    return { ...stepBase(inProgress[0]), type: stale ? "stale" : "active", startedAt, timeLabel };
   }
 
   // For pending we want the lowest-position step in any active run (the

@@ -153,7 +153,7 @@ function StatusPill({ status }: { status: Exclude<AgentStatus, { type: "none" } 
       return (
         <span className={cn(className, "border-blue-500/25 bg-blue-500/15 text-blue-400")}>
           <Loader2 className="h-2.5 w-2.5 animate-spin" />
-          Active
+          {status.timeLabel ? `Working · ${status.timeLabel}` : "Working"}
         </span>
       );
     case "approval":
@@ -174,7 +174,7 @@ function StatusPill({ status }: { status: Exclude<AgentStatus, { type: "none" } 
       return (
         <span className={cn(className, "border-amber-500/20 bg-amber-500/10 text-amber-400")}>
           <Clock className="h-2.5 w-2.5" />
-          Stale · {status.ageHours}h
+          {`Stale · ${status.timeLabel}`}
         </span>
       );
     case "pending":

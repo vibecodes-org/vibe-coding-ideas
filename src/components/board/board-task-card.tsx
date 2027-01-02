@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback, useRef, useContext, memo } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef, useContext, useSyncExternalStore, memo } from "react";
 import dynamic from "next/dynamic";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -39,7 +39,7 @@ import { TaskAutoOpenContext } from "./kanban-board";
 import { TaskCardMenu } from "./task-card-menu";
 import { shouldShowNoWorkflowBadge } from "@/lib/no-workflow-mark";
 import { replaceAddress } from "@/lib/page-address";
-import { getWorkflowStatus, STALE_THRESHOLD_MS } from "@/lib/workflow-status";
+import { getWorkflowStatus, getWorkState } from "@/lib/workflow-status";
 import type { BoardTaskWithAssignee, BoardLabel, User, BoardSuggestionIndicator } from "@/types";
 
 const TaskDetailDialog = dynamic(() => import("./task-detail-dialog").then((m) => m.TaskDetailDialog), { ssr: false });
@@ -181,6 +181,23 @@ function NoWorkflowBadge() {
   );
 }
 
+const subscribeToNothing = () => () => {};
+
+/**
+ * "Build · working 21h". A long name is cut short, never the time. The time is left
+ * out of the server's HTML: the server's clock differs from the browser's, and a
+ * mismatch makes React throw the whole board's HTML away.
+ */
+function WorkingLabel({ name, separator, timeLabel }: { name: string; separator: string; timeLabel: string }) {
+  const inBrowser = useSyncExternalStore(subscribeToNothing, () => true, () => false);
+  return (
+    <span className="flex min-w-0">
+      <span className="truncate min-w-0">{name}</span>
+      <span className="shrink-0 whitespace-pre">{`${separator}working${inBrowser && timeLabel ? ` ${timeLabel}` : ""}`}</span>
+    </span>
+  );
+}
+
 function WorkflowStatusBadge({ task, isWiring }: { task: BoardTaskWithAssignee; isWiring?: boolean }) {
   // Tick live only while a step is in progress — the only branch whose stale
   // computation depends on the clock. Idle/complete/failed badges stay static.
@@ -203,10 +220,10 @@ function WorkflowStatusBadge({ task, isWiring }: { task: BoardTaskWithAssignee; 
             <TooltipTrigger asChild>
               <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-500/25 bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-400">
                 <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin" />
-                <span className="truncate min-w-0">{status.title ?? "In progress"} in progress</span>
+                <WorkingLabel name={status.title ?? "In progress"} separator=" · " timeLabel={status.timeLabel} />
               </span>
             </TooltipTrigger>
-            <TooltipContent>{status.title ? `${status.title} — in progress` : "Workflow step in progress"}{status.agent ? ` (${status.agent})` : ""} ({fraction})</TooltipContent>
+            <TooltipContent>{`${status.title ?? "Workflow step"} — working${status.timeLabel ? ` for ${status.timeLabel}` : ""}`}{status.agent ? ` (${status.agent})` : ""} ({fraction})</TooltipContent>
           </Tooltip>
           <span className="text-[10px] font-medium text-muted-foreground font-mono">{fraction}</span>
         </>
@@ -251,7 +268,7 @@ function WorkflowStatusBadge({ task, isWiring }: { task: BoardTaskWithAssignee; 
                 <span className="truncate min-w-0">{status.title ?? "Stale"} stale &middot; {status.timeLabel}</span>
               </span>
             </TooltipTrigger>
-            <TooltipContent>{status.title ? `${status.title} — stale for ${status.timeLabel}` : `Stale for ${status.timeLabel}`}{status.agent ? ` (${status.agent})` : ""} ({fraction})</TooltipContent>
+            <TooltipContent>{`${status.title ?? "Workflow step"} — no sign of activity for ${status.timeLabel}`}{status.agent ? ` (${status.agent})` : ""} ({fraction})</TooltipContent>
           </Tooltip>
           <span className="text-[10px] font-medium text-muted-foreground font-mono">{fraction}</span>
         </>
@@ -336,6 +353,14 @@ export const BoardTaskCard = memo(function BoardTaskCard({
   const liveTimerEnabled =
     Boolean(task.workflow_step_started_at) || isManuallyWorking;
   const now = useNow(60000, liveTimerEnabled);
+  const stepState =
+    task.workflow_step_in_progress > 0 && task.workflow_step_started_at
+      ? getWorkState(task.workflow_step_started_at, task.last_activity_at, now)
+      : null;
+  const manualState =
+    isManuallyWorking && task.working_started_at
+      ? getWorkState(task.working_started_at, task.last_activity_at, now)
+      : null;
   // Use context for auto-open — bypasses memo chain and reacts to URL navigation
   const { autoOpenTaskId, onAutoOpenConsumed } = useContext(TaskAutoOpenContext);
   const shouldAutoOpen = autoOpen || task.id === autoOpenTaskId;
@@ -488,15 +513,15 @@ export const BoardTaskCard = memo(function BoardTaskCard({
             ? "border-primary ring-2 ring-primary/50"
             : task.workflow_step_awaiting_approval > 0
               ? "border-amber-500/40 ring-1 ring-amber-500/20 shadow-[0_0_12px_rgba(251,191,36,0.2)]"
-              : task.workflow_step_in_progress > 0 && task.workflow_step_started_at && (now - new Date(task.workflow_step_started_at).getTime()) < STALE_THRESHOLD_MS
+              : stepState && !stepState.stale
                 ? "border-blue-500/40 ring-1 ring-blue-500/20 animate-workflow-in-progress"
                 : task.workflow_step_failed > 0
                   ? "border-l-2 border-l-red-500 border-border"
-                  : task.workflow_step_in_progress > 0 && task.workflow_step_started_at && (now - new Date(task.workflow_step_started_at).getTime()) >= STALE_THRESHOLD_MS
+                  : stepState?.stale
                     ? "border-l-2 border-l-amber-500 border-border"
-                    : isManuallyWorking && (now - new Date(task.working_started_at!).getTime()) < STALE_THRESHOLD_MS
+                    : manualState && !manualState.stale
                       ? "border-blue-500/40 ring-1 ring-blue-500/20 animate-workflow-in-progress"
-                      : isManuallyWorking && (now - new Date(task.working_started_at!).getTime()) >= STALE_THRESHOLD_MS
+                      : manualState?.stale
                         ? "border-l-2 border-l-amber-500 border-border"
                         : "border-border"
         } ${isDragging ? "opacity-50" : ""} ${isArchived ? "border-dashed bg-muted/30" : ""}`}
@@ -606,11 +631,8 @@ export const BoardTaskCard = memo(function BoardTaskCard({
                   columnIsDone,
                   isWiring,
                 }) && <NoWorkflowBadge />}
-                {isManuallyWorking && (() => {
-                  const elapsed = now - new Date(task.working_started_at!).getTime();
-                  const isStale = elapsed >= STALE_THRESHOLD_MS;
-                  const hours = Math.floor(elapsed / (60 * 60 * 1000));
-                  const timeLabel = hours >= 24 ? `${Math.floor(hours / 24)}d` : `${hours}h`;
+                {manualState && (() => {
+                  const { stale: isStale, timeLabel } = manualState;
                   return (
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -620,13 +642,17 @@ export const BoardTaskCard = memo(function BoardTaskCard({
                             : "border border-blue-500/25 bg-blue-500/15 text-blue-400"
                         }`}>
                           {isStale ? null : <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin" />}
-                          <span className="truncate min-w-0">
-                            {task.assignee?.full_name ?? "Agent"} {isStale ? `stale (${timeLabel})` : "working"}
-                          </span>
+                          {isStale ? (
+                            <span className="truncate min-w-0">
+                              {task.assignee?.full_name ?? "Agent"} stale ({timeLabel})
+                            </span>
+                          ) : (
+                            <WorkingLabel name={task.assignee?.full_name ?? "Agent"} separator=" " timeLabel={timeLabel} />
+                          )}
                         </span>
                       </TooltipTrigger>
                       <TooltipContent>
-                        {task.assignee?.full_name ?? "Agent"} {isStale ? `has been working for ${timeLabel} — may be stuck` : "is actively working on this task"}
+                        {task.assignee?.full_name ?? "Agent"} {isStale ? `has shown no sign of activity for ${timeLabel} — may be stuck` : `is working on this task${timeLabel ? ` (${timeLabel} so far)` : ""}`}
                       </TooltipContent>
                     </Tooltip>
                   );
