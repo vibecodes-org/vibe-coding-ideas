@@ -74,12 +74,15 @@ export function createGitRunner({ env = process.env } = {}) {
     });
 }
 
-/** When a process started, as `ps` prints it; null when it can't be read. */
-export function processStartedAt(pid) {
+/**
+ * When a process started, as `ps` prints it; null when it can't be read.
+ * `local` gives it in this Mac's own time zone instead of UTC.
+ */
+export function processStartedAt(pid, { local = false } = {}) {
   if (process.platform === "win32") return null;
   try {
     // Fixed language and zone: the text is compared between processes that may not share either.
-    const env = { ...process.env, LC_ALL: "C", TZ: "UTC0" };
+    const env = { ...process.env, LC_ALL: "C", ...(local ? {} : { TZ: "UTC0" }) };
     return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { env, timeout: 2000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
   } catch {
     return null;
@@ -274,7 +277,7 @@ export async function repairCutOffCopy(copyRoot, repoRoot, git) {
 }
 
 /**
- * git's own list of copies: path -> { locked, branch, prunable }.
+ * git's own list of copies: path -> { locked, lockReason, branch, prunable }.
  * Null when it can't be read.
  */
 export async function registeredCopies(root, git) {
@@ -287,9 +290,9 @@ export async function registeredCopies(root, git) {
     const key = space === -1 ? field : field.slice(0, space);
     const value = space === -1 ? "" : field.slice(space + 1);
     if (key === "worktree") {
-      current = { locked: false, branch: null, prunable: false };
+      current = { locked: false, lockReason: "", branch: null, prunable: false };
       map.set(realpathOr(value), current);
-    } else if (current && key === "locked") current.locked = true;
+    } else if (current && key === "locked") Object.assign(current, { locked: true, lockReason: value });
     else if (current && key === "prunable") current.prunable = true;
     else if (current && key === "branch") current.branch = value.replace(/^refs\/heads\//, "");
   }

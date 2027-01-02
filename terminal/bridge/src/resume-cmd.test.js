@@ -509,10 +509,17 @@ test("antigravity never reads Claude's or Codex's model", () => {
   assert.equal(launchFor({ agent: "antigravity", model: "opus", effort: "high", codexModel: "gpt-6.1-terra", codexEffort: "high", worktree: true }).cmd, "agy");
 });
 
-test("a resumed antigravity session keeps its model and mode", () => {
-  const extras = { antigravityModel: "gemini-4-neon", antigravityEffort: "high", permissionMode: "auto" };
-  assert.equal(launchFor({ agent: "antigravity", resumeId: RESUME_ID, ...extras }).cmd, `agy --conversation ${RESUME_ID}`);
-  assert.equal(launchFor({ agent: "antigravity", resume: true, ...extras }).cmd, "agy -c");
+test("a resumed antigravity session is given the model it used, and never its mode", () => {
+  const extras = { antigravityModel: "gemini-4-hydrogen-low", permissionMode: "auto" };
+  assert.equal(launchFor({ agent: "antigravity", resumeId: RESUME_ID, ...extras }).cmd, `agy --conversation ${RESUME_ID} --model gemini-4-hydrogen-low`);
+  assert.equal(launchFor({ agent: "antigravity", resume: true, ...extras }).cmd, "agy -c --model gemini-4-hydrogen-low");
+});
+
+test("a resumed antigravity session with no usable model opens without one", () => {
+  for (const antigravityModel of [undefined, null, "", "x;rm", "--dangerously-skip-permissions"]) {
+    assert.equal(launchFor({ agent: "antigravity", resumeId: RESUME_ID, antigravityModel }).cmd, `agy --conversation ${RESUME_ID}`, String(antigravityModel));
+    assert.equal(launchFor({ agent: "antigravity", resume: true, antigravityModel }).cmd, "agy -c", String(antigravityModel));
+  }
 });
 
 test("antigravity Remote Control rides fresh and resumed launches, as the very last argument", () => {

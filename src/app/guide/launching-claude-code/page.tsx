@@ -789,7 +789,10 @@ export default function LaunchingClaudeCodePage() {
               sessions and the effort to new and resumed ones; resumed sessions
               keep the model they were already on. Codex and Antigravity keep
               their model and effort together as one pair and apply them to new
-              sessions.
+              sessions; reopened ones keep the pair they were already on. If
+              VibeCodes can&apos;t work out an Antigravity session&apos;s model,
+              or can&apos;t confirm it is still offered, the terminal says so and
+              the session opens on Antigravity&apos;s own default.
               In a Claude Code session you can change them any time by typing{" "}
               <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
                 /model
@@ -798,7 +801,7 @@ export default function LaunchingClaudeCodePage() {
               <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
                 /effort
               </code>
-              ; in Codex, type{" "}
+              ; in Codex or Antigravity, type{" "}
               <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
                 /model
               </code>

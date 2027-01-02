@@ -17,6 +17,7 @@ import {
   ownCopyNote,
   codexRemoteLine,
   optionLeftOutLine,
+  resumeModelUnknownLine,
 } from "./bridge-copy.js";
 
 const HOME = "/Users/you";
@@ -162,4 +163,15 @@ test("card 1187: an option that can't be given is said, naming the right agent",
     local("Note: Antigravity doesn't offer Gemini Neon at X-High on this Mac, so it started on its own default model. You can pick another in Settings → Model Tiers.\r\n"),
   );
   assert.match(strip(optionLeftOutLine("model", { agent: "antigravity", model: "Orchestrator (Neon)" })), /offer Orchestrator \(Neon\) on this (Mac|PC)/);
+});
+
+test("card 1187: a resumed session says when it couldn't keep the conversation's model", () => {
+  assert.equal(
+    strip(optionLeftOutLine("model", { agent: "antigravity", model: "gemini-9-low", resumed: true })),
+    "Note: couldn't confirm Antigravity still offers gemini-9-low, the model this conversation was using, so it reopened on its own default model. Type /model to pick another.\r\n",
+  );
+  assert.equal(
+    strip(resumeModelUnknownLine()),
+    "Note: couldn't tell which model this conversation was using, so Antigravity picked its own default. Type /model to change it.\r\n",
+  );
 });

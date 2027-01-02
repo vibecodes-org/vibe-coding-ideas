@@ -1,0 +1,7 @@
+{
+  "title": "Claude copies are tidied away, and Antigravity keeps its model",
+  "items": [
+    { "type": "fix", "description": "When a Claude Code session ends, its separate copy of your project is now removed if nothing in it could be lost, as already happens for Codex and Antigravity. A copy with unsaved work is still kept. This arrives with the next Mac app update." },
+    { "type": "fix", "description": "Reopening an Antigravity session now keeps the model and effort it was last using, instead of switching to Antigravity's own default. If that can't be worked out, or the model can't be confirmed as still offered, the session still opens and the terminal tells you. Also arrives with the next Mac app update." }
+  ]
+}

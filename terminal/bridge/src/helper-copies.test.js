@@ -249,3 +249,32 @@ test("Claude's records: where they are, and which conversation a process is in",
   assert.equal(claudeSessionIdOf(dir, 43), null);
   assert.equal(claudeSessionIdOf(dir, 44), null);
 });
+
+// A session ended while a helper was working leaves Claude's lock on that
+// helper's copy, naming the session's own (now gone) program.
+const lockHelper = (w, copy, { name = path.basename(copy), pid = 999999999, start = "Sat Jan  2 12:56:35 2027" } = {}) =>
+  sh(w.project, "worktree", "lock", "--reason", `claude agent ${name} (pid ${pid} start ${start})`, copy);
+
+test("the lock a finished session left on a helper copy doesn't keep it", { skip }, async (t) => {
+  const w = world(t);
+  w.startSession();
+  const copy = w.helper("agent-a1");
+  lockHelper(w, copy);
+  assert.equal(resultFor(await w.tidy(), "agent-a1")?.action, "removed");
+  assert.ok(!fs.existsSync(copy));
+});
+
+test("a helper copy locked by a running program stays, as does one with unsaved work", { skip }, async (t) => {
+  const w = world(t);
+  w.startSession();
+  const live = w.helper("agent-a1");
+  lockHelper(w, live, { pid: process.pid, start: processStartedAt(process.pid) });
+  const dirty = w.helper("agent-a2");
+  lockHelper(w, dirty);
+  write(path.join(dirty, "note.txt"), "mine\n");
+  const results = await w.tidy();
+  assert.equal(resultFor(results, "agent-a1")?.reason, "locked");
+  assert.equal(resultFor(results, "agent-a2")?.reason, "changes");
+  assert.ok(fs.existsSync(live));
+  assert.equal(fs.readFileSync(path.join(dirty, "note.txt"), "utf8"), "mine\n");
+});

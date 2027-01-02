@@ -10,16 +10,66 @@
 // no two sessions share one, so several sessions running at once cannot be
 // mixed up (watching for "the newest new file" would mix them up).
 //
-// Read-only: only reads the conversation files, never writes or touches
-// anything else under ~/.gemini.
+// A resume also needs the model the conversation was using: see agyResumeModel.
+//
+// Read-only: only reads Antigravity's records, never writes or touches
+// anything under ~/.gemini.
 
 import fs from "node:fs";
 import path from "node:path";
 import { sanitizeConversationId } from "../../shared/control-frames.mjs";
 
 /** @param {string} homedir */
+const agyStateDir = (homedir) => path.join(homedir, ".gemini", "antigravity-cli");
+
+/** @param {string} homedir */
 export function agyConversationsDir(homedir) {
-  return path.join(homedir, ".gemini", "antigravity-cli", "conversations");
+  return path.join(agyStateDir(homedir), "conversations");
+}
+
+/** What `agy models` names a model: no spaces, never starting like an option. */
+const MODEL_ID = /^[a-z0-9][a-z0-9._-]{0,99}$/i;
+
+/** The conversation `agy -c` reopens in this folder: Antigravity's own "last used here" record. */
+function lastConversationIn(cwd, homedir, f) {
+  try {
+    const map = JSON.parse(f.readFileSync(path.join(agyStateDir(homedir), "cache", "last_conversations.json"), "utf8"));
+    let real = cwd;
+    try { real = f.realpathSync(cwd); } catch { /* keep the path as given */ }
+    return sanitizeConversationId(map[real] ?? map[cwd]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The model (with its effort, as `agy models` names it) a resumed conversation
+ * last answered with, or null when that isn't known. Without `--model`,
+ * `agy --conversation` and `agy -c` switch to Antigravity's own default. "Last
+ * answered with" keeps a model changed inside the session.
+ * @param {{ resumeId: string | null, cwd: string | null, homedir: string, fs?: typeof fs }} opts
+ *   No `resumeId` means the most recent conversation in `cwd`.
+ * @returns {string | null}
+ */
+export function agyResumeModel({ resumeId, cwd, homedir, fs: f = fs }) {
+  const id = resumeId ?? (cwd ? lastConversationIn(cwd, homedir, f) : null);
+  if (!id) return null;
+  let lines;
+  try {
+    lines = f.readFileSync(path.join(agyStateDir(homedir), "brain", id, ".system_generated", "logs", "transcript.jsonl"), "utf8").split("\n");
+  } catch {
+    return null;
+  }
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"model"')) continue;
+    try {
+      const { type, model } = JSON.parse(lines[i]);
+      if (type === "PLANNER_RESPONSE" && typeof model === "string" && MODEL_ID.test(model)) return model;
+    } catch {
+      // a line still being written
+    }
+  }
+  return null;
 }
 
 /** Files older than the session start by more than this can't be ours (clock/rounding slack). */

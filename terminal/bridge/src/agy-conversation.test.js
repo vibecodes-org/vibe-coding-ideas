@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agyConversationsDir, createAgyConversationFinder } from "./agy-conversation.js";
+import { agyConversationsDir, agyResumeModel, createAgyConversationFinder } from "./agy-conversation.js";
 
 const ID_A = "11111111-aaaa-4bbb-8ccc-000000000001";
 const ID_B = "11111111-aaaa-4bbb-8ccc-000000000002";
@@ -138,4 +138,75 @@ test("the bridge starts the watch for a fresh Antigravity session and carries th
   assert.match(src, /\(CONV \|\| discoveredConv\)/);
   // Never for a resume that already has its id, an explicit command or a setup run.
   assert.match(src, /AGENT !== "antigravity" \|\| explicitCmd \|\| SETUP \|\| CONV/);
+});
+
+// Card 1187: `agy --conversation` without `--model` reopens on Antigravity's own
+// default, so the bridge reads which model the conversation last answered with.
+const answer = (model) => JSON.stringify({ step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", model, content: "ok" });
+const asked = JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", content: 'use "model": "gemini-9-typed-low"' });
+
+/** A home folder holding Antigravity's records; `folder` is the project a session runs in. */
+function agyHome() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agy-home-")));
+  const state = path.join(root, ".gemini", "antigravity-cli");
+  const folder = path.join(root, "project");
+  fs.mkdirSync(folder);
+  return {
+    home: root,
+    folder,
+    transcript(id, lines) {
+      const dir = path.join(state, "brain", id, ".system_generated", "logs");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "transcript.jsonl"), `${lines.join("\n")}\n`);
+    },
+    lastIn(map) {
+      fs.mkdirSync(path.join(state, "cache"), { recursive: true });
+      fs.writeFileSync(path.join(state, "cache", "last_conversations.json"), typeof map === "string" ? map : JSON.stringify(map));
+    },
+    done: () => fs.rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+test("resume by id: the model the conversation last answered with, including one changed inside it", () => {
+  const h = agyHome();
+  try {
+    h.transcript(ID_A, [asked, answer("gemini-4-hydrogen-low")]);
+    assert.equal(agyResumeModel({ resumeId: ID_A, cwd: h.folder, homedir: h.home }), "gemini-4-hydrogen-low");
+    h.transcript(ID_A, [asked, answer("gemini-4-hydrogen-low"), asked, answer("gemini-helium-medium"), asked, '{"half a li']);
+    assert.equal(agyResumeModel({ resumeId: ID_A, cwd: h.folder, homedir: h.home }), "gemini-helium-medium");
+  } finally { h.done(); }
+});
+
+test("most recent resume: the conversation Antigravity would continue in this folder, never another folder's", () => {
+  const h = agyHome();
+  try {
+    h.transcript(ID_A, [answer("gemini-helium-medium")]);
+    h.transcript(ID_B, [answer("gemini-4-neon-low")]);
+    h.lastIn({ [h.folder]: ID_A, "/somewhere/else": ID_B });
+    assert.equal(agyResumeModel({ resumeId: null, cwd: h.folder, homedir: h.home }), "gemini-helium-medium");
+    // The bridge may hold a symlinked path; Antigravity records the real one.
+    const link = path.join(h.home, "link");
+    fs.symlinkSync(h.folder, link);
+    assert.equal(agyResumeModel({ resumeId: null, cwd: link, homedir: h.home }), "gemini-helium-medium");
+    // A folder Antigravity has no last conversation for.
+    assert.equal(agyResumeModel({ resumeId: null, cwd: h.home, homedir: h.home }), null);
+  } finally { h.done(); }
+});
+
+test("an unknown model is null, never a guess and never a throw", () => {
+  const h = agyHome();
+  try {
+    const of = (resumeId) => agyResumeModel({ resumeId, cwd: h.folder, homedir: h.home });
+    assert.equal(of(ID_A), null, "no record at all");
+    assert.equal(of(null), null, "no last-conversation file");
+    h.transcript(ID_A, [asked, "not json"]);
+    assert.equal(of(ID_A), null, "nothing answered yet");
+    h.transcript(ID_A, [answer("gemini x; rm -rf"), answer("")]);
+    assert.equal(of(ID_A), null, "nothing that is not a model id");
+    for (const broken of ["{", "null", "[]", JSON.stringify({ [h.folder]: "../../x" }), JSON.stringify({ [h.folder]: 7 })]) {
+      h.lastIn(broken);
+      assert.equal(of(null), null, broken);
+    }
+    assert.equal(agyResumeModel({ resumeId: null, cwd: null, homedir: h.home }), null);
+  } finally { h.done(); }
 });

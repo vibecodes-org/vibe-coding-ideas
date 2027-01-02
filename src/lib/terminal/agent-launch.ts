@@ -128,9 +128,11 @@ export interface AgentLaunchOptions {
    * session id (§2.2), so a fresh Codex launch's `conv` is always null.
    */
   mintId: () => string;
-  /** Antigravity-only: the model for a fresh session (`agy --model <model>`). */
+  /** Antigravity-only: `agy --model <model>`. The Settings pick on a fresh
+   *  session; on a resume, the conversation's own, which only the bridge knows. */
   antigravityModel?: string | null;
-  /** Antigravity-only: its effort. Absent for a model that sets its own. */
+  /** Antigravity-only: its effort. Absent for a model that sets its own, and for
+   *  a full id that already names one (`…-low`). */
   antigravityEffort?: string | null;
 }
 
@@ -197,10 +199,12 @@ export function resolveAgentLaunch(opts: AgentLaunchOptions): ResolvedAgentLaunc
     // --add-dir and --settings are added by the bridge (session-agents.js).
     // Claude's model, effort and worktree options are never read.
     const rc = opts.remoteControl === true ? { tail: ["--remote-control"] } : {};
-    if (resumeId) return { cmd: `agy --conversation ${resumeId}`, conv: resumeId, ...rc };
-    if (resume) return { cmd: "agy -c", conv: null, ...rc };
-    const auto = permissionMode === "auto" ? " --mode auto" : "";
+    // On a resume these are the conversation's own (agy would otherwise switch
+    // to its default); the bridge reads them, so the website never passes one.
     const modelFlags = antigravityModelFlags(opts.antigravityModel, opts.antigravityEffort);
+    if (resumeId) return { cmd: `agy --conversation ${resumeId}${modelFlags}`, conv: resumeId, ...rc };
+    if (resume) return { cmd: `agy -c${modelFlags}`, conv: null, ...rc };
+    const auto = permissionMode === "auto" ? " --mode auto" : "";
     return { cmd: `agy${modelFlags}${auto}`, conv: null, ...rc };
   }
 
