@@ -141,32 +141,33 @@ describe("getAgentStatus", () => {
     expect(result).toMatchObject({ type: "active", stepId: "busy" });
   });
 
-  it("returns 'approval' (beats stale + active + pending)", () => {
-    const result = getAgentStatus(
-      [
-        step({ stepId: "active", status: "in_progress", startedAt: "2026-05-07T11:00:00Z" }),
-        step({ stepId: "approval", status: "awaiting_approval", startedAt: "2026-05-07T10:00:00Z" }),
-        step({ stepId: "pending", status: "pending", position: 500, startedAt: null }),
-      ],
-      FALLBACK,
-      NOW,
-    );
-    expect(result.type).toBe("approval");
-    if (result.type === "approval") expect(result.stepId).toBe("approval");
-  });
+  // The whole order, first to last: the panel shows one card per agent.
+  const ORDER: [string, AgentWorkflowStep][] = [
+    ["active", step({ stepId: "active", startedAt: "2026-05-07T11:00:00Z" })],
+    ["approval", step({ stepId: "approval", status: "awaiting_approval", startedAt: "2026-05-07T10:00:00Z" })],
+    ["stale", step({ stepId: "stale", startedAt: "2026-05-07T07:00:00Z" })],
+    ["failed", step({ stepId: "failed", status: "failed", completedAt: "2026-05-07T11:59:00Z" })],
+    ["pending", step({ stepId: "pending", status: "pending", position: 0, startedAt: null })],
+  ];
+  it.each(ORDER.map(([type], i) => [type, ORDER.slice(i + 1).map(([t]) => t).join(", ") || "only a plain assignment", i] as const))(
+    "'%s' is shown ahead of: %s",
+    (type, _after, i) => {
+      const steps = ORDER.slice(i).map(([, s]) => s);
+      expect(getAgentStatus(steps, FALLBACK, NOW)).toMatchObject({ type, stepId: type });
+      expect(getAgentStatus(steps.reverse(), FALLBACK, NOW)).toMatchObject({ type, stepId: type });
+    },
+  );
 
-  it("returns 'failed' (beats everything else)", () => {
+  it("an old failed card doesn't hide what the agent is working on now", () => {
     const result = getAgentStatus(
       [
-        step({ stepId: "fail", status: "failed", completedAt: "2026-05-07T09:00:00Z" }),
-        step({ stepId: "approval", status: "awaiting_approval" }),
-        step({ stepId: "active", status: "in_progress", startedAt: "2026-05-07T11:30:00Z" }),
+        step({ stepId: "old-fail", status: "failed", completedAt: "2026-04-20T09:00:00Z", lastActivityAt: "2026-04-20T09:00:00Z" }),
+        step({ stepId: "now", startedAt: "2026-05-06T14:00:00Z", lastActivityAt: "2026-05-07T11:58:00Z" }),
       ],
-      FALLBACK,
+      null,
       NOW,
     );
-    expect(result.type).toBe("failed");
-    if (result.type === "failed") expect(result.stepId).toBe("fail");
+    expect(result).toMatchObject({ type: "active", stepId: "now", timeLabel: "22h" });
   });
 
   it("picks the most recent failed step when multiple failed", () => {

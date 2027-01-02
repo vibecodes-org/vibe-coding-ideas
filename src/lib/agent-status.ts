@@ -1,8 +1,11 @@
 /**
  * Resolves an agent's current status for the dashboard "My Agents" panel.
  *
- * Mirrors the board's getWorkflowStatus() priority order so the panel and
- * the board task cards always agree on what an agent is doing.
+ * An agent can have many cards but the panel shows one, so the order is: working,
+ * needs approval, stale, failed, up next, assigned, nothing. Current work comes first,
+ * and a failed card shows only when nothing is under way, so an old failure can't hide
+ * what the agent is doing now. This differs on purpose from the board's
+ * getWorkflowStatus(), which puts a failure first because it describes one card.
  */
 
 import { getWorkState, lastSignOfLife } from "@/lib/workflow-status";
@@ -75,11 +78,15 @@ export function getAgentStatus(
     lastSignOfLife((s.status === "failed" ? s.completedAt : s.startedAt) ?? new Date(0).toISOString(), s.lastActivityAt);
   const byLastActive = (a: AgentWorkflowStep, b: AgentWorkflowStep) => lastActive(b) - lastActive(a);
 
-  const failed = steps
-    .filter((s) => s.status === "failed")
+  // Most recent sign of life first, so a newer step that went quiet can't hide the
+  // one this agent is still working on.
+  const inProgress = steps
+    .flatMap((s) => (s.status === "in_progress" && s.startedAt ? [{ ...s, startedAt: s.startedAt }] : []))
     .sort(byLastActive);
-  if (failed[0]) {
-    return { ...stepBase(failed[0]), type: "failed", failedAt: failed[0].completedAt };
+  const current = inProgress[0];
+  const work = current && getWorkState(current.startedAt, current.lastActivityAt, now.getTime());
+  if (work && !work.stale) {
+    return { ...stepBase(current), type: "active", startedAt: current.startedAt, timeLabel: work.timeLabel };
   }
 
   const approval = steps
@@ -89,15 +96,15 @@ export function getAgentStatus(
     return { ...stepBase(approval[0]), type: "approval", submittedAt: approval[0].startedAt };
   }
 
-  // Most recent sign of life first, so a newer step that went quiet can't hide the
-  // one this agent is still working on.
-  const inProgress = steps
-    .flatMap((s) => (s.status === "in_progress" && s.startedAt ? [{ ...s, startedAt: s.startedAt }] : []))
+  if (work) {
+    return { ...stepBase(current), type: "stale", startedAt: current.startedAt, timeLabel: work.timeLabel };
+  }
+
+  const failed = steps
+    .filter((s) => s.status === "failed")
     .sort(byLastActive);
-  if (inProgress[0]) {
-    const { startedAt, lastActivityAt } = inProgress[0];
-    const { stale, timeLabel } = getWorkState(startedAt, lastActivityAt, now.getTime());
-    return { ...stepBase(inProgress[0]), type: stale ? "stale" : "active", startedAt, timeLabel };
+  if (failed[0]) {
+    return { ...stepBase(failed[0]), type: "failed", failedAt: failed[0].completedAt };
   }
 
   // For pending we want the next thing this agent will pick up: the lowest-position
