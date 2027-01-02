@@ -1,0 +1,6 @@
+{
+  "title": "One clear button when a tab loses its connection",
+  "items": [
+    { "type": "improvement", "description": "When a terminal tab lost its connection, it could show both \"Resume this conversation\" and \"Try again\", and both did the same thing. It now shows only Try again, as the main button, and it takes you back to the same conversation. Where Try again would start something new instead, you still get both." }
+  ]
+}

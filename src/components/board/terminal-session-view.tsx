@@ -770,7 +770,7 @@ export function TerminalSessionView({
   };
   // Sleep/resume routing fix (card dccd6c95): the generic error panel (view
   // === "error", not the same-owner "Taken over" branch) used to be a dead
-  // end — its only action re-mints an unrelated session via "Try again". If
+  // end whose only action started an unrelated session. If
   // this tab still knows its own cwd (set once by connect()/attach and never
   // cleared on error — see use-terminal-session.ts's `setSessionCwd` call
   // sites), the exact same Resume machinery the session-ended panel already
@@ -782,7 +782,7 @@ export function TerminalSessionView({
   // to the registry's (possibly stale-by-comparison) view of it.
   const resumeCwd = sessionCwd ?? wakeResume?.cwd ?? null;
   const resumeClaudeSessionId = sessionCwd ? claudeSessionId : wakeResume?.claudeSessionId ?? null;
-  const canResumeFromError =
+  const resumeMakesSense =
     !offerReconnectLive &&
     view === "error" &&
     !takenOver &&
@@ -795,6 +795,16 @@ export function TerminalSessionView({
     state.errorKind !== "rate-limited" &&
     !!resumeCwd &&
     !!onResumeEndedSession;
+  // Card 00a803b6: when Try again would reopen that same conversation, one
+  // button is enough. Both stay where they'd do different things: a start
+  // carrying a task, "Start fresh" that was refused, a session that never named
+  // its conversation, or another board's tab (only Resume goes back to it).
+  const tryAgainTarget = resumeMakesSense && sameBoard ? actions.tryAgainReopens() : null;
+  const tryAgainResumes =
+    !!tryAgainTarget &&
+    tryAgainTarget.resumeId === resumeClaudeSessionId &&
+    tryAgainTarget.cwd === resumeCwd;
+  const canResumeFromError = resumeMakesSense && !tryAgainResumes;
   // Card f4be2981 stage 2: which panel this tab showed, and which buttons it
   // offered, every time that changes. This is what was missing on 12 Nov.
   const panelSid = pair?.sessionId ?? null;
@@ -809,10 +819,11 @@ export function TerminalSessionView({
       takenOver,
       canResume,
       canResumeFromError,
+      tryAgainResumes,
       offerReconnectLive,
       sessionStillLive,
     });
-  }, [view, panelSid, state.errorKind, state.endedReason, state.closeCode, state.closeReason, takenOver, canResume, canResumeFromError, offerReconnectLive, sessionStillLive]);
+  }, [view, panelSid, state.errorKind, state.endedReason, state.closeCode, state.closeReason, takenOver, canResume, canResumeFromError, tryAgainResumes, offerReconnectLive, sessionStillLive]);
 
   const handleResume = () => {
     recordSessionEvent(pair?.sessionId, "resume.pressed", { view, hasCwd: !!resumeCwd, sessionStillLive });
@@ -1258,6 +1269,7 @@ export function TerminalSessionView({
               takenOver={takenOver}
               canResume={canResume}
               canResumeFromError={canResumeFromError}
+              tryAgainResumes={tryAgainResumes}
               offerReconnectLive={offerReconnectLive}
               onReconnectLive={actions.reattachLiveSession}
               pairingTimedOut={pairingTimedOut}
@@ -1467,6 +1479,7 @@ function StateOverlay({
   takenOver,
   canResume,
   canResumeFromError,
+  tryAgainResumes,
   offerReconnectLive = false,
   onReconnectLive,
   pairingTimedOut,
@@ -1504,6 +1517,8 @@ function StateOverlay({
   canResume: boolean;
   /** Card dccd6c95 (sleep/resume routing) — see the same-named const in TerminalSessionView. */
   canResumeFromError: boolean;
+  /** Card 00a803b6: Try again reopens this tab's conversation, so it is the one, main button. */
+  tryAgainResumes: boolean;
   /** Card f4be2981 stage 2 — see the same-named const in TerminalSessionView. */
   offerReconnectLive?: boolean;
   onReconnectLive?: () => void;
@@ -1876,11 +1891,12 @@ function StateOverlay({
           })()}
           {/* Card dccd6c95 (sleep/resume routing): a generic error ("This
               session is already open elsewhere", a relay hiccup, etc.) used
-              to be a dead end whose only action mints an unrelated fresh
-              session. When we still know this tab's own conversation
-              (`canResumeFromError`), offer the SAME Resume machinery and
-              EXACT copy the session-ended panel already uses, as the primary
-              action above "Try again" — never replacing it. */}
+              to be a dead end. When we still know this tab's own conversation
+              and "Try again" would NOT reopen it (`canResumeFromError`), offer
+              the SAME Resume machinery and EXACT copy the session-ended panel
+              already uses, as the primary action above "Try again". When Try
+              again reopens it itself (`tryAgainResumes`), it is the one
+              button, in the primary look (card 00a803b6). */}
           {offerReconnectLive && onReconnectLive && <ReconnectLiveAction onReconnect={onReconnectLive} />}
           {canResumeFromError && (
             <Button className="bg-emerald-500 text-sm font-semibold text-emerald-950 hover:bg-emerald-400" onClick={onResume}>
@@ -1892,7 +1908,8 @@ function StateOverlay({
               variant="outline"
               size="sm"
               className={
-                state.errorKind === "cap-reached" && capList?.roomAvailable && capList.groups.length > 0
+                tryAgainResumes ||
+                (state.errorKind === "cap-reached" && capList?.roomAvailable && capList.groups.length > 0)
                   ? "border-transparent bg-emerald-500 font-semibold text-emerald-950 hover:bg-emerald-400"
                   : "border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:bg-zinc-700"
               }

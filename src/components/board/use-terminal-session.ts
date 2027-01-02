@@ -557,6 +557,12 @@ interface ConnectOptions {
 /** The server answered but gave no reason (a gateway error page, say). */
 const SESSION_REFUSED_MESSAGE = "VibeCodes couldn't start the session just now. Try again in a moment.";
 
+/** A conversation to reopen. No `resumeId` means the last one in `cwd`. */
+export interface ReopenTarget {
+  resumeId: string | null;
+  cwd: string | null;
+}
+
 export interface TerminalSessionActions {
   /** Mint a session and open the browser leg; autoLaunch fires the vibecodes:// deep link. */
   connect: (options?: ConnectOptions) => Promise<void>;
@@ -586,6 +592,12 @@ export interface TerminalSessionActions {
    * again as it was, task included.
    */
   retryLaunch: () => void;
+  /**
+   * Card 00a803b6: what "Try again" would reopen right now, or null when it
+   * would start something new. The error panel drops "Resume this conversation"
+   * when both would open the same one.
+   */
+  tryAgainReopens: () => ReopenTarget | null;
   /** Card f33a3621: stop a rate-limited tab from trying again by itself. */
   stopWaiting: () => void;
   /** Force an immediate reattach attempt (skip the backoff wait), or a fresh launch if the grace window is spent. */
@@ -3652,6 +3664,22 @@ export function useTerminalSession(
     [beginBrowserLaunch],
   );
 
+  // The conversation this tab itself can go back to, or null for none. No
+  // `resumeId` means the last one in its folder (an old session with none on
+  // record), as "Resume this conversation" does: only when getting back into a
+  // session, never for a fresh tab.
+  const conversationToGetBack = useCallback((): ReopenTarget | null => {
+    if (gettingBackInRef.current) {
+      return claudeSessionId || sessionCwd ? { resumeId: claudeSessionId, cwd: sessionCwd } : null;
+    }
+    // A session this tab started itself counts only once its program has shown
+    // something: before that there is nothing to go back to, and asking for a
+    // conversation would lose the starting task.
+    const own = ownConversationRef.current;
+    if (!own || ptyBytesSeenSidRef.current !== own.sid) return null;
+    return { resumeId: own.id, cwd: sessionCwd };
+  }, [claudeSessionId, sessionCwd]);
+
   // Card f33a3621: see `TerminalSessionActions.retryLaunch`. "Start again" on an
   // ended session stays `beginBrowserLaunch`: that one is meant to be fresh.
   const retryLaunch = useCallback(() => {
@@ -3661,26 +3689,29 @@ export function useTerminalSession(
       void connect({ autoLaunch: true, agent: setup.agent, setup: setup.action });
       return;
     }
-    // A session this tab started itself counts only once its program has shown
-    // something: before that there is nothing to go back to, and asking for a
-    // conversation would lose the starting task.
-    const own = ownConversationRef.current;
-    const gotGoing = !!own && ptyBytesSeenSidRef.current === own.sid;
-    const conversation = gettingBackInRef.current ? claudeSessionId : gotGoing ? own.id : null;
-    if (conversation || (gettingBackInRef.current && sessionCwd)) {
+    const back = conversationToGetBack();
+    if (back) {
       promptPartsRef.current = {
         ...promptPartsRef.current,
-        // No conversation on record (an old session): the last one in its
-        // folder, as "Resume this conversation" does. Only when getting back
-        // into a session, never for a fresh tab.
-        resume: conversation ? undefined : true,
-        resumeId: conversation ?? undefined,
-        cwd: sessionCwd ?? undefined,
+        resume: back.resumeId ? undefined : true,
+        resumeId: back.resumeId ?? undefined,
+        cwd: back.cwd ?? undefined,
         agent: sessionAgentRef.current ?? "claude",
       };
     }
     beginBrowserLaunch();
-  }, [beginBrowserLaunch, claudeSessionId, connect, requestExpand, sessionCwd]);
+  }, [beginBrowserLaunch, conversationToGetBack, connect, requestExpand]);
+
+  const tryAgainReopens = useCallback((): ReopenTarget | null => {
+    if (setupActionRef.current) return null;
+    const back = conversationToGetBack();
+    if (back) return back;
+    // Otherwise Try again sends the last launch as it was, which may itself
+    // have been bringing a conversation back.
+    const sent = promptPartsRef.current;
+    if (!sent?.resumeId && !sent?.resume) return null;
+    return { resumeId: sent.resumeId ?? null, cwd: sent.cwd ?? null };
+  }, [conversationToGetBack]);
 
   const endSession = useCallback(() => {
     dispatch({ type: "user-end" });
@@ -3979,6 +4010,7 @@ export function useTerminalSession(
       beginBrowserLaunch,
       launchFromBus,
       retryLaunch,
+      tryAgainReopens,
       stopWaiting,
       reconnectNow,
       reattachLiveSession,
