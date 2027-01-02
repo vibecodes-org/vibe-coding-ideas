@@ -41,7 +41,8 @@ describe("migration 00239: a card's last sign of life", () => {
 });
 
 it("the dashboard loads the last sign of life and hands it to the agent list", () => {
-  const page = read("src/app/(main)/dashboard/page.tsx");
-  expect(page).toMatch(/task:board_tasks![^(]+\([^)]*\blast_activity_at\b/);
-  expect(page).toContain("lastActivityAt: row.task.last_activity_at");
+  expect(read("src/app/(main)/dashboard/page.tsx")).toContain("fetchAgentSteps(supabase, botUserIds)");
+  const steps = read("src/lib/agent-steps.ts");
+  expect(steps).toMatch(/task:board_tasks![^(]+\([^)]*\blast_activity_at\b/);
+  expect(steps).toContain("lastActivityAt: row.task.last_activity_at");
 });

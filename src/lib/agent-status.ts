@@ -69,21 +69,22 @@ export function getAgentStatus(
     fraction: { completed: s.runStepsCompleted, total: s.runStepsTotal },
   });
 
-  // Most-recent-first by a given timestamp; missing timestamps sort last.
-  const byTimestampDesc = (key: "completedAt" | "startedAt") =>
-    (a: AgentWorkflowStep, b: AgentWorkflowStep) =>
-      (b[key] ?? "").localeCompare(a[key] ?? "");
+  // Within a status, the most recently active card comes first. A card with no recorded
+  // activity counts from the step's own time; one with neither comes last.
+  const lastActive = (s: AgentWorkflowStep) =>
+    lastSignOfLife((s.status === "failed" ? s.completedAt : s.startedAt) ?? new Date(0).toISOString(), s.lastActivityAt);
+  const byLastActive = (a: AgentWorkflowStep, b: AgentWorkflowStep) => lastActive(b) - lastActive(a);
 
   const failed = steps
     .filter((s) => s.status === "failed")
-    .sort(byTimestampDesc("completedAt"));
+    .sort(byLastActive);
   if (failed[0]) {
     return { ...stepBase(failed[0]), type: "failed", failedAt: failed[0].completedAt };
   }
 
   const approval = steps
     .filter((s) => s.status === "awaiting_approval")
-    .sort(byTimestampDesc("startedAt"));
+    .sort(byLastActive);
   if (approval[0]) {
     return { ...stepBase(approval[0]), type: "approval", submittedAt: approval[0].startedAt };
   }
@@ -92,18 +93,18 @@ export function getAgentStatus(
   // one this agent is still working on.
   const inProgress = steps
     .flatMap((s) => (s.status === "in_progress" && s.startedAt ? [{ ...s, startedAt: s.startedAt }] : []))
-    .sort((a, b) => lastSignOfLife(b.startedAt, b.lastActivityAt) - lastSignOfLife(a.startedAt, a.lastActivityAt));
+    .sort(byLastActive);
   if (inProgress[0]) {
     const { startedAt, lastActivityAt } = inProgress[0];
     const { stale, timeLabel } = getWorkState(startedAt, lastActivityAt, now.getTime());
     return { ...stepBase(inProgress[0]), type: stale ? "stale" : "active", startedAt, timeLabel };
   }
 
-  // For pending we want the lowest-position step in any active run (the
-  // next thing this agent will pick up).
+  // For pending we want the next thing this agent will pick up: the lowest-position
+  // step of its most recently active card.
   const pending = steps
     .filter((s) => s.status === "pending")
-    .sort((a, b) => a.position - b.position);
+    .sort((a, b) => byLastActive(a, b) || a.position - b.position);
   if (pending[0]) {
     return { ...stepBase(pending[0]), type: "pending" };
   }

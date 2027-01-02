@@ -59,6 +59,32 @@ describe("getAgentStatus", () => {
     if (result.type === "pending") expect(result.stepId).toBe("p1");
   });
 
+  it("with several waiting cards, picks the most recently active one, then its next step", () => {
+    const result = getAgentStatus(
+      [
+        step({ stepId: "old", taskId: "old", status: "pending", position: 0, startedAt: null, lastActivityAt: null }),
+        step({ stepId: "later", taskId: "new", status: "pending", position: 3000, startedAt: null, lastActivityAt: "2026-05-07T11:00:00Z" }),
+        step({ stepId: "next", taskId: "new", status: "pending", position: 2000, startedAt: null, lastActivityAt: "2026-05-07T11:00:00Z" }),
+      ],
+      null,
+      NOW,
+    );
+    expect(result).toMatchObject({ type: "pending", stepId: "next" });
+  });
+
+  it.each(["failed", "awaiting_approval"] as const)("with several %s steps, picks the most recently active card", (status) => {
+    const at = (t: string) => ({ startedAt: t, completedAt: t });
+    const result = getAgentStatus(
+      [
+        step({ stepId: "quiet", status, ...at("2026-05-07T09:00:00Z"), lastActivityAt: "2026-05-07T09:00:00Z" }),
+        step({ stepId: "recent", status, ...at("2026-05-07T08:00:00Z"), lastActivityAt: "2026-05-07T11:00:00Z" }),
+      ],
+      null,
+      NOW,
+    );
+    expect(result).toMatchObject({ stepId: "recent" });
+  });
+
   it("returns 'active' for an in-progress step started < 2h ago", () => {
     const result = getAgentStatus(
       [step({ status: "in_progress", startedAt: "2026-05-07T11:30:00Z" })],

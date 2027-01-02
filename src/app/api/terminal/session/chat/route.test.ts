@@ -173,10 +173,53 @@ describe("session/chat", () => {
 
   // Card 1202: a helper can work for hours without touching the board. The check-in of the
   // session it runs in is what keeps its card from being called stale.
-  it("a busy check-in counts as a sign of life for the cards this session is working on", async () => {
+  // `lines` are the session record's lines as the Mac app really wrote them (live, 2 Jan 2027).
+  const busyCheck = async (lines: { event: string; source?: string; sid?: string }[]) => {
     setup();
-    await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.22", machine: "Mac", conversationId: null, state: "busy" }));
-    expect(lastFake.rpcCalls).toEqual([{ name: "touch_cards_for_busy_session", args: { p_sid: SID } }]);
+    state.tables.terminal_session_events = (c) => {
+      const f = (op: string, col: string) => (c.filters.find(([o, a]) => o === op && (a as unknown[])[0] === col)?.[1] as unknown[])?.[1];
+      return {
+        data: lines
+          .map((l, i) => ({ id: i, source: "bridge", sid: SID, ...l }))
+          .filter((l) => l.sid === f("eq", "sid") && l.source === f("eq", "source") && (f("in", "event") as string[]).includes(l.event)),
+      };
+    };
+    const res = await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.23", machine: "Mac", conversationId: null, state: "busy" }));
+    expect(res.status).toBe(200);
+    return lastFake.rpcCalls;
+  };
+  const TOUCHED = [{ name: "touch_cards_for_busy_session", args: { p_sid: SID } }];
+  // What a reopened tab has written by the time it first checks in, about 3 seconds after opening.
+  const REOPENED = [{ event: "bridge.bridge-started" }, { event: "bridge.peer-message-hooks-listening" }, { event: "bridge.spawning-pty" }, { event: "bridge.relay-confirmed-attach" }];
+
+  it("opening or reopening a tab is not a sign of life, though the app says busy", async () => {
+    expect(await busyCheck(REOPENED)).toEqual([]);
+  });
+
+  it("nor is an untouched reopened tab that still says busy hours later, so its stale card stays stale", async () => {
+    expect(await busyCheck([...REOPENED, { event: "bridge.main-window-usage-sent" }, { event: "bridge.wake-detected-checking-the-relay-link" }])).toEqual([]);
+  });
+
+  it("another session's work, or a line the browser sent, doesn't count for this one", async () => {
+    const event = "bridge.peer-message-hooks-reporting";
+    expect(await busyCheck([...REOPENED, { event, sid: HID }, { event, source: "browser" }])).toEqual([]);
+  });
+
+  it.each([
+    ["once the reopened tab is given a prompt", [...REOPENED, { event: "bridge.peer-message-hooks-reporting" }]],
+    ["once the person types, in a project whose agent can't report prompts", [...REOPENED, { event: "bridge.no-hook-has-ever-arrived-counting-the-person-s-typ" }]],
+    ["for a new session, which starts on its card straight away", [{ event: "bridge.project-folder-ready" }, ...REOPENED]],
+  ])("a busy check-in counts as a sign of life %s", async (_when, lines) => {
+    expect(await busyCheck(lines)).toEqual(TOUCHED);
+  });
+
+  it("when the session record can't be read, nothing counts, it is logged, and the check-in still works", async () => {
+    setup();
+    state.tables.terminal_session_events = () => ({ data: null, error: { message: "record down" } });
+    const res = await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.23", machine: "Mac", conversationId: null, state: "busy" }));
+    expect(await res.json()).toMatchObject({ ok: true });
+    expect(lastFake.rpcCalls).toEqual([]);
+    expect(JSON.stringify(logs.calls)).toContain("record down");
   });
 
   it("an idle open tab is not a sign of life", async () => {
@@ -189,6 +232,7 @@ describe("session/chat", () => {
 
   it("a sign of life that can't be saved is logged and does not break the check-in", async () => {
     setup();
+    state.tables.terminal_session_events = () => ({ data: [{ id: 1 }] });
     state.rpc = () => ({ data: null, error: { message: "boom" } });
     const res = await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.22", machine: "Mac", conversationId: null, state: "busy" }));
     expect(res.status).toBe(200);
