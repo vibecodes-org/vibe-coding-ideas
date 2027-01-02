@@ -120,6 +120,7 @@ export function BoardQuickAdd({
       comment_count: 0,
       discussion_id: null,
       working_started_at: null,
+      last_activity_at: null,
     };
 
     // Optimistically insert & keep the composer open (cleared) for rapid multi-add.

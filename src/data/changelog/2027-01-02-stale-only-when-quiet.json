@@ -1,0 +1,7 @@
+{
+  "title": "Long-running work no longer shows as stale",
+  "items": [
+    { "type": "fix", "description": "A card used to say \"stale\" two hours after its step started, even while an agent was still busy on it. It now shows as working, with the time so far, for example \"Build · working 21h\"." },
+    { "type": "improvement", "description": "\"Stale\" now means no sign of life for two hours: no comments, no saved write-up, and nothing running on it in an open terminal session. The time shown counts from the last activity. An open terminal sitting idle does not count. The dashboard's agent list and the board view in Claude chats follow the same rule." }
+  ]
+}

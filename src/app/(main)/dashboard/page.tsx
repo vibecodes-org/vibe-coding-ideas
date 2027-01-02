@@ -273,7 +273,7 @@ export default async function DashboardPage() {
       ? supabase
           .from("task_workflow_steps")
           .select(
-            "id, title, status, started_at, completed_at, position, bot_id, run_id, task:board_tasks!task_workflow_steps_task_id_fkey(id, title, task_number, archived, idea_id, workflow_step_completed, workflow_step_total, idea:ideas!board_tasks_idea_id_fkey(id, title), steps:task_workflow_steps!task_workflow_steps_task_id_fkey(run_id, created_at))"
+            "id, title, status, started_at, completed_at, position, bot_id, run_id, task:board_tasks!task_workflow_steps_task_id_fkey(id, title, task_number, archived, idea_id, workflow_step_completed, workflow_step_total, last_activity_at, idea:ideas!board_tasks_idea_id_fkey(id, title), steps:task_workflow_steps!task_workflow_steps_task_id_fkey(run_id, created_at))"
           )
           .in("bot_id", botUserIds)
           .in("status", ["pending", "in_progress", "failed", "awaiting_approval"])
@@ -335,6 +335,7 @@ export default async function DashboardPage() {
       idea_id: string;
       workflow_step_completed: number | null;
       workflow_step_total: number | null;
+      last_activity_at: string | null;
       idea: { id: string; title: string };
       steps: Array<{ run_id: string | null; created_at: string }> | null;
     } | null;
@@ -378,6 +379,7 @@ export default async function DashboardPage() {
       stepTitle: row.title,
       status: row.status,
       startedAt: row.started_at,
+      lastActivityAt: row.task.last_activity_at,
       completedAt: row.completed_at,
       position: row.position,
       taskId: row.task.id,

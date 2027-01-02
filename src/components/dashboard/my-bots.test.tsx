@@ -71,10 +71,10 @@ describe("MyBots — workflow-aware status line", () => {
     expect(link.getAttribute("href")).toBe("/ideas/idea-1/board?taskId=task-fallback");
   });
 
-  it("renders 'Active' pill with step + task and deep-link including stepId", () => {
-    const status: AgentStatus = { type: "active", ...stepBase, startedAt: "2026-05-07T11:55:00Z" };
+  it("renders 'Working' pill with the time so far, step + task and deep-link including stepId", () => {
+    const status: AgentStatus = { type: "active", ...stepBase, startedAt: "2026-05-07T11:55:00Z", timeLabel: "21h" };
     render(<MyBots bots={[baseBot({ currentStatus: status })]} />);
-    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(screen.getByText(/Working · 21h/)).toBeInTheDocument();
     expect(screen.getByText("2/6")).toBeInTheDocument();
     expect(screen.getByText("UX Design")).toBeInTheDocument();
     expect(screen.getByText("My Agents panel redesign")).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe("MyBots — workflow-aware status line", () => {
   });
 
   it("renders 'Stale · Xh' pill with hour count", () => {
-    const status: AgentStatus = { type: "stale", ...stepBase, startedAt: "2026-05-07T07:00:00Z", ageHours: 5 };
+    const status: AgentStatus = { type: "stale", ...stepBase, startedAt: "2026-05-07T07:00:00Z", timeLabel: "5h" };
     render(<MyBots bots={[baseBot({ currentStatus: status })]} />);
     expect(screen.getByText(/Stale · 5h/)).toBeInTheDocument();
   });
@@ -108,14 +108,14 @@ describe("MyBots — workflow-aware status line", () => {
   });
 
   it("preserves the MCP Active badge alongside workflow status", () => {
-    const status: AgentStatus = { type: "active", ...stepBase, startedAt: "2026-05-07T11:55:00Z" };
+    const status: AgentStatus = { type: "active", ...stepBase, startedAt: "2026-05-07T11:55:00Z", timeLabel: "21h" };
     render(
       <MyBots
         bots={[baseBot({ currentStatus: status, isActiveMcpBot: true })]}
       />
     );
     expect(screen.getByText("MCP Active")).toBeInTheDocument();
-    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(screen.getByText(/Working · 21h/)).toBeInTheDocument();
   });
 
   it("renders the empty-state CTA when there are no bots at all", () => {

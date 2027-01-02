@@ -85,13 +85,14 @@ interface TaskRow {
   workflow_step_awaiting_approval: number;
   workflow_step_in_progress: number;
   workflow_step_started_at: string | null;
+  last_activity_at: string | null;
   workflow_active_step_title: string | null;
   workflow_active_agent_name: string | null;
   workflow_template_name: string | null;
 }
 
 const TASK_FIELDS =
-  "id, task_number, title, column_id, position, workflow_step_total, workflow_step_completed, workflow_step_failed, workflow_step_awaiting_approval, workflow_step_in_progress, workflow_step_started_at, workflow_active_step_title, workflow_active_agent_name, workflow_template_name";
+  "id, task_number, title, column_id, position, workflow_step_total, workflow_step_completed, workflow_step_failed, workflow_step_awaiting_approval, workflow_step_in_progress, workflow_step_started_at, last_activity_at, workflow_active_step_title, workflow_active_agent_name, workflow_template_name";
 
 interface IdeaRow {
   id: string;
@@ -176,7 +177,7 @@ function workflowLabel(
 ): string {
   switch (status.type) {
     case "active":
-      return `${status.title ?? "In progress"} in progress`;
+      return [status.title ?? "In progress", `working ${status.timeLabel}`.trim()].join(" · ");
     case "approval":
       return `${status.title ?? "Needs approval"} needs approval`;
     case "failed":

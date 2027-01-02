@@ -11,7 +11,7 @@ export const SERVER_MAX_ROWS = 1000;
 type Row = Record<string, unknown>;
 
 export function cappedSupabase(tables: Record<string, Row[]>) {
-  const requests: { table: string; range: [number, number] | null }[] = [];
+  const requests: { table: string; columns: string; range: [number, number] | null }[] = [];
 
   function from(table: string) {
     const eqs: [string, unknown][] = [];
@@ -21,9 +21,10 @@ export function cappedSupabase(tables: Record<string, Row[]>) {
     let range: [number, number] | null = null;
     let limit: number | null = null;
     let head = false;
+    let columns = "";
     const chain: Record<string, unknown> = {};
     const run = () => {
-      requests.push({ table, range });
+      requests.push({ table, columns, range });
       let rows = (tables[table] ?? []).filter(
         (r) => eqs.every(([c, v]) => r[c] === v) && notNulls.every((c) => r[c] != null) && ins.every(([c, vs]) => vs.includes(r[c]))
       );
@@ -43,7 +44,7 @@ export function cappedSupabase(tables: Record<string, Row[]>) {
       if (head) return { data: null, count: rows.length, error: null };
       return { data: slice.slice(0, SERVER_MAX_ROWS), error: null };
     };
-    chain.select = (_cols?: string, opts?: { head?: boolean }) => ((head = !!opts?.head), chain);
+    chain.select = (cols?: string, opts?: { head?: boolean }) => ((columns = cols ?? "*"), (head = !!opts?.head), chain);
     chain.eq = (c: string, v: unknown) => (eqs.push([c, v]), chain);
     chain.not = (c: string) => (notNulls.push(c), chain); // only .not(col, "is", null)
     chain.in = (c: string, vs: unknown[]) => (ins.push([c, vs]), chain);

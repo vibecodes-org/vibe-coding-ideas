@@ -9,6 +9,7 @@ function step(overrides: Partial<AgentWorkflowStep> = {}): AgentWorkflowStep {
     stepTitle: "Implementation",
     status: "in_progress",
     startedAt: "2026-05-07T11:55:00Z",
+    lastActivityAt: null,
     completedAt: null,
     position: 1000,
     taskId: "task-1",
@@ -71,14 +72,47 @@ describe("getAgentStatus", () => {
     }
   });
 
-  it("returns 'stale' for an in-progress step started >= 2h ago, with rounded age in hours", () => {
+  it("returns 'stale' for an in-progress step with no activity for 2h, with rounded age", () => {
     const result = getAgentStatus(
       [step({ status: "in_progress", startedAt: "2026-05-07T07:00:00Z" })], // 5h ago
       null,
       NOW,
     );
     expect(result.type).toBe("stale");
-    if (result.type === "stale") expect(result.ageHours).toBe(5);
+    if (result.type === "stale") expect(result.timeLabel).toBe("5h");
+  });
+
+  it("keeps a 21-hour step 'active' while its card had activity in the last 2 hours", () => {
+    const live = new Date("2027-01-02T07:46:00Z");
+    const result = getAgentStatus(
+      [step({ startedAt: "2027-01-01T10:19:45.247Z", lastActivityAt: "2027-01-02T07:37:15.979Z" })],
+      null,
+      live,
+    );
+    expect(result).toMatchObject({ type: "active", timeLabel: "21h" });
+  });
+
+  it("counts 'stale' from the last activity, not from the step's start", () => {
+    const live = new Date("2027-01-02T07:46:00Z");
+    const result = getAgentStatus(
+      [step({ startedAt: "2027-01-01T13:01:52.705Z", lastActivityAt: "2027-01-01T21:16:55.986Z" })],
+      null,
+      live,
+    );
+    expect(result).toMatchObject({ type: "stale", timeLabel: "10h" });
+  });
+
+  it("prefers the step still being worked on over a newer one that went quiet", () => {
+    const live = new Date("2027-01-02T07:46:00Z");
+    const result = getAgentStatus(
+      [
+        step({ stepId: "quiet", startedAt: "2027-01-01T13:01:52.705Z", lastActivityAt: "2027-01-01T21:16:55.986Z" }),
+        step({ stepId: "busy", startedAt: "2027-01-01T10:19:45.247Z", lastActivityAt: "2027-01-02T07:37:15.979Z" }),
+      ],
+      null,
+      live,
+    );
+    expect(result).toMatchObject({ type: "active", stepId: "busy" });
   });
 
   it("returns 'approval' (beats stale + active + pending)", () => {
