@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import {
   Bell,
   MessageSquare,
@@ -24,6 +25,7 @@ import { getRoleColor } from "@/lib/agent-colors";
 import { markAllNotificationsRead, markAllAgentNotificationsRead, markNotificationsRead } from "@/actions/notifications";
 import { RequestActionButtons } from "@/components/layout/request-action-buttons";
 import { buildNotificationUrl } from "@/lib/notification-url";
+import { recordAllRead, recordRead } from "@/lib/read-notifications";
 import { formatRelativeTime, getInitials } from "@/lib/utils";
 import type { NotificationWithDetails } from "@/types";
 
@@ -79,10 +81,10 @@ export function NotificationBell() {
   const [notifications, setNotifications] = useState<NotificationWithDetails[]>([]);
   const [agentNotifications, setAgentNotifications] = useState<AgentNotification[]>([]);
   const [botIds, setBotIds] = useState<string[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [agentUnreadCount, setAgentUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   const fetchNotifications = useCallback(async () => {
     const supabase = createClient();
@@ -96,7 +98,6 @@ export function NotificationBell() {
 
     if (data) {
       setNotifications(data as unknown as NotificationWithDetails[]);
-      setUnreadCount(data.filter((n) => !n.read).length);
     }
   }, []);
 
@@ -194,24 +195,38 @@ export function NotificationBell() {
 
   const handleMarkAllRead = () => {
     startTransition(async () => {
-      await markAllNotificationsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-      setUnreadCount(0);
+      try {
+        recordAllRead(await markAllNotificationsRead());
+        setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      } catch {
+        toast.error("Couldn't mark your notifications as read. Try again.");
+      }
     });
   };
 
   const handleMarkAllAgentRead = () => {
     startTransition(async () => {
-      await markAllAgentNotificationsRead();
-      setAgentNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-      setAgentUnreadCount(0);
+      try {
+        await markAllAgentNotificationsRead();
+        setAgentNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+        setAgentUnreadCount(0);
+      } catch {
+        toast.error("Couldn't mark your agents' notifications as read. Try again.");
+      }
     });
   };
 
-  const handleRequestHandled = (notificationId: string) => {
-    setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n)));
-    setUnreadCount((prev) => Math.max(0, prev - 1));
-    markNotificationsRead([notificationId]);
+  const markRead = async (id: string) => {
+    const show = (read: boolean) =>
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read } : n)));
+    show(true);
+    try {
+      await markNotificationsRead([id]);
+      recordRead(id);
+    } catch {
+      show(false);
+      toast.error("Couldn't mark that notification as read. Try again.");
+    }
   };
 
   const totalUnread = unreadCount + agentUnreadCount;
@@ -278,7 +293,7 @@ export function NotificationBell() {
                 notificationId={notification.id}
                 requestId={notification.collaboration_request_id}
                 ideaId={notification.idea_id}
-                onHandled={handleRequestHandled}
+                onHandled={markRead}
               />
             )}
           <p className="text-xs text-muted-foreground">{formatRelativeTime(notification.created_at)}</p>
@@ -310,11 +325,7 @@ export function NotificationBell() {
             setOpen(false);
             // Agent notifications are read-only — don't mark as read
             if (!isAgent && !notification.read) {
-              setNotifications((prev) =>
-                prev.map((n) => (n.id === notification.id ? { ...n, read: true } : n))
-              );
-              setUnreadCount((prev) => Math.max(0, prev - 1));
-              markNotificationsRead([notification.id]);
+              markRead(notification.id);
             }
           }}
           className={className}

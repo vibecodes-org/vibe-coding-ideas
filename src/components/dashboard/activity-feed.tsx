@@ -5,6 +5,7 @@ import Link from "next/link";
 import { MessageSquare, ChevronUp, Users, Trash2, ArrowRightLeft, AtSign } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useIsRead } from "@/lib/read-notifications";
 import { formatRelativeTime } from "@/lib/utils";
 import type { NotificationWithDetails } from "@/types";
 
@@ -76,6 +77,7 @@ interface ActivityFeedProps {
 
 export function ActivityFeed({ notifications }: ActivityFeedProps) {
   const [showAll, setShowAll] = useState(false);
+  const isRead = useIsRead();
 
   if (notifications.length === 0) {
     return (
@@ -97,6 +99,7 @@ export function ActivityFeed({ notifications }: ActivityFeedProps) {
     <div className="space-y-1">
       {visibleNotifications.map((notification) => {
         const Icon = getIcon(notification.type);
+        const unread = !isRead(notification);
         const content = (
           <div className="flex items-start gap-3">
             <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -119,12 +122,12 @@ export function ActivityFeed({ notifications }: ActivityFeedProps) {
               </p>
               <p className="text-xs text-muted-foreground">{formatRelativeTime(notification.created_at)}</p>
             </div>
-            {!notification.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />}
+            {unread && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />}
           </div>
         );
 
         const className = `rounded-md px-3 py-2.5 transition-colors hover:bg-muted ${
-          !notification.read ? "bg-primary/5" : ""
+          unread ? "bg-primary/5" : ""
         }`;
 
         if (notification.idea_id) {

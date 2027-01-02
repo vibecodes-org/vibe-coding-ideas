@@ -10,6 +10,7 @@ import { HelpLink } from "@/components/shared/help-link";
 import { KitSummaryStrip } from "@/components/kits/kit-summary-strip";
 import { TeamChatProvider, type ChatCard } from "./team-chat/team-chat-provider";
 import { TeamChatButton } from "./team-chat/team-chat-button";
+import { replaceAddress } from "@/lib/page-address";
 import type { RecordedProjectPath } from "@/lib/launch-claude-code";
 import { TeamChatPanel } from "./team-chat/team-chat-panel";
 import type { User } from "@/types";
@@ -111,7 +112,7 @@ export function BoardPageTabs({
       if (tab === "board") params.delete("tab");
       else params.set("tab", tab);
       const qs = params.toString();
-      window.history.replaceState(null, "", `${pathname}${qs ? `?${qs}` : ""}`);
+      replaceAddress(`${pathname}${qs ? `?${qs}` : ""}`);
     },
     [pathname]
   );
