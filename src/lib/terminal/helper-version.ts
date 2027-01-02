@@ -234,8 +234,11 @@
  *  nudge.
  *  0.4.23 (card ea6519ad): with Remote Control on, a new Antigravity session
  *  runs its starting task and names its tab on the first request. An older
- *  helper loses that task. */
-export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.23";
+ *  helper loses that task.
+ *  0.4.24 (cards ea6519ad and #1194): a finished Claude session's copy is
+ *  cleared, a reopened Antigravity session keeps its model, and a tab opened
+ *  from a card keeps the card's title. An older helper does none of these. */
+export const MINIMUM_RECOMMENDED_HELPER_VERSION = "0.4.24";
 
 /**
  * The first helper whose bridge can run a setup session (card 63a60792): the
