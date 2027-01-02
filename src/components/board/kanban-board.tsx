@@ -49,6 +49,7 @@ import { StarterTasksStrip } from "@/components/board/starter-tasks-strip";
 import { effectiveStarterStatus, shouldShowEmptyBoardPrompt, type StarterRun, type StarterRunStatus } from "@/lib/starter-tasks";
 import type { UnmeasuredAlert } from "@/lib/step-cost/unmeasured-alert";
 import type { IdeaHealth } from "@/lib/idea-health";
+import { PageTimeContext } from "@/hooks/use-now";
 import { BoardOpsContext, type BoardOptimisticOps } from "./board-context";
 import { Loader2 } from "lucide-react";
 import { toastActionError } from "@/lib/stale-version";
@@ -189,6 +190,8 @@ interface KanbanBoardProps {
   ideaHealth?: IdeaHealth;
   /** Card fe1896ee: finished steps with no cost recorded (team members only; null = nothing to warn about). */
   unmeasuredAlert?: UnmeasuredAlert | null;
+  /** When the server made this page (ms since 1970): the time its first "working" and "stale" labels use. */
+  renderedAt: number;
   /** Card 34c59f67: the background starter-tasks run for this board (team members only). */
   starterRun?: StarterRun | null;
 }
@@ -311,7 +314,10 @@ export function KanbanBoard({
   ideaHealth,
   unmeasuredAlert,
   starterRun = null,
+  renderedAt,
 }: KanbanBoardProps) {
+  // Only the first draw uses it, so a page refresh must not redraw every card for a newer one.
+  const [pageTime] = useState(renderedAt);
   // Build botRoles map from botProfiles for @mention autocomplete
   const botRoles = useMemo(() => {
     const map: Record<string, string> = {};
@@ -1368,6 +1374,7 @@ export function KanbanBoard({
   const columnIds = useMemo(() => columns.map((c) => c.id), [columns]);
 
   return (
+    <PageTimeContext.Provider value={pageTime}>
     <BoardOpsContext.Provider value={boardOps}>
     <TaskAutoOpenContext.Provider value={autoOpenCtx}>
     <BotRolesProvider botRoles={botRoles}>
@@ -1559,5 +1566,6 @@ export function KanbanBoard({
     </BotRolesProvider>
     </TaskAutoOpenContext.Provider>
     </BoardOpsContext.Provider>
+    </PageTimeContext.Provider>
   );
 }
