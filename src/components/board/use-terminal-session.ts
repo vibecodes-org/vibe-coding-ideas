@@ -580,9 +580,10 @@ export interface TerminalSessionActions {
    */
   launchFromBus: (payload: BrowserLaunchPayload | null) => void;
   /**
-   * Card f33a3621: the error panel's "Try again". Does the same thing again: a
-   * tab that was bringing a conversation back asks for that conversation, with
-   * the program it ran, never a blank session.
+   * Card f33a3621: the error panel's "Try again". A tab that has a conversation,
+   * whether it was bringing one back or its own session got going, asks for the
+   * latest one with the program it ran. A start that never got going is sent
+   * again as it was, task included.
    */
   retryLaunch: () => void;
   /** Card f33a3621: stop a rate-limited tab from trying again by itself. */
@@ -1093,8 +1094,11 @@ export function useTerminalSession(
   // session pattern for the claude conversation id the bridge announces
   // (relay `bridge-version` frame's `conv` field) — keyed by sessionId so a
   // fresh mint always re-fires, but a grace-window reconnect re-announcing
-  // the SAME id doesn't re-PATCH on every reattach.
-  const convIdAnnouncedSidRef = useRef<string | null>(null);
+  // the SAME id doesn't re-PATCH on every reattach. A DIFFERENT id for the same
+  // session is taken (card f33a3621): the Mac app can be started again on it and
+  // have to begin a new conversation. Cleared by every new start, so "Try again"
+  // can trust it to be the current attempt's.
+  const ownConversationRef = useRef<{ sid: string; id: string } | null>(null);
   // The compact bootstrap prompt ESSENTIALS (BUG5 follow-through, 4th rework
   // cycle) the LAST launch-bus event carried — i.e. what the launch button
   // resolved. Hook-initiated launches with no bus payload (paired auto-connect
@@ -2391,8 +2395,8 @@ export function useTerminalSession(
             // back to `--continue` — never awaited/blocking, and an old
             // bridge that omits `conv` simply never triggers this.
             const conv = parseBridgeVersionConv(ev.data);
-            if (conv && convIdAnnouncedSidRef.current !== sessionId) {
-              convIdAnnouncedSidRef.current = sessionId;
+            if (conv && (ownConversationRef.current?.sid !== sessionId || ownConversationRef.current.id !== conv)) {
+              ownConversationRef.current = { sid: sessionId, id: conv };
               // Bug A: the bridge's own announcement is the authoritative id —
               // supersedes whatever `claudeSessionId` was seeded with at
               // connect()-time (a carried resumeId, or null).
@@ -2927,6 +2931,7 @@ export function useTerminalSession(
     const autoRetry = opts?.autoRetry === true;
     if (!autoRetry) autoRetriesRef.current = 0;
     gettingBackInRef.current = false;
+    ownConversationRef.current = null;
     teardownSocket();
     clearHelperTimer();
     // Reset for THIS attempt — set true below only if the mint response
@@ -3656,13 +3661,20 @@ export function useTerminalSession(
       void connect({ autoLaunch: true, agent: setup.agent, setup: setup.action });
       return;
     }
-    if (gettingBackInRef.current && (claudeSessionId || sessionCwd)) {
+    // A session this tab started itself counts only once its program has shown
+    // something: before that there is nothing to go back to, and asking for a
+    // conversation would lose the starting task.
+    const own = ownConversationRef.current;
+    const gotGoing = !!own && ptyBytesSeenSidRef.current === own.sid;
+    const conversation = gettingBackInRef.current ? claudeSessionId : gotGoing ? own.id : null;
+    if (conversation || (gettingBackInRef.current && sessionCwd)) {
       promptPartsRef.current = {
         ...promptPartsRef.current,
         // No conversation on record (an old session): the last one in its
-        // folder, as "Resume this conversation" does.
-        resume: claudeSessionId ? undefined : true,
-        resumeId: claudeSessionId ?? undefined,
+        // folder, as "Resume this conversation" does. Only when getting back
+        // into a session, never for a fresh tab.
+        resume: conversation ? undefined : true,
+        resumeId: conversation ?? undefined,
         cwd: sessionCwd ?? undefined,
         agent: sessionAgentRef.current ?? "claude",
       };

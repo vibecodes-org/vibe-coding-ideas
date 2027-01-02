@@ -3,6 +3,6 @@
   "items": [
     { "type": "fix", "description": "After a crash, restart or update, reopening several conversations could be refused for starting too many sessions. Reopening a conversation you already had no longer counts towards that limit. Brand new sessions are still limited, and one conversation can be reopened up to five times in five minutes." },
     { "type": "improvement", "description": "If a session does have to wait, its tab now tells you why, counts down and tries again by itself, up to five times. You can press Try again sooner, or Stop waiting. Before, it told you to check your connection." },
-    { "type": "fix", "description": "If a tab couldn't get back into a running session, Try again opened a blank one. It now reopens the same conversation, with the same agent, for Claude, Codex and Antigravity." }
+    { "type": "fix", "description": "If a tab lost its connection to a session and couldn't get back in, Try again started a blank one. It now reopens the same conversation, with the same agent, for Claude, Codex and Antigravity." }
   ]
 }

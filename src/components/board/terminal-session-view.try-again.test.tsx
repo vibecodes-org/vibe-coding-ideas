@@ -5,6 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { buildCompactPromptEssentials } from "@/lib/launch-claude-code";
 import type { BrowserLaunchPayload } from "@/lib/terminal/launch-mode";
 import type { AttachExistingPair } from "./use-terminal-session";
 
@@ -41,8 +42,8 @@ class FakeSocket {
   static readonly CLOSED = 3;
   readyState = 0;
   binaryType = "";
-  onopen: unknown = null;
-  onmessage: unknown = null;
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string | ArrayBuffer }) => void) | null = null;
   onerror: unknown = null;
   onclose: ((ev: { code: number; reason: string }) => void) | null = null;
   constructor(readonly url: string) {
@@ -52,6 +53,13 @@ class FakeSocket {
   close() {
     this.readyState = 3;
   }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  receive(data: string | ArrayBuffer) {
+    this.onmessage?.({ data });
+  }
   drop(code: number, reason = "") {
     this.readyState = 3;
     this.onclose?.({ code, reason });
@@ -59,6 +67,7 @@ class FakeSocket {
 }
 
 import { TerminalSessionView } from "./terminal-session-view";
+import { encodeBridgeCwdFrame, encodeBridgeVersionFrame } from "../../../terminal/shared/control-frames.mjs";
 
 const CONV = "11111111-1111-4111-8111-111111111111";
 const FOLDER = "/Users/me/projects/recipe-box";
@@ -69,6 +78,8 @@ type Reply = { status: number; body?: Record<string, unknown> } | "offline";
 /** What the session request answers, in order; the last one repeats. */
 let replies: Reply[] = [];
 let mints: Record<string, unknown>[] = [];
+/** What the server says is still running. */
+let listed: { sid: string; status: string }[] = [];
 
 const TOO_MANY = "You've started a lot of new sessions in the last few minutes, so this one has to wait.";
 const refused = (retryAfterSeconds = 60): Reply => ({
@@ -132,6 +143,7 @@ beforeEach(() => {
   sockets.length = 0;
   replies = [minted];
   mints = [];
+  listed = [];
   toastError.mockClear();
   localStorage.setItem("vibecodes:terminal:paired-v1", "1");
   vi.stubGlobal("navigator", {
@@ -144,7 +156,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url !== "/api/terminal/session") return { ok: true, status: 200, json: async () => ({ sessions: [] }) };
+      if (url !== "/api/terminal/session") return { ok: true, status: 200, json: async () => ({ sessions: listed }) };
       mints.push(JSON.parse(String(init?.body)));
       const r = replies.length > 1 ? replies.shift()! : replies[0];
       if (r === "offline") throw new TypeError("Failed to fetch");
@@ -201,6 +213,173 @@ describe.each(AGENTS)("Try again after bringing back a %s conversation failed", 
     expect(mints).toHaveLength(1);
     expect(lastMint()).toEqual(sameConversation(agent));
   });
+});
+
+const OWN = "22222222-2222-4222-8222-222222222222";
+const TASK = "33333333-3333-4333-8333-333333333333";
+/** A start carrying a task, as the launch button sends it. */
+const withTask = (agent: Agent): BrowserLaunchPayload => ({
+  essentials: buildCompactPromptEssentials({
+    appUrl: "https://vibecodes.co.uk",
+    ideaId: "idea-1",
+    ideaTitle: "My Idea",
+    mode: "existing",
+    repoUrl: null,
+    taskId: TASK,
+    agent,
+  }),
+  cwd: FOLDER,
+  agent,
+});
+const socket = () => sockets[sockets.length - 1];
+/** The Mac app attaches: its announcement, the folder, then the first output. */
+async function macAnswers({ conv, output = true, folder = true }: { conv?: string; output?: boolean; folder?: boolean } = {}) {
+  await act(async () => {
+    socket().open();
+    socket().receive(encodeBridgeVersionFrame("0.4.23", undefined, conv, false, undefined));
+    if (folder) socket().receive(encodeBridgeCwdFrame(FOLDER));
+    if (output) socket().receive(new Uint8Array([65]).buffer);
+  });
+  await settle();
+}
+/** The link drops, and the automatic reconnect is refused straight away. */
+async function losesLinkForGood() {
+  const before = sockets.length;
+  await act(async () => socket().drop(1006));
+  await settle(5_000);
+  expect(sockets.length).toBeGreaterThan(before);
+  await act(async () => socket().drop(4006, "bad token"));
+  await settle();
+}
+/** The link that opens the Mac app for the latest start. */
+const macLink = () => new URL(document.querySelector("iframe")!.src).searchParams;
+
+describe.each(AGENTS)("Try again on a tab that started its own %s session", (agent) => {
+  const own = { resumeId: OWN, agent: agent === "claude" ? undefined : agent };
+
+  it("reopens its own conversation after the link dropped and it couldn't get back in", async () => {
+    render(view({ launchPayload: withTask(agent) }));
+    await settle();
+    expect(lastMint().resumeId).toBeUndefined();
+    await macAnswers({ conv: OWN });
+    await losesLinkForGood();
+    await tryAgain();
+    expect(mints).toHaveLength(2);
+    expect(lastMint()).toEqual(own);
+    expect(macLink().get("resume_id")).toBe(OWN);
+    expect(macLink().get("cwd")).toBe(FOLDER);
+    expect(macLink().get("prompt")).toBeNull();
+  });
+
+  it("still asks for its conversation when the Mac app never said which folder it is in", async () => {
+    render(view({ launchPayload: withTask(agent) }));
+    await settle();
+    await macAnswers({ conv: OWN, folder: false });
+    await losesLinkForGood();
+    await tryAgain();
+    expect(lastMint()).toEqual(own);
+    expect(macLink().get("resume_id")).toBe(OWN);
+    expect(macLink().get("prompt")).toBeNull();
+  });
+
+  it("keeps asking for it when the first Try again is refused", async () => {
+    replies = [minted, refused(600), "offline", minted];
+    render(view({ launchPayload: withTask(agent) }));
+    await settle();
+    await macAnswers({ conv: OWN });
+    await losesLinkForGood();
+    await tryAgain();
+    await tryAgain();
+    await tryAgain();
+    expect(mints).toHaveLength(4);
+    for (const m of mints.slice(1)) expect({ resumeId: m.resumeId, agent: m.agent }).toEqual(own);
+  });
+
+  it("reopens the latest conversation when a resumed tab ended up in a different one", async () => {
+    render(view({ launchPayload: resume(agent) }));
+    await settle();
+    await macAnswers({ conv: OWN });
+    await losesLinkForGood();
+    await tryAgain();
+    expect(lastMint()).toEqual(own);
+  });
+
+  it("reopens its own conversation when another connection pushed it out", async () => {
+    render(view({ launchPayload: withTask(agent) }));
+    await settle();
+    await macAnswers({ conv: OWN });
+    await act(async () => socket().drop(4001, "duplicate"));
+    await settle();
+    await tryAgain();
+    expect(lastMint()).toEqual(own);
+  });
+
+  it.each([
+    ["it never connected", null],
+    ["the Mac app answered but the program never showed anything", { conv: OWN, output: false }],
+    ["no conversation was ever named", {}],
+  ] as const)("keeps the original start and its task when %s", async (_why, answer) => {
+    render(view({ launchPayload: withTask(agent) }));
+    await settle();
+    const first = macLink().get("prompt");
+    expect(first).toContain(TASK);
+    if (answer) await macAnswers(answer);
+    await act(async () => socket().drop(4006, "bad token"));
+    await settle();
+    await tryAgain();
+    expect(mints).toHaveLength(2);
+    expect(mints[1]).toEqual(mints[0]);
+    expect(macLink().get("prompt")).toBe(first);
+    expect(macLink().get("resume_id")).toBeNull();
+    expect(macLink().get("resume")).toBeNull();
+  });
+
+  it("never brings back an older session's conversation after a fresh start was refused", async () => {
+    replies = [minted, "offline", minted];
+    render(view({ launchPayload: { agent } }));
+    await settle();
+    await macAnswers({ conv: OWN });
+    await act(async () => socket().drop(1000, "bridge-exit"));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start fresh" }));
+    await settle();
+    await tryAgain();
+    expect(mints).toHaveLength(3);
+    expect(lastMint()).toEqual({ resumeId: undefined, agent: own.agent });
+  });
+});
+
+it.each(AGENTS)("reopens the latest %s conversation when the same session moved on to a new one", async (agent) => {
+  render(view({ attach: { sessionId: "sid-old", browserToken: "b", cwd: FOLDER, claudeSessionId: CONV, agent } }));
+  await settle();
+  await macAnswers({ conv: CONV });
+  await macAnswers({ conv: OWN });
+  await losesLinkForGood();
+  await tryAgain();
+  expect(lastMint()).toEqual({ ...sameConversation(agent), resumeId: OWN });
+});
+
+it("offers the way back in when the conversation turns out to be still running", async () => {
+  const live = "That conversation is already open in another session.";
+  replies = [minted, { status: 409, body: { error: live, code: "conversation_live", liveSid: "sid-new" } }];
+  render(view({ launchPayload: withTask("claude") }));
+  await settle();
+  await macAnswers({ conv: OWN });
+  listed = [{ sid: "sid-new", status: "active" }];
+  await losesLinkForGood();
+  await tryAgain();
+  expect(screen.getByText(live)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /reconnect/i })).toBeInTheDocument();
+});
+
+it.each([4010, 4011])("an encryption failure (%d) never leads to a blank session", async (code) => {
+  render(view({ launchPayload: withTask("claude") }));
+  await settle();
+  await macAnswers({ conv: OWN });
+  await act(async () => socket().drop(code, "e2ee"));
+  await settle(5_000);
+  expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+  expect(mints).toHaveLength(1);
 });
 
 it("Start fresh on a finished session is still a fresh one, not the old conversation", async () => {
