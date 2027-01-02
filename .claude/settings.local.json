@@ -90,7 +90,6 @@
       "mcp__vibecodes-remote__list_attachments",
       "WebFetch(domain:irqbqxspxxzvuczhujzg.supabase.co)",
       "Bash(python3:*)",
-      "Bash(SUPABASE_ACCESS_TOKEN=sbp_a8271bd53088224812780c95c944b84e446234a2 node:*)",
       "WebFetch(domain:vibecodes.co.uk)",
       "mcp__vercel__list_teams",
       "mcp__vercel__list_deployments",
