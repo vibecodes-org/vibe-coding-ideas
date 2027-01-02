@@ -22,6 +22,7 @@ import {
   getTerminalMintRateLimit,
   capRefusalMessage,
   RATE_LIMIT_MESSAGE,
+  SAME_CONVERSATION_LIMIT_MESSAGE,
   CAP_REFUSAL_CODE,
   RATE_LIMIT_CODE,
   DAILY_RELAY_BUDGET_CODE,
@@ -32,7 +33,8 @@ import {
 import {
   computeSessionExpiresAt,
   decideCap,
-  decideRateLimit,
+  conversationsToCheck,
+  decideMintRate,
   rateLimitWindowStart,
 } from "@/lib/terminal/session-registry";
 import { reapExpiredSessions } from "@/lib/terminal/session-reap";
@@ -114,6 +116,43 @@ const BodySchema = z.object({
   // folder, gets a readable name, and is never offered to resume.
   setup: z.enum(["install", "signin", "signin-code"]).optional(),
 });
+
+/** PostgREST returns at most this many rows for one read, without an error. */
+const MAX_ROWS = 1000;
+
+/**
+ * Which of these conversations this user already had before the window began.
+ * A conversation can have many rows, so a full page is read again for the ids
+ * not seen yet. If the read fails every id counts as known: like every other
+ * check here, a failed read never blocks a launch.
+ */
+async function conversationsKnownBefore(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  ids: string[],
+  windowStart: string,
+): Promise<Set<string>> {
+  const known = new Set<string>();
+  let unknown = ids;
+  while (unknown.length > 0) {
+    const { data, error } = await supabase
+      .from("terminal_sessions")
+      .select("claude_session_id")
+      .eq("user_id", userId)
+      .in("claude_session_id", unknown)
+      .lt("created_at", windowStart)
+      .limit(MAX_ROWS);
+    if (error) {
+      logger.error("Terminal session rate-limit history read failed", { error: error.message });
+      return new Set(ids);
+    }
+    const rows = data ?? [];
+    for (const row of rows) if (row.claude_session_id) known.add(row.claude_session_id);
+    if (rows.length < MAX_ROWS) break;
+    unknown = unknown.filter((id) => !known.has(id));
+  }
+  return known;
+}
 
 export async function POST(req: Request) {
   try {
@@ -371,20 +410,44 @@ export async function POST(req: Request) {
       );
     }
 
-    // ── (c) RATE LIMIT (E2) — distinct state, distinct copy (binding note: NO
-    // mention of ending a session — this refusal isn't about the cap). ──────
-    const rateLimit = getTerminalMintRateLimit();
-    const { count: recentCount, error: recentErr } = await supabase
+    // ── (c) RATE LIMIT (E2): distinct state, distinct copy (binding note: NO
+    // mention of ending a session, this refusal isn't about the cap). Card
+    // f33a3621: bringing back a conversation this user already has on record
+    // doesn't count towards the new-session limit. ──────────────────────────
+    const windowStart = rateLimitWindowStart(nowMs);
+    const { data: windowRows, error: recentErr } = await supabase
       .from("terminal_sessions")
-      .select("id", { count: "exact", head: true })
+      .select("created_at, claude_session_id")
       .eq("user_id", user.id)
-      .gte("created_at", rateLimitWindowStart(nowMs));
+      .gte("created_at", windowStart)
+      .order("created_at", { ascending: false });
     if (recentErr) {
       logger.error("Terminal session rate-limit read failed", { error: recentErr.message });
     }
-    const rateDecision = decideRateLimit(recentCount ?? 0, rateLimit);
+    const recentRows = windowRows ?? [];
+    const rateDecision = decideMintRate({
+      windowRows: recentRows,
+      knownBefore: await conversationsKnownBefore(
+        supabase,
+        user.id,
+        conversationsToCheck(recentRows, resumeId),
+        windowStart,
+      ),
+      resumeId,
+      newSessionLimit: getTerminalMintRateLimit(),
+      nowMs,
+    });
     if (!rateDecision.ok) {
-      return NextResponse.json({ error: RATE_LIMIT_MESSAGE, code: RATE_LIMIT_CODE }, { status: 429 });
+      const { reason, retryAfterSeconds } = rateDecision;
+      logger.warn("Terminal session mint rate-limited", { userId: user.id, reason, retryAfterSeconds });
+      return NextResponse.json(
+        {
+          error: reason === "same-conversation" ? SAME_CONVERSATION_LIMIT_MESSAGE : RATE_LIMIT_MESSAGE,
+          code: RATE_LIMIT_CODE,
+          retryAfterSeconds,
+        },
+        { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
+      );
     }
 
     // ── (c.5) EFFECTIVE MODEL (task c4ca2d95, "Terminal starting model") ────

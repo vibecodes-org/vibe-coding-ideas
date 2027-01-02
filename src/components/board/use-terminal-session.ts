@@ -49,7 +49,9 @@ import {
   CONVERSATION_LIVE_CODE,
   CONVERSATION_LIVE_MESSAGE,
   CAP_REFUSAL_CODE,
+  RATE_LIMIT_CODE,
 } from "@/lib/terminal/session-cap";
+import { autoRetryDelayMs } from "@/lib/terminal/rate-limit-wait";
 import type { Terminal as XTerm } from "@xterm/xterm";
 import type { FitAddon as XFitAddon } from "@xterm/addon-fit";
 import {
@@ -183,6 +185,8 @@ interface MintErrorBody {
   /** Card 0301fe8e — set on a `conversation_live` refusal: the live session already running the conversation, and its board. */
   liveSid?: string;
   liveIdeaId?: string;
+  /** Card f33a3621: set on a `rate_limited` refusal, how long until the same request would be allowed. */
+  retryAfterSeconds?: number;
 }
 
 /**
@@ -248,7 +252,7 @@ function reportMintFailure(
     });
     return;
   }
-  if (body?.code === "rate_limited") {
+  if (body?.code === RATE_LIMIT_CODE) {
     toast.error(body.error || RATE_LIMIT_MESSAGE);
     return;
   }
@@ -544,9 +548,18 @@ export interface PairInfo {
 /** Pause between a typed line and its Enter (matches the bridge's paste settle time). */
 const TYPE_LINE_ENTER_DELAY_MS = 150;
 
+interface ConnectOptions {
+  autoLaunch?: boolean;
+  agent?: "claude" | "codex" | "antigravity";
+  setup?: SetupAction;
+}
+
+/** The server answered but gave no reason (a gateway error page, say). */
+const SESSION_REFUSED_MESSAGE = "VibeCodes couldn't start the session just now. Try again in a moment.";
+
 export interface TerminalSessionActions {
   /** Mint a session and open the browser leg; autoLaunch fires the vibecodes:// deep link. */
-  connect: (options?: { autoLaunch?: boolean; agent?: "claude" | "codex" | "antigravity"; setup?: SetupAction }) => Promise<void>;
+  connect: (options?: ConnectOptions) => Promise<void>;
   /**
    * Card 63a60792 (in-app setup): start a short setup session in this tab (the
    * helper runs only the agent's own installer or sign-in), reusing the tab the
@@ -566,6 +579,15 @@ export interface TerminalSessionActions {
    * means the session — and its bridge token — is never created twice.
    */
   launchFromBus: (payload: BrowserLaunchPayload | null) => void;
+  /**
+   * Card f33a3621: the error panel's "Try again". A tab that has a conversation,
+   * whether it was bringing one back or its own session got going, asks for the
+   * latest one with the program it ran. A start that never got going is sent
+   * again as it was, task included.
+   */
+  retryLaunch: () => void;
+  /** Card f33a3621: stop a rate-limited tab from trying again by itself. */
+  stopWaiting: () => void;
   /** Force an immediate reattach attempt (skip the backoff wait), or a fresh launch if the grace window is spent. */
   reconnectNow: () => void;
   /**
@@ -1072,8 +1094,11 @@ export function useTerminalSession(
   // session pattern for the claude conversation id the bridge announces
   // (relay `bridge-version` frame's `conv` field) — keyed by sessionId so a
   // fresh mint always re-fires, but a grace-window reconnect re-announcing
-  // the SAME id doesn't re-PATCH on every reattach.
-  const convIdAnnouncedSidRef = useRef<string | null>(null);
+  // the SAME id doesn't re-PATCH on every reattach. A DIFFERENT id for the same
+  // session is taken (card f33a3621): the Mac app can be started again on it and
+  // have to begin a new conversation. Cleared by every new start, so "Try again"
+  // can trust it to be the current attempt's.
+  const ownConversationRef = useRef<{ sid: string; id: string } | null>(null);
   // The compact bootstrap prompt ESSENTIALS (BUG5 follow-through, 4th rework
   // cycle) the LAST launch-bus event carried — i.e. what the launch button
   // resolved. Hook-initiated launches with no bus payload (paired auto-connect
@@ -1081,6 +1106,14 @@ export function useTerminalSession(
   // via the same shared builder (see resolveLaunchPromptParts), so every launch
   // is primed.
   const promptPartsRef = useRef<BrowserLaunchPayload | null>(null);
+  // Card f33a3621: true while this tab's latest attempt is getting back into a
+  // session that already exists. Such a tab has no launch payload naming the
+  // conversation, so "Try again" has to know to ask for it.
+  const gettingBackInRef = useRef(false);
+  // Card f33a3621: a rate-limited tab asks again by itself. The timer, and how
+  // many times it has done so since the user last started something here.
+  const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoRetriesRef = useRef(0);
   // The program this tab last ran. Unlike
   // `promptPartsRef` it survives the session ending, so every way of starting
   // again on the tab opens the same program unless the caller names another.
@@ -2144,8 +2177,14 @@ export function useTerminalSession(
     posthogRef.current?.capture("terminal_setup_result", { agent: run.agent, action: run.action, outcome: reason });
   }, [state.status, state.sessionId, state.endedReason]);
 
+  const clearAutoRetry = useCallback(() => {
+    if (autoRetryTimerRef.current) clearTimeout(autoRetryTimerRef.current);
+    autoRetryTimerRef.current = null;
+  }, []);
+
   const teardownSocket = useCallback(() => {
     clearConnectTimer();
+    clearAutoRetry();
     // Cancel any in-flight grace-window reconnect loop / degrade wait, and reset the
     // reconnect budget. Nulling the socket's handlers below means a teardown-initiated
     // close never re-triggers the reconnect loop (only genuine drops do).
@@ -2168,7 +2207,7 @@ export function useTerminalSession(
         /* already closing */
       }
     }
-  }, [clearConnectTimer, clearReconnectTimer, clearDegradeTimer]);
+  }, [clearConnectTimer, clearAutoRetry, clearReconnectTimer, clearDegradeTimer]);
 
   // Open (or RE-open) the BROWSER leg to the relay and wire its handlers. Shared by
   // connect() (fresh session) and the grace-window reconnect loop (same sid, retained
@@ -2356,8 +2395,8 @@ export function useTerminalSession(
             // back to `--continue` — never awaited/blocking, and an old
             // bridge that omits `conv` simply never triggers this.
             const conv = parseBridgeVersionConv(ev.data);
-            if (conv && convIdAnnouncedSidRef.current !== sessionId) {
-              convIdAnnouncedSidRef.current = sessionId;
+            if (conv && (ownConversationRef.current?.sid !== sessionId || ownConversationRef.current.id !== conv)) {
+              ownConversationRef.current = { sid: sessionId, id: conv };
               // Bug A: the bridge's own announcement is the authoritative id —
               // supersedes whatever `claudeSessionId` was seeded with at
               // connect()-time (a carried resumeId, or null).
@@ -2882,11 +2921,17 @@ export function useTerminalSession(
   // (manual reconnect), we stay in the cross-machine "copy a command" flow. Callers
   // must gate autoLaunch behind the install-first flow (setup Connect / paired
   // auto-connect / Retry) — never on a bare "open" for an unpaired browser.
-  const connect = useCallback(async (opts?: { autoLaunch?: boolean; agent?: "claude" | "codex" | "antigravity"; setup?: SetupAction }) => {
+  // `autoRetry` = a rate-limited tab asking again by itself (card f33a3621).
+  const connectRef = useRef<(opts: ConnectOptions & { autoRetry: true }) => void>(() => {});
+  const connect = useCallback(async (opts?: ConnectOptions & { autoRetry?: boolean }) => {
     // Claim this attempt's generation. A later connect() bumps it, which makes this
     // one abort at the post-mint checkpoint below instead of racing a 2nd session.
     const gen = (connectGenRef.current = claimConnectGeneration(connectGenRef.current));
     const autoLaunch = opts?.autoLaunch ?? false;
+    const autoRetry = opts?.autoRetry === true;
+    if (!autoRetry) autoRetriesRef.current = 0;
+    gettingBackInRef.current = false;
+    ownConversationRef.current = null;
     teardownSocket();
     clearHelperTimer();
     // Reset for THIS attempt — set true below only if the mint response
@@ -2906,7 +2951,8 @@ export function useTerminalSession(
     // cross-machine flow, so it alone leaves this false.
     expectsAutoAttachRef.current = autoLaunch;
     setLaunchPhase(autoLaunch ? "opening" : "idle");
-    requestExpand();
+    // A tab trying again by itself never reopens a panel the user has closed.
+    if (!autoRetry) requestExpand();
     lastDimsRef.current = "";
     // A brand-new session draws its own first screen — no redraw nudge.
     redrawOnConnectedRef.current = false;
@@ -3007,11 +3053,41 @@ export function useTerminalSession(
         // Card 695c2c54: also forward the route's own `cap` so the pane shows
         // the server's real limit, not the client default (they can differ if
         // TERMINAL_SESSION_CAP changes) — same field the toast already reads.
-        dispatch({
-          type: "session-mint-failed",
-          refusal: body?.code === CAP_REFUSAL_CODE ? "cap" : undefined,
-          cap: typeof body?.cap === "number" ? body.cap : undefined,
-        });
+        // Card f33a3621: and the server's own reason, whatever it was. An
+        // answer of any kind means the connection worked.
+        const message = body?.error || SESSION_REFUSED_MESSAGE;
+        if (body?.code === RATE_LIMIT_CODE) {
+          const delay = autoRetryDelayMs(body.retryAfterSeconds, autoRetriesRef.current);
+          dispatch({
+            type: "session-mint-failed",
+            refusal: "rate-limit",
+            message,
+            retryAt: delay === null ? null : Date.now() + delay,
+          });
+          if (delay !== null) {
+            autoRetryTimerRef.current = setTimeout(() => {
+              autoRetryTimerRef.current = null;
+              autoRetriesRef.current += 1;
+              connectRef.current({ ...opts, autoRetry: true });
+            }, delay);
+          }
+          // Said once when the wait starts and once when it gives up; the tab
+          // itself says it the whole time.
+          if (autoRetry && delay !== null) return;
+          if (autoRetry) {
+            toast.error("Still can't start this session", {
+              description: "It won't try again by itself. Press Try again in its tab when you're ready.",
+            });
+            return;
+          }
+        } else {
+          dispatch({
+            type: "session-mint-failed",
+            refusal: body?.code === CAP_REFUSAL_CODE ? "cap" : undefined,
+            cap: typeof body?.cap === "number" ? body.cap : undefined,
+            message,
+          });
+        }
         reportMintFailure(
           res.status,
           body,
@@ -3135,6 +3211,16 @@ export function useTerminalSession(
     fireLaunchDeepLink,
     openBrowserLeg,
   ]);
+  // The waiting tab uses whatever `connect` is when the wait is over, so a
+  // rename during the wait is carried.
+  useEffect(() => {
+    connectRef.current = (opts) => void connect(opts);
+  }, [connect]);
+
+  const stopWaiting = useCallback(() => {
+    clearAutoRetry();
+    dispatch({ type: "auto-retry-stopped" });
+  }, [clearAutoRetry]);
 
   // ── attach-existing (multi-session stage 4, D1/D2) ─────────────────────────
   // The popped-out window's whole entry point: no fetch, no deep link, no
@@ -3147,6 +3233,7 @@ export function useTerminalSession(
     (p: AttachExistingPair) => {
       recordSessionEvent(p.sessionId, "attach-existing", { viaReattachRoute: !!p.bridgeToken, hasBuffer: !!p.initialBuffer });
       const gen = (connectGenRef.current = claimConnectGeneration(connectGenRef.current));
+      gettingBackInRef.current = true;
       teardownSocket();
       clearHelperTimer();
       removeLaunchIframe();
@@ -3471,6 +3558,7 @@ export function useTerminalSession(
       // Claim a fresh connect generation, exactly as attachToExisting does, so a
       // newer connect()/reconnectNow() racing this one wins cleanly.
       const gen = (connectGenRef.current = claimConnectGeneration(connectGenRef.current));
+      gettingBackInRef.current = true;
       // Tear down first (mirrors attachToExisting): nulls the old socket's
       // handlers so a lingering, already-dead socket can't fire a late event
       // into this fresh attempt, and clears the reconnect timer/bookkeeping.
@@ -3563,6 +3651,36 @@ export function useTerminalSession(
     },
     [beginBrowserLaunch],
   );
+
+  // Card f33a3621: see `TerminalSessionActions.retryLaunch`. "Start again" on an
+  // ended session stays `beginBrowserLaunch`: that one is meant to be fresh.
+  const retryLaunch = useCallback(() => {
+    const setup = setupActionRef.current;
+    if (setup) {
+      requestExpand();
+      void connect({ autoLaunch: true, agent: setup.agent, setup: setup.action });
+      return;
+    }
+    // A session this tab started itself counts only once its program has shown
+    // something: before that there is nothing to go back to, and asking for a
+    // conversation would lose the starting task.
+    const own = ownConversationRef.current;
+    const gotGoing = !!own && ptyBytesSeenSidRef.current === own.sid;
+    const conversation = gettingBackInRef.current ? claudeSessionId : gotGoing ? own.id : null;
+    if (conversation || (gettingBackInRef.current && sessionCwd)) {
+      promptPartsRef.current = {
+        ...promptPartsRef.current,
+        // No conversation on record (an old session): the last one in its
+        // folder, as "Resume this conversation" does. Only when getting back
+        // into a session, never for a fresh tab.
+        resume: conversation ? undefined : true,
+        resumeId: conversation ?? undefined,
+        cwd: sessionCwd ?? undefined,
+        agent: sessionAgentRef.current ?? "claude",
+      };
+    }
+    beginBrowserLaunch();
+  }, [beginBrowserLaunch, claudeSessionId, connect, requestExpand, sessionCwd]);
 
   const endSession = useCallback(() => {
     dispatch({ type: "user-end" });
@@ -3860,6 +3978,8 @@ export function useTerminalSession(
       beginSetup,
       beginBrowserLaunch,
       launchFromBus,
+      retryLaunch,
+      stopWaiting,
       reconnectNow,
       reattachLiveSession,
       end: endSession,

@@ -130,6 +130,9 @@ export type TerminalErrorKind =
   | "relay-unreachable"
   | "session-mint-failed"
   | "cap-reached"
+  // Card f33a3621: too many started in the last few minutes. The tab waits
+  // and asks again by itself (see `retryAt`).
+  | "rate-limited"
   | "unknown"
   // Terminal P2 (E2EE) — see E2EE_CLOSE above. "e2ee-required" drives the
   // design's §3 fail-closed panel/dialog; "e2ee-verify-failed" drives §4's
@@ -199,6 +202,14 @@ export interface TerminalConnectionState {
    */
   refusalCap: number | null;
   /**
+   * Card f33a3621: the server's own reason for refusing to start a session, so
+   * the pane says what is really wrong. Null when the request never got an
+   * answer, which is the one case where the connection is the likely cause.
+   */
+  refusalMessage?: string | null;
+  /** When a `rate-limited` tab will ask again by itself (ms epoch). Null once it has stopped trying. */
+  retryAt?: number | null;
+  /**
    * Card 6b2cb8ac: extra detail for `endedReason` — the agent's exit code for
    * `agent-stopped-early` (from the bridge's `agent-stopped-early:<code>`
    * token), or `"old-helper"` when an old helper's bare `pty-exit` arrived
@@ -212,7 +223,14 @@ export interface TerminalConnectionState {
 export type TerminalEvent =
   | { type: "connect" }
   | { type: "session-created"; sessionId: string }
-  | { type: "session-mint-failed"; refusal?: "cap"; cap?: number }
+  | {
+      type: "session-mint-failed";
+      refusal?: "cap" | "rate-limit";
+      cap?: number;
+      message?: string;
+      retryAt?: number | null;
+    }
+  | { type: "auto-retry-stopped" }
   | { type: "relay-open" }
   | { type: "data" }
   | { type: "user-end" }
@@ -242,6 +260,8 @@ export const initialConnectionState: TerminalConnectionState = {
   closeCode: null,
   closeReason: null,
   refusalCap: null,
+  refusalMessage: null,
+  retryAt: null,
   endedDetail: null,
 };
 
@@ -465,6 +485,8 @@ export function terminalReducer(
         closeCode: null,
         closeReason: null,
         refusalCap: null,
+        refusalMessage: null,
+        retryAt: null,
         endedDetail: null,
       };
 
@@ -484,13 +506,23 @@ export function terminalReducer(
       return {
         ...state,
         status: "error",
-        errorKind: event.refusal === "cap" ? "cap-reached" : "session-mint-failed",
+        errorKind:
+          event.refusal === "cap"
+            ? "cap-reached"
+            : event.refusal === "rate-limit"
+              ? "rate-limited"
+              : "session-mint-failed",
         closeCode: null,
         closeReason: null,
         // Card 695c2c54: keep the server's own cap number alongside the
         // refusal so the pane can't disagree with the route that refused it.
         refusalCap: event.refusal === "cap" && typeof event.cap === "number" ? event.cap : null,
+        refusalMessage: event.message ?? null,
+        retryAt: event.refusal === "rate-limit" ? (event.retryAt ?? null) : null,
       };
+
+    case "auto-retry-stopped":
+      return state.errorKind === "rate-limited" ? { ...state, retryAt: null } : state;
 
     case "relay-open":
       // Relay reached; the bridge may not have attached yet → waiting-to-pair.

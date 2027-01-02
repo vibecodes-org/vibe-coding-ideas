@@ -51,6 +51,8 @@ function mockActions(): TerminalSessionActions {
     beginBrowserLaunch: vi.fn(),
     beginSetup: vi.fn(),
     launchFromBus: vi.fn(),
+    retryLaunch: vi.fn(),
+    stopWaiting: vi.fn(),
     reconnectNow: vi.fn(),
     reattachLiveSession: vi.fn(),
     end: vi.fn(),
@@ -551,7 +553,7 @@ describe("TerminalSessionView — same-owner takeover state", () => {
     renderErrorView();
 
     expect(screen.getByText("Couldn't verify this session")).toBeInTheDocument();
-    expect(screen.getByText("The session couldn't be verified. Launch again to start a fresh one.")).toBeInTheDocument();
+    expect(screen.getByText("The session couldn't be verified. Try again.")).toBeInTheDocument();
   });
 
   // Ghost-sessions fix C: a cap refusal (409 cap_exceeded) used to dispatch the

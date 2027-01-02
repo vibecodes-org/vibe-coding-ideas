@@ -10,6 +10,7 @@ import {
   capReachedToastCopy,
   capRefusalMessage,
   RATE_LIMIT_MESSAGE,
+  SAME_CONVERSATION_LIMIT_MESSAGE,
   CAP_REFUSAL_CODE,
   RATE_LIMIT_CODE,
   DAILY_RELAY_BUDGET_CODE,
@@ -118,12 +119,20 @@ describe("capRefusalMessage", () => {
 
 describe("rate-limit copy stays distinct from the cap refusal (binding note)", () => {
   it("never mentions ending a session", () => {
-    expect(RATE_LIMIT_MESSAGE.toLowerCase()).not.toContain("end");
-    expect(RATE_LIMIT_MESSAGE).toBe("You're starting terminals too fast — wait a moment and try again.");
+    for (const message of [RATE_LIMIT_MESSAGE, SAME_CONVERSATION_LIMIT_MESSAGE]) {
+      expect(message.toLowerCase()).not.toContain("end");
+    }
+    expect(RATE_LIMIT_MESSAGE).toBe(
+      "You've started a lot of new sessions in the last few minutes, so this one has to wait.",
+    );
+    expect(SAME_CONVERSATION_LIMIT_MESSAGE).toBe(
+      "This conversation has been reopened several times in the last few minutes, so it has to wait.",
+    );
   });
 
   it("is never misclassified as a cap refusal", () => {
     expect(isCapRefusalMessage(RATE_LIMIT_MESSAGE)).toBe(false);
+    expect(isCapRefusalMessage(SAME_CONVERSATION_LIMIT_MESSAGE)).toBe(false);
   });
 });
 

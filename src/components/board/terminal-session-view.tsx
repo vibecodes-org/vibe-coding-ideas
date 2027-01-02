@@ -86,7 +86,8 @@ import {
   type TerminalSessionDescriptor,
 } from "./use-terminal-session";
 import { paneAccessibleName, paneFocusWord } from "@/lib/terminal/split-view";
-import { capRefusalMessage } from "@/lib/terminal/session-cap";
+import { capRefusalMessage, RATE_LIMIT_MESSAGE } from "@/lib/terminal/session-cap";
+import { autoRetryLine } from "@/lib/terminal/rate-limit-wait";
 import {
   CAP_ROOM_NOW_LINE,
   SESSION_TAKEOVER_LINE,
@@ -790,6 +791,8 @@ export function TerminalSessionView({
     // "Resume" would just re-fire the identical refused mint. The cap
     // pane's own "View my sessions" button (below) is the correct action.
     state.errorKind !== "cap-reached" &&
+    // Same here, and "Try again" already asks for the same conversation.
+    state.errorKind !== "rate-limited" &&
     !!resumeCwd &&
     !!onResumeEndedSession;
   // Card f4be2981 stage 2: which panel this tab showed, and which buttons it
@@ -1282,6 +1285,8 @@ export function TerminalSessionView({
                 else void actions.connect({ autoLaunch: true, agent: launchAgent });
               }}
               onLaunchAgain={actions.beginBrowserLaunch}
+              onTryAgain={actions.retryLaunch}
+              onStopWaiting={actions.stopWaiting}
               onResume={handleResume}
               onCopyBridge={actions.copyBridgeCommand}
               onReconnectTakenOver={() => {
@@ -1428,6 +1433,10 @@ export function dockStatusMeta(
     case "integrity-failed":
       return { label: E2EE_COPY.integrity.pill, Icon: ShieldAlert, className: "border-amber-500/50 bg-amber-500/10 text-amber-400" };
     case "error":
+      // Card f33a3621: nothing is broken, the tab is only waiting its turn.
+      if (errorKind === "rate-limited") {
+        return { label: "Not started", Icon: Clock, className: "border-amber-500/50 bg-amber-500/10 text-amber-400" };
+      }
       return { label: errorKind === "owner-mismatch" ? "Owner mismatch" : "Error", Icon: CircleAlert, className: "border-rose-500/55 bg-rose-500/10 text-rose-400" };
     default:
       return { label: "Terminal · off", Icon: Circle, className: "border-zinc-700 bg-zinc-800/60 text-zinc-400" };
@@ -1470,6 +1479,8 @@ function StateOverlay({
   onShowEndedDetails,
   onRetry,
   onLaunchAgain,
+  onTryAgain,
+  onStopWaiting,
   onResume,
   onCopyBridge,
   onReconnectTakenOver,
@@ -1522,6 +1533,10 @@ function StateOverlay({
   onShowEndedDetails: () => void;
   onRetry: () => void;
   onLaunchAgain: () => void;
+  /** Card f33a3621: the error panel's Try again. Does the same thing again, unlike `onLaunchAgain`, which is a fresh session. */
+  onTryAgain: () => void;
+  /** Card f33a3621: stop a rate-limited tab from trying again by itself. */
+  onStopWaiting: () => void;
   onResume: () => void;
   onCopyBridge: () => void;
   onReconnectTakenOver: () => void;
@@ -1821,8 +1836,19 @@ function StateOverlay({
 
       {view === "error" && !takenOver && (
         <>
-          <CircleAlert className="h-7 w-7 text-rose-400" />
-          <div className="text-base font-semibold text-rose-400">{errorTitle(state)}</div>
+          {state.errorKind === "rate-limited" ? (
+            <Clock className="h-7 w-7 text-amber-400" />
+          ) : (
+            <CircleAlert className="h-7 w-7 text-rose-400" />
+          )}
+          <div
+            className={cn(
+              "text-base font-semibold",
+              state.errorKind === "rate-limited" ? "text-amber-400" : "text-rose-400",
+            )}
+          >
+            {errorTitle(state)}
+          </div>
           {(() => {
             const showCapList = state.errorKind === "cap-reached" && !!capList && capList.groups.length > 0;
             const message = errorMessage(state);
@@ -1831,6 +1857,7 @@ function StateOverlay({
                 <p className="max-w-md text-[13px] text-zinc-400">
                   {showCapList ? message.replace(" End one from My sessions.", "") : message}
                 </p>
+                {state.errorKind === "rate-limited" && <AutoRetryLine retryAt={state.retryAt ?? null} />}
                 {showCapList && capList && <CapSessionList capList={capList} />}
                 {state.errorKind === "cap-reached" && onCapExceeded && !showCapList && (
                   // Card 695c2c54: the pane's copy names the fix (end a session in
@@ -1869,10 +1896,19 @@ function StateOverlay({
                   ? "border-transparent bg-emerald-500 font-semibold text-emerald-950 hover:bg-emerald-400"
                   : "border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:bg-zinc-700"
               }
-              onClick={onLaunchAgain}
+              onClick={onTryAgain}
             >
               <RotateCw className="h-3.5 w-3.5" /> Try again
             </Button>
+          )}
+          {state.errorKind === "rate-limited" && state.retryAt != null && (
+            <button
+              type="button"
+              className="text-[11px] text-zinc-500 underline hover:text-zinc-300"
+              onClick={onStopWaiting}
+            >
+              Stop waiting
+            </button>
           )}
           {/* Card dccd6c95: the same tertiary escape hatch the ended/
               integrity-failed panels already have — see onBrowseSessions'
@@ -2182,6 +2218,8 @@ function errorTitle(state: TerminalConnectionState): string {
       return "Couldn't reach your machine";
     case "session-mint-failed":
       return "Couldn't start a session";
+    case "rate-limited":
+      return "This session hasn't started yet";
     case "cap-reached":
       // Ghost-sessions fix C: previously a cap refusal (409 cap_exceeded)
       // dispatched the same generic "session-mint-failed" as a network/relay
@@ -2191,6 +2229,17 @@ function errorTitle(state: TerminalConnectionState): string {
     default:
       return "Something went wrong";
   }
+}
+
+/** Card f33a3621: counts down to a rate-limited tab's next try, or says it has stopped. */
+function AutoRetryLine({ retryAt }: { retryAt: number | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (retryAt === null) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [retryAt]);
+  return <p className="max-w-md text-[13px] text-zinc-400">{autoRetryLine(retryAt, now)}</p>;
 }
 
 /** Card 1142: what the limit screen needs to list the running sessions. */
@@ -2230,7 +2279,7 @@ function errorMessage(state: TerminalConnectionState): string {
     case "owner-mismatch":
       return "For safety, a bridge only attaches to the person who launched it. Start your own bridge, or sign in as the owning account.";
     case "bad-token":
-      return "The session couldn't be verified. Launch again to start a fresh one.";
+      return "The session couldn't be verified. Try again.";
     case "duplicate":
       return "Another browser tab is already attached to this session. Close it, then launch again.";
     case "connect-timeout":
@@ -2238,7 +2287,10 @@ function errorMessage(state: TerminalConnectionState): string {
     case "relay-unreachable":
       return "We couldn't set up the secure link. Check your connection, then try again.";
     case "session-mint-failed":
-      return "The session request didn't go through. Check your connection and try again.";
+      // Card f33a3621: the connection is only to blame when nothing answered.
+      return state.refusalMessage || "The session request didn't go through. Check your connection and try again.";
+    case "rate-limited":
+      return state.refusalMessage || RATE_LIMIT_MESSAGE;
     case "cap-reached":
       // Reuses the mint route's own copy (session-cap.ts → capRefusalMessage)
       // so the cap number is single-sourced with the server-side enforcement

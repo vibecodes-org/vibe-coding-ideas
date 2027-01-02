@@ -26,7 +26,7 @@ const { NOW_ISO, IDEA_1, IDEA_OTHER, TASK_ID } = vi.hoisted(() => ({
 function makeChain(result: { data?: unknown; error?: unknown; count?: number | null } = { data: null, error: null }) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const chain: any = {};
-  const methods = ["select", "insert", "eq", "gte", "order", "limit", "maybeSingle"];
+  const methods = ["select", "insert", "eq", "in", "gte", "lt", "order", "limit", "maybeSingle"];
   for (const m of methods) chain[m] = vi.fn().mockReturnValue(chain);
   chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
     Promise.resolve(result).then(resolve, reject);
@@ -467,7 +467,7 @@ describe("POST /api/terminal/session — duplicate-conversation guard (card 0301
   });
 
   it("a fresh (non-resume) mint never runs the guard — a live row is irrelevant — and inserts claude_session_id null", async () => {
-    tableResults.terminal_sessions = { data: { sid: "live-1", idea_id: IDEA_1 }, error: null, count: 0 };
+    tableResults.terminal_sessions = { data: [{ sid: "live-1", idea_id: IDEA_1 }], error: null, count: 0 };
     const res = await POST(req({ ideaId: IDEA_1 }));
     expect(res.status).toBe(200);
     expect(insertSpy).toHaveBeenCalledWith(expect.objectContaining({ claude_session_id: null }));
