@@ -20,6 +20,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { logger } from "@/lib/logger";
 import { authorizeBridgeSession } from "@/lib/terminal/bridge-session-auth";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
+import { sessionGivenWork } from "@/lib/terminal/session-given-work";
 import { formatHandoverLine } from "@/lib/team-chat/handover-text";
 import { parsePictures } from "@/lib/team-chat/pictures";
 
@@ -103,10 +104,15 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Couldn't save the check-in" }, { status: 500 });
       }
       // Busy means a turn or a background helper is running, so the cards this session is working
-      // on are not stale. Never fails the check-in: the app's messages depend on it.
+      // on are not stale. But a tab also says busy just for being opened, so it only counts once
+      // the session has been given work. Never fails the check-in: the app's messages depend on it.
       if (input.state === "busy") {
-        const { error: touchError } = await service.rpc("touch_cards_for_busy_session", { p_sid: sid });
-        if (touchError) logger.error("Card sign of life not saved", { error: touchError.message });
+        const { givenWork, error: readError } = await sessionGivenWork(service, sid);
+        if (readError) logger.error("Card sign of life not checked", { error: readError });
+        if (givenWork) {
+          const { error: touchError } = await service.rpc("touch_cards_for_busy_session", { p_sid: sid });
+          if (touchError) logger.error("Card sign of life not saved", { error: touchError.message });
+        }
       }
       const { count } = await service
         .from("team_chat_handovers")

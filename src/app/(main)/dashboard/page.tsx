@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { requireAuth } from "@/lib/auth";
 import { getDueDateStatus } from "@/lib/utils";
-import { pickCurrentRunKey } from "@/lib/workflow-current-run";
 import { DEFAULT_PANEL_ORDER } from "@/lib/dashboard-order";
 import { StatsCards } from "@/components/dashboard/stats-cards";
 import { OnboardingWrapper } from "@/components/onboarding/onboarding-wrapper";
@@ -35,7 +34,8 @@ import { getActiveKitsWithSteps } from "@/actions/kits";
 import { fetchTaskLabelsByLabelIds } from "@/lib/board-refetch";
 import { fetchAllRows } from "@/lib/db-helpers";
 import { getAiAccess } from "@/actions/ai";
-import { getAgentStatus, type AgentWorkflowStep } from "@/lib/agent-status";
+import { getAgentStatus } from "@/lib/agent-status";
+import { fetchAgentSteps } from "@/lib/agent-steps";
 import { Button } from "@/components/ui/button";
 import type {
   IdeaWithAuthor,
@@ -206,7 +206,7 @@ export default async function DashboardPage() {
   ).then((r) => r);
 
   // Phase 2: Dependent queries
-  const [collabIdeasResult, taskLabelsResult, boardColumnsResult, boardTasksResult, botTasksResult, botActivityResult, botWorkflowStepsResult, displayedTaskCountsResult, activeDiscussionsResult] = await Promise.all([
+  const [collabIdeasResult, taskLabelsResult, boardColumnsResult, boardTasksResult, botTasksResult, botActivityResult, stepsByBot, displayedTaskCountsResult, activeDiscussionsResult] = await Promise.all([
     // Collaboration idea details — same column-scoped author join as "my ideas" above.
     collabIdeaIds.length > 0
       ? supabase
@@ -267,17 +267,9 @@ export default async function DashboardPage() {
           .order("created_at", { ascending: false })
           .limit(botUserIds.length * 3)
       : Promise.resolve({ data: [] }),
-    // Active workflow steps assigned to user's bots — drives the workflow-aware
-    // status on the My Agents panel. Only fetch steps in non-terminal states.
-    botUserIds.length > 0
-      ? supabase
-          .from("task_workflow_steps")
-          .select(
-            "id, title, status, started_at, completed_at, position, bot_id, run_id, task:board_tasks!task_workflow_steps_task_id_fkey(id, title, task_number, archived, idea_id, workflow_step_completed, workflow_step_total, last_activity_at, idea:ideas!board_tasks_idea_id_fkey(id, title), steps:task_workflow_steps!task_workflow_steps_task_id_fkey(run_id, created_at))"
-          )
-          .in("bot_id", botUserIds)
-          .in("status", ["pending", "in_progress", "failed", "awaiting_approval"])
-      : Promise.resolve({ data: [] }),
+    // Unfinished workflow steps assigned to user's bots — drives the workflow-aware
+    // status on the My Agents panel.
+    fetchAgentSteps(supabase, botUserIds),
     // Task counts for all user ideas (for IdeaCard badge) — covers displayed ideas
     allUserIdeaIds.length > 0
       ? fetchAllRows((from, to) =>
@@ -318,31 +310,8 @@ export default async function DashboardPage() {
   // Process bot dashboard data
   type BotTaskRow = { id: string; title: string; task_number: number; assignee_id: string; updated_at: string; column: { title: string; is_done_column: boolean }; idea: { id: string; title: string } };
   type BotActivityRow = { actor_id: string; action: string; created_at: string };
-  type BotWorkflowStepRow = {
-    id: string;
-    title: string;
-    status: "pending" | "in_progress" | "failed" | "awaiting_approval";
-    started_at: string | null;
-    completed_at: string | null;
-    position: number;
-    bot_id: string;
-    run_id: string | null;
-    task: {
-      id: string;
-      title: string;
-      archived: boolean;
-      task_number: number;
-      idea_id: string;
-      workflow_step_completed: number | null;
-      workflow_step_total: number | null;
-      last_activity_at: string | null;
-      idea: { id: string; title: string };
-      steps: Array<{ run_id: string | null; created_at: string }> | null;
-    } | null;
-  };
   const botTaskRows = (botTasksResult.data ?? []) as unknown as BotTaskRow[];
   const botActivityRows = (botActivityResult.data ?? []) as BotActivityRow[];
-  const botWorkflowStepRows = (botWorkflowStepsResult.data ?? []) as unknown as BotWorkflowStepRow[];
 
   // Find most recent non-done-column task per bot (used as the AC6 fallback —
   // shown only when the bot has no active workflow steps)
@@ -365,31 +334,6 @@ export default async function DashboardPage() {
         column: { title: t.column.title },
       });
     }
-  }
-
-  // Group workflow steps by bot_id, skipping steps on archived tasks
-  const stepsByBot = new Map<string, AgentWorkflowStep[]>();
-  for (const row of botWorkflowStepRows) {
-    if (!row.task || row.task.archived) continue;
-    // Skip steps left behind by an earlier run: only the card's live run counts.
-    if ((row.run_id ?? null) !== pickCurrentRunKey(row.task.steps ?? [])) continue;
-    const list = stepsByBot.get(row.bot_id) ?? [];
-    list.push({
-      stepId: row.id,
-      stepTitle: row.title,
-      status: row.status,
-      startedAt: row.started_at,
-      lastActivityAt: row.task.last_activity_at,
-      completedAt: row.completed_at,
-      position: row.position,
-      taskId: row.task.id,
-      taskTitle: row.task.task_number > 0 ? `#${row.task.task_number} ${row.task.title}` : row.task.title,
-      ideaId: row.task.idea.id,
-      ideaTitle: row.task.idea.title,
-      runStepsCompleted: row.task.workflow_step_completed ?? 0,
-      runStepsTotal: row.task.workflow_step_total ?? 0,
-    });
-    stepsByBot.set(row.bot_id, list);
   }
 
   // Find most recent activity per bot
