@@ -20,11 +20,19 @@ const FOLLOW_UP_DELAY_MS = 1500;
 const SELF_MUTATION_WINDOW_MS = 2500;
 const RECONNECT_DELAY_MS = 2000;
 const HEALTH_CHECK_INTERVAL_MS = 30_000;
+// A page older than this when it starts listening is a saved copy (Back and
+// Forward show one without asking the server), so the whole board is fetched.
+const OLD_COPY_MS = 60_000;
+// Allows for the site's clock and the database's clock differing slightly.
+const CLOCK_MARGIN_MS = 5_000;
+const FAILED_REFRESH_RETRY_MS = 10_000;
 
 interface BoardRealtimeProps {
   ideaId: string;
   /** Task IDs on this board — used to filter unscoped table events */
   taskIds: string[];
+  /** When the server started reading this page's cards (ms since 1970). */
+  renderedAt: number;
 }
 
 /** A field of the changed row (new row first, old row for deletes). */
@@ -34,7 +42,7 @@ function recordField(payload: RealtimePostgresChangesPayload<Record<string, unkn
   return n && key in n ? n[key] : o && key in o ? o[key] : undefined;
 }
 
-export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
+export function BoardRealtime({ ideaId, taskIds, renderedAt }: BoardRealtimeProps) {
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const followUpRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -42,6 +50,12 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
   const healthCheckRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const deferRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const followUpIdsRef = useRef<Set<string>>(new Set());
+  const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disposedRef = useRef(false);
+  const renderedAtRef = useRef(renderedAt);
+  useEffect(() => {
+    renderedAtRef.current = renderedAt;
+  }, [renderedAt]);
 
   // Memoize task ID set for O(1) lookups in realtime callbacks
   const taskIdSet = useMemo(() => new Set(taskIds), [taskIds]);
@@ -88,12 +102,30 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
     const ids = full ? undefined : [...pendingIdsRef.current];
     needFullRef.current = false;
     pendingIdsRef.current = new Set();
-    refreshBoard(ideaId, ids).catch((err) => {
-      logger.warn("Board refresh callback failed", {
-        ideaId,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
+    // A failed fetch (already logged) puts its cards back: no other event will
+    // mention them, so dropping them would leave the board wrong until a reload.
+    const putBack = () => {
+      if (disposedRef.current) return;
+      if (full) needFullRef.current = true;
+      for (const id of ids ?? []) pendingIdsRef.current.add(id);
+      if (retryRef.current) clearTimeout(retryRef.current);
+      retryRef.current = setTimeout(() => {
+        retryRef.current = null;
+        flushRef.current();
+      }, FAILED_REFRESH_RETRY_MS);
+    };
+    refreshBoard(ideaId, ids).then(
+      (ok) => {
+        if (ok === false) putBack();
+      },
+      (err) => {
+        logger.warn("Board refresh callback failed", {
+          ideaId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        putBack();
+      }
+    );
   }, [ideaId]);
   // (flushRef is declared above flush so flush can re-run itself after a deferral)
   useEffect(() => {
@@ -170,6 +202,7 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
   useEffect(() => {
     const supabase = createClient();
     let disposed = false;
+    disposedRef.current = false;
 
     function createChannel(): RealtimeChannel {
       return supabase
@@ -250,48 +283,76 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
         });
     }
 
-    function reconnect() {
-      if (disposed) return;
-      if (reconnectRef.current) clearTimeout(reconnectRef.current);
-      reconnectRef.current = setTimeout(() => {
+    // True from the moment the connection is lost until the board has caught up.
+    let missedChanges = false;
+    let listenedBefore = false;
+
+    // Live updates only carry what happens from now on. Ask which cards changed
+    // between the server reading this page and the connection being ready.
+    async function catchUpSincePageMade() {
+      const madeAt = renderedAtRef.current;
+      if (Date.now() - madeAt > OLD_COPY_MS) {
+        needFullRef.current = true;
+      } else {
+        const since = new Date(madeAt - CLOCK_MARGIN_MS).toISOString();
+        // Two times: activity on a card (a progress note, a running helper)
+        // deliberately leaves updated_at alone.
+        const { data, error } = await supabase
+          .from("board_tasks")
+          .select("id")
+          .eq("idea_id", ideaId)
+          .or(`updated_at.gte.${since},last_activity_at.gte.${since}`)
+          .limit(MAX_PER_CARD_REFETCH + 1);
         if (disposed) return;
-        logger.debug("Board realtime reconnecting", { ideaId });
-
-        // Clean up old channel
-        if (channelRef.current) {
-          channelRef.current.unsubscribe();
+        if (error) {
+          logger.warn("Board changes since load not read, reloading all cards", { ideaId, error: error.message });
+          needFullRef.current = true;
         }
+        for (const row of data ?? []) pendingIdsRef.current.add(row.id);
+      }
+      flushRef.current();
+    }
 
-        // Create fresh channel and subscribe
-        const newChannel = createChannel();
-        channelRef.current = newChannel;
-        newChannel.subscribe((status) => {
-          if (disposed) return;
-          if (status === "SUBSCRIBED") {
-            logger.debug("Board realtime reconnected", { ideaId });
-            // Refetch to catch any events missed during disconnect — a full
-            // board-refetch pulls the complete current state, so nothing is
-            // "missed" the way an incremental event stream could drop one.
+    function listen() {
+      const channel = createChannel();
+      channelRef.current = channel;
+      channel.subscribe((status) => {
+        if (disposed || channelRef.current !== channel) return;
+        if (status === "SUBSCRIBED") {
+          if (missedChanges) {
             needFullRef.current = true;
             flushRef.current();
-          } else if (status === "TIMED_OUT" || status === "CHANNEL_ERROR") {
-            logger.warn("Board realtime reconnect failed, retrying", { ideaId, status });
-            reconnect();
+          } else if (!listenedBefore) {
+            void catchUpSincePageMade();
           }
-        });
+          missedChanges = false;
+          listenedBefore = true;
+          return;
+        }
+        missedChanges = true;
+        logger.warn("Board realtime connection lost", { ideaId, status });
+        // The live-update client joins again by itself after an error or a
+        // timeout, and reports SUBSCRIBED here. Replacing the channel meanwhile
+        // would cut off the repaired one. It never rejoins a closed channel.
+        if (status === "CLOSED") replaceChannel();
+      });
+    }
+
+    function replaceChannel() {
+      if (disposed || reconnectRef.current) return;
+      reconnectRef.current = setTimeout(async () => {
+        const old = channelRef.current;
+        channelRef.current = null;
+        missedChanges = true;
+        // Wait for the old one to go: asking for the same name before then hands
+        // back the channel that is closing, which hears nothing.
+        await old?.unsubscribe();
+        reconnectRef.current = null;
+        if (!disposed) listen();
       }, RECONNECT_DELAY_MS);
     }
 
-    // Initial subscription
-    const channel = createChannel();
-    channelRef.current = channel;
-    channel.subscribe((status) => {
-      if (disposed) return;
-      if (status === "TIMED_OUT" || status === "CHANNEL_ERROR") {
-        logger.warn("Board realtime subscription failed", { ideaId, status });
-        reconnect();
-      }
-    });
+    listen();
 
     // Periodic health check — detect silently dead channels
     healthCheckRef.current = setInterval(() => {
@@ -302,18 +363,22 @@ export function BoardRealtime({ ideaId, taskIds }: BoardRealtimeProps) {
       const state = ch.state;
       if (state === "closed" || state === "errored") {
         logger.warn("Board realtime channel dead, reconnecting", { ideaId, state });
-        reconnect();
+        replaceChannel();
       }
     }, HEALTH_CHECK_INTERVAL_MS);
 
     return () => {
       disposed = true;
+      disposedRef.current = true;
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
       if (followUpRef.current) clearTimeout(followUpRef.current);
       if (deferRef.current) clearTimeout(deferRef.current);
       if (reconnectRef.current) clearTimeout(reconnectRef.current);
       if (healthCheckRef.current) clearInterval(healthCheckRef.current);
-      channel.unsubscribe();
+      reconnectRef.current = null;
+      if (retryRef.current) clearTimeout(retryRef.current);
+      channelRef.current?.unsubscribe();
+      channelRef.current = null;
     };
   }, [ideaId, queueFull, handleTaskChange, handleStepChange, handleTaskLabelChange]);
 

@@ -174,6 +174,45 @@ export function composeSuggestionsByTask(
   return suggestionsByTask;
 }
 
+/**
+ * A short text that differs when anything a card shows has changed. KanbanBoard swaps its
+ * cards for freshly fetched ones only when this differs.
+ *
+ * workflow_active_step_title and workflow_active_agent_name are left out on purpose: they are
+ * rewritten on every step change, which the counts already show, and the card reads them off
+ * the task, so they arrive with the next swap.
+ */
+export function boardContentKey(columns: BoardColumnWithTasks[]): string {
+  return JSON.stringify(
+    columns.map((c) => [
+      c.id,
+      c.position,
+      c.is_done_column,
+      c.tasks.map((t) => [
+        t.id,
+        t.labels.map((l) => l.id).sort(),
+        t.due_date,
+        t.workflow_step_total,
+        t.workflow_step_completed,
+        t.workflow_step_in_progress,
+        t.workflow_step_failed,
+        t.workflow_step_awaiting_approval,
+        t.assignee_id,
+        t.title,
+        t.description,
+        t.archived,
+        t.attachment_count,
+        t.comment_count,
+        t.cover_image_path,
+        // "working" and "stale" are worked out from these three times.
+        t.last_activity_at,
+        t.workflow_step_started_at,
+        t.working_started_at,
+      ]),
+    ])
+  );
+}
+
 export interface BoardRefreshData {
   columns: BoardColumnWithTasks[];
   suggestionsByTask: Record<string, BoardSuggestionIndicator>;

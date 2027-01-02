@@ -36,12 +36,14 @@ const COLUMNS =
  * Nearly all unfinished steps are waiting ones (thousands on a busy account, 60 under way), and the
  * database silently stops at 1,000 rows. So the steps under way are read first, all of them, and
  * waiting steps only for the agents that have nothing under way, the only ones that show them.
+ * `failed` says a read went wrong (already logged) and the steps are incomplete.
  */
 export async function fetchAgentSteps(
   supabase: SupabaseClient<Database>,
   botIds: string[]
-): Promise<Map<string, AgentWorkflowStep[]>> {
+): Promise<{ steps: Map<string, AgentWorkflowStep[]>; failed: boolean }> {
   const byBot = new Map<string, AgentWorkflowStep[]>();
+  let failed = false;
 
   async function load(ids: string[], statuses: AgentWorkflowStep["status"][]) {
     if (ids.length === 0) return;
@@ -55,7 +57,10 @@ export async function fetchAgentSteps(
         .order("id")
         .range(from, to)
     );
-    if (error) logger.error("Agent list steps not loaded", { statuses, error: error.message });
+    if (error) {
+      failed = true;
+      logger.error("Agent list steps not loaded", { statuses, error: error.message });
+    }
     for (const row of (data ?? []) as unknown as StepRow[]) {
       // Skip steps left behind by an earlier run: only the card's live run counts.
       if ((row.run_id ?? null) !== pickCurrentRunKey(row.task.steps ?? [])) continue;
@@ -81,5 +86,5 @@ export async function fetchAgentSteps(
 
   await load(botIds, ["in_progress", "failed", "awaiting_approval"]);
   await load(botIds.filter((id) => !byBot.has(id)), ["pending"]);
-  return byBot;
+  return { steps: byBot, failed };
 }

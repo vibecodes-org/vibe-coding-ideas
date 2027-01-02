@@ -20,7 +20,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { logger } from "@/lib/logger";
 import { authorizeBridgeSession } from "@/lib/terminal/bridge-session-auth";
 import { helperCanTakeChatHandover } from "@/lib/terminal/helper-version";
-import { sessionGivenWork } from "@/lib/terminal/session-given-work";
+import { recordPersonGaveWork, sessionGivenWork } from "@/lib/terminal/session-given-work";
 import { formatHandoverLine } from "@/lib/team-chat/handover-text";
 import { parsePictures } from "@/lib/team-chat/pictures";
 
@@ -107,7 +107,7 @@ export async function POST(req: Request) {
       // on are not stale. But a tab also says busy just for being opened, so it only counts once
       // the session has been given work. Never fails the check-in: the app's messages depend on it.
       if (input.state === "busy") {
-        const { givenWork, error: readError } = await sessionGivenWork(service, sid);
+        const { givenWork, error: readError } = await sessionGivenWork(service, sid, auth.openedAtMs);
         if (readError) logger.error("Card sign of life not checked", { error: readError });
         if (givenWork) {
           const { error: touchError } = await service.rpc("touch_cards_for_busy_session", { p_sid: sid });
@@ -195,7 +195,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, state });
     }
 
-    // ownerSpoke. The person typed into this session, so a message handed to it, or to an earlier session
+    // ownerSpoke. Typing a prompt is giving the session work. Never fails the request: approvals depend on what follows.
+    const { error: workError } = await recordPersonGaveWork(service, { sid, userId: ownerId, openedAtMs: auth.openedAtMs });
+    if (workError) logger.error("Work given not recorded", { error: workError });
+
+    // The person typed into this session, so a message handed to it, or to an earlier session
     // of the SAME conversation (this one was resumed from it), is no longer waiting for them. Same owner,
     // project and tool, and only with a real (non-empty) conversation id: never matched on empty.
     let sids = [sid];

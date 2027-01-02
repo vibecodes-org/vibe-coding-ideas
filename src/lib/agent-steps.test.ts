@@ -44,7 +44,7 @@ const working = (n: number, lastActivity: string, over: Record<string, unknown> 
   row(n, { status: "in_progress", started_at: "2027-01-01T00:00:00Z", ...over }, { last_activity_at: lastActivity });
 const load = (rows: Record<string, unknown>[]) => cappedSupabase({ task_workflow_steps: rows });
 const shown = async (rows: Record<string, unknown>[], bot = "lens") => {
-  const steps = await fetchAgentSteps(load(rows).client, ["lens", "atlas"]);
+  const { steps } = await fetchAgentSteps(load(rows).client, ["lens", "atlas"]);
   return getAgentStatus(steps.get(bot) ?? [], null, NOW);
 };
 
@@ -68,7 +68,7 @@ describe("fetchAgentSteps", () => {
     const waiting = Array.from({ length: 3000 }, (_, i) => row(i + 1000));
     const archived = Array.from({ length: 2000 }, (_, i) => row(i + 5000, { bot_id: "atlas" }, { archived: true }));
     const db = load([...waiting, ...archived, working(1202, "2027-01-02T11:55:00Z"), row(7, { bot_id: "atlas" })]);
-    const steps = await fetchAgentSteps(db.client, ["lens", "atlas"]);
+    const { steps } = await fetchAgentSteps(db.client, ["lens", "atlas"]);
     expect(steps.get("lens")).toHaveLength(1);
     expect(steps.get("atlas")).toHaveLength(1);
     expect(db.requests).toHaveLength(2);
@@ -91,12 +91,12 @@ describe("fetchAgentSteps", () => {
 
   it("asks nothing when there are no agents, and logs a failed read", async () => {
     const db = load([]);
-    expect((await fetchAgentSteps(db.client, [])).size).toBe(0);
+    expect((await fetchAgentSteps(db.client, [])).steps.size).toBe(0);
     expect(db.requests).toHaveLength(0);
 
     const broken = { from: () => broken, select: () => broken, in: () => broken, eq: () => broken, order: () => broken,
       range: () => Promise.resolve({ data: null, error: { message: "boom" } }) };
-    await fetchAgentSteps(broken as never, ["lens"]);
+    expect((await fetchAgentSteps(broken as never, ["lens"])).failed).toBe(true);
     expect(JSON.stringify(logs.error)).toContain("boom");
   });
 });

@@ -59,6 +59,7 @@ import { registerBoardRefresh, refreshBoard } from "./board-refresh-registry";
 import {
   fetchBoardRefreshData,
   fetchBoardTaskRows,
+  boardContentKey,
   fetchArchivedTasks,
   patchBoardColumns,
   patchArchivedTasks,
@@ -526,40 +527,7 @@ export function KanbanBoard({
   }, [isDragging]);
 
   // Update columns when server data changes (via realtime refresh).
-  // workflow_active_step_title / workflow_active_agent_name are intentionally
-  // omitted: they get rewritten on every step transition
-  // (which doesn't change counts). The count fields above already capture
-  // every meaningful step transition, and the card reads the title/agent strings
-  // off the task prop directly — so they sync on the next count change without
-  // needing to drive a wholesale columns swap of their own.
-  const serverKey = useMemo(
-    () =>
-      JSON.stringify(
-        serverColumns.map((c) => [
-          c.id,
-          c.position,
-          c.is_done_column,
-          c.tasks.map((t) => [
-            t.id,
-            t.labels.map((l) => l.id).sort(),
-            t.due_date,
-            t.workflow_step_total,
-            t.workflow_step_completed,
-            t.workflow_step_in_progress,
-            t.workflow_step_failed,
-            t.workflow_step_awaiting_approval,
-            t.assignee_id,
-            t.title,
-            t.description,
-            t.archived,
-            t.attachment_count,
-            t.comment_count,
-            t.cover_image_path,
-          ]),
-        ])
-      ),
-    [serverColumns]
-  );
+  const serverKey = useMemo(() => boardContentKey(serverColumns), [serverColumns]);
   const [lastServerKey, setLastServerKey] = useState(serverKey);
   // Keep refs for deferred sync callback
   const serverColumnsRef = useRef(serverColumns);
@@ -698,17 +666,17 @@ export function KanbanBoard({
       if (changedIds && changedIds.length > 0 && changedIds.length <= MAX_PER_CARD_REFETCH) {
         // Only the cards that changed: a few KB instead of the whole board.
         const patch = await fetchBoardTaskRows(supabase, ideaId, changedIds, freshCoverPaths());
-        if (!patch) return; // query failed — already logged; keep last-known-good board
+        if (!patch) return false; // query failed — already logged; keep last-known-good board
         setServerColumns((prev) => patchBoardColumns(prev, patch.rows, patch.missingIds));
         setSuggestionsByTask((prev) => mergeSuggestionsForTasks(prev, changedIds, patch.suggestionsByTask));
         noteCoverUrls(patch.coverImageUrls);
         if (patch.archivedCount !== null) setArchivedCount(patch.archivedCount);
         setArchivedTasks((prev) => (prev ? patchArchivedTasks(prev, patch.rows, patch.missingIds) : prev));
         patchLinkedTask(patch.rows, patch.missingIds);
-        return;
+        return true;
       }
       const data = await fetchBoardRefreshData(supabase, ideaId, freshCoverPaths());
-      if (!data) return; // query failed — already logged; keep last-known-good board
+      if (!data) return false; // query failed — already logged; keep last-known-good board
       setServerColumns(data.columns);
       setSuggestionsByTask(data.suggestionsByTask);
       setBoardLabels(data.boardLabels);
@@ -726,6 +694,7 @@ export function KanbanBoard({
         const own = await fetchBoardTaskRows(supabase, ideaId, [linkedId], freshCoverPaths());
         if (own) patchLinkedTask(own.rows, own.missingIds);
       }
+      return true;
     },
     [ideaId, freshCoverPaths, noteCoverUrls, loadArchived, patchLinkedTask]
   );

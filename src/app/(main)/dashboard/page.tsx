@@ -36,13 +36,13 @@ import { fetchAllRows } from "@/lib/db-helpers";
 import { getAiAccess } from "@/actions/ai";
 import { getAgentStatus } from "@/lib/agent-status";
 import { fetchAgentSteps } from "@/lib/agent-steps";
+import { fetchAssignedTasks, pickAssignedTasks, toFallbackTask } from "@/lib/agent-statuses";
 import { Button } from "@/components/ui/button";
 import type {
   IdeaWithAuthor,
   NotificationWithDetails,
   DashboardTask,
   DashboardBot,
-  DashboardBotTask,
   DashboardBotActivity,
   BoardLabel,
   BotProfile,
@@ -55,6 +55,9 @@ export const metadata: Metadata = {
 
 export default async function DashboardPage() {
   const { user, supabase } = await requireAuth();
+  // Taken before anything is read, so the agent list knows how old it is when you come back to it.
+  // eslint-disable-next-line react-hooks/purity -- async Server Component: one-time render-time timestamp, not client render state
+  const renderedAt = Date.now();
 
   // Phase 1: Independent queries
   const [
@@ -206,7 +209,7 @@ export default async function DashboardPage() {
   ).then((r) => r);
 
   // Phase 2: Dependent queries
-  const [collabIdeasResult, taskLabelsResult, boardColumnsResult, boardTasksResult, botTasksResult, botActivityResult, stepsByBot, displayedTaskCountsResult, activeDiscussionsResult] = await Promise.all([
+  const [collabIdeasResult, taskLabelsResult, boardColumnsResult, boardTasksResult, botTasksResult, botActivityResult, agentSteps, displayedTaskCountsResult, activeDiscussionsResult] = await Promise.all([
     // Collaboration idea details — same column-scoped author join as "my ideas" above.
     collabIdeaIds.length > 0
       ? supabase
@@ -248,16 +251,7 @@ export default async function DashboardPage() {
         )
       : Promise.resolve({ data: [] }),
     // Tasks assigned to bots (non-archived, with column + idea info)
-    botUserIds.length > 0
-      ? supabase
-          .from("board_tasks")
-          .select(
-            "id, title, task_number, assignee_id, updated_at, column:board_columns!board_tasks_column_id_fkey(title, is_done_column), idea:ideas!board_tasks_idea_id_fkey(id, title)"
-          )
-          .in("assignee_id", botUserIds)
-          .eq("archived", false)
-          .order("updated_at", { ascending: false })
-      : Promise.resolve({ data: [] }),
+    botUserIds.length > 0 ? fetchAssignedTasks(supabase, botUserIds) : Promise.resolve({ rows: [], failed: false }),
     // Recent activity by bots
     botUserIds.length > 0
       ? supabase
@@ -308,33 +302,11 @@ export default async function DashboardPage() {
   }));
 
   // Process bot dashboard data
-  type BotTaskRow = { id: string; title: string; task_number: number; assignee_id: string; updated_at: string; column: { title: string; is_done_column: boolean }; idea: { id: string; title: string } };
   type BotActivityRow = { actor_id: string; action: string; created_at: string };
-  const botTaskRows = (botTasksResult.data ?? []) as unknown as BotTaskRow[];
   const botActivityRows = (botActivityResult.data ?? []) as BotActivityRow[];
 
-  // Find most recent non-done-column task per bot (used as the AC6 fallback —
-  // shown only when the bot has no active workflow steps)
-  const botFallbackTask = new Map<string, { taskId: string; taskTitle: string; ideaId: string; ideaTitle: string; columnTitle: string }>();
-  const botCurrentTask = new Map<string, DashboardBotTask>();
-  for (const t of botTaskRows) {
-    if (t.column.is_done_column) continue;
-    if (!botFallbackTask.has(t.assignee_id)) {
-      botFallbackTask.set(t.assignee_id, {
-        taskId: t.id,
-        taskTitle: t.task_number > 0 ? `#${t.task_number} ${t.title}` : t.title,
-        ideaId: t.idea.id,
-        ideaTitle: t.idea.title,
-        columnTitle: t.column.title,
-      });
-      botCurrentTask.set(t.assignee_id, {
-        id: t.id,
-        title: t.title,
-        idea: t.idea,
-        column: { title: t.column.title },
-      });
-    }
-  }
+  // Most recent unfinished card per agent: shown only when it has no active workflow steps
+  const botCurrentTask = pickAssignedTasks(botTasksResult.rows);
 
   // Find most recent activity per bot
   const botLastActivity = new Map<string, DashboardBotActivity>();
@@ -359,12 +331,13 @@ export default async function DashboardPage() {
         ? now - new Date(lastActivity.created_at).getTime()
         : Infinity;
       const currentStatus = getAgentStatus(
-        stepsByBot.get(bot.id) ?? [],
-        botFallbackTask.get(bot.id) ?? null,
+        agentSteps.steps.get(bot.id) ?? [],
+        toFallbackTask(botCurrentTask.get(bot.id)),
       );
+      const task = botCurrentTask.get(bot.id);
       return {
         ...bot,
-        currentTask: botCurrentTask.get(bot.id) ?? null,
+        currentTask: task ? { id: task.id, title: task.title, idea: task.idea, column: { title: task.column.title } } : null,
         lastActivity,
         isActiveMcpBot: lastActivityAge < MCP_ACTIVE_THRESHOLD_MS,
         currentStatus,
@@ -728,7 +701,7 @@ export default async function DashboardPage() {
         </Link>
       }
     >
-      <MyBots bots={dashboardBots} />
+      <MyBots bots={dashboardBots} renderedAt={renderedAt} />
     </CollapsibleSection>
   );
 

@@ -173,24 +173,46 @@ describe("session/chat", () => {
 
   // Card 1202: a helper can work for hours without touching the board. The check-in of the
   // session it runs in is what keeps its card from being called stale.
-  // `lines` are the session record's lines as the Mac app really wrote them (live, 2 Jan 2027).
-  const busyCheck = async (lines: { event: string; source?: string; sid?: string }[]) => {
-    setup();
+  // `lines` are the session record's lines as the Mac app really wrote them (live, Dec 2026 to 2 Jan
+  // 2027), each `ago` seconds before the check-in. The session was opened `openedAgo` seconds before it.
+  type Line = { event: string; source?: string; sid?: string; detail?: Record<string, unknown>; ago?: number };
+  const record = (lines: Line[], insertError: string | null = null) => {
+    const rows = lines.map((l, i) => ({ source: "bridge", sid: SID, detail: {}, ...l, at: new Date(Date.now() - (l.ago ?? 60 - i) * 1000).toISOString() }));
     state.tables.terminal_session_events = (c) => {
-      const f = (op: string, col: string) => (c.filters.find(([o, a]) => o === op && (a as unknown[])[0] === col)?.[1] as unknown[])?.[1];
-      return {
-        data: lines
-          .map((l, i) => ({ id: i, source: "bridge", sid: SID, ...l }))
-          .filter((l) => l.sid === f("eq", "sid") && l.source === f("eq", "source") && (f("in", "event") as string[]).includes(l.event)),
-      };
+      if (c.op === "insert") {
+        if (!insertError) rows.push(c.payload as (typeof rows)[number]);
+        return { error: insertError ? { message: insertError } : null };
+      }
+      // Applies whatever filters the code asked for, as the database would.
+      const keeps = (l: Record<string, unknown>) =>
+        c.filters.every(([op, args]) => {
+          const [col, want] = [args].flat(1) as [string, unknown];
+          if (op === "eq") return l[col] === want;
+          if (op === "in") return (want as unknown[]).includes(l[col]);
+          return op !== "gte" || String(l[col]) >= String(want);
+        });
+      return { data: rows.filter(keeps).sort((a, b) => (a.at < b.at ? 1 : -1)) };
     };
-    const res = await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.23", machine: "Mac", conversationId: null, state: "busy" }));
+    return rows;
+  };
+  const openedToken = async (openedAgo: number) =>
+    (await mintSessionTokens({ sub: OWNER, idea: IDEA, sid: SID, secret: SECRET, now: Math.floor(Date.now() / 1000) - openedAgo })).bridge;
+  const checkBusy = async (openedAgo: number) => {
+    const res = await POST(req({ action: "check", sid: SID, token: await openedToken(openedAgo), appVersion: "0.4.23", machine: "Mac", conversationId: null, state: "busy" }));
     expect(res.status).toBe(200);
     return lastFake.rpcCalls;
+  };
+  const busyCheck = async (lines: Line[], openedAgo = 65) => {
+    setup();
+    record(lines);
+    return checkBusy(openedAgo);
   };
   const TOUCHED = [{ name: "touch_cards_for_busy_session", args: { p_sid: SID } }];
   // What a reopened tab has written by the time it first checks in, about 3 seconds after opening.
   const REOPENED = [{ event: "bridge.bridge-started" }, { event: "bridge.peer-message-hooks-listening" }, { event: "bridge.spawning-pty" }, { event: "bridge.relay-confirmed-attach" }];
+  const firstReport = (event: string) => ({ event: "bridge.peer-message-hooks-reporting", detail: { level: "info", event } });
+  const PROMPT = firstReport("UserPromptSubmit");
+  const NOTICE = firstReport("Notification");
 
   it("opening or reopening a tab is not a sign of life, though the app says busy", async () => {
     expect(await busyCheck(REOPENED)).toEqual([]);
@@ -200,17 +222,56 @@ describe("session/chat", () => {
     expect(await busyCheck([...REOPENED, { event: "bridge.main-window-usage-sent" }, { event: "bridge.wake-detected-checking-the-relay-link" }])).toEqual([]);
   });
 
-  it("another session's work, or a line the browser sent, doesn't count for this one", async () => {
-    const event = "bridge.peer-message-hooks-reporting";
-    expect(await busyCheck([...REOPENED, { event, sid: HID }, { event, source: "browser" }])).toEqual([]);
+  it("nor is a tab whose agent has only said that it is idle or needs permission", async () => {
+    expect(await busyCheck([...REOPENED, NOTICE])).toEqual([]);
   });
 
-  it.each([
-    ["once the reopened tab is given a prompt", [...REOPENED, { event: "bridge.peer-message-hooks-reporting" }]],
+  it("another session's work, or a line the browser sent, doesn't count for this one", async () => {
+    expect(await busyCheck([...REOPENED, { ...PROMPT, sid: HID }, { ...PROMPT, source: "browser" }])).toEqual([]);
+  });
+
+  it("work done before the same session was opened again doesn't count", async () => {
+    const before = [{ event: "bridge.bridge-started", ago: 40_000 }, { ...PROMPT, ago: 39_980 }];
+    expect(await busyCheck([...before, ...REOPENED])).toEqual([]);
+    // Its first check-in, sent before its own opening line has reached the record.
+    expect(await busyCheck(before, 5)).toEqual([]);
+  });
+
+  it.each<[string, Line[]]>([
+    ["once the reopened tab is given a prompt", [...REOPENED, PROMPT]],
     ["once the person types, in a project whose agent can't report prompts", [...REOPENED, { event: "bridge.no-hook-has-ever-arrived-counting-the-person-s-typ" }]],
-    ["for a new session, which starts on its card straight away", [{ event: "bridge.project-folder-ready" }, ...REOPENED]],
+    ["for a new session, which starts on its card straight away", [{ event: "bridge.bridge-started" }, { event: "bridge.project-folder-ready" }]],
+    ["once a team chat message is typed in, in a project whose agent can't report prompts", [...REOPENED, { event: "bridge.chat-message-handled", detail: { level: "info", result: "unsure", status: 200 } }]],
   ])("a busy check-in counts as a sign of life %s", async (_when, lines) => {
     expect(await busyCheck(lines)).toEqual(TOUCHED);
+  });
+
+  it.each(["not_typed", "refused"])("a team chat message that was not delivered (%s) doesn't count", async (result) => {
+    expect(await busyCheck([...REOPENED, { event: "bridge.chat-message-handled", detail: { level: "info", result, status: 200 } }])).toEqual([]);
+  });
+
+  it("a tab that first said it was idle counts once the person types a prompt", async () => {
+    setup();
+    const rows = record([...REOPENED, NOTICE]);
+    expect(await checkBusy(65)).toEqual([]);
+    expect((await POST(req({ action: "ownerSpoke", sid: SID, token: await openedToken(65) }))).status).toBe(200);
+    expect(rows.at(-1)).toMatchObject({ user_id: OWNER, sid: SID, source: "server", event: "server.person-gave-work" });
+    expect(await checkBusy(65)).toEqual(TOUCHED);
+  });
+
+  it("a typed prompt adds nothing to the record of a session already known to have work", async () => {
+    setup();
+    const rows = record([...REOPENED, PROMPT]);
+    await POST(req({ action: "ownerSpoke", sid: SID, token: await openedToken(65) }));
+    expect(rows).toHaveLength(REOPENED.length + 1);
+  });
+
+  it("a typed prompt that can't be recorded is logged, and approvals still hear that the person spoke", async () => {
+    setup();
+    record([...REOPENED, NOTICE], "record down");
+    expect((await POST(req({ action: "ownerSpoke", sid: SID, token: await openedToken(65) }))).status).toBe(200);
+    expect(JSON.stringify(logs.calls)).toContain("record down");
+    expect(lastFake.writesTo("team_chat_handovers", "update")).toHaveLength(1);
   });
 
   it("when the session record can't be read, nothing counts, it is logged, and the check-in still works", async () => {
@@ -232,7 +293,7 @@ describe("session/chat", () => {
 
   it("a sign of life that can't be saved is logged and does not break the check-in", async () => {
     setup();
-    state.tables.terminal_session_events = () => ({ data: [{ id: 1 }] });
+    record([...REOPENED, PROMPT]);
     state.rpc = () => ({ data: null, error: { message: "boom" } });
     const res = await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.22", machine: "Mac", conversationId: null, state: "busy" }));
     expect(res.status).toBe(200);

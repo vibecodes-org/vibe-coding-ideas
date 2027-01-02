@@ -4,6 +4,10 @@
     { "type": "fix", "description": "A card used to say \"stale\" two hours after its step started, even while an agent was still busy on it. It now shows as working, with the time so far, for example \"Build · working 21h\"." },
     { "type": "improvement", "description": "\"Stale\" now means no sign of life for two hours: no comments, no saved write-up, and nothing running on it in an open terminal session. The time shown counts from the last activity. An open terminal sitting idle does not count. The dashboard's agent list and the board view in Claude chats follow the same rule." },
     { "type": "fix", "description": "Opening or reopening a terminal session no longer makes a stale card look as if it is being worked on. It counts once the session has been given something to do." },
-    { "type": "fix", "description": "When an agent has several cards at the same stage, the dashboard's agent list now shows the one it was active on most recently. With a lot of unfinished work it could show an older one." }
+    { "type": "fix", "description": "When an agent has several cards at the same stage, the dashboard's agent list now shows the one it was active on most recently. With a lot of unfinished work it could show an older one." },
+    { "type": "fix", "description": "A board you left open no longer misses a change after its live connection was restarted, and the Back button no longer shows old \"working\" or \"failed\" labels. The board catches up by itself, without reloading the page." },
+    { "type": "fix", "description": "The dashboard's agent list now catches up when you come back to it. Before, it kept showing what each agent was doing when the page was first opened." },
+    { "type": "improvement", "description": "The dashboard's agent list shows what an agent is working on now ahead of its old failed cards. The order is: working, needs approval, stale, failed, then what is up next." },
+    { "type": "fix", "description": "Reopening a terminal session that was used earlier no longer makes its card look busy until you give it something new to do. Work you hand over through team chat now counts." }
   ]
 }

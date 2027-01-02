@@ -25,7 +25,13 @@ export interface BridgeSessionRow {
 }
 
 export type BridgeSessionAuth =
-  | { ok: true; row: BridgeSessionRow | null; live: boolean }
+  | {
+      ok: true;
+      row: BridgeSessionRow | null;
+      live: boolean;
+      /** When this running copy of the session was let in: the app mints a token each time one is opened. */
+      openedAtMs: number;
+    }
   | { ok: false; status: 401 | 500; reason: string };
 
 export async function authorizeBridgeSession(
@@ -51,5 +57,5 @@ export async function authorizeBridgeSession(
   if (row && auth.sub !== row.user_id) return { ok: false, status: 401, reason: "owner-mismatch" };
 
   const live = !!row && row.status === "active" && !isSessionExpired(row.expires_at);
-  return { ok: true, row: row ?? null, live };
+  return { ok: true, row: row ?? null, live, openedAtMs: auth.claims.iat * 1000 };
 }

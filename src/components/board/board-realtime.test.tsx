@@ -79,7 +79,7 @@ describe("BoardRealtime", () => {
   });
 
   it("subscribes to 6 tables (not 7 — comments and attachments removed)", () => {
-    render(<BoardRealtime ideaId="idea-1" taskIds={["task-1", "task-2"]} />);
+    render(<BoardRealtime ideaId="idea-1" taskIds={["task-1", "task-2"]} renderedAt={Date.now()} />);
 
     const tables = subscriptions.map((s) => s.table);
     expect(tables).toContain("board_columns");
@@ -94,7 +94,7 @@ describe("BoardRealtime", () => {
   });
 
   it("does not count the non-postgres 'system' channel-error handler as a table subscription", () => {
-    render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+    render(<BoardRealtime ideaId="idea-1" taskIds={[]} renderedAt={Date.now()} />);
 
     // board-realtime also registers a `.on("system", …)` channel-error logger.
     // It must NOT be treated as a table subscription (it has no table/filter).
@@ -106,7 +106,7 @@ describe("BoardRealtime", () => {
   });
 
   it("filters board_task_labels by task_id — ignores events from other boards", () => {
-    render(<BoardRealtime ideaId="idea-1" taskIds={["task-1", "task-2"]} />);
+    render(<BoardRealtime ideaId="idea-1" taskIds={["task-1", "task-2"]} renderedAt={Date.now()} />);
 
     const labelSub = subscriptions.find((s) => s.table === "board_task_labels");
     expect(labelSub).toBeDefined();
@@ -142,7 +142,7 @@ describe("BoardRealtime", () => {
   });
 
   it("filters board_task_labels DELETE events using old record", () => {
-    render(<BoardRealtime ideaId="idea-1" taskIds={["task-1"]} />);
+    render(<BoardRealtime ideaId="idea-1" taskIds={["task-1"]} renderedAt={Date.now()} />);
 
     const labelSub = subscriptions.find((s) => s.table === "board_task_labels");
 
@@ -162,7 +162,7 @@ describe("BoardRealtime", () => {
   });
 
   it("all non-label subscriptions are filtered by idea_id", () => {
-    render(<BoardRealtime ideaId="idea-123" taskIds={[]} />);
+    render(<BoardRealtime ideaId="idea-123" taskIds={[]} renderedAt={Date.now()} />);
 
     const filteredSubs = subscriptions.filter((s) => s.table !== "board_task_labels");
     for (const sub of filteredSubs) {
@@ -171,7 +171,7 @@ describe("BoardRealtime", () => {
   });
 
   it("workflow steps use follow-up refresh (double debounce)", () => {
-    render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+    render(<BoardRealtime ideaId="idea-1" taskIds={[]} renderedAt={Date.now()} />);
 
     const workflowSub = subscriptions.find((s) => s.table === "task_workflow_steps");
 
@@ -195,7 +195,7 @@ describe("BoardRealtime", () => {
   });
 
   it("cleans up timers and unsubscribes on unmount", () => {
-    const { unmount } = render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+    const { unmount } = render(<BoardRealtime ideaId="idea-1" taskIds={[]} renderedAt={Date.now()} />);
     unmount();
     expect(mockUnsubscribe).toHaveBeenCalled();
   });
@@ -205,7 +205,7 @@ describe("BoardRealtime", () => {
     // no longer imports useRouter at all. If a future change reintroduces
     // router.refresh(), this suite fails at render time instead of silently
     // re-flashing the loading.tsx skeleton in production.
-    render(<BoardRealtime ideaId="idea-42" taskIds={[]} />);
+    render(<BoardRealtime ideaId="idea-42" taskIds={[]} renderedAt={Date.now()} />);
 
     const columnsSub = subscriptions.find((s) => s.table === "board_columns");
     columnsSub!.handler({
@@ -223,27 +223,19 @@ describe("BoardRealtime", () => {
     expect(mockRefreshBoard).toHaveBeenCalledWith("idea-42", undefined);
   });
 
-  it("refetches via the registry (not router.refresh) once reconnected after a dropped channel", () => {
-    render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
-    expect(subscribeCallbacks).toHaveLength(1);
+  it("refetches via the registry (not router.refresh) once the connection is back", () => {
+    render(<BoardRealtime ideaId="idea-1" taskIds={[]} renderedAt={Date.now()} />);
 
-    // Report the initial channel as errored — schedules reconnect() after
-    // RECONNECT_DELAY_MS (2000ms).
+    // The live-update client reports the loss, joins again by itself and reports
+    // SUBSCRIBED on the same channel. Real-client runs: board-realtime.connection.test.tsx.
     subscribeCallbacks[0]("CHANNEL_ERROR");
-    expect(mockRefreshBoard).not.toHaveBeenCalled();
-
     vi.advanceTimersByTime(2000);
-    // reconnect() unsubscribed the dead channel, created a fresh one, and
-    // called its own subscribe() — a second status callback is now available.
-    expect(mockUnsubscribe).toHaveBeenCalled();
-    expect(subscribeCallbacks).toHaveLength(2);
+    expect(mockRefreshBoard).not.toHaveBeenCalled();
+    expect(mockUnsubscribe).not.toHaveBeenCalled();
+    expect(subscribeCallbacks).toHaveLength(1);
+    subscribeCallbacks[0]("SUBSCRIBED");
 
-    // The fresh channel comes up healthy.
-    subscribeCallbacks[1]("SUBSCRIBED");
-
-    // Reconnect refetches immediately (no debounce) to pull full current
-    // state — nothing is "missed" the way an incremental event stream could
-    // drop one across the disconnect window.
+    // Refetches at once (no debounce) to pull the full current state.
     expect(mockRefreshBoard).toHaveBeenCalledTimes(1);
     expect(mockRefreshBoard).toHaveBeenCalledWith("idea-1", undefined);
   });
@@ -257,7 +249,7 @@ describe("BoardRealtime", () => {
     afterEach(() => setVisibility("visible"));
 
     it("asks for only the changed cards, de-duplicated", () => {
-      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} renderedAt={Date.now()} />);
       sub("board_tasks").handler(ev("board_tasks", { id: "t1", idea_id: "idea-1" }));
       sub("board_tasks").handler(ev("board_tasks", { id: "t2", idea_id: "idea-1" }));
       sub("board_tasks").handler(ev("board_tasks", { id: "t1", idea_id: "idea-1" }));
@@ -267,7 +259,7 @@ describe("BoardRealtime", () => {
     });
 
     it("does a full reload when columns change", () => {
-      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} renderedAt={Date.now()} />);
       sub("board_tasks").handler(ev("board_tasks", { id: "t1", idea_id: "idea-1" }));
       sub("board_columns").handler(ev("board_columns", { id: "c1", idea_id: "idea-1" }));
       vi.advanceTimersByTime(600);
@@ -275,7 +267,7 @@ describe("BoardRealtime", () => {
     });
 
     it("does a full reload when more than 50 cards change at once", () => {
-      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} renderedAt={Date.now()} />);
       for (let i = 0; i < 51; i++) sub("board_tasks").handler(ev("board_tasks", { id: `t${i}`, idea_id: "idea-1" }));
       vi.advanceTimersByTime(600);
       expect(mockRefreshBoard).toHaveBeenCalledWith("idea-1", undefined);
@@ -283,7 +275,7 @@ describe("BoardRealtime", () => {
 
     it("fetches nothing while the tab is hidden, then catches up once when it is shown", () => {
       setVisibility("hidden");
-      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} renderedAt={Date.now()} />);
       sub("board_tasks").handler(ev("board_tasks", { id: "t1", idea_id: "idea-1" }));
       vi.advanceTimersByTime(5000);
       expect(mockRefreshBoard).not.toHaveBeenCalled();
@@ -296,7 +288,7 @@ describe("BoardRealtime", () => {
     it("holds changes during the self-edit window and fetches them afterwards", async () => {
       const { markLocalBoardMutation } = await import("./local-mutation-signal");
       markLocalBoardMutation("idea-1");
-      render(<BoardRealtime ideaId="idea-1" taskIds={[]} />);
+      render(<BoardRealtime ideaId="idea-1" taskIds={[]} renderedAt={Date.now()} />);
       sub("board_tasks").handler(ev("board_tasks", { id: "t9", idea_id: "idea-1" }));
       vi.advanceTimersByTime(600);
       expect(mockRefreshBoard).not.toHaveBeenCalled();

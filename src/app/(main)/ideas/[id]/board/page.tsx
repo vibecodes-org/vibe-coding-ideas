@@ -129,6 +129,10 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
     await initializeBoardColumns(id);
   }
 
+  // Taken before the cards are read, so a change made during the reads is not missed.
+  // eslint-disable-next-line react-hooks/purity -- async Server Component: one-time render-time timestamp, not client render state
+  const renderedAt = Date.now();
+
   // Phase 2: Parallel fetch of all board data + team info
   const [
     { data: rawColumns },
@@ -301,7 +305,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
     // Columns are full height and the page scrolls vertically by design; do
     // not bound this root to the viewport (that was a2035c9, reverted).
     <div className="flex h-full flex-col px-4 pb-[var(--vc-term-dock-inset,0px)] sm:px-6 md:pr-[calc(var(--vc-chat-inset,0px)+1.5rem)] lg:px-8 lg:pr-[calc(var(--vc-chat-inset,0px)+2rem)]">
-      <BoardRealtime ideaId={id} taskIds={(rawTasks ?? []).map((t) => t.id)} />
+      <BoardRealtime ideaId={id} taskIds={(rawTasks ?? []).map((t) => t.id)} renderedAt={renderedAt} />
       <BoardFreezeRecorder ideaId={id} />
 
       {/* Breadcrumb header */}
