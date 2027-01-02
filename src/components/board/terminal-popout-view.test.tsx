@@ -53,6 +53,8 @@ function mockActions(): TerminalSessionActions {
     beginBrowserLaunch: vi.fn(),
     beginSetup: vi.fn(),
     launchFromBus: vi.fn(),
+    retryLaunch: vi.fn(),
+    stopWaiting: vi.fn(),
     reconnectNow: vi.fn(),
     reattachLiveSession: vi.fn(),
     end: vi.fn(),

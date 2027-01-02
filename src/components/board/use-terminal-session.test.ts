@@ -674,7 +674,7 @@ describe("useTerminalSession", () => {
         ok: false,
         status: 429,
         json: async () => ({
-          error: "You're starting terminals too fast — wait a moment and try again.",
+          error: "You've started a lot of new sessions in the last few minutes, so this one has to wait.",
           code: "rate_limited",
         }),
       })),
@@ -690,10 +690,11 @@ describe("useTerminalSession", () => {
     });
 
     expect(result.current.state.status).toBe("error");
-    // Unlike the cap refusal above, a rate limit keeps the generic errorKind
-    // — ending a session wouldn't even be the right advice here.
-    expect(result.current.state.errorKind).toBe("session-mint-failed");
-    expect(toastError).toHaveBeenCalledWith("You're starting terminals too fast — wait a moment and try again.");
+    // Ending a session wouldn't be the right advice here, unlike the cap above.
+    expect(result.current.state.errorKind).toBe("rate-limited");
+    // This reply names no wait, so the tab picks its own.
+    expect(result.current.state.retryAt).toBeGreaterThan(Date.now());
+    expect(toastError).toHaveBeenCalledWith("You've started a lot of new sessions in the last few minutes, so this one has to wait.");
     expect(onCapExceeded).not.toHaveBeenCalled();
   });
 

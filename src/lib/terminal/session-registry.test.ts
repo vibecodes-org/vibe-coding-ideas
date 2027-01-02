@@ -6,7 +6,9 @@ import {
   isSessionExpired,
   rateLimitWindowStart,
   decideCap,
-  decideRateLimit,
+  conversationsToCheck,
+  decideMintRate,
+  SAME_CONVERSATION_LIMIT,
   decideReattach,
   formatSessionAge,
   formatSessionIdentity,
@@ -67,14 +69,68 @@ describe("decideCap", () => {
   });
 });
 
-describe("decideRateLimit", () => {
-  it("allows below the limit", () => {
-    expect(decideRateLimit(9, 10)).toEqual({ ok: true });
+describe("decideMintRate (card f33a3621)", () => {
+  const ago = (seconds: number, id: string | null = null) => ({
+    created_at: new Date(NOW - seconds * 1000).toISOString(),
+    claude_session_id: id,
+  });
+  const decide = (over: Partial<Parameters<typeof decideMintRate>[0]> = {}) =>
+    decideMintRate({ windowRows: [], knownBefore: new Set(), newSessionLimit: 3, nowMs: NOW, ...over });
+
+  it("allows a new session below the limit and refuses it at and over the limit", () => {
+    expect(decide({ windowRows: [ago(30), ago(20)] })).toEqual({ ok: true });
+    expect(decide({ windowRows: [ago(30), ago(20), ago(10)] })).toMatchObject({ ok: false, reason: "new-sessions" });
+    expect(decide({ windowRows: [ago(40), ago(30), ago(20), ago(10)] })).toMatchObject({ ok: false });
   });
 
-  it("refuses AT and over the limit", () => {
-    expect(decideRateLimit(10, 10)).toEqual({ ok: false, recent: 10, limit: 10 });
-    expect(decideRateLimit(15, 10)).toEqual({ ok: false, recent: 15, limit: 10 });
+  it("waits until enough have left the window, plus a second, whatever order the rows come in", () => {
+    expect(decide({ windowRows: [ago(10), ago(60), ago(30)] })).toMatchObject({ retryAfterSeconds: 241 });
+    // One over the limit: two have to leave, so the second oldest decides.
+    expect(decide({ windowRows: [ago(10), ago(60), ago(30), ago(50)] })).toMatchObject({ retryAfterSeconds: 251 });
+  });
+
+  it("never asks for no wait at all", () => {
+    expect(decide({ newSessionLimit: 0 })).toMatchObject({ ok: false, retryAfterSeconds: 301 });
+    expect(decide({ windowRows: [ago(400), ago(20), ago(10)] })).toMatchObject({ retryAfterSeconds: 1 });
+  });
+
+  it("doesn't count conversations brought back, only the first opening of a new one", () => {
+    const knownBefore = new Set(["old"]);
+    expect(decide({ knownBefore, windowRows: [ago(40, "old"), ago(30, "old"), ago(20, "old"), ago(10)] })).toEqual({ ok: true });
+    expect(decide({ windowRows: [ago(40, "new"), ago(30, "new"), ago(20, "new"), ago(10)] })).toEqual({ ok: true });
+    expect(decide({ windowRows: [ago(40, "a"), ago(30, "b"), ago(20, "c")] })).toMatchObject({ reason: "new-sessions" });
+  });
+
+  it("lets a known conversation back in past the new-session limit, but not an unknown one", () => {
+    const windowRows = [ago(30), ago(20), ago(10)];
+    expect(decide({ windowRows, resumeId: "old", knownBefore: new Set(["old"]) })).toEqual({ ok: true });
+    expect(decide({ windowRows, resumeId: "made-up" })).toMatchObject({ reason: "new-sessions" });
+  });
+
+  it("knows a conversation first opened inside the window, in either letter case", () => {
+    const windowRows = [ago(30, "abc"), ago(20), ago(10)];
+    expect(decide({ windowRows, resumeId: "ABC" })).toEqual({ ok: true });
+  });
+
+  it("stops one conversation being reopened in a loop", () => {
+    const five = Array.from({ length: SAME_CONVERSATION_LIMIT }, (_, i) => ago(50 - i * 10, "old"));
+    const knownBefore = new Set(["old", "other"]);
+    expect(decide({ knownBefore, windowRows: five.slice(1), resumeId: "old" })).toEqual({ ok: true });
+    expect(decide({ knownBefore, windowRows: five, resumeId: "old" })).toEqual({
+      ok: false,
+      reason: "same-conversation",
+      retryAfterSeconds: 251,
+    });
+    expect(decide({ knownBefore, windowRows: five, resumeId: "other" })).toEqual({ ok: true });
+  });
+});
+
+describe("conversationsToCheck", () => {
+  const row = (id: string | null) => ({ created_at: new Date(NOW).toISOString(), claude_session_id: id });
+  it("lists each conversation once, with the one being asked for, in lower case", () => {
+    expect(conversationsToCheck([row("a"), row(null), row("a"), row("b")], "B")).toEqual(["a", "b"]);
+    expect(conversationsToCheck([row(null)], "C")).toEqual(["c"]);
+    expect(conversationsToCheck([row(null)], undefined)).toEqual([]);
   });
 });
 

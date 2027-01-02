@@ -110,12 +110,96 @@ export function decideCap(activeCount: number, cap: number): CapDecision {
   return { ok: true };
 }
 
-export type RateLimitDecision = { ok: true } | { ok: false; recent: number; limit: number };
+/** How many times one conversation may be opened inside the window before it has to wait. */
+export const SAME_CONVERSATION_LIMIT = 5;
 
-/** E2: refuse a mint once the user's mints in the trailing window meet/exceed the limit. */
-export function decideRateLimit(recentCount: number, limit: number): RateLimitDecision {
-  if (recentCount >= limit) return { ok: false, recent: recentCount, limit };
-  return { ok: true };
+/** One of the user's own rows from the trailing window. */
+export interface RecentMintRow {
+  created_at: string;
+  claude_session_id: string | null;
+}
+
+/** Every conversation whose earlier history decides the answer: the window's own, plus the one being asked for. */
+export function conversationsToCheck(windowRows: RecentMintRow[], resumeId: string | undefined): string[] {
+  const ids = windowRows.flatMap((r) => (r.claude_session_id ? [r.claude_session_id] : []));
+  return [...new Set(resumeId ? [...ids, resumeId.toLowerCase()] : ids)];
+}
+
+export type MintRateDecision =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "new-sessions" | "same-conversation";
+      /** Whole seconds until the same request would be allowed. */
+      retryAfterSeconds: number;
+    };
+
+/** When enough counted rows have left the window for one more to fit. A second over, so a retry never lands early. */
+function secondsUntilRoom(countedAt: number[], limit: number, nowMs: number, windowMs: number): number {
+  const sorted = [...countedAt].sort((a, b) => a - b);
+  const leaves = (sorted[Math.max(0, sorted.length - limit)] ?? nowMs) + windowMs;
+  return Math.max(1, Math.ceil((leaves - nowMs) / 1000) + 1);
+}
+
+/**
+ * E2, card f33a3621: two limits over the trailing window. Starting new
+ * sessions is limited; bringing one back is not, except that one conversation
+ * can't be reopened in a loop.
+ *
+ * "Bringing back" is decided from the user's own saved rows, never from what
+ * the page claims: `resumeId` must be on a row this user already has. The
+ * first row a conversation ever had was a new session and counts as one.
+ *
+ * `knownBefore` holds the ids that have a row from before the window.
+ */
+export function decideMintRate({
+  windowRows,
+  knownBefore,
+  resumeId,
+  newSessionLimit,
+  sameConversationLimit = SAME_CONVERSATION_LIMIT,
+  nowMs = Date.now(),
+  windowMs = RATE_LIMIT_WINDOW_MS,
+}: {
+  windowRows: RecentMintRow[];
+  knownBefore: ReadonlySet<string>;
+  resumeId?: string;
+  newSessionLimit: number;
+  sameConversationLimit?: number;
+  nowMs?: number;
+  windowMs?: number;
+}): MintRateDecision {
+  const rows = windowRows
+    .map((r) => ({ at: Date.parse(r.created_at), id: r.claude_session_id }))
+    .sort((a, b) => a.at - b.at);
+
+  // Postgres stores the id in lower case; the page may not.
+  const wanted = resumeId?.toLowerCase();
+  const openings = wanted ? rows.filter((r) => r.id === wanted).map((r) => r.at) : [];
+  if (wanted && (knownBefore.has(wanted) || openings.length > 0)) {
+    return openings.length >= sameConversationLimit
+      ? {
+          ok: false,
+          reason: "same-conversation",
+          retryAfterSeconds: secondsUntilRoom(openings, sameConversationLimit, nowMs, windowMs),
+        }
+      : { ok: true };
+  }
+
+  const seen = new Set(knownBefore);
+  const started: number[] = [];
+  for (const { at, id } of rows) {
+    if (id && seen.has(id)) continue;
+    if (id) seen.add(id);
+    started.push(at);
+  }
+  return started.length >= newSessionLimit
+    ? {
+        ok: false,
+        reason: "new-sessions",
+        retryAfterSeconds: secondsUntilRoom(started, newSessionLimit, nowMs, windowMs),
+      }
+    : { ok: true };
 }
 
 export type ReattachDecision =
@@ -124,7 +208,7 @@ export type ReattachDecision =
 
 /**
  * Session entry chooser + reload-reattach (card cbe60db5): the reattach mint
- * route's OWN decision — separate from `decideCap`/`decideRateLimit` because a
+ * route's OWN decision — separate from `decideCap`/`decideMintRate` because a
  * reattach is exempt from both (F2: "no new registry row, exempt from the
  * session cap and the mint rate limit"). Ownership itself is enforced by the
  * caller's `.eq("user_id", ...)` read (RLS-scoped too) — a `row` reaching this

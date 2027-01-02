@@ -176,6 +176,24 @@ describe("terminalReducer — ending & failures", () => {
     expect(s.errorKind).toBe("session-mint-failed");
   });
 
+  // Card f33a3621.
+  it("a rate-limited mint keeps the server's reason and when it will try again, until stopped or reconnected", () => {
+    const refusal = { type: "session-mint-failed", refusal: "rate-limit", message: "Too many.", retryAt: 5_000 } as const;
+    const s = run([{ type: "connect" }, refusal]);
+    expect(s).toMatchObject({ status: "error", errorKind: "rate-limited", refusalMessage: "Too many.", retryAt: 5_000 });
+
+    const stopped = run([{ type: "connect" }, refusal, { type: "auto-retry-stopped" }]);
+    expect(stopped).toMatchObject({ errorKind: "rate-limited", refusalMessage: "Too many.", retryAt: null });
+
+    const again = run([{ type: "connect" }, refusal, { type: "connect" }]);
+    expect(again).toMatchObject({ errorKind: null, refusalMessage: null, retryAt: null });
+  });
+
+  it("any other refusal keeps the server's reason but never a time to try again", () => {
+    const s = run([{ type: "connect" }, { type: "session-mint-failed", message: "Nope.", retryAt: 5_000 }]);
+    expect(s).toMatchObject({ errorKind: "session-mint-failed", refusalMessage: "Nope.", retryAt: null });
+  });
+
   it("reconnect-exhausted → honest session-ended (reconnect-failed), from a live drop", () => {
     // connect → live → drop (disconnected) → grace window / token lapses.
     const dropped = run([

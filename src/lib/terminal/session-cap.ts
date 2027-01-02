@@ -144,9 +144,13 @@ export function capRefusalMessage(cap: number = getServerTerminalSessionCap()): 
   return `You already have ${cap} terminal${cap === 1 ? "" : "s"} running — end one to start another.`;
 }
 
-/** The mint route's 429 refusal copy — distinct state, never suggests ending a session. */
+/** The mint route's 429 refusal copy: distinct state, never suggests ending a session. */
 export const RATE_LIMIT_MESSAGE =
-  "You're starting terminals too fast — wait a moment and try again.";
+  "You've started a lot of new sessions in the last few minutes, so this one has to wait.";
+
+/** Card f33a3621: the same 429 when one conversation has been reopened over and over. */
+export const SAME_CONVERSATION_LIMIT_MESSAGE =
+  "This conversation has been reopened several times in the last few minutes, so it has to wait.";
 
 /** Card 0301fe8e — the mint route's 409 refusal copy for `CONVERSATION_LIVE_CODE`. */
 export const CONVERSATION_LIVE_MESSAGE =
