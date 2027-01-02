@@ -111,6 +111,30 @@ describe("getPlatformModelDefaultsForAdmin", () => {
     expect(result.updatedAt).toBe("2026-07-20T00:00:00Z");
   });
 
+  // Card 00a803b6: what the Platform tab has saved since it became per-agent.
+  it("reads the Claude values from a row saved per agent", async () => {
+    const entry = (claude: string) => ({ claude: { model: claude, effort: "medium" }, codex: { model: "gpt-6-luna", effort: "low" } });
+    const value = {
+      defaults: { frontier: entry("fable"), standard: entry("opus"), cheap: entry("sonnet") },
+      fallback: { claude: { fable: "opus" }, codex: {} },
+    };
+    mockSupabase.from.mockImplementation(() => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: () =>
+            Promise.resolve({ data: { value, updated_at: "2026-12-22T13:59:31Z", updated_by: null }, error: null }),
+        }),
+      }),
+    }));
+
+    const result = await getPlatformModelDefaultsForAdmin();
+    expect(result.isSeed).toBe(false);
+    expect(result.value).toEqual({
+      defaults: { frontier: "fable", standard: "opus", cheap: "sonnet" },
+      fallback: { fable: "opus" },
+    });
+  });
+
   it("falls back to the seed value when the saved row is structurally invalid", async () => {
     mockSupabase.from.mockImplementation(() => ({
       select: () => ({
