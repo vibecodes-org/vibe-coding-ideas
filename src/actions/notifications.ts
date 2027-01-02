@@ -19,8 +19,6 @@ export async function markNotificationsRead(notificationIds: string[]) {
     .update({ read: true })
     .in("id", notificationIds)
     .eq("user_id", user.id);
-
-  revalidatePath("/ideas");
 }
 
 export async function markAllNotificationsRead() {
@@ -38,8 +36,6 @@ export async function markAllNotificationsRead() {
     .update({ read: true })
     .eq("user_id", user.id)
     .eq("read", false);
-
-  revalidatePath("/ideas");
 }
 
 export async function markAllAgentNotificationsRead() {
@@ -66,8 +62,6 @@ export async function markAllAgentNotificationsRead() {
     .update({ read: true })
     .in("user_id", botIds)
     .eq("read", false);
-
-  revalidatePath("/ideas");
 }
 
 export async function updateNotificationPreferences(

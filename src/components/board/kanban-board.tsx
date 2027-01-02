@@ -69,6 +69,7 @@ import {
 } from "@/lib/board-refetch";
 import { resolveCoverUrls } from "@/lib/signed-url-cache";
 import { createClient } from "@/lib/supabase/client";
+import { replaceAddress } from "@/lib/page-address";
 import { POSITION_GAP } from "@/lib/constants";
 import { getDueDateStatus } from "@/lib/utils";
 import { matchesBoardSearch } from "@/lib/card-number";
@@ -331,9 +332,12 @@ export function KanbanBoard({
   const [autoOpenTaskId, setAutoOpenTaskId] = useState<string | undefined>(initialTaskId);
   const [autoOpenStepId, setAutoOpenStepId] = useState<string | undefined>(undefined);
 
-  // Sync with server-provided initialTaskId (handles initial page load)
+  // Sync with server-provided initialTaskId (handles initial page load). A late
+  // page refresh can name a card that has been closed since it was asked for, so
+  // the address must still name it too (card 677c6ddf). `PageAddressSync` is
+  // earlier on the page, so it has put the address right before this runs.
   useEffect(() => {
-    if (initialTaskId) {
+    if (initialTaskId && new URLSearchParams(window.location.search).get("taskId") === initialTaskId) {
       setAutoOpenTaskId(initialTaskId);
     }
   }, [initialTaskId]);
@@ -447,7 +451,7 @@ export function KanbanBoard({
     if (params.get("apply_kit") !== "1") return;
     params.delete("apply_kit");
     const qs = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+    replaceAddress(`${window.location.pathname}${qs ? `?${qs}` : ""}`);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off open from the URL
     setKitDialogOpen(true);
   }, [isReadOnly]);
@@ -623,7 +627,7 @@ export function KanbanBoard({
     const url = new URL(window.location.href);
     url.searchParams.delete("taskId");
     url.searchParams.delete("stepId");
-    window.history.replaceState(null, "", url.toString());
+    replaceAddress(url.toString());
   }, []);
 
   // The card a link asks for (long id or number). An archived one is fetched on

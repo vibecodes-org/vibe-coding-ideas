@@ -1,0 +1,13 @@
+{
+  "title": "Cards keep working while a page refresh is slow",
+  "items": [
+    {
+      "type": "fix",
+      "description": "If a board was refreshing in the background and the answer never came, cards could stop opening, closing or going into edit mode until you reloaded the page. They now keep working. This fixes one cause of a board that stops responding. We are still looking for others."
+    },
+    {
+      "type": "improvement",
+      "description": "Marking a notification as read no longer reloads the page's data. Your unread count and list update as before."
+    }
+  ]
+}

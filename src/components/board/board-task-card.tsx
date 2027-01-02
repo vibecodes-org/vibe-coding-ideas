@@ -38,6 +38,7 @@ import { createClient } from "@/lib/supabase/client";
 import { TaskAutoOpenContext } from "./kanban-board";
 import { TaskCardMenu } from "./task-card-menu";
 import { shouldShowNoWorkflowBadge } from "@/lib/no-workflow-mark";
+import { replaceAddress } from "@/lib/page-address";
 import { getWorkflowStatus, STALE_THRESHOLD_MS } from "@/lib/workflow-status";
 import type { BoardTaskWithAssignee, BoardLabel, User, BoardSuggestionIndicator } from "@/types";
 
@@ -385,8 +386,8 @@ export const BoardTaskCard = memo(function BoardTaskCard({
       } else {
         url.searchParams.delete("taskId");
       }
-      // Use replaceState to avoid polluting browser history
-      window.history.replaceState({}, "", url.toString());
+      // Replaced, not pushed: opening a card adds nothing for Back to undo
+      replaceAddress(url.toString());
     },
     [task.id],
   );

@@ -72,6 +72,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { replaceAddress } from "@/lib/page-address";
 import { cn } from "@/lib/utils";
 import { logger } from "@/lib/logger";
 import { relayBaseUrl, type TerminalStatus } from "@/lib/terminal/connection";
@@ -2643,7 +2644,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     const params = new URLSearchParams(window.location.search);
     params.delete("reconnect");
     const qs = params.toString();
-    window.history.replaceState(null, "", `${pathname}${qs ? `?${qs}` : ""}`);
+    replaceAddress(`${pathname}${qs ? `?${qs}` : ""}`);
     void performReattach(reconnectParam, { focus: true });
   }, [reconnectParam, registryRows, pathname, performReattach]);
 
@@ -2668,7 +2669,7 @@ export function TerminalDock({ ideaId, ideaTitle, ideaGithubUrl, recordedProject
     const params = new URLSearchParams(window.location.search);
     params.delete("resume");
     const qs = params.toString();
-    window.history.replaceState(null, "", `${pathname}${qs ? `?${qs}` : ""}`);
+    replaceAddress(`${pathname}${qs ? `?${qs}` : ""}`);
     const row = findRecentRowToResume(chooserSectionsRef.current, registryRows, resumeParam);
     if (!row) {
       toast.error("Couldn't find that session to resume — it may have expired.");

@@ -2,6 +2,7 @@ import { Navbar } from "@/components/layout/navbar";
 import { Footer } from "@/components/layout/footer";
 import { ScrollToTop } from "@/components/layout/scroll-to-top";
 import { MainFocus } from "@/components/layout/main-focus";
+import { PageAddressSync } from "@/components/layout/page-address-sync";
 import { TerminalDockShell } from "@/components/board/terminal-dock-shell";
 
 export default function MainLayout({
@@ -14,6 +15,7 @@ export default function MainLayout({
       <Navbar />
       <ScrollToTop />
       <MainFocus />
+      <PageAddressSync />
       {/* tabIndex + MainFocus: <main> is the page's scroll container, and the
           keyboard only scrolls the box around the focused element — so it must
           be focusable, and focused on load, for arrow / Page keys to work

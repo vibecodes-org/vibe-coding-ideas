@@ -13,6 +13,8 @@
  * the board tab.
  */
 
+import { pushAddress } from "./page-address";
+
 export type BoardTab = "board" | "workflows" | "agents";
 
 export function switchBoardTab(tab: BoardTab): void {
@@ -25,6 +27,6 @@ export function switchBoardTab(tab: BoardTab): void {
   const qs = params.toString();
   const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
 
-  window.history.pushState(null, "", url);
+  pushAddress(url);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
