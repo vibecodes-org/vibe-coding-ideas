@@ -29,6 +29,7 @@ function task(n: number, col: string, over: Row = {}): Row {
     workflow_step_awaiting_approval: 0,
     workflow_step_in_progress: 0,
     workflow_step_started_at: null,
+    last_activity_at: null,
     workflow_active_step_title: null,
     workflow_active_agent_name: null,
     workflow_template_name: null,
@@ -188,11 +189,29 @@ describe("getBoardView: content", () => {
     if (view.status !== "ok") throw new Error("expected ok");
     const wf = view.columns[0].cards.map((c) => c.workflow);
     expect(wf[0]).toMatchObject({ state: "approval", label: "Plan needs approval", done: 0, total: 4 });
-    expect(wf[1]).toMatchObject({ state: "active", label: "Build in progress" });
+    expect(wf[1]).toMatchObject({ state: "active", label: "Build · working 30m" });
     expect(wf[2]).toMatchObject({ state: "failed", label: "Code review failed" });
     expect(wf[3]).toMatchObject({ state: "complete", done: 4, total: 4 });
     expect(wf[4]).toMatchObject({ state: "idle", label: "Feature Development" });
     expect(view.columns[1].cards[0].workflow).toBeNull();
+  });
+
+  it("shows a long step as working while there is activity, and stale only from the last activity", async () => {
+    // Real times from the live boards, 2 Jan 2027 (board card 1202).
+    const running = { workflow_step_total: 4, workflow_step_in_progress: 1, workflow_active_step_title: "Build" };
+    const { ctx, requests } = makeCtx({
+      board_tasks: [
+        task(180, "c-todo", { ...running, workflow_step_started_at: "2027-01-01T10:19:45.247Z", last_activity_at: "2027-01-02T07:37:15.979Z" }),
+        task(183, "c-todo", { ...running, workflow_step_started_at: "2027-01-01T13:01:52.705Z", last_activity_at: "2027-01-01T21:16:55.986Z" }),
+      ],
+    });
+    const view = await getBoardView(ctx, { idea_id: MINE }, new Date("2027-01-02T07:46:00Z").getTime());
+    if (view.status !== "ok") throw new Error("expected ok");
+    const wf = view.columns[0].cards.map((c) => c.workflow);
+    expect(wf[0]).toMatchObject({ state: "active", label: "Build · working 21h" });
+    expect(wf[1]).toMatchObject({ state: "stale", label: "Build stale · 10h" });
+    // The stand-in returns whole rows; the real database returns only what is asked for.
+    expect(requests.find((r) => r.table === "board_tasks")?.columns).toContain("last_activity_at");
   });
 
   it("links to the board on the website", async () => {

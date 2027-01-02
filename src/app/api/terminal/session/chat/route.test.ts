@@ -171,6 +171,31 @@ describe("session/chat", () => {
     expect(upd.payload.chat_ready_at).toEqual(expect.any(String));
   });
 
+  // Card 1202: a helper can work for hours without touching the board. The check-in of the
+  // session it runs in is what keeps its card from being called stale.
+  it("a busy check-in counts as a sign of life for the cards this session is working on", async () => {
+    setup();
+    await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.22", machine: "Mac", conversationId: null, state: "busy" }));
+    expect(lastFake.rpcCalls).toEqual([{ name: "touch_cards_for_busy_session", args: { p_sid: SID } }]);
+  });
+
+  it("an idle open tab is not a sign of life", async () => {
+    for (const s of ["ready", "not_ready"]) {
+      setup();
+      await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.22", machine: "Mac", conversationId: null, state: s }));
+      expect(lastFake.rpcCalls).toHaveLength(0);
+    }
+  });
+
+  it("a sign of life that can't be saved is logged and does not break the check-in", async () => {
+    setup();
+    state.rpc = () => ({ data: null, error: { message: "boom" } });
+    const res = await POST(req({ action: "check", sid: SID, token: await bridgeToken(), appVersion: "0.4.22", machine: "Mac", conversationId: null, state: "busy" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, ready: false });
+    expect(JSON.stringify(logs.calls)).toContain("boom");
+  });
+
   it("will not claim for a busy session", async () => {
     setup({ readyState: { chat_state: "busy", chat_app_version: "0.4.16" } });
     await POST(req(await claimBody()));

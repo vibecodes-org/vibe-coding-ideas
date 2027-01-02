@@ -105,6 +105,7 @@ function makeTask(overrides: Partial<BoardTaskWithAssignee> = {}): BoardTaskWith
     workflow_step_awaiting_approval: 0,
     workflow_step_started_at: null,
     working_started_at: null,
+    last_activity_at: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     assignee: null,

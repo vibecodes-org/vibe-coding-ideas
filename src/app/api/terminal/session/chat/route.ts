@@ -102,6 +102,12 @@ export async function POST(req: Request) {
         logger.error("Chat check-in failed", { error: error.message });
         return NextResponse.json({ error: "Couldn't save the check-in" }, { status: 500 });
       }
+      // Busy means a turn or a background helper is running, so the cards this session is working
+      // on are not stale. Never fails the check-in: the app's messages depend on it.
+      if (input.state === "busy") {
+        const { error: touchError } = await service.rpc("touch_cards_for_busy_session", { p_sid: sid });
+        if (touchError) logger.error("Card sign of life not saved", { error: touchError.message });
+      }
       const { count } = await service
         .from("team_chat_handovers")
         .select("id", { count: "exact", head: true })

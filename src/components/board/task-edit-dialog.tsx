@@ -344,6 +344,7 @@ export function TaskEditDialog({
       comment_count: 0,
       discussion_id: null,
       working_started_at: null,
+      last_activity_at: null,
     };
 
     // Optimistically insert & close immediately
