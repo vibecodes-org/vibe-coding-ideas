@@ -7,6 +7,9 @@ import { createTestIdea, createTestBoardWithTasks, cleanupIdeas, getTestUserId, 
 // Card 677c6ddf: while a page refresh waited for its answer, no card would open,
 // close or go into edit mode until the page was reloaded.
 
+// The app's service worker passes page requests on by itself, out of `page.route`'s reach.
+test.use({ serviceWorkers: "block" });
+
 let ideaId: string;
 let taskIds: string[];
 
@@ -64,8 +67,8 @@ const openCard = (page: Page, n: number) => page.getByRole("dialog").getByText(`
 const asksFor = (id: string | null) => (url: URL) => url.searchParams.get("taskId") === id;
 
 async function editAndClose(page: Page) {
-  await page.getByRole("dialog").getByRole("button", { name: /edit description/i }).first().click();
-  await expect(page.getByRole("dialog").locator("textarea").first()).toBeVisible();
+  await page.getByRole("dialog").getByText(/^Task \d description$/).click();
+  await expect(page.getByRole("dialog").getByPlaceholder(/^Add a description/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(async () => {
     if (await page.getByRole("dialog").count()) await page.keyboard.press("Escape");

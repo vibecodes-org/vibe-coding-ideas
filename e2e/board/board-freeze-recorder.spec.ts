@@ -24,7 +24,8 @@ async function openBoard(page: Page, { savesStuck = false } = {}) {
   const reports: { status: Promise<number | undefined>; body: Record<string, unknown> }[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/api/client-freeze")) {
-      reports.push({ body: r.postDataJSON(), status: r.response().then((res) => res?.status()) });
+      // The test can end before the answer comes; only some tests look at it.
+      reports.push({ body: r.postDataJSON(), status: r.response().then((res) => res?.status(), () => undefined) });
     }
   });
   if (savesStuck) {
