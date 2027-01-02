@@ -650,6 +650,8 @@ describe("TerminalSessionView — same-owner takeover state", () => {
       expect(onEnd).toHaveBeenCalledTimes(1);
       expect(screen.getByText(/There's room now/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Try again/ }).className).toContain("bg-emerald-500");
+      // The outline look's own dark background wins over the green in dark mode.
+      expect(screen.getByRole("button", { name: /Try again/ }).className).not.toContain("dark:bg-");
     });
 
     it("falls back to the old wording and View my sessions button with an empty list", () => {
@@ -950,6 +952,7 @@ describe("TerminalSessionView — generic error panel escape hatches (card dccd6
     expect(!!screen.queryByRole("button", { name: /Resume this conversation/ })).toBe(resumeShown);
     const tryAgain = screen.getByRole("button", { name: /Try again/ });
     expect(tryAgain.className.includes("bg-emerald-500")).toBe(!resumeShown);
+    if (!resumeShown) expect(tryAgain.className).not.toContain("dark:bg-");
   });
 
   it("falls back to the dock's wake-recheck resume material when this tab's own hook state has no cwd", () => {

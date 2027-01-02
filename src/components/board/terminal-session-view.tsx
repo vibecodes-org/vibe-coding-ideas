@@ -1580,6 +1580,8 @@ function StateOverlay({
   // Card 51d424f7: "PC" wording on Windows, the Mac's own words everywhere else.
   const copy = firstRunCopyFor(platform.os);
   const e2ee = e2eeCopyFor(platform.os);
+  const tryAgainIsMain =
+    tryAgainResumes || (state.errorKind === "cap-reached" && !!capList?.roomAvailable && capList.groups.length > 0);
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center-safe gap-3 overflow-y-auto bg-[#0c0c0e]/95 px-6 py-6 text-center">
       {view === "coming-soon" && <ComingSoonPanel />}
@@ -1904,13 +1906,13 @@ function StateOverlay({
             </Button>
           )}
           {canLaunch && state.errorKind !== "owner-mismatch" && (
+            // Never green on the outline look: its dark-mode background wins, and the dark text can't be read.
             <Button
-              variant="outline"
-              size="sm"
+              variant={tryAgainIsMain ? "default" : "outline"}
+              size={tryAgainResumes ? "default" : "sm"}
               className={
-                tryAgainResumes ||
-                (state.errorKind === "cap-reached" && capList?.roomAvailable && capList.groups.length > 0)
-                  ? "border-transparent bg-emerald-500 font-semibold text-emerald-950 hover:bg-emerald-400"
+                tryAgainIsMain
+                  ? "bg-emerald-500 text-sm font-semibold text-emerald-950 hover:bg-emerald-400"
                   : "border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:bg-zinc-700"
               }
               onClick={onTryAgain}
