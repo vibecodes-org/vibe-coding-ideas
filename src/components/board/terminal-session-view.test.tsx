@@ -23,6 +23,7 @@ import { useRef } from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import type {
+  ReopenTarget,
   UseTerminalSessionResult,
   TerminalSessionActions,
 } from "./use-terminal-session";
@@ -52,6 +53,7 @@ function mockActions(): TerminalSessionActions {
     beginSetup: vi.fn(),
     launchFromBus: vi.fn(),
     retryLaunch: vi.fn(),
+    tryAgainReopens: vi.fn(() => null),
     stopWaiting: vi.fn(),
     reconnectNow: vi.fn(),
     reattachLiveSession: vi.fn(),
@@ -201,9 +203,13 @@ function installMockWaitingSession(pairingTimedOut: boolean) {
 // real reducer/socket (that's use-terminal-session.test.ts / connection.test.ts);
 // it only checks TerminalSessionView renders the right branch for a given state.
 function installMockErrorSession(
-  state: Partial<TerminalConnectionState> & { cwd?: string | null; claudeSessionId?: string | null } = {},
+  state: Partial<TerminalConnectionState> & {
+    cwd?: string | null;
+    claudeSessionId?: string | null;
+    tryAgainReopens?: ReopenTarget;
+  } = {},
 ) {
-  const { cwd = null, claudeSessionId = null, ...stateOverrides } = state;
+  const { cwd = null, claudeSessionId = null, tryAgainReopens = null, ...stateOverrides } = state;
   mockedUseTerminalSession.mockImplementation((): UseTerminalSessionResult => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     lastContainerRef = containerRef;
@@ -236,7 +242,7 @@ function installMockErrorSession(
       xtermReady: true,
       containerRef,
       pairingTimedOut: false,
-      actions: mockActions(),
+      actions: { ...mockActions(), tryAgainReopens: () => tryAgainReopens },
     };
   });
 }
@@ -644,6 +650,8 @@ describe("TerminalSessionView — same-owner takeover state", () => {
       expect(onEnd).toHaveBeenCalledTimes(1);
       expect(screen.getByText(/There's room now/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Try again/ }).className).toContain("bg-emerald-500");
+      // The outline look's own dark background wins over the green in dark mode.
+      expect(screen.getByRole("button", { name: /Try again/ }).className).not.toContain("dark:bg-");
     });
 
     it("falls back to the old wording and View my sessions button with an empty list", () => {
@@ -879,14 +887,14 @@ describe("TerminalSessionView — session-ended resume (Bug A)", () => {
 });
 
 // Card dccd6c95 (sleep/resume routing — "Sleeping the Mac kills the session
-// with no way back"): the generic error panel used to be a dead end — its
-// only action ("Try again") mints an unrelated fresh session. These pin the
+// with no way back"): the generic error panel used to be a dead end whose
+// only action ("Try again") started an unrelated session. These pin the
 // two additions: the same "View my other sessions" escape hatch the
 // ended/integrity-failed panels already have, and a Resume affordance that
 // reuses the ended panel's EXACT copy/payload machinery whenever this tab
 // still knows its own cwd (from the hook directly, or from the dock's
-// wake-recheck fallback) — never on owner-mismatch, never replacing "Try
-// again".
+// wake-recheck fallback) — never on owner-mismatch. Since card 00a803b6 it
+// shows only when "Try again" wouldn't reopen that conversation itself.
 describe("TerminalSessionView — generic error panel escape hatches (card dccd6c95)", () => {
   it("renders the 'View my other sessions' link on a generic error and fires onBrowseSessions", () => {
     const onBrowseSessions = vi.fn();
@@ -905,7 +913,7 @@ describe("TerminalSessionView — generic error panel escape hatches (card dccd6
     expect(screen.queryByRole("button", { name: /View my other sessions/ })).not.toBeInTheDocument();
   });
 
-  it("offers Resume as the primary action, above 'Try again', when this tab's own hook state knows its cwd", () => {
+  it("offers Resume as the primary action, above 'Try again', when Try again would start something else", () => {
     const onResumeEndedSession = vi.fn();
     installMockErrorSession({
       errorKind: "session-mint-failed",
@@ -928,8 +936,23 @@ describe("TerminalSessionView — generic error panel escape hatches (card dccd6
       },
       "sess-1",
     );
-    // "Try again" is never removed — Resume is additive, not a replacement.
-    expect(screen.getByRole("button", { name: /Try again/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try again/ }).className).not.toContain("bg-emerald-500");
+  });
+
+  // Card 00a803b6.
+  it.each([
+    ["the same conversation and folder", { resumeId: "conv-1", cwd: "/p" }, false],
+    ["another conversation", { resumeId: "conv-2", cwd: "/p" }, true],
+    ["the same conversation with no folder known", { resumeId: "conv-1", cwd: null }, true],
+    ["the last one in the folder instead", { resumeId: null, cwd: "/p" }, true],
+  ])("Try again reopening %s", (_what, reopens, resumeShown) => {
+    installMockErrorSession({ errorKind: "relay-unreachable", cwd: "/p", claudeSessionId: "conv-1", tryAgainReopens: reopens });
+    renderErrorView(vi.fn(), undefined, { onResumeEndedSession: vi.fn() });
+
+    expect(!!screen.queryByRole("button", { name: /Resume this conversation/ })).toBe(resumeShown);
+    const tryAgain = screen.getByRole("button", { name: /Try again/ });
+    expect(tryAgain.className.includes("bg-emerald-500")).toBe(!resumeShown);
+    if (!resumeShown) expect(tryAgain.className).not.toContain("dark:bg-");
   });
 
   it("falls back to the dock's wake-recheck resume material when this tab's own hook state has no cwd", () => {

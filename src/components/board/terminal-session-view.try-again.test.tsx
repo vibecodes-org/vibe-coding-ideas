@@ -359,6 +359,106 @@ it.each(AGENTS)("reopens the latest %s conversation when the same session moved 
   expect(lastMint()).toEqual({ ...sameConversation(agent), resumeId: OWN });
 });
 
+const resumeButton = () => screen.queryByRole("button", { name: /resume this conversation/i });
+/** Card 00a803b6: Try again is the only way back shown, and looks like it. */
+function expectOnlyTryAgain() {
+  expect(resumeButton()).toBeNull();
+  expect(screen.getByRole("button", { name: /try again/i }).className).toContain("bg-emerald-500");
+}
+
+describe.each(AGENTS)("one button when both would reopen the same %s conversation", (agent) => {
+  const attach = { sessionId: "sid-old", browserToken: "b", cwd: FOLDER, agent };
+  const own = { resumeId: OWN, agent: agent === "claude" ? undefined : agent };
+
+  it.each([
+    ["its pass was refused", 4006],
+    ["it is open somewhere else", 4001],
+  ])("a reconnected tab that couldn't get back in because %s", async (_why, code) => {
+    render(view({ attach: { ...attach, claudeSessionId: CONV } }));
+    await settle();
+    await act(async () => socket().drop(code));
+    await settle();
+    expectOnlyTryAgain();
+    await tryAgain();
+    expect(lastMint()).toEqual(sameConversation(agent));
+  });
+
+  it("a reconnected tab with no conversation on record: the last one in its folder either way", async () => {
+    render(view({ attach }));
+    await settle();
+    await act(async () => socket().drop(4006));
+    await settle();
+    expectOnlyTryAgain();
+    await tryAgain();
+    expect(macLink().get("resume")).toBe("1");
+    expect(macLink().get("cwd")).toBe(FOLDER);
+  });
+
+  it("a tab bringing a conversation back that never connected", async () => {
+    render(view({ launchPayload: resume(agent) }));
+    await settle();
+    await act(async () => socket().drop(4006));
+    await settle();
+    expectOnlyTryAgain();
+  });
+
+  it("a tab that started its own session and lost its link, and again when Try again is refused", async () => {
+    replies = [minted, "offline", minted];
+    render(view({ launchPayload: withTask(agent) }));
+    await settle();
+    await macAnswers({ conv: OWN });
+    await losesLinkForGood();
+    expectOnlyTryAgain();
+    await tryAgain();
+    expectOnlyTryAgain();
+    await tryAgain();
+    expect(lastMint()).toEqual(own);
+  });
+});
+
+describe("Resume this conversation stays where Try again would start something else", () => {
+  it("Start fresh was refused: Resume still goes back to the old conversation", async () => {
+    replies = ["offline"];
+    const onResumeEndedSession = vi.fn();
+    render(
+      view({ attach: { sessionId: "sid-old", browserToken: "b", cwd: FOLDER, claudeSessionId: CONV }, onResumeEndedSession }),
+    );
+    await settle();
+    await act(async () => socket().drop(1000, "bridge-exit"));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start fresh" }));
+    await settle();
+    fireEvent.click(resumeButton()!);
+    expect(onResumeEndedSession.mock.calls[0][0]).toMatchObject({ resumeId: CONV, cwd: FOLDER });
+    expect(screen.getByRole("button", { name: /try again/i }).className).not.toContain("bg-emerald-500");
+    await tryAgain();
+    expect(lastMint().resumeId).toBeUndefined();
+  });
+
+  it("the session got going but never said which conversation it is", async () => {
+    render(view({ launchPayload: withTask("codex") }));
+    await settle();
+    await macAnswers();
+    await losesLinkForGood();
+    expect(resumeButton()).not.toBeNull();
+  });
+
+  it("the tab belongs to another board: only Resume goes back to that board", async () => {
+    render(
+      view({
+        attach: { sessionId: "sid-old", browserToken: "b", cwd: FOLDER, claudeSessionId: CONV },
+        descriptor: { ideaId: "idea-2", ideaTitle: "Another", ideaGithubUrl: null },
+        entry: { key: "tab-1", origin: "reconnect", createdAt: 1, launchSeq: 0, launchPayload: null, ideaId: "idea-1",
+          attach: { sessionId: "sid-old", browserToken: "b", cwd: FOLDER, claudeSessionId: CONV } },
+      }),
+    );
+    await settle();
+    await act(async () => socket().drop(4006));
+    await settle();
+    expect(resumeButton()).not.toBeNull();
+  });
+});
+
 it("offers the way back in when the conversation turns out to be still running", async () => {
   const live = "That conversation is already open in another session.";
   replies = [minted, { status: 409, body: { error: live, code: "conversation_live", liveSid: "sid-new" } }];

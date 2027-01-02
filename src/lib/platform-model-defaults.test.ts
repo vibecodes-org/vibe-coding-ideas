@@ -15,6 +15,7 @@ import {
   CODEX_EFFORT_LEVELS,
   resolveModelTier,
 } from "./platform-model-defaults";
+import { logger } from "./logger";
 import { KNOWN_CODEX_MODELS } from "./codex-models";
 import { RETIRED_CODEX_MODELS } from "./retired-codex-models";
 
@@ -129,6 +130,51 @@ describe("getPlatformModelDefaults", () => {
     const supabase = makeSupabase({ data: { value: live }, error: null });
     const result = await getPlatformModelDefaults(supabase);
     expect(result).toEqual(live);
+  });
+
+  // Card 00a803b6: the admin page saves one block per agent, and this reader
+  // took that for a broken value: a false warning, and the seed instead of what
+  // was saved. This is the production row's shape (no Antigravity block), with
+  // Claude values that differ from the seed.
+  const perAgentRow = {
+    defaults: {
+      frontier: { claude: { model: "fable", effort: "high" }, codex: { model: "gpt-6.2-astra", effort: "high" } },
+      standard: { claude: { model: "opus", effort: "medium" }, codex: { model: "gpt-6.1-terra", effort: "medium" } },
+      cheap: { claude: { model: "sonnet", effort: "medium" }, codex: { model: "gpt-6-luna", effort: "low" } },
+    },
+    fallback: { claude: { fable: "opus", opus: "sonnet" }, codex: { "gpt-6-luna": "gpt-6.2-sol" } },
+  };
+
+  it.each([
+    ["without an Antigravity block", perAgentRow],
+    ["with every agent", SEED_AGENT_AWARE_PLATFORM_MODEL_DEFAULTS],
+  ])("returns the saved Claude values from a per-agent row %s, and doesn't warn", async (_what, value) => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const result = await getPlatformModelDefaults(makeSupabase({ data: { value }, error: null }));
+    expect(result).toEqual({
+      defaults: {
+        frontier: value.defaults.frontier.claude.model,
+        standard: value.defaults.standard.claude.model,
+        cheap: value.defaults.cheap.claude.model,
+      },
+      fallback: value.fallback.claude,
+    });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it.each([
+    ["a tier missing its Claude model", { ...perAgentRow, defaults: { ...perAgentRow.defaults, cheap: { codex: perAgentRow.defaults.cheap.codex } } }],
+    ["a blank Claude model", { ...perAgentRow, defaults: { ...perAgentRow.defaults, cheap: { claude: { model: " ", effort: "low" } } } }],
+    ["no Claude backups", { ...perAgentRow, fallback: { codex: {} } }],
+    ["a flat row missing tiers", { defaults: { frontier: "opus" } }],
+    ["not an object", "opus"],
+  ])("still warns and uses the seed for a broken row: %s", async (_what, value) => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const result = await getPlatformModelDefaults(makeSupabase({ data: { value }, error: null }));
+    expect(result).toEqual(SEED_PLATFORM_MODEL_DEFAULTS);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Invalid platform_settings.model_tier_defaults"), { value });
+    warn.mockRestore();
   });
 
   it("queries by the documented settings key", async () => {

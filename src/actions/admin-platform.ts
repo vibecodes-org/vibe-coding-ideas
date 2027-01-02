@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { logger } from "@/lib/logger";
 import {
   getPlatformModelDefaults,
-  isValidPlatformModelDefaults,
+  claudePlatformModelDefaults,
   SEED_PLATFORM_MODEL_DEFAULTS,
   PLATFORM_MODEL_DEFAULTS_KEY,
   getAgentAwarePlatformModelDefaults,
@@ -126,7 +126,7 @@ export async function getPlatformModelDefaultsForAdmin(): Promise<PlatformModelD
     return { value: SEED_PLATFORM_MODEL_DEFAULTS, updatedBy: null, updatedAt: null, isSeed: true };
   }
 
-  const value = isValidPlatformModelDefaults(data.value) ? data.value : SEED_PLATFORM_MODEL_DEFAULTS;
+  const value = claudePlatformModelDefaults(data.value) ?? SEED_PLATFORM_MODEL_DEFAULTS;
   const updatedBy = Array.isArray(data.updated_by) ? data.updated_by[0] ?? null : data.updated_by ?? null;
 
   return { value, updatedBy, updatedAt: data.updated_at, isSeed: false };

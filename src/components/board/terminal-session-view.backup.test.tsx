@@ -28,6 +28,7 @@ function actions(): TerminalSessionActions {
     beginSetup: vi.fn(),
     launchFromBus: vi.fn(),
     retryLaunch: vi.fn(),
+    tryAgainReopens: vi.fn(() => null),
     stopWaiting: vi.fn(),
     reconnectNow: vi.fn(),
     reattachLiveSession: vi.fn(),

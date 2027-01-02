@@ -74,6 +74,25 @@ export function isValidPlatformModelDefaults(value: unknown): value is PlatformM
 }
 
 /**
+ * The Claude models and backups in a saved row, whichever way it was saved: the
+ * old flat shape, or one block per agent (what the admin "Platform" tab writes).
+ * Null when it is neither.
+ */
+export function claudePlatformModelDefaults(value: unknown): PlatformModelDefaults | null {
+  if (isValidPlatformModelDefaults(value)) return value;
+  if (!isValidTierShape(value, ["claude"])) return null;
+  const { defaults, fallback } = value as AgentAwarePlatformModelDefaults;
+  return {
+    defaults: {
+      frontier: defaults.frontier.claude.model,
+      standard: defaults.standard.claude.model,
+      cheap: defaults.cheap.claude.model,
+    },
+    fallback: fallback.claude,
+  };
+}
+
+/**
  * Reads the platform-wide model-tier defaults (super-admin configurable via
  * the admin "Platform" tab). Missing row, malformed value, or a query error
  * ALL degrade to the seed constants + a logger.warn — this is read on the
@@ -104,14 +123,15 @@ export async function getPlatformModelDefaults(
       return SEED_PLATFORM_MODEL_DEFAULTS;
     }
 
-    if (!isValidPlatformModelDefaults(data.value)) {
+    const saved = claudePlatformModelDefaults(data.value);
+    if (!saved) {
       logger.warn("Invalid platform_settings.model_tier_defaults value — using seed defaults", {
         value: data.value,
       });
       return SEED_PLATFORM_MODEL_DEFAULTS;
     }
 
-    return data.value;
+    return saved;
   } catch (err) {
     logger.warn("Unexpected error reading platform_settings.model_tier_defaults — using seed defaults", {
       error: err instanceof Error ? err.message : String(err),
@@ -127,10 +147,9 @@ export async function getPlatformModelDefaults(
 // Claude." A step's tier now resolves to BOTH a Claude entry (Task-tool
 // alias + effort) and a Codex entry (model id + effort) — this section adds
 // that agent-aware representation ON TOP of the flat PlatformModelDefaults
-// above rather than replacing it, so the existing admin "Platform" tab
-// action/UI (src/actions/admin-platform.ts, model-tier-settings.tsx — a
-// later FR-7 slice rebuilds those for agent-awareness) keeps compiling and
-// keeps writing the flat Claude-only shape unchanged. Since
+// above rather than replacing it. The admin "Platform" tab has written the
+// agent-aware shape since it was rebuilt for it; getPlatformModelDefaults reads
+// the Claude half of either shape (claudePlatformModelDefaults). Since
 // platform_settings.value and users.model_tier_map are both JSONB, the same
 // column transparently accepts either shape: normalizeToAgentAwarePlatformModelDefaults
 // / normalizeUserModelTierMap upgrade an old flat row into the Claude block
@@ -357,7 +376,7 @@ export function normalizeToAgentAwarePlatformModelDefaults(value: unknown): Agen
  * `platform_settings` row, key `model_tier_defaults`), normalized to the
  * agent-aware shape. This is what mcp-server/src/tools/workflows.ts reads at
  * claim/complete/fail time going forward; getPlatformModelDefaults above is
- * kept for the existing flat-shape admin action/UI. Never throws.
+ * for callers that only need Claude's half. Never throws.
  */
 export async function getAgentAwarePlatformModelDefaults(
   supabase: SupabaseClient<Database>

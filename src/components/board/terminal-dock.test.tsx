@@ -90,6 +90,7 @@ type MockTerminalSessionActions = {
   beginBrowserLaunch: ReturnType<typeof vi.fn>;
   launchFromBus: ReturnType<typeof vi.fn>;
   retryLaunch: ReturnType<typeof vi.fn>;
+  tryAgainReopens: ReturnType<typeof vi.fn>;
   stopWaiting: ReturnType<typeof vi.fn>;
   reconnectNow: ReturnType<typeof vi.fn>;
   end: ReturnType<typeof vi.fn>;
@@ -268,6 +269,7 @@ vi.mock("./terminal-session-view", () => ({
         beginBrowserLaunch: vi.fn(),
         launchFromBus: vi.fn(),
         retryLaunch: vi.fn(),
+        tryAgainReopens: vi.fn(() => null),
         stopWaiting: vi.fn(),
         reconnectNow: vi.fn(),
         end: vi.fn(),
