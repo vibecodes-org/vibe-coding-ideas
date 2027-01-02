@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Bot, Plus, Loader2, Bell, AlertTriangle, Clock, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,15 +8,20 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import { ACTIVITY_ACTIONS } from "@/lib/constants";
+import { useAgentStatuses } from "@/components/dashboard/use-agent-statuses";
 import { BotActivityDialog } from "@/components/dashboard/bot-activity-dialog";
 import type { DashboardBot } from "@/types";
 import type { AgentStatus } from "@/lib/agent-status";
 
 interface MyBotsProps {
   bots: DashboardBot[];
+  /** When the server started reading this page's data (ms since 1970). */
+  renderedAt: number;
 }
 
-export function MyBots({ bots }: MyBotsProps) {
+export function MyBots({ bots, renderedAt }: MyBotsProps) {
+  const botIds = useMemo(() => bots.map((b) => b.id), [bots]);
+  const latestStatuses = useAgentStatuses(botIds, renderedAt);
   const [selectedBot, setSelectedBot] = useState<DashboardBot | null>(null);
 
   if (bots.length === 0) {
@@ -78,7 +83,7 @@ export function MyBots({ bots }: MyBotsProps) {
                     </Badge>
                   )}
                 </div>
-                <AgentStatusLine status={bot.currentStatus} />
+                <AgentStatusLine status={latestStatuses?.get(bot.id) ?? bot.currentStatus} />
                 {bot.lastActivity && (
                   <p className="mt-0.5 text-[10px] text-muted-foreground">
                     {ACTIVITY_ACTIONS[bot.lastActivity.action]?.label ?? bot.lastActivity.action}{" "}
