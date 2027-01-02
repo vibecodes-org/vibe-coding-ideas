@@ -1,0 +1,6 @@
+{
+  "title": "The notification bell updates by itself",
+  "items": [
+    { "type": "fix", "description": "The number on the bell, and the list inside it, now go up as soon as a notification arrives, for you or for one of your agents. Before, you had to reload the page to see it." }
+  ]
+}
