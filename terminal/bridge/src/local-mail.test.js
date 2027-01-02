@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { agentInstructions, ANTIGRAVITY_SANDBOX_NOTE, buildMailScript, createMailbox, parseOutgoing, sameMachineMessagesSupported, shellPath } from "./local-mail.js";
+import { createSessionNamer } from "./session-name.js";
 
 // Card 51d424f7: the mailbox is a shell script, so a Windows PC gets no
 // session-to-session messages until release 1c.
@@ -34,6 +35,31 @@ test("the launch note says messages are not from the person, and points Claude a
   assert.match(codex, /not from the person you work for/);
   assert.doesNotMatch(codex, /SendMessage/);
   assert.match(agentInstructions("/x/vibecodes-msg", "claude"), /SendMessage/);
+});
+
+// Card e90cd22f (rework): the note said how to name the tab but not when, so sessions opened from a
+// card named themselves a few seconds after launch and the card's title never came back.
+test("every agent is told when to name the tab, not just how", () => {
+  for (const a of ["claude", "codex", "antigravity"]) {
+    const note = agentInstructions("/x/vibecodes-msg", a);
+    const rule = note.indexOf("Never name or rename this session's tab on your own.");
+    const command = note.indexOf('/x/vibecodes-msg name "<2 or 3 plain words>"');
+    assert.ok(rule >= 0 && command > rule, `${a}: the condition comes before the command`);
+    assert.equal(note.split(" name \"").length, 2, `${a}: the command is given once`);
+    assert.match(note, /Do it only when a \[VibeCodes\] note about this tab's name tells you to, or when the person asks you to name or rename this session or its tab\./, a);
+    assert.match(note, /A tab opened from a board card already shows the card's title, so a card or a starting task is no reason to name it\./, a);
+  }
+});
+
+test("both naming reminders carry the [VibeCodes] tag the launch note tells agents to wait for", async () => {
+  for (const ownName of [null, "Cart fix"]) {
+    const namer = createSessionNamer({
+      command: "vibecodes-msg",
+      post: async () => ({ ok: true, status: 200, json: { named: ownName !== null, typed: false, ownName } }),
+    });
+    await namer.check();
+    assert.match(namer.onPrompt(), /^\[VibeCodes\] (This terminal tab has no name yet|This tab is called)/);
+  }
 });
 
 function run(script, args, input, env) {
@@ -395,7 +421,7 @@ test("a name that fails, throws or gets no answer says so and never hangs; no ha
 
 test("the launch note says how to name the tab, and that it's for the main session only", skipWin, () => {
   for (const a of ["claude", "codex", "antigravity"]) {
-    assert.match(agentInstructions("/x/vibecodes-msg", a), /To name this session's own tab, run: \/x\/vibecodes-msg name "<2 or 3 plain words>"\. Only the main session does this, never a helper agent\./, a);
+    assert.match(agentInstructions("/x/vibecodes-msg", a), /The command for it: \/x\/vibecodes-msg name "<2 or 3 plain words>"\. Only the main session runs it, never a helper agent\./, a);
   }
   assert.match(buildMailScript(null), /name\)/);
 });
