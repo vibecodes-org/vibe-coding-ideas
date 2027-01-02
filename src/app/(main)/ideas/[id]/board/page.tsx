@@ -394,6 +394,7 @@ export default async function BoardPage({ params, searchParams }: PageProps) {
           ideaHealth={ideaHealth}
           unmeasuredAlert={toUnmeasuredAlert(unmeasuredData, rawTasks ?? [])}
           starterRun={(starterRun as StarterRun | null) ?? null}
+          renderedAt={renderedAt}
         />
       </BoardPageTabs>
 

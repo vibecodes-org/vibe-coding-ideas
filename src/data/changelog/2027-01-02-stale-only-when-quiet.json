@@ -8,6 +8,7 @@
     { "type": "fix", "description": "A board you left open no longer misses a change after its live connection was restarted, and the Back button no longer shows old \"working\" or \"failed\" labels. The board catches up by itself, without reloading the page." },
     { "type": "fix", "description": "The dashboard's agent list now catches up when you come back to it. Before, it kept showing what each agent was doing when the page was first opened." },
     { "type": "improvement", "description": "The dashboard's agent list shows what an agent is working on now ahead of its old failed cards. The order is: working, needs approval, stale, failed, then what is up next." },
-    { "type": "fix", "description": "Reopening a terminal session that was used earlier no longer makes its card look busy until you give it something new to do. Work you hand over through team chat now counts." }
+    { "type": "fix", "description": "Reopening a terminal session that was used earlier no longer makes its card look busy until you give it something new to do. Work you hand over through team chat now counts." },
+    { "type": "fix", "description": "Cards now show the right \"working\" or \"stale\" label and time as soon as you come back to a board. Before, they could show old ones for up to a minute." }
   ]
 }
