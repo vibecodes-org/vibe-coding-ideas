@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useId, useState, useTransition } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -78,6 +78,9 @@ type AgentNotification = NotificationWithDetails & {
 };
 
 export function NotificationBell() {
+  // The page shows one bell per screen size, both mounted. Live updates asked for twice under
+  // one name are refused for both, so each bell asks under its own.
+  const bellId = useId();
   const [notifications, setNotifications] = useState<NotificationWithDetails[]>([]);
   const [agentNotifications, setAgentNotifications] = useState<AgentNotification[]>([]);
   const [botIds, setBotIds] = useState<string[]>([]);
@@ -161,7 +164,7 @@ export function NotificationBell() {
 
     const supabase = createClient();
     const channel = supabase
-      .channel("notifications-bell")
+      .channel(`notifications-bell-${bellId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications" }, () => {
         fetchNotifications();
         if (botIds.length > 0) {
@@ -181,7 +184,7 @@ export function NotificationBell() {
     if (botIds.length === 0) return;
     const supabase = createClient();
     const channel = supabase
-      .channel("notifications-bell-agents")
+      .channel(`notifications-bell-agents-${bellId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications" }, () => {
         fetchNotifications();
         fetchAgentNotifications(botIds);
@@ -191,7 +194,7 @@ export function NotificationBell() {
     return () => {
       channel.unsubscribe();
     };
-  }, [botIds, fetchNotifications, fetchAgentNotifications]);
+  }, [bellId, botIds, fetchNotifications, fetchAgentNotifications]);
 
   const handleMarkAllRead = () => {
     startTransition(async () => {
