@@ -7,7 +7,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addHolder, createCopyStore, createGitRunner, createSessionCopy, restoreSessionCopy } from "./session-copy.js";
+import { addHolder, createCopyStore, createGitRunner, createSessionCopy, processStartedAt, restoreSessionCopy } from "./session-copy.js";
 import { createCwdScanner, tidyCopies } from "./copy-tidy.js";
 
 const ENV = {
@@ -252,6 +252,173 @@ test("a locked copy stays", { skip }, async (t) => {
   const w = await ended(t);
   sh(w.project, "worktree", "lock", w.copy);
   await keeps(w, "locked");
+});
+
+// Claude Code locks every copy it makes and leaves the lock behind when the
+// program ends. These are its exact words, as read from a real lock.
+const LOCKED_AT = "Sat Jan  2 12:56:35 2027";
+const GONE_PID = 999999999;
+const claudeText = ({ kind = "session", name = "copy-1", pid = GONE_PID, start = LOCKED_AT } = {}) =>
+  `claude ${kind} ${name} (pid ${pid} start ${start})`;
+const lockCopy = (w, reason) => sh(w.project, "worktree", "lock", "--reason", reason, w.copy);
+const lockFile = (w) => path.join(w.project, ".git", "worktrees", w.id, "locked");
+const lockOf = (w) => fs.readFileSync(lockFile(w), "utf8");
+const claudeEnded = (t) => ended(t, { agent: "claude" });
+
+test("the lock a finished Claude session left behind doesn't keep its copy", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  lockCopy(w, claudeText());
+  await removes(w);
+  assert.equal(sh(w.project, "branch", "--list", "worktree-copy-1"), "");
+  assert.ok(!sh(w.project, "worktree", "list", "--porcelain").includes(w.copy));
+});
+
+test("the lock of a Claude program that is still running keeps the copy", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  const text = claudeText({ pid: process.pid, start: processStartedAt(process.pid) });
+  lockCopy(w, text);
+  await keeps(w, "locked");
+  assert.equal(lockOf(w), `${text}\n`);
+});
+
+test("a process number now held by a later program counts as gone", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  lockCopy(w, claudeText({ pid: process.pid, start: "Sat Jan  1 00:00:00 2022" }));
+  await removes(w);
+});
+
+test("a start time that can't belong to an earlier program keeps the copy", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  // The program holding the number started before the lock says: not a reused number.
+  lockCopy(w, claudeText({ pid: process.pid, start: "Fri Jan  1 00:00:00 2100" }));
+  await keeps(w, "locked");
+});
+
+test("a running program whose lock was written in this Mac's own time zone keeps the copy", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  const saved = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  t.after(() => {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  });
+  const local = execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)], { env: { ...process.env, LC_ALL: "C" }, encoding: "utf8" }).trim();
+  assert.notEqual(local, processStartedAt(process.pid));
+  lockCopy(w, claudeText({ pid: process.pid, start: local }));
+  await keeps(w, "locked");
+});
+
+test("any lock that isn't exactly Claude's own for this copy stays", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  const others = [
+    "mine, please leave it",
+    `claude session copy-1 (pid ${GONE_PID})`,
+    claudeText({ name: "another-copy" }),
+    claudeText({ kind: "agent" }),
+    claudeText({ pid: 0 }),
+    claudeText({ start: "yesterday" }),
+    claudeText({ start: "sam.  2 janv. 12:56:35 2027" }),
+    `${claudeText()} keep`,
+    `keep: ${claudeText()}`,
+  ];
+  for (const reason of others) {
+    lockCopy(w, reason);
+    await keeps(w, "locked");
+    assert.equal(lockOf(w), `${reason}\n`);
+    sh(w.project, "worktree", "unlock", w.copy);
+  }
+});
+
+test("Claude's lock on a copy VibeCodes made for another program stays", { skip }, async (t) => {
+  const w = await ended(t, { agent: "codex" });
+  lockCopy(w, claudeText());
+  await keeps(w, "locked");
+});
+
+test("a lock that can't be read keeps the copy", { skip: skip || process.getuid?.() === 0 }, async (t) => {
+  const w = await claudeEnded(t);
+  lockCopy(w, claudeText());
+  fs.chmodSync(lockFile(w), 0o000);
+  t.after(() => fs.existsSync(lockFile(w)) && fs.chmodSync(lockFile(w), 0o600));
+  await keeps(w, "unreadable");
+});
+
+test("a finished Claude session's lock doesn't let unsaved work go, and the lock stays", { skip }, async (t) => {
+  const cases = [
+    ["changes", (w) => write(w.copy, "note.txt", "mine\n")],
+    ["ignored-files", (w) => write(w.copy, ".env", "A=1\n")],
+    ["not-pushed", (w) => commit(w.copy, "work.txt", "w\n")],
+  ];
+  for (const [reason, dirty] of cases) {
+    const w = await claudeEnded(t);
+    lockCopy(w, claudeText());
+    dirty(w);
+    await keeps(w, reason);
+    assert.equal(lockOf(w), `${claudeText()}\n`);
+  }
+});
+
+test("a program inside the copy, or a session using it, keeps it whatever the old lock says", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  lockCopy(w, claudeText());
+  await keeps(w, "program-running", { listCwds: () => new Map([[process.pid, w.root], [1, w.copy]]) });
+  assert.equal(lockOf(w), `${claudeText()}\n`);
+  // A resumed Claude keeps the old lock, with the dead number still in it.
+  addHolder(w.store, w.id, { pid: process.pid, started: null });
+  await keeps(w, "in-use");
+  assert.equal(lockOf(w), `${claudeText()}\n`);
+});
+
+test("a lock taken between the checks and the removal keeps the copy", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  lockCopy(w, claudeText());
+  let calls = 0;
+  const listCwds = () => {
+    if (++calls === 2) {
+      sh(w.project, "worktree", "unlock", w.copy);
+      lockCopy(w, "mine now");
+    }
+    return new Map([[process.pid, w.root]]);
+  };
+  await keeps(w, "locked", { listCwds });
+  assert.equal(lockOf(w), "mine now\n");
+  assert.equal(w.store.read(w.id).removing, false);
+});
+
+test("if the removal fails after unlocking, the lock is put back as it was", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  lockCopy(w, claudeText());
+  let wasUnlocked = false;
+  const git = (args, opts) => {
+    if (args[0] === "worktree" && args[1] === "remove") {
+      wasUnlocked = !fs.existsSync(lockFile(w));
+      write(w.copy, "late.txt", "late\n"); // git itself now refuses
+    }
+    return w.git(args, opts);
+  };
+  await keeps(w, "remove-failed", { git });
+  assert.equal(wasUnlocked, true);
+  assert.equal(inCopy(w, "late.txt"), "late\n");
+  assert.equal(lockOf(w), `${claudeText()}\n`);
+  assert.equal(w.store.read(w.id).removing, false);
+});
+
+test("a cut-off removal of a once-locked copy is locked again, and finishes later", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  lockCopy(w, claudeText());
+  await cutOff(w, [".git", "README.md"]);
+  assert.equal(lockOf(w), `${claudeText()}\n`);
+  await removes(w);
+});
+
+test("a cut-off removal that had already deleted the folder leaves no lock to block setting it up again", { skip }, async (t) => {
+  const w = await claudeEnded(t);
+  lockCopy(w, claudeText());
+  await cutOff(w, ["."]);
+  await w.tidy();
+  const back = await restoreSessionCopy(w.id, w.deps);
+  assert.equal(back.ok, true);
+  assert.equal(sh(back.runDir, "status", "--porcelain"), "");
 });
 
 for (const marker of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"]) {

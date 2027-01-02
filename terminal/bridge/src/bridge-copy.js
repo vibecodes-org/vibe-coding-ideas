@@ -274,10 +274,14 @@ export function codexRemoteLine(link) {
 /**
  * An option that was asked for and couldn't be given: said, never silent.
  * @param {"auto" | "remote-control" | "model"} option
- * @param {{ agent: string, model?: string, effort?: string | null }} ctx
+ * @param {{ agent: string, model?: string, effort?: string | null, resumed?: boolean }} ctx
+ *   `resumed`: the model is the one the reopened conversation was using.
  */
-export function optionLeftOutLine(option, { agent, model, effort }) {
+export function optionLeftOutLine(option, { agent, model, effort, resumed = false }) {
   const name = agentName(agent);
+  if (option === "model" && resumed) {
+    return yellow(`Note: couldn't confirm Antigravity still offers ${model}, the model this conversation was using, so it reopened on its own default model. Type /model to pick another.`);
+  }
   if (option === "model") {
     const what = effort ? `${model} at ${effort}` : model;
     return yellow(`Note: Antigravity doesn't offer ${what} on this Mac, so it started on its own default model. You can pick another in Settings → Model Tiers.`);
@@ -287,6 +291,11 @@ export function optionLeftOutLine(option, { agent, model, effort }) {
     return yellow("Note: Codex couldn't turn on Remote Control, so this session started without it. Check that Codex is signed in with your ChatGPT account.");
   }
   return yellow(`Note: this version of ${name} doesn't have Remote Control, so this session started without it. Update ${name} to use it.`);
+}
+
+/** A resumed Antigravity conversation with no record of its model. */
+export function resumeModelUnknownLine() {
+  return yellow("Note: couldn't tell which model this conversation was using, so Antigravity picked its own default. Type /model to change it.");
 }
 
 export function codexRemoteStoppedLine() {

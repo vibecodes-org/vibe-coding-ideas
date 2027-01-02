@@ -64,12 +64,12 @@ import { setupCommand, setupIntroLines, setupOutroLines, checkSignedIn, setupEnd
 import { resolveResumeFolder, resolveWorkspaceFolder, sanitizeWorkspace } from "./folder-resolve.js";
 import { cloneRepo } from "./git-clone.js";
 import { checkAgentOptions, programRunner } from "./agent-abilities.js";
-import { progressLine, failureLines, earlyExitLine, agentEndLine, promptFolderNote, freshInsteadOfResumeLine, optionLeftOutLine, codexRemoteStoppedLine, copyMadeLines, copyRestoredLine, copyGoneLine, ownCopyNote } from "./bridge-copy.js";
+import { progressLine, failureLines, earlyExitLine, agentEndLine, promptFolderNote, freshInsteadOfResumeLine, optionLeftOutLine, resumeModelUnknownLine, codexRemoteStoppedLine, copyMadeLines, copyRestoredLine, copyGoneLine, ownCopyNote } from "./bridge-copy.js";
 import { antigravityTrusts, createSessionCopies } from "./copy-launch.js";
 import { createCodexRemote } from "./codex-remote.js";
 import { codexArchived, createSharedCodexServer, unarchiveCodexConversation } from "./codex-server.js";
 import { findConversationFolder } from "./transcript-folder.js";
-import { agyConversationsDir, createAgyConversationFinder } from "./agy-conversation.js";
+import { agyConversationsDir, agyResumeModel, createAgyConversationFinder } from "./agy-conversation.js";
 import { createAgyRemoteControl, splitRemoteControl } from "./agy-remote-control.js";
 import { withoutFolderRecordStep } from "../../shared/launch-prompt.mjs";
 import { resolveMachineNames } from "../../shared/machine-name.mjs";
@@ -363,6 +363,10 @@ const CONV_ID = crypto.randomUUID();
 // Options this Mac's Codex or Antigravity can't be given (see agent-abilities.js).
 let droppedOptions = [];
 const leftOut = (option) => droppedOptions.includes(option);
+// Antigravity's model and effort. A resume sends none, and without `--model` agy
+// switches to its own default: keepAntigravityModel finds the conversation's.
+let agyModel = IS_RESUME ? null : MODEL;
+let agyEffort = IS_RESUME ? null : EFFORT;
 /** @param {boolean} worktree */
 function computeLaunch(worktree) {
   return resolveAgentLaunch({
@@ -376,8 +380,8 @@ function computeLaunch(worktree) {
     // only one fires per AGENT, so passing MODEL to both is safe.
     codexModel: MODEL,
     codexEffort: EFFORT,
-    antigravityModel: leftOut("model") ? null : MODEL,
-    antigravityEffort: leftOut("model") ? null : EFFORT,
+    antigravityModel: leftOut("model") ? null : agyModel,
+    antigravityEffort: leftOut("model") ? null : agyEffort,
     // Task 18a37612: Claude's `--effort` (the claude branch re-whitelists it;
     // the codex branch never reads this one).
     effort: EFFORT,
@@ -1589,16 +1593,24 @@ async function main() {
   const wantsCodexRemote = () => AGENT === "codex" && REMOTE_CONTROL && !leftOut("remote-control") && !explicitCmd && !SETUP;
   // "no" until the first spawn; then "checking", then "done".
   let optionsChecked = "no";
+  /** The model a resumed Antigravity conversation last used, looked up once its folder is known. */
+  function keepAntigravityModel(cwd) {
+    agyModel = agyResumeModel({ resumeId: RESUME_ID, cwd, homedir: os.homedir() });
+    log("info", "antigravity model to resume on", { model: agyModel });
+    if (!agyModel) writeLines(`${resumeModelUnknownLine()}\r\n`);
+  }
   /** What was asked for that this Mac's Codex or Antigravity may not be able to do; null when nothing was. */
-  function optionsToCheck() {
+  function optionsToCheck(cwd) {
     if ((AGENT !== "codex" && AGENT !== "antigravity") || explicitCmd || SETUP) return null;
-    // Only a fresh session is given auto mode or a model.
+    // Only a fresh session is given auto mode or a picked model; a resumed
+    // Antigravity one is given the model it already had.
     const fresh = !RESUME && !RESUME_ID;
+    if (!fresh && AGENT === "antigravity") keepAntigravityModel(cwd);
     const asked = {
       auto: fresh && PERMISSION_MODE === "auto",
       remoteControl: REMOTE_CONTROL,
-      model: fresh && AGENT === "antigravity" ? MODEL : null,
-      effort: EFFORT,
+      model: AGENT === "antigravity" ? agyModel : null,
+      effort: AGENT === "antigravity" ? agyEffort : EFFORT,
     };
     return asked.auto || asked.remoteControl || asked.model ? asked : null;
   }
@@ -1620,9 +1632,14 @@ async function main() {
       });
       const can = await checkAgentOptions({ agent: AGENT, ...asked, run });
       if (shuttingDown) return;
+      const resumed = !!(RESUME || RESUME_ID);
       if (can.dropped.length > 0) {
         droppedOptions = can.dropped;
         log("warn", "options this program can't be given were left out", { agent: AGENT, dropped: can.dropped });
+      }
+      // Also when nothing was dropped but a resume found its model: the first
+      // command was built before it was known.
+      if (can.dropped.length > 0 || (resumed && can.model)) {
         const launch = computeLaunch(false);
         CMD = launch.cmd;
         AFTER_PROMPT = launch.tail ?? [];
@@ -1630,7 +1647,9 @@ async function main() {
         // Codex's full screen would hide the note, so this one time it starts inline.
         if (can.inline) cmdArgs = [...cmdArgs, "--no-alt-screen"];
         spawnArgs = buildLaunchArgs();
-        for (const option of can.dropped) writeLines(`${optionLeftOutLine(option, { agent: AGENT, model: MODEL, effort: EFFORT })}\r\n`);
+        for (const option of can.dropped) {
+          writeLines(`${optionLeftOutLine(option, { agent: AGENT, model: asked.model, effort: asked.effort, resumed })}\r\n`);
+        }
         sendDroppedOptions();
       }
     } catch (e) {
@@ -1729,7 +1748,7 @@ async function main() {
       return;
     }
     if (codexPrepared === "preparing" || optionsChecked === "checking") return;
-    const asked = optionsChecked === "no" ? optionsToCheck() : null;
+    const asked = optionsChecked === "no" ? optionsToCheck(cwd) : null;
     if (asked) {
       cachedSpawnEnv = cachedSpawnEnv || resolveSpawnEnv();
       void checkOptions(cwd, asked);

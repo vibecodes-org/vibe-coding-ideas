@@ -8,13 +8,14 @@
 // made some other way are never touched. Every doubt keeps the copy: in use, a
 // program running inside it, anything unsaved, or anything that can't be read.
 // `git worktree remove` is never forced. A removal of our own that was cut off
-// is repaired first and then judged like any other.
+// is repaired first and then judged like any other. A locked copy stays, except
+// under the lock Claude Code itself leaves behind once its program has gone.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import { isHolderAlive, isRecordPlaceValid, registeredCopies, repairCutOffCopy, repositoryOf } from "./session-copy.js";
+import { isHolderAlive, isRecordPlaceValid, processStartedAt, registeredCopies, repairCutOffCopy, repositoryOf } from "./session-copy.js";
 import { createSessionLog, discoverHelperCopies, isHelperCopyReleased } from "./helper-copies.js";
 import { lsofEnv, parseLsofCwds } from "./folder-peers.js";
 
@@ -27,6 +28,13 @@ const REMOVE_TIMEOUT_MS = 120_000;
 const REBUILDABLE_DIRS = new Set(["node_modules", ".next", "dist", "build", "out", "coverage", ".turbo", ".cache", "__pycache__", "playwright-report", "test-results"]);
 const REBUILDABLE_FILES = new Set(["next-env.d.ts", ".DS_Store"]);
 const HALF_DONE = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG"];
+
+// Claude Code locks each copy it makes and leaves the lock behind when it ends.
+// These are its exact words: "session" for a session's own copy, "agent" for a
+// helper's. The start time is `ps -o lstart=` in the C language and UTC (seen on
+// Claude Code 2.1.358, whatever zone and language it was started with).
+const CLAUDE_LOCK =
+  /^claude (session|agent) (\S+) \(pid ([1-9]\d*) start ((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ \d]\d \d\d:\d\d:\d\d \d{4})\)$/;
 
 const realpathOr = (p) => {
   try {
@@ -55,6 +63,27 @@ export function createCwdScanner() {
     if (r.error || !r.stdout) return null;
     return parseLsofCwds(r.stdout);
   };
+}
+
+/** Has the program with this number and start time gone? Any doubt says no. */
+function lockerHasGone(pid, started) {
+  try {
+    process.kill(pid, 0);
+  } catch (e) {
+    if (e?.code === "ESRCH") return true;
+  }
+  const now = processStartedAt(pid);
+  // Gone only if the number has passed to a program that started later. The
+  // second look guards a lock written in this Mac's own time zone.
+  return !!now && Date.parse(`${now} UTC`) > Date.parse(`${started} UTC`) && processStartedAt(pid, { local: true }) !== started;
+}
+
+/** Is this Claude's own lock on this very copy, left by a program that has gone? */
+function isLeftoverClaudeLock(record, reason) {
+  const lock = record.agent === "claude" ? CLAUDE_LOCK.exec(reason) : null;
+  if (!lock) return false;
+  const [, kind, name, pid, started] = lock;
+  return kind === (record.helperOf ? "agent" : "session") && name === record.id && lockerHasGone(Number(pid), started);
 }
 
 /** "in" a program is running there, "out" none is, null if that can't be known. */
@@ -224,7 +253,8 @@ async function tidyOne(id, { store, git, listCwds, sessions }) {
     const copyReal = realpathOr(record.copyRoot);
     const entry = list.get(copyReal);
     if (!entry) return kept("unreadable");
-    if (entry.locked) return kept("locked");
+    const leftover = entry.locked && isLeftoverClaudeLock(record, entry.lockReason);
+    if (entry.locked && !leftover) return kept("locked");
     if ([...list.keys()].some((p) => p !== copyReal && within(p, copyReal))) return kept("nested-copy");
     // Our removal was cut off: put back what it deleted before looking. If that
     // fails the note stays, so it is tried again.
@@ -258,7 +288,22 @@ async function tidyOne(id, { store, git, listCwds, sessions }) {
       store.update(id, (r) => ({ ...r, removing: false }));
       return kept(held ? "in-use" : again === "in" ? "program-running" : "scan-failed");
     }
+    if (leftover) {
+      // Unlocked only now, and only if it is still the same abandoned lock.
+      const latest = (await registeredCopies(repo.root, git))?.get(copyReal);
+      const unlocked =
+        latest?.lockReason === entry.lockReason && (await git(["worktree", "unlock", record.copyRoot], { cwd: repo.root })).ok;
+      if (!unlocked) {
+        store.update(id, (r) => ({ ...r, removing: false }));
+        return kept("locked");
+      }
+    }
     const removed = await git(["worktree", "remove", record.copyRoot], { cwd: repo.root, timeoutMs: REMOVE_TIMEOUT_MS });
+    // Still there: leave it as it was found. (A lock on a folder that has gone
+    // would stop it being set up again.)
+    if (!removed.ok && leftover && fs.existsSync(record.copyRoot)) {
+      await git(["worktree", "lock", "--reason", entry.lockReason, record.copyRoot], { cwd: repo.root });
+    }
     if (removed.ok) {
       store.update(id, (r) => ({ ...r, removing: false, removedAt: store.now() }));
       await deleteMergedBranch(record, repo.root, git);

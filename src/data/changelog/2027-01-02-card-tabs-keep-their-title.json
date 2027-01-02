@@ -1,0 +1,6 @@
+{
+  "title": "Tabs opened from a card keep the card's title",
+  "items": [
+    { "type": "fix", "description": "A session you opened from a card could rename its own tab without being asked, and the card's title did not come back. It now only names its tab when you ask, or when a session with no card has not been named yet or has moved on to different work. This works the same in Claude Code, Codex and Antigravity, and arrives with the next Mac app update. A session that was already open before the update may still do it." }
+  ]
+}

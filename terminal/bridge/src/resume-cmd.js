@@ -216,10 +216,13 @@ export function resolveAgentLaunch({ agent, explicitCmd, resumeId, resume, model
     // added by the bridge.
     if (explicitCmd) return { cmd: explicitCmd, conv: null };
     const rc = remoteControl === true ? { tail: ["--remote-control"] } : {};
-    if (resumeId) return { cmd: `agy --conversation ${resumeId}`, conv: resumeId, ...rc };
-    if (resume) return { cmd: "agy -c", conv: null, ...rc };
+    // On a resume these are the conversation's own (agy would otherwise switch
+    // to its default); the model id then carries its effort.
+    const modelFlags = antigravityModelFlags(antigravityModel, antigravityEffort);
+    if (resumeId) return { cmd: `agy --conversation ${resumeId}${modelFlags}`, conv: resumeId, ...rc };
+    if (resume) return { cmd: `agy -c${modelFlags}`, conv: null, ...rc };
     const auto = permissionMode === "auto" ? " --mode auto" : "";
-    return { cmd: `agy${antigravityModelFlags(antigravityModel, antigravityEffort)}${auto}`, conv: null, ...rc };
+    return { cmd: `agy${modelFlags}${auto}`, conv: null, ...rc };
   }
   if (agent !== "codex") {
     return resolveClaudeLaunch({ explicitCmd, resumeId, resume, model, permissionMode, worktree, remoteControl, effort, mintId });
