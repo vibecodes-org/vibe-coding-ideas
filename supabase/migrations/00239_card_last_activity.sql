@@ -65,7 +65,11 @@ create trigger card_activity_on_task_comment
   after insert on public.board_task_comments
   for each row execute function public.record_card_activity();
 
-create trigger card_activity_on_step_comment
+-- "zz_" because Postgres runs triggers in name order, and this one must come after
+-- step_comment_count_trigger. That one locks the step and then the card, the same order as
+-- every step update. Locking the card first would deadlock with a step update made at the
+-- same moment, and Postgres would throw one of the two away (a lost comment or write-up).
+create trigger zz_card_activity_on_step_comment
   after insert on public.workflow_step_comments
   for each row execute function public.record_card_activity();
 

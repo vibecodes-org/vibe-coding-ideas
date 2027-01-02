@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +12,22 @@ describe("migration 00239: a card's last sign of life", () => {
     expect(sql).toContain("after insert on public.board_task_comments");
     expect(sql).toContain("after insert on public.workflow_step_comments");
     expect(sql).toContain("after update of output on public.task_workflow_steps");
+  });
+
+  // Postgres runs triggers in name order. The count trigger locks the step, then the card, like
+  // every step update. Anything that locks the card first can deadlock with a step update, and
+  // Postgres then throws one of the two writes away (58 of 60 pairs in the code review).
+  it("runs the step comment count before every other after-insert trigger on step comments", () => {
+    const names = readdirSync(join(process.cwd(), "supabase/migrations"))
+      .filter((file) => file.endsWith(".sql"))
+      .flatMap((file) => [
+        ...read(`supabase/migrations/${file}`).matchAll(
+          /^\s*create\s+(?:or\s+replace\s+)?trigger\s+(\w+)\s+after\s+insert\b[^;]*?\bon\s+(?:public\.)?workflow_step_comments\b/gim
+        ),
+      ])
+      .map((match) => match[1]);
+    expect(names).toContain("zz_card_activity_on_step_comment");
+    expect([...names].sort()[0]).toBe("step_comment_count_trigger");
   });
 
   it("lets only the server record a busy session, and only on that person's boards", () => {
